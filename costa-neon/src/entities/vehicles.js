@@ -23,8 +23,8 @@ const CALIPERS = { sport: [0xc4161c, 0xd9a60f, 0x2a2b2d, 0xc4161c], other: [0x2a
 const RIM_FROM_BLENDER = { twin5: 'double5', multi10: 'multi10', deep5: 'five' };
 const CAPACITY = { rural: 16, compacto: 26, sedan: 30, taxi: 14, patrulla: 16, suv: 18, furgon: 12, pickup: 12, muscle: 10, deportivo: 10, superauto: 8, moto: 10 };
 // Nivel de detalle: los autos cercanos usan el modelo completo (lista compacta, sin instancias vacías)
-const NEAR_CAP = 6;
-const NEAR_D2 = 30 * 30;
+const NEAR_CAP = 10;
+const NEAR_D2 = 45 * 45;
 const LOD_PARTS = ['paint', 'trim', 'glass', 'lens', 'chrome', 'head', 'drl', 'tail', 'blinkL', 'blinkR', 'extra', 'barR', 'barB'];
 
 /** Divide una geometría (indexada o no) en dos por el lado del triángulo: x > 0 (izquierda) y x <= 0. */
@@ -119,7 +119,8 @@ const LAMPS_POST = /* glsl */ `
 }
 `;
 // Oclusión precalculada: sólo atenúa la luz indirecta (cielo/entorno), no el sol directo.
-const AO_FHEAD = /* glsl */ `varying float vAO;`;
+const AO_FHEAD = /* glsl */ `varying float vAO;
+float flakeHashT(vec3 p){ p = fract(p * vec3(443.897, 441.423, 437.195)); p += dot(p, p.yzx + 19.19); return fract((p.x + p.y) * p.z); }`;
 const AO_POST = /* glsl */ `
   reflectedLight.indirectDiffuse *= vAO;
   reflectedLight.indirectSpecular *= mix(1.0, vAO, 0.65);
@@ -160,6 +161,15 @@ const PAINT_ROUGH = /* glsl */ `
   roughnessFactor = mix(roughnessFactor, roughnessFactor * 0.55, uWet); // película de agua
 `;
 const PAINT_FLAKES = /* glsl */ `
+  {
+    // piel de naranja: el barniz no es un espejo perfecto; ondula a escala de 1-2 cm (deforma los reflejos de cerca)
+    float opK = 1.0 - smoothstep(3.0, 14.0, length(cameraPosition - vWPos));
+    if (opK > 0.01) {
+      vec2 op = vec2(vObj.x * 1.7 + vObj.z * 60.0, vObj.y * 60.0 + vObj.x * 45.0);
+      vec2 g = vec2(vnoise(op) - vnoise(op + vec2(.35, 0.)), vnoise(op) - vnoise(op + vec2(0., .35)));
+      normal = normalize(normal + vec3(g, 0.) * .05 * opK);
+    }
+  }
   {
     // escamas sólo de cerca (de lejos se promedian en el brillo del metalizado y no titilan)
     float flakeK = vPaint.y * (1.0 - smoothstep(1.5, 9.0, length(cameraPosition - vWPos)));
@@ -249,6 +259,84 @@ const GLASS_OUT = /* glsl */ `
   cnA = mix(cnA, 0.85, drops * 0.5);
   outgoingLight = (totalDiffuse * cnA + cnSpec) / cnA;
   diffuseColor.a = cnA;
+}
+`;
+
+// Flanco del neumático: inscripciones ficticias en relieve dispuestas en anillo (canvas polar: x = ángulo, y = radio)
+function makeTireSideTexture() {
+  const c = document.createElement('canvas');
+  c.width = 2048;
+  c.height = 64;
+  const g = c.getContext('2d');
+  g.fillStyle = '#000';
+  g.fillRect(0, 0, c.width, c.height);
+  g.fillStyle = '#fff';
+  g.textBaseline = 'middle';
+  g.font = 'bold 34px "Arial Narrow", Arial, sans-serif';
+  const txt = ['INDIGO RADIAL', '225/40 R19 94W', 'TUBELESS', 'M+S'];
+  let x = 40;
+  for (let k = 0; k < 2; k++) {
+    for (const t of txt) {
+      g.fillText(t, x, 32);
+      x += g.measureText(t).width + 90;
+    }
+    x = c.width / 2 + 40;
+  }
+  // flecha de sentido de giro y logotipo genérico
+  g.fillRect(900, 26, 60, 12);
+  g.beginPath(); g.moveTo(960, 18); g.lineTo(985, 32); g.lineTo(960, 46); g.fill();
+  const t = new THREE.CanvasTexture(c);
+  t.wrapS = THREE.RepeatWrapping;
+  t.minFilter = THREE.LinearMipmapLinearFilter;
+  t.anisotropy = 8;
+  return t;
+}
+const TIRE_VHEAD = /* glsl */ `varying vec3 vTObj;`;
+// Relieve por derivadas de pantalla de una altura escalar (como el bump map de three.js, sin textura)
+const CAR_BUMP = /* glsl */ `
+#ifndef CAR_BUMP_FN
+#define CAR_BUMP_FN
+#endif
+`;
+const CAR_BUMP_FHEAD = /* glsl */ `
+vec3 carBump(vec3 n, float h){
+  vec3 sx = dFdx(-vViewPosition), sy = dFdy(-vViewPosition);
+  vec2 dh = vec2(dFdx(h), dFdy(h));
+  vec3 r1 = cross(sy, n), r2 = cross(n, sx);
+  float det = dot(sx, r1);
+  vec3 grad = sign(det) * (dh.x * r1 + dh.y * r2);
+  return normalize(abs(det) * n - grad);
+}
+`;
+const TIRE_BEGIN = /* glsl */ `vTObj = position;`;
+const TIRE_FHEAD = /* glsl */ `varying vec3 vTObj; uniform sampler2D uTireSide; float gTireRough = .86; vec3 gTireN = vec3(0.);
+` + CAR_BUMP_FHEAD;
+// Coordenadas del neumático normalizado: x = eje (±0,5 del ancho), y/z = radio (1 = banda)
+const TIRE_FRAG = /* glsl */ `
+{
+  vec3 q = vTObj;
+  float r = length(q.yz);
+  float ang = atan(q.z, q.y);
+  float side = smoothstep(.36, .44, abs(q.x));
+  vec3 c = diffuseColor.rgb;
+  // flanco: letras en relieve (más claras y menos rugosas) entre r 0,80 y 0,92, rayado concéntrico fino
+  float band = smoothstep(.795, .805, r) * (1. - smoothstep(.915, .925, r));
+  vec2 uv = vec2(ang / 6.28318 * sign(q.x) + .5, (r - .80) / .12);
+  float txt = texture2D(uTireSide, uv).r * band * side;
+  float ribs = (.5 + .5 * sin(r * 900.)) * side * (1. - band) * smoothstep(.72, .76, r) * (1. - smoothstep(.95, .97, r));
+  c *= 1. + 1.1 * txt + .1 * ribs;
+  gTireRough = mix(.86, .5, txt);
+  // banda de rodamiento: tacos y laminillas (surcos transversales que se repiten alrededor)
+  float tread = (1. - side) * smoothstep(.975, .99, r);
+  float blocks = step(.82, fract(ang * 180. / 3.14159 * .5 + step(0., q.x) * .5));
+  float sipes = step(.9, fract(ang * 180. / 3.14159 * 1.5));
+  float groove = max(blocks, sipes * .6) * tread;
+  c *= 1. - .45 * groove;
+  gTireRough = mix(gTireRough, .95, groove);
+  // goma gastada y algo de polvo en el hombro
+  c *= 1. + .12 * smoothstep(.93, .99, r) * side;
+  diffuseColor.rgb = c;
+  gTireN = vec3(0., txt * .35 + ribs * .05, groove * .4);
 }
 `;
 
@@ -343,7 +431,14 @@ class VehicleRenderer {
     // ruedas modeladas en Blender si están (neumático con perfil real, llanta, disco y pinza); si no, las de JS
     const wheel = WHEEL_ASSETS.tire && WHEEL_ASSETS.caliper ? { tire: WHEEL_ASSETS.tire, caliper: WHEEL_ASSETS.caliper } : buildWheel();
     // caucho: gris muy oscuro (no negro puro), mate con leve brillo en el flanco
-    this.tireMat = lib.standard({ color: 0x1e1e20, roughness: 0.86, metalness: 0 }, { key: 'tire' });
+    this.tireMat = lib.standard({ color: 0x1e1e20, roughness: 0.86, metalness: 0 }, {
+      key: 'tire2',
+      uniforms: { uTireSide: { value: makeTireSideTexture() } },
+      vertexHead: TIRE_VHEAD, vertexBegin: TIRE_BEGIN, fragHead: TIRE_FHEAD, fragColor: TIRE_FRAG,
+      fragRoughness: 'roughnessFactor = gTireRough;',
+      // relieve: las letras y los tacos inclinan la normal (en espacio vista, alcanza para el brillo)
+      fragNormal: CAR_BUMP + 'normal = carBump(normal, (gTireN.y - gTireN.z) * 0.0025);',
+    });
     // llanta: colores de vértice (cara pulida, barril oscuro, disco) × color por auto (instancia)
     this.rimMat = lib.standard({ color: 0xffffff, vertexColors: true, roughness: 0.3, metalness: 0.85 }, { key: 'rim' });
     this.caliperMat = lib.standard({ color: 0xffffff, roughness: 0.45, metalness: 0.2 }, { key: 'caliper' });
@@ -472,7 +567,18 @@ class VehicleRenderer {
     };
     // Trim y vidrio comparten el desplazamiento de abolladuras
     const trimMat = new THREE.MeshStandardMaterial({ color: 0xffffff, vertexColors: true, roughness: 0.55, metalness: 0.2 });
-    lib.register(trimMat, { key: 'vtrim_' + id, lamps: true, uniforms: { uDims: paintMat.userData.patch.uniforms.uDims }, vertexHead: PAINT_HEAD, vertexBegin: PAINT_BEGIN + AO_BEGIN, fragHead: AO_FHEAD + CAR_LAMPS, fragPostLights: LAMPS_POST + AO_POST });
+    lib.register(trimMat, {
+      key: 'vtrim2_' + id, lamps: true, uniforms: { uDims: paintMat.userData.patch.uniforms.uDims }, vertexHead: PAINT_HEAD,
+      vertexBegin: PAINT_BEGIN + AO_BEGIN, fragHead: AO_FHEAD + 'varying vec3 vObj;' + CAR_BUMP_FHEAD + CAR_LAMPS,
+      // plástico texturado: grano de ~1 mm (sólo de cerca, de lejos se promedia en la rugosidad)
+      fragRoughness: `{ float cd = length(cameraPosition - vWPos); float gk = 1.0 - smoothstep(2.0, 12.0, cd);
+        float gr = vnoise(vec2(vObj.x * 700.0 + vObj.z * 310.0, vObj.y * 700.0 - vObj.z * 260.0));
+        roughnessFactor = clamp(roughnessFactor + (gr - .5) * .22 * gk + .06, .05, 1.0); }`,
+      fragNormal: CAR_BUMP + `{ float cd = length(cameraPosition - vWPos); float gk = 1.0 - smoothstep(1.0, 5.0, cd);
+        if (gk > .01) { float h = vnoise(vec2(vObj.x * 260.0 + vObj.z * 190.0, vObj.y * 260.0 - vObj.z * 150.0));
+          normal = carBump(normal, h * .00035 * gk); } }`,
+      fragPostLights: LAMPS_POST + AO_POST,
+    });
     // depthWrite: la AO en espacio de pantalla necesita ver el vidrio (si no, el piso bajo el auto queda sin oclusión)
     // vidrio automotor: verde grisáceo, deja pasar ~40 % de la luz (dos capas ≈ 15 %), refleja más en ángulo rasante
     const glassMat = new THREE.MeshPhysicalMaterial({ color: 0x0c1411, roughness: 0.02, metalness: 0, transparent: true, depthWrite: true, premultipliedAlpha: true });

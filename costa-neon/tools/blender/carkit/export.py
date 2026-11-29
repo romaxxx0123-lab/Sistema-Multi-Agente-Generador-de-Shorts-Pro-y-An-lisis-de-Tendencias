@@ -127,8 +127,10 @@ def tri_count(o):
     return sum(len(p.vertices) - 2 for p in o.data.polygons)
 
 
-LOD1_BUDGET = {'paint': 5200, 'trim': 3600, 'glass': 500, 'lens': 260, 'chrome': 700, 'head': 260, 'drl': 160, 'tail': 420,
-               'blinkL': 80, 'blinkR': 80, 'extra': 300}
+# nivel lejano (más de 45 m o más de 10 autos iguales cerca): con 5 mil triángulos de pintura las siluetas se veían
+# poligonales a media distancia; con 16 mil siguen curvas
+LOD1_BUDGET = {'paint': 16000, 'trim': 9000, 'glass': 1800, 'lens': 700, 'chrome': 1600, 'head': 400, 'drl': 300, 'tail': 800,
+               'blinkL': 120, 'blinkR': 120, 'extra': 600}
 
 
 def decimate(o, budget, src_normals=None, symmetric=True):
