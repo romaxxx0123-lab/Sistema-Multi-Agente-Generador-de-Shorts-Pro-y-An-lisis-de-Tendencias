@@ -215,5 +215,164 @@ def _smooth(R):
     R['z'][5] = _join(_fit(z5, 3, -1.86, 0.50), [p for p in z5 if 0.50 < p[0] < 0.85], _fit(z5, 2, 0.85, 1.70))
 
 
+# ---------------------------------------------------------------------------------------------------------
+# Medidas de fábrica: el calco se hizo con una escena de cámara mal escalada (ver tools/photomatch/README.md,
+# "Escala de la escena"). _remap lleva un diseño a otro largo, ancho y alto sin tocar su forma: corre las
+# puntas (gy: identidad entre ruedas, traslación en los voladizos con una transición suave), estira la banda de
+# vidrios (gz: identidad bajo la cintura) y escala el ancho (sx) sin tocar ruedas ni trocha.
+def _ss(t):
+    t = min(1.0, max(0.0, t))
+    return t * t * (3 - 2 * t)
+
+
+def _remap(D, front=(0.0, 1.0, 1.1), rear=(0.0, -1.0, -1.1), roof=(0.0, 1.0, 1.3), sx=1.0, flare=1.0, front_rf=0.0, rear_rf=0.0):
+    """front=(Δ, y0, y1): y > y1 se corre +Δ; rear=(Δ, y0, y1): y < y1 se corre -Δ; roof=(Δ, z0, z1): z > z1 sube Δ;
+    front_rf / rear_rf: alarga el abanico de la trompa / de la cola (la punta avanza sin estirar el guardabarros)."""
+    df, yf0, yf1 = front
+    dr, yr0, yr1 = rear
+    dz, z0, z1 = roof
+
+    def gy(y):
+        y = float(y)
+        if y > yf0:
+            return y + df * _ss((y - yf0) / (yf1 - yf0))
+        if y < yr0:
+            return y - dr * _ss((yr0 - y) / (yr0 - yr1))
+        return y
+
+    def gz(z):
+        z = float(z)
+        return z + dz * _ss((z - z0) / (z1 - z0)) if z > z0 else z
+
+    gx = lambda x: float(x) * sx
+    tab = lambda T, fa, fb: [[fa(a), fb(b)] for a, b in T]
+    ident = lambda v: v
+
+    def ytab(v):   # escalar o tabla [(y, valor)]
+        return tab(v, gy, ident) if isinstance(v, (list, tuple)) else v
+    D['y_fc'], D['y_rc'] = gy(D['y_fc']), gy(D['y_rc'])
+    D['zc'] = tab(D['zc'], gy, gz)
+    D['camber'] = tab(D['camber'], gy, ident)
+    D['pw'] = tab(D['pw'], gy, ident)
+    D['r'] = {k: tab(v, gy, gx) for k, v in D['r'].items()}
+    D['z'] = {k: tab(v, gy, gz) for k, v in D['z'].items()}
+    for key in ('bulge', 'crease', 'tan_s', 'tan_e'):
+        if key in D:
+            D[key] = {k: ytab(v) for k, v in D[key].items()}
+    fl = D.get('flare')
+    if fl:
+        D['flare'] = dict(fl, axes=[(y, a * flare, w) for (y, a, w) in fl['axes']])
+    for end, ext in (('front', front_rf), ('rear', rear_rf)):
+        E = D[end]
+        E['z'] = {k: gz(v) for k, v in E['z'].items()}
+        E['rf'] = {k: v + ext for k, v in E['rf'].items()}
+    D['key_y'] = [(gy(y), a, b) for (y, a, b) in D.get('key_y', [])]
+    G = D['greenhouse']
+    G['bpillar'] = tuple(gy(v) for v in G['bpillar'])
+    G['a_base'] = gy(G['a_base'])
+    G['c_edge'] = tuple(gy(v) for v in G['c_edge'])
+    if 'quarter' in G:
+        G['quarter'] = [(gy(a), b) for a, b in G['quarter']]
+    if G.get('ws_space') != 'front':
+        G['ws_poly'] = [(gx(a), gy(b)) for a, b in G['ws_poly']]
+    if 'rw_poly' in G:
+        G['rw_poly'] = [(gx(a), gz(b)) for a, b in G['rw_poly']]
+    I = D.get('interior')
+    if I:
+        for k in ('front_y', 'rear_y', 'dash_y'):
+            if k in I:
+                I[k] = gy(I[k])
+        if 'front_x' in I:
+            I['front_x'] = gx(I['front_x'])
+        if 'dash_z' in I:
+            I['dash_z'] = gz(I['dash_z'])
+        if 'region' in I:
+            a, b, c = I['region']
+            I['region'] = (gy(a), gy(b), c)
+        if isinstance(I.get('shelf_y'), (list, tuple)):
+            I['shelf_y'] = tuple(gy(v) for v in I['shelf_y'])
+        if 'shelf_z' in I:
+            I['shelf_z'] = gz(I['shelf_z'])
+    F = D['features']
+    SP = {'side': (gy, gz), 'band56': (gy, ident), 'top': (gx, gy), 'rear': (gx, gz), 'front': (gx, gz)}
+    if 'gaps' in F:
+        F['gaps'] = [(sp, [(SP[sp][0](a), SP[sp][1](b)) for a, b in pts]) for sp, pts in F['gaps']]
+    if 'skid' in F:
+        F['skid'] = [(sp, [(SP[sp][0](a), SP[sp][1](b)) for a, b in pts]) for sp, pts in F['skid']]
+    if 'fuel' in F:
+        (a, b) = F['fuel']['center']
+        F['fuel'] = dict(F['fuel'], center=(gy(a), gz(b)))
+    if 'cowl' in F:
+        F['cowl'] = dict(F['cowl'], y_back=gy(F['cowl']['y_back']))
+    if 'sail' in F:
+        F['sail'] = tuple(gy(v) for v in F['sail'])
+    if 'handles' in F:
+        F['handles'] = [(gy(a), gz(b)) for a, b in F['handles']]
+    for k in ('antenna_y',):
+        if k in F:
+            F[k] = gy(F[k])
+    for k in ('plate_front_z', 'badge_front_z', 'badge_rear_z', 'diffuser_z', 'chin_z'):
+        if k in F:
+            F[k] = gz(F[k])
+    if 'mirror_base' in F:
+        mb = F['mirror_base']
+        F['mirror_base'] = (gy(mb[0]), gz(mb[1])) + ((gx(mb[2]),) if len(mb) > 2 else ())
+    if 'rear_wiper' in F:
+        F['rear_wiper'] = dict(F['rear_wiper'], z=gz(F['rear_wiper']['z']))
+    if 'roof_rails' in F:
+        rr = F['roof_rails']
+        F['roof_rails'] = dict(rr, x=gx(rr['x']), y=tuple(gy(v) for v in rr['y']))
+    xz = lambda pts: [(gx(a), gz(b)) for a, b in pts]
+    hl = F.get('headlight')
+    if isinstance(hl, dict) and 'units' in hl:
+        us = []
+        for u in hl['units']:
+            u = dict(u)
+            for k in ('top_xz', 'bottom_xz'):
+                if k in u:
+                    u[k] = xz(u[k])
+            for k in ('top', 'bottom'):
+                if k in u:
+                    u[k] = [(a, gz(b)) for a, b in u[k]]
+            us.append(u)
+        F['headlight'] = dict(hl, units=us)
+    for k in ('grille', 'intake'):
+        if k in F and 'poly' in F[k]:
+            F[k] = dict(F[k], poly=xz(F[k]['poly']))
+    if 'side_intakes' in F and F['side_intakes'].get('xz'):
+        F['side_intakes'] = dict(F['side_intakes'], poly=xz(F['side_intakes']['poly']))
+    if 'plate_rear' in F:
+        F['plate_rear'] = dict(F['plate_rear'], poly=xz(F['plate_rear']['poly']))
+    if 'fogs' in F:
+        F['fogs'] = dict(F['fogs'], lamps=[((gx(a), gz(b)), r) for (a, b), r in F['fogs']['lamps']])
+    if 'exhaust' in F:
+        F['exhaust'] = dict(F['exhaust'], pts=xz(F['exhaust']['pts']))
+    for k in ('taillamps',):
+        if k in F:
+            ls = []
+            for u in F[k]:
+                u = dict(u)
+                for kk in ('top_xz', 'bottom_xz'):
+                    if kk in u:
+                        u[kk] = xz(u[kk])
+                ls.append(u)
+            F[k] = ls
+    if 'taillights' in F:
+        F['taillights'] = [dict(u, poly=[(a, gz(b)) for a, b in u['poly']]) for u in F['taillights']]
+    out = []
+    for op in D.get('sculpt', []):
+        op = dict(op)
+        sp = op['space']
+        fa, fb = SP.get(sp, (gx, gz))
+        op['pts'] = [(fa(a), fb(b)) for a, b in op['pts']]
+        if 'yrange' in op:
+            op['yrange'] = tuple(gy(v) for v in op['yrange'])
+        if 'zrange' in op:
+            op['zrange'] = tuple(gz(v) for v in op['zrange'])
+        out.append(op)
+    D['sculpt'] = out
+    return D
+
+
 _smooth(R)
 RURAL = R
