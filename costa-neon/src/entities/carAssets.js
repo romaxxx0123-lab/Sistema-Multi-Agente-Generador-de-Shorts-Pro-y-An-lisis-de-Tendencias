@@ -4,6 +4,7 @@
 import * as THREE from 'three';
 import { GLTFLoader } from 'three/examples/jsm/loaders/GLTFLoader.js';
 import { MeshoptDecoder } from 'three/examples/jsm/libs/meshopt_decoder.module.js';
+import { MODELS } from './vehicleModels.js';
 import sedanGlb from '../../assets/cars/sedan.glb';
 import sedanMeta from '../../assets/cars/sedan.json';
 import taxiGlb from '../../assets/cars/taxi.glb';
@@ -81,6 +82,28 @@ function normalizeGeometry(src, matrix) {
   return g;
 }
 
+/**
+ * Las medidas de cada modelo salen del auto de Blender (calcado de fotos con medidas de fábrica): el largo, alto,
+ * batalla y radio de rueda de MODELS se sincronizan con la exportación para que la física, la cámara y la sombra
+ * coincidan con lo que se ve. El ancho de la carrocería (sin espejos) también.
+ */
+function syncSpecs() {
+  for (const [id, a] of Object.entries(CAR_ASSETS)) {
+    const spec = MODELS[id];
+    const m = a.meta;
+    if (!spec || !m || !m.wheels || !m.wheels.length) continue;
+    const zs = m.wheels.map((w) => w.z);
+    spec.wb = Math.max(...zs) - Math.min(...zs);
+    spec.wr = m.wheels[0].r;
+    if (m.length) spec.L = m.length;
+    if (m.height) spec.H = m.height;
+    if (m.width) spec.W = m.width;
+    // llanta: la del auto real calcado (estilos de Blender → estilos del juego)
+    const RIM = { double5: 'twin5', five: 'deep5', multi10: 'multi10' };
+    if (m.rim && RIM[m.rim]) spec.rim = RIM[m.rim];
+  }
+}
+
 export async function loadCarAssets(onProgress) {
   await MeshoptDecoder.ready;
   const loader = new GLTFLoader();
@@ -148,6 +171,7 @@ export async function loadCarAssets(onProgress) {
   } catch (e) {
     console.warn('[autos] ruedas de Blender no disponibles', e);
   }
+  syncSpecs();
   return CAR_ASSETS;
 }
 

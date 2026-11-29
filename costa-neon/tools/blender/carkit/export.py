@@ -229,7 +229,9 @@ def meta_for(D, info, imeta, bm):
     ys = [v.co.y for v in bm.verts]
     return {'id': D['name'], 'wheels': wheels, 'height': round(height, 4), 'seat': imeta['seat'], 'plates': plates,
             'length': round(max(ys) - min(ys), 4), 'center_z': round((max(ys) + min(ys)) / 2, 4),
-            'width': round(2 * max(v.co.x for v in bm.verts), 4)}
+            'width': round(2 * max(v.co.x for v in bm.verts), 4),
+            # estilo de llanta modelado en Blender para este auto (el juego elige la malla de llanta con esto)
+            'rim': D.get('wheel', {}).get('style')}
 
 
 def export(out_dir, model_id, roles, meta):

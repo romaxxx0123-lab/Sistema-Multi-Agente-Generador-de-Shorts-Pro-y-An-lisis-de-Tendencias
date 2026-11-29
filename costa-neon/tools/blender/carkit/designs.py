@@ -1359,3 +1359,30 @@ from .design_pulga import PULGA
 DESIGNS['pulga'] = PULGA
 # el compacto del juego pasa a ser el urbano calcado de la foto (el diseño anterior queda como COMPACTO)
 DESIGNS['compacto'] = PULGA
+
+# ---------------------------------------------------------------------------------------------------------
+# Diseños calcados de fotos reales (tools/photomatch): carkit/photo_<modelo>.py define DESIGN y, si carga,
+# reemplaza al diseño viejo de ese modelo. Un archivo roto no tumba a los demás (se avisa y se usa el viejo);
+# con CARKIT_STRICT=<modelo> el error de ese modelo se lanza (para desarrollarlo sin confundirse).
+import importlib as _il
+for _name in ('sedan', 'suv', 'pickup', 'furgon', 'muscle', 'deportivo', 'superauto'):
+    try:
+        _m = _il.import_module('.photo_' + _name, __package__)
+    except ModuleNotFoundError as _e:
+        if (_e.name or '').endswith('photo_' + _name):
+            continue
+        if _os.environ.get('CARKIT_STRICT') == _name:
+            raise
+        print('[carkit] photo_%s no cargó: %r' % (_name, _e))
+        continue
+    except Exception as _e:
+        if _os.environ.get('CARKIT_STRICT') == _name:
+            raise
+        print('[carkit] photo_%s no cargó: %r' % (_name, _e))
+        continue
+    if hasattr(_m, 'DESIGN'):
+        DESIGNS[_name] = _m.DESIGN
+
+# variantes del sedán: siempre sobre el sedán final (sólo exportan sus agregados)
+DESIGNS['taxi'] = dict(DESIGNS['sedan'], name='taxi', extras=['roof_sign'], variant_of='sedan')
+DESIGNS['patrulla'] = dict(DESIGNS['sedan'], name='patrulla', extras=['lightbar', 'pushbar'], variant_of='sedan')
