@@ -223,6 +223,22 @@ export function toolGeometry(tool: Exclude<RigTool, null>): THREE.BufferGeometry
   return g;
 }
 
+let chibiBlanketCache: THREE.BufferGeometry | null = null;
+/**
+ * Manta del gatito chibi (en el marco de la raíz, que se tumba): medio cilindro a lo largo del
+ * cuerpo, de los pies de la cama al cuello, con la base sobre el colchón (+z, la espalda) y la
+ * cúpula sobre la barriguita redonda (−z): un bulto mullido en vez de una caja.
+ */
+function chibiBlanketGeo(): THREE.BufferGeometry {
+  if (!chibiBlanketCache) {
+    const g = new THREE.CylinderGeometry(1, 1, 1.04, 14, 1, false, Math.PI / 2, Math.PI);
+    g.scale(0.4, 1, 0.46);
+    g.translate(0, -0.44 + 0.52, 0.2);
+    chibiBlanketCache = g;
+  }
+  return chibiBlanketCache;
+}
+
 let crateGeoCache: THREE.BufferGeometry | null = null;
 function carryCrateGeo(): THREE.BufferGeometry {
   if (crateGeoCache) return crateGeoCache;
@@ -368,7 +384,7 @@ export class CharacterRig {
   private makeBlanket(parent: THREE.Object3D, chibi = false): THREE.Mesh {
     // Gatito chibi: de los pies de la cama (la raíz se corre hacia la cabecera al tumbarse) hasta el
     // cuello (0,6 m) y más gruesa por la barriguita; el procedimental, la de siempre.
-    const geo = chibi ? boxGeo(0.62, 1.04, 0.36, -0.44, -0.05) : boxGeo(0.62, 1.22, 0.26, 0.02, -0.06);
+    const geo = chibi ? chibiBlanketGeo() : boxGeo(0.62, 1.22, 0.26, 0.02, -0.06);
     const m = new THREE.Mesh(geo, this.blanketMat);
     m.name = 'manta';
     m.visible = false;

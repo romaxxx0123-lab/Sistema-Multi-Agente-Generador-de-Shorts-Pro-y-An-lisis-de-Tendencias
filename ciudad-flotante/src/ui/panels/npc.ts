@@ -46,6 +46,9 @@ export function portrait(npc: NpcState): string {
   const points = cat.points ? tint(cat.points) : null;
   const muzzle = cat.muzzle ?? (points ? null : shade(fur, 1.12));
   const cream = cat.muzzle ?? shade(fur, 1.12);
+  // Manoplas y patitas: calcetines blancos o puntas oscuras si su tipo los tiene.
+  const paws = cat.socks ?? points ?? fur;
+  const body = look.coat ?? look.shirt;
   const ear = (sx: number): string => {
     // Oreja izquierda (sx = -1) o derecha (sx = 1), con su interior rosa.
     const x = (v: number): number => 50 + sx * v;
@@ -104,9 +107,15 @@ export function portrait(npc: NpcState): string {
     `<rect width="100" height="100" rx="14" fill="url(#pbg)"/>` +
     `<circle cx="18" cy="20" r="9" fill="#fff" opacity="0.35"/><circle cx="84" cy="28" r="6" fill="#fff" opacity="0.3"/>` +
     `<path d="M0 84 C20 79 30 88 50 84 C70 79 80 88 100 84 L100 100 L0 100 Z" fill="#1d5c84" opacity="0.55"/>` +
-    // Cuerpo: abrigo/camisa con la pechera de pelo claro.
-    `<path d="M14 100 L19 83 C23 75 33 72 42 71 L58 71 C67 72 77 75 81 83 L86 100 Z" fill="${look.shirt}" ${S}/>` +
-    `<path d="M41 71 L50 84 L59 71 Z" fill="${cream}" ${S}/>` +
+    // Cuerpo CHIBI de cuerpo entero (como el gatito 3D): colita, cuerpecito de pera más estrecho
+    // que la cabezota, pantalón, patitas y manoplas; la pechera de pelo claro bajo la barbilla.
+    `<path d="M63 90 Q78 92 76 77" fill="none" stroke="${O}" stroke-width="8.6" stroke-linecap="round"/>` +
+    `<path d="M63 90 Q78 92 76 77" fill="none" stroke="${points ?? fur}" stroke-width="4.4" stroke-linecap="round"/>` +
+    `<ellipse cx="42" cy="95.5" rx="6.4" ry="3.8" fill="${paws}" ${S}/><ellipse cx="58" cy="95.5" rx="6.4" ry="3.8" fill="${paws}" ${S}/>` +
+    `<path d="M38 71 C31 77 30 88 34 93 L66 93 C70 88 69 77 62 71 Z" fill="${body}" ${S}/>` +
+    `<path d="M33.5 86 L66.5 86 C67 90 66 93 64 94 L36 94 C34 93 33 90 33.5 86 Z" fill="${look.pants}" ${S}/>` +
+    `<path d="M44 71 L50 80 L56 71 Z" fill="${cream}" ${S}/>` +
+    `<circle cx="32" cy="83" r="5.4" fill="${paws}" ${S}/><circle cx="68" cy="83" r="5.4" fill="${paws}" ${S}/>` +
     (look.hat === 'beanie' ? '' : ears) +
     // Cabezota redonda con mofletes de pelo a los lados.
     `<path d="M26 50 C24 30 36 21 50 21 C64 21 76 30 74 50 L78 55 L73 57 C70 68 60 73 50 73 C40 73 30 68 27 57 L22 55 Z" fill="${fur}" ${S}/>` +

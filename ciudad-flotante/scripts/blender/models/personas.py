@@ -1237,12 +1237,13 @@ def a_trabajar(t):
     p = base()
     stand_legs(p, t, 0.0)
     # de puntillas (el pie se planta en la punta) y con los bracitos en alto: llega a la encimera
-    tip = 34 + 6 * S(t, 2)
+    # (los bracitos se abren a los lados de la cabezota: por delante quedarían tapados por ella)
+    tip = 52 + 6 * S(t, 2)
     leg_pose(p, 'i', flex=2, abd=4, knee=2, ankle=-tip)
     leg_pose(p, 'd', flex=2, abd=4, knee=2, ankle=-tip)
-    spine(p, hips=(2, 0, 0), low=(2, 0, 0), chest=(-2, 0, 0), head=(8 + 2 * S(t), 0, 4 * S(t, 1, 0.2)))
-    arm_pose(p, 'd', flex=128 + 14 * S(t), abd=6, cross=10, el=24 + 14 * S(t, 1, 0.1), wrist=-30)
-    arm_pose(p, 'i', flex=124 + 11 * S(t, 1, 0.27), abd=6, cross=10, el=26 + 10 * S(t, 1, 0.37), wrist=-30)
+    spine(p, hips=(2, 0, 0), low=(2, 0, 0), chest=(-4, 0, 0), head=(6 + 2 * S(t), 0, 4 * S(t, 1, 0.2)))
+    arm_pose(p, 'd', flex=112 + 14 * S(t), abd=20, cross=-40, el=20 + 16 * S(t, 1, 0.1), wrist=-36)
+    arm_pose(p, 'i', flex=108 + 11 * S(t, 1, 0.27), abd=20, cross=-40, el=22 + 12 * S(t, 1, 0.37), wrist=-36)
     return p
 
 
@@ -1251,11 +1252,12 @@ def a_remover(t):
     stand_legs(p, t, 0.0)
     # de puntillas para asomarse a la olla de la cocina (alta para un gatito)
     for s in 'id':
-        leg_pose(p, s, flex=2, abd=4, knee=2, ankle=-36)
-    spine(p, hips=(2, 0, 0), low=(2, 0, 0), chest=(0, 0, -4 + 3 * S(t, 2)), head=(14, 0, 3 * S(t, 2, 0.2)))
-    # la mano del cucharón dibuja un círculo dentro de la olla (dos vueltas por ciclo)
-    arm_pose(p, 'd', flex=130 + 9 * S(t, 2), abd=4, cross=14 + 11 * C(t, 2), el=26 + 9 * C(t, 2), wrist=-30)
-    arm_pose(p, 'i', flex=112, abd=10, cross=16, el=36, wrist=-20)
+        leg_pose(p, s, flex=2, abd=4, knee=2, ankle=-52)
+    spine(p, hips=(2, 0, 0), low=(2, 0, 0), chest=(-2, 0, -4 + 3 * S(t, 2)), head=(10, 0, 3 * S(t, 2, 0.2)))
+    # la mano del cucharón dibuja un círculo dentro de la olla (dos vueltas por ciclo), por fuera
+    # de la cabezota; la otra sujeta el borde
+    arm_pose(p, 'd', flex=116 + 9 * S(t, 2), abd=20, cross=-34 + 10 * C(t, 2), el=22 + 9 * C(t, 2), wrist=-36)
+    arm_pose(p, 'i', flex=104, abd=20, cross=-38, el=30, wrist=-30)
     return p
 
 
