@@ -309,7 +309,7 @@ export class CharacterRig {
       this.model = new CharacterModel(tpl, look, seed);
       this.body.add(this.model.object);
       this.toolSocket = this.model.socket('tool');
-      this.blanket = this.makeBlanket(this.model.socket('blanket'));
+      this.blanket = this.makeBlanket(this.model.socket('blanket'), true);
       this.toolMesh = this.makeTool(this.toolSocket);
       this.carryMesh = this.makeCarry(this.model.socket('carry'));
       this.root.scale.setScalar(look.height);
@@ -365,8 +365,11 @@ export class CharacterRig {
     this.applyLook(look);
   }
 
-  private makeBlanket(parent: THREE.Object3D): THREE.Mesh {
-    const m = new THREE.Mesh(boxGeo(0.62, 1.22, 0.26, 0.02, -0.06), this.blanketMat);
+  private makeBlanket(parent: THREE.Object3D, chibi = false): THREE.Mesh {
+    // Gatito chibi: de los pies de la cama (la raíz se corre hacia la cabecera al tumbarse) hasta el
+    // cuello (0,6 m) y más gruesa por la barriguita; el procedimental, la de siempre.
+    const geo = chibi ? boxGeo(0.62, 1.04, 0.36, -0.44, -0.05) : boxGeo(0.62, 1.22, 0.26, 0.02, -0.06);
+    const m = new THREE.Mesh(geo, this.blanketMat);
     m.name = 'manta';
     m.visible = false;
     m.castShadow = true;

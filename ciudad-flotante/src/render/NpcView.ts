@@ -71,6 +71,9 @@ export interface SeatOccupant {
   z: number;
 }
 
+/** Altura del bocadillo (sobre los pies, × la talla) en las poses en que no está de pie. */
+const BUBBLE_HEAD_Y: Partial<Record<RigPose, number>> = { sit: 1.62, eat: 1.62, read: 1.62, cards: 1.62, kneel: 1.3, sitFloor: 1.2, wave: 1.2 };
+
 /** Distancia (m) a la que un asiento cuenta como ocupado por quien está sentado en él. */
 const SEAT_TAKEN_RANGE = 0.25;
 
@@ -300,8 +303,9 @@ export class NpcView {
       const saying = n.say && state.time < n.say.until ? n.say.text : null;
       e.bubble.setFov(fov);
       e.bubble.set(saying, info.pose === 'lie');
-      // encima de la cabezota de gato (con las orejas)
-      const headY = info.pose === 'lie' ? 0.8 : info.pose === 'eat' || info.pose === 'kneel' ? 1.68 * n.appearance.height : 2.08 * n.appearance.height;
+      // encima de la cabezota del gatito chibi (con las orejas): ~1,27 m de pie, subido al asiento
+      // algo más, de rodillas o en el suelo algo menos y tumbado a ras de la cama
+      const headY = info.pose === 'lie' ? 0.7 : (BUBBLE_HEAD_Y[info.pose] ?? 1.45) * n.appearance.height;
       _p.set(info.x, info.y + headY, info.z);
       e.bubble.update(_p, _cam, visible, dt);
     }

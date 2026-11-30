@@ -184,7 +184,7 @@ export const POSE_CLIP: Record<Exclude<RigPose, 'walk' | 'stand' | 'wave'>, stri
  * en un ciclo (en el apoyo la cadera barre a velocidad constante; tests/arte_personajes.test.ts lo
  * mide). Con la fase avanzando distancia / zancada, el pie apoyado no patina.
  */
-export const STRIDE: Record<string, number> = { andar: 1.12, correr: 1.72, andar_carga: 0.98, cojear: 1.07 };
+export const STRIDE: Record<string, number> = { andar: 0.59, correr: 0.82, andar_carga: 0.53, cojear: 0.56 };
 
 /** Todos los clips que el modelo tiene que traer para usarse. */
 export const REQUIRED_CLIPS: readonly string[] = [
@@ -194,9 +194,9 @@ export const REQUIRED_CLIPS: readonly string[] = [
 /** Posiciones de reposo (coordenadas del personaje, como el rig procedimental) de los enganches. */
 const SOCKETS = {
   /** Empuñadura de la herramienta (el `toolMesh` del procedimental, bajo el puño). */
-  tool: { bone: 'mano_d', at: new THREE.Vector3(0.235, 0.715, -0.006) },
+  tool: { bone: 'mano_d', at: new THREE.Vector3(0.24, 0.32, -0.006) },
   /** Caja que carga delante de la barriga (bajo la cabezota). */
-  carry: { bone: 'pecho', at: new THREE.Vector3(0, 1.0, -0.38) },
+  carry: { bone: 'pecho', at: new THREE.Vector3(0, 0.44, -0.33) },
   /** Manta: se tumba con el cuerpo (el `body` del procedimental). */
   blanket: { bone: 'raiz', at: new THREE.Vector3(0, 0, 0) },
 } as const;
@@ -436,6 +436,36 @@ export function characterTemplate(): Template | null {
   return template;
 }
 
+const _dp = new THREE.Vector3();
+
+/**
+ * Proporciones chibi (las de `CHIBI` en personas.py): el modelo se diseña con las medidas de
+ * siempre y luego cada hueso se escala alrededor de su articulación. Por zona: articulación en el
+ * modelo chibi (y, z del juego), la misma en el diseño y la escala (x, y, z). Sirve para pintar el
+ * pelaje con las coordenadas de diseño (rayas y manchas con el mismo dibujo y tamaño relativo).
+ */
+const CHIBI_ZONE: Record<Zone, { at: [number, number, number]; design: [number, number, number]; k: [number, number, number] }> = {
+  [Zone.Head]: { at: [0, 0.666, 0], design: [0, 1.26, 0], k: [0.95, 0.95, 0.95] },
+  [Zone.Ear]: { at: [0, 0.666, 0], design: [0, 1.26, 0], k: [0.95, 0.95, 0.95] },
+  [Zone.Tail]: { at: [0, 0.378, 0.143], design: [0, 0.86, 0.13], k: [0.62, 0.62, 0.62] },
+  [Zone.Arm]: { at: [0.2397, 0.6156, 0], design: [0.235, 1.19, 0], k: [0.95, 0.55, 0.95] },
+  [Zone.Hand]: { at: [0.2397, 0.4011, 0], design: [0.235, 0.8, 0], k: [0.95, 0.95, 0.95] },
+  [Zone.Foot]: { at: [0.108, 0.068, 0], design: [0.09, 0.08, 0], k: [0.85, 0.85, 0.85] },
+  [Zone.Body]: { at: [0, 0.4068, 0], design: [0, 0.9, 0], k: [1.1, 0.72, 1.1] },
+};
+
+/** Punto de diseño (medidas de antes del chibi) de un punto de reposo del modelo en una zona. */
+export function designPoint(zone: Zone, x: number, y: number, z: number, out: THREE.Vector3): THREE.Vector3 {
+  const c = CHIBI_ZONE[zone];
+  // brazos, manos y pies: la articulación está a cada lado (simétrica en x)
+  const dx = c.at[0] === 0 ? x / c.k[0] : Math.sign(x || 1) * (c.design[0] + (Math.abs(x) - c.at[0]) / c.k[0]);
+  return out.set(
+    dx,
+    c.design[1] + (y - c.at[1]) / c.k[1],
+    c.design[2] + (z - c.at[2]) / c.k[2],
+  );
+}
+
 /** Pelaje (RGB por vértice, sin el multiplicador pintado) de un tipo de gato: uno por tipo, compartido. */
 function furColors(t: Template, fur: Fur, furry: boolean[]): Float32Array {
   let out = t.furCache.get(fur.name);
@@ -445,7 +475,9 @@ function furColors(t: Template, fur: Fur, furry: boolean[]): Float32Array {
     for (let v = 0; v < t.vertexCount; v++) {
       if (!furry[t.slotOf[v]!]) continue;
       const k = v * 3;
-      furColor(fur, t.zone[v]! as Zone, pos[k]!, pos[k + 1]!, pos[k + 2]!, _c);
+      const z = t.zone[v]! as Zone;
+      designPoint(z, pos[k]!, pos[k + 1]!, pos[k + 2]!, _dp);
+      furColor(fur, z, _dp.x, _dp.y, _dp.z, _c);
       out[k] = _c.r;
       out[k + 1] = _c.g;
       out[k + 2] = _c.b;

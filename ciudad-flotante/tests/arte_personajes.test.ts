@@ -114,35 +114,37 @@ describe('modelo de la persona (Blender)', () => {
       expect(box.max.getComponent(i)).toBeCloseTo(e.max[i]!, 2);
     }
     expect(box.min.y).toBeGreaterThan(-0.02);
-    // Huesos en reposo: cadera a 0,9 m, rodillas a 0,40 m y muñecas a 0,80 m (±0,235), como el
-    // procedimental; hombros de gatito a 1,19 m; cola y orejas.
+    // Huesos en reposo del gatito CHIBI (personas.py, CHIBI_DIMS): cadera a 0,41 m, rodillas a
+    // 0,19 m, hombros a 0,62 m y muñecas a 0,40 m (±0,24, donde va la herramienta); cola y orejas.
     const p = (n: string): THREE.Vector3 => obj.getObjectByName(n)!.getWorldPosition(new THREE.Vector3());
-    expect(p('cadera').y).toBeCloseTo(0.9, 2);
-    expect(p('brazo_d').y).toBeCloseTo(1.19, 2);
-    expect(p('brazo_d').x).toBeCloseTo(0.235, 2);
-    expect(p('mano_d').y).toBeCloseTo(0.8, 2);
-    expect(p('mano_d').x).toBeCloseTo(0.235, 2);
-    expect(p('pierna_i').y).toBeCloseTo(0.4, 2);
+    expect(p('cadera').y).toBeCloseTo(0.407, 2);
+    expect(p('brazo_d').y).toBeCloseTo(0.616, 2);
+    expect(p('brazo_d').x).toBeCloseTo(0.24, 2);
+    expect(p('mano_d').y).toBeCloseTo(0.401, 2);
+    expect(p('mano_d').x).toBeCloseTo(0.24, 2);
+    expect(p('pierna_i').y).toBeCloseTo(0.19, 2);
     for (const n of ['cola_1', 'cola_2', 'cola_3', 'oreja_i', 'oreja_d']) expect(obj.getObjectByName(n), n).toBeTruthy();
     expect(p('cola_2').z, 'la cola sale por detrás').toBeGreaterThan(0.2);
-    // Proporciones chibi: la cabeza (de la barbilla a la coronilla) es más de un tercio de la altura.
+    // Proporciones chibi: la cabeza (de la barbilla a la coronilla) es casi la mitad de la altura
+    // (con orejas) y más ancha que el cuerpo; el cuerpo, rechoncho.
     const tpl = characterTemplate()!;
     const head = new THREE.Box3();
-    for (const v of tpl.pieces.get('cuerpo')!) if (tpl.zone[v] === 1 && tpl.slots[tpl.slotOf[v]!] === 'skin') head.expandByPoint(new THREE.Vector3().fromArray(tpl.rest, v * 3));
-    expect(head.max.y - head.min.y).toBeGreaterThan(0.33 * head.max.y);
-    expect(head.max.x - head.min.x, 'cabezota más ancha que los hombros').toBeGreaterThan(0.6);
-    // De pie y sin gorro, la misma altura que el procedimental (±4 cm).
+    const shirt = new THREE.Box3();
+    for (const v of tpl.pieces.get('cuerpo')!) {
+      const q = new THREE.Vector3().fromArray(tpl.rest, v * 3);
+      if (tpl.zone[v] === 1 && tpl.slots[tpl.slotOf[v]!] === 'skin') head.expandByPoint(q);
+      if (tpl.slots[tpl.slotOf[v]!] === 'shirt' && tpl.zone[v] === 0) shirt.expandByPoint(q);
+    }
+    expect(head.max.y - head.min.y, 'cabezota').toBeGreaterThan(0.42 * box.max.y);
+    expect(head.max.x - head.min.x, 'cabezota más ancha que el cuerpo').toBeGreaterThan(1.4 * (shirt.max.x - shirt.min.x));
+    expect(box.max.y, 'enanito: ~1,15–1,3 m con orejas').toBeGreaterThan(1.15);
+    expect(box.max.y).toBeLessThan(1.32);
+    // De pie: enanito (bastante más bajo que el procedimental de respaldo) y con los pies en el suelo.
     const rig = new CharacterRig(look(), 1);
     run(rig, { pose: 'stand', speed: 0 }, 0.5);
-    setCharacterModels(false);
-    const old = new CharacterRig(look(), 1);
-    run(old, { pose: 'stand', speed: 0 }, 0.5);
     const hb = skinnedBox(rig);
-    const ob = new THREE.Box3().setFromObject(old.root);
-    // la coronilla a la altura del procedimental; las orejas asoman algo más (cabe por las puertas)
-    expect(bonePos(rig, 'cabeza').y + 0.5).toBeGreaterThan(ob.max.y - 0.06);
-    expect(hb.max.y).toBeGreaterThan(ob.max.y);
-    expect(hb.max.y).toBeLessThan(ob.max.y + 0.17);
+    expect(hb.max.y).toBeGreaterThan(1.1);
+    expect(hb.max.y).toBeLessThan(1.35);
     expect(hb.min.y).toBeGreaterThan(-0.03);
   });
 });
@@ -202,13 +204,15 @@ describe('CharacterRig con el modelo', () => {
   it('sentado encaja en sillas, sofá y taburetes; en el suelo y tumbado, a su altura', () => {
     const rig = new CharacterRig(look(), 5);
     run(rig, { pose: 'sit', speed: 0 }, 0.6);
-    // pelvis sobre un asiento de ~0,47 m, pies en el suelo, rodillas delante
-    expect(bonePos(rig, 'cadera').y).toBeGreaterThan(0.5);
+    // subido al asiento (~0,45 m): la pelvis a la altura del cojín, las patitas colgando por
+    // delante (sin tocar el suelo) y las rodillas delante del centro del asiento
+    expect(bonePos(rig, 'cadera').y).toBeGreaterThan(0.52);
     expect(bonePos(rig, 'cadera').y).toBeLessThan(0.64);
+    expect(bonePos(rig, 'muslo_i').y - 0.1, 'muslos sobre el cojín').toBeGreaterThan(0.4);
     for (const s of ['i', 'd']) {
-      expect(skinnedBox(rig).min.y).toBeGreaterThan(-0.04);
-      expect(bonePos(rig, `pie_${s}`).y).toBeLessThan(0.12);
-      expect(bonePos(rig, `pierna_${s}`).z).toBeLessThan(-0.3);
+      expect(skinnedBox(rig).min.y, 'patitas colgando').toBeGreaterThan(0.12);
+      expect(bonePos(rig, `pie_${s}`).y).toBeLessThan(0.45);
+      expect(bonePos(rig, `pierna_${s}`).z).toBeLessThan(-0.15);
     }
     run(rig, { pose: 'sitFloor', speed: 0 }, 0.6);
     expect(bonePos(rig, 'cadera').y).toBeLessThan(0.25);
@@ -353,7 +357,7 @@ describe('CharacterRig con el modelo', () => {
       const p0 = tip();
       const e0 = ear();
       run(rig, st, 0.5);
-      expect(tip().distanceTo(p0), `${pose}: la cola se mueve`).toBeGreaterThan(0.004);
+      expect(tip().distanceTo(p0), `${pose}: la cola (corta de chibi) se mueve`).toBeGreaterThan(0.002);
       run(rig, st, 2.0);
       expect(ear().angleTo(e0) + tip().distanceTo(p0), `${pose}: orejas y cola`).toBeGreaterThan(0.005);
     }

@@ -5,11 +5,15 @@ naricita rosa, boca en «w», bigotes, orejas con el interior rosa, mofletes, ma
 almohadilla, patas redondas y cola larga) con su esqueleto y una acción por pose del juego (clips
 glTF que `src/render/ship/characterModel.ts` mezcla con un AnimationMixer).
 
-MEDIDAS: las del rig procedimental de `character.ts` (el respaldo) en lo que toca a los muebles,
-para que sillas, camas, literas, sofá, taburetes y puestos encajen igual: pies en z = 0, cadera a
-0,9 m, articulación de la cadera a 0,82 m (±0,09), rodilla a 0,40 m, muñeca a 0,80 m (±0,235: la
-herramienta va donde siempre). Lo de arriba es de gatito: tronco corto (hombros a 1,19 m), cabeza
-de 1,17 a 1,77 m (un tercio de la altura; con las orejas, 1,9 m). Frente = +Y de Blender (−z en el
+MEDIDAS (CHIBI): las piezas se modelan con las medidas «de diseño» de siempre (pies en z = 0,
+cadera a 0,9 m, cabeza de 1,17 a 1,77 m) y al final `chibi_warp` las lleva a proporciones de
+gatito enanito, estilo plataformas cartoon: cada hueso tiene una escala (CHIBI) alrededor de su
+articulación y cada vértice se mueve con la mezcla de las de sus huesos (como el skinning, así no
+se abren costuras). Resultado: ~1,27 m con orejas, cabezota de ~0,57 m (≈ 45 % de la altura) más
+ancha que el cuerpo, tronco de pera rechoncho, patitas cortas y gorditas (cadera a ~0,41 m),
+bracitos cortos con manoplas grandes y cola mullida. Los huesos se transforman igual, así que los
+giros de las acciones siguen valiendo; lo que depende de la talla (asientos, cama, rodilla en el
+suelo, encimera) se recalcula con las medidas chibi (CHIBI_DIMS). Frente = +Y de Blender (−z en el
 juego).
 
 MATERIALES (nombre estable; el juego los recolorea con el CharacterLook): skin (el PELAJE: el juego
@@ -103,7 +107,8 @@ def ear_frame(sx):
 EAR_LEN = 0.23
 
 
-def bone_specs():
+def design_bone_specs():
+    """Huesos con las medidas de diseño (antes de chibi_warp)."""
     b = [
         ('raiz', (0, 0, 0), (0, 0.2, 0), None, FWD_Z),
         ('cadera', (0, 0, 0.9), (0, 0, 1.0), 'raiz', UP_Z),
@@ -131,6 +136,102 @@ def bone_specs():
     for name in ('pelo_corto', 'pelo_melena', 'pelo_rapado', 'pelo_recogido', 'pelo_bollo', 'gorro_lana', 'gorra'):
         b.append((name, (0, 0, 1.62), (0, 0, 1.7), 'cabeza', UP_Z))
     return b
+
+# ---------------------------------------------------------------- proporciones chibi
+
+# Escala (x, y, z) de cada hueso alrededor de su cabeza (articulación). Los que no figuran heredan
+# la de su padre (orejas, peinados y gorros, la de la cabeza; el hombro, la del pecho).
+CHIBI = {
+    'cadera': (1.2, 1.1, 0.72),       # culete ancho (pera)
+    'columna': (1.12, 1.12, 0.72),    # barriguita redonda
+    'pecho': (1.02, 1.06, 0.72),
+    'cuello': (0.95, 0.95, 0.72),
+    'cabeza': (0.95, 0.95, 0.95),     # cabezota casi del mismo tamaño en un cuerpo de la mitad
+    'brazo_i': (0.95, 0.95, 0.55), 'brazo_d': (0.95, 0.95, 0.55),   # bracitos cortos
+    'mano_i': (0.95, 0.95, 0.95), 'mano_d': (0.95, 0.95, 0.95),     # manoplas grandes
+    'muslo_i': (1.0, 1.0, 0.38), 'muslo_d': (1.0, 1.0, 0.38),       # patitas cortas y gorditas
+    'pie_i': (0.85, 0.85, 0.85), 'pie_d': (0.85, 0.85, 0.85),
+    'cola_1': (0.62, 0.62, 0.62),
+}
+
+
+class Chibi:
+    """Transformación afín por hueso: p' = A (p - cabeza) + cabeza', con cabeza' = la del padre
+    aplicada a la articulación (así padre e hijo coinciden en ella). La cadera baja a `hip` para
+    que la planta del pie quede en z = 0."""
+
+    def __init__(self, hip=0.9):
+        self.t = {}
+        for name, h, _tail, parent, _z in design_bone_specs():
+            h = Vector(h)
+            if parent is None:
+                A, c = Vector((1, 1, 1)), h.copy()
+            else:
+                A = Vector(CHIBI.get(name, self.t[parent][0]))
+                c = Vector((0, 0, hip)) if name == 'cadera' else self.apply(parent, h)
+            self.t[name] = (A, h, c)
+
+    def apply(self, bone, p):
+        A, h, c = self.t[bone]
+        d = Vector(p) - h
+        return Vector((A.x * d.x, A.y * d.y, A.z * d.z)) + c
+
+    @staticmethod
+    def make():
+        """Con la cadera a la altura justa para que la planta del pie (z = 0 de diseño) apoye."""
+        probe = Chibi(0.9)
+        z0 = probe.apply('pie_i', (0.09, 0, 0)).z
+        return Chibi(0.9 - z0)
+
+
+CHIBI_T = Chibi.make()
+
+
+def chibi_point(bone, p):
+    return CHIBI_T.apply(bone, p)
+
+
+def bone_specs():
+    """Huesos del gatito chibi (los de diseño transformados por su hueso)."""
+    return [(name, tuple(chibi_point(name, h)), tuple(chibi_point(name, t)), parent, z)
+            for name, h, t, parent, z in design_bone_specs()]
+
+
+def _bone_z(name, end=0):
+    for spec in bone_specs():
+        if spec[0] == name:
+            return spec[1 + end][2]
+    raise KeyError(name)
+
+
+# Medidas chibi que usan las poses (m, en reposo).
+CHIBI_DIMS = {
+    'hip': _bone_z('cadera'),          # ~0,41
+    'hip_joint': _bone_z('muslo_i'),   # ~0,35
+    'knee': _bone_z('pierna_i'),       # ~0,19
+    'ankle': _bone_z('pie_i'),         # ~0,07
+    'shoulder': _bone_z('brazo_d'),    # ~0,62
+    'wrist': _bone_z('mano_d'),        # ~0,40
+}
+
+
+def chibi_warp(ob):
+    """Lleva la malla (con sus grupos de vértices = huesos) a las proporciones chibi."""
+    me = ob.data
+    names = {g.index: g.name for g in ob.vertex_groups}
+    for v in me.vertices:
+        acc = Vector((0, 0, 0))
+        tot = 0.0
+        for g in v.groups:
+            bone = names[g.group]
+            if g.weight <= 0 or bone not in CHIBI_T.t:
+                continue
+            acc += CHIBI_T.apply(bone, v.co) * g.weight
+            tot += g.weight
+        if tot > 0:
+            v.co = acc / tot
+    me.update()
+
 
 # ---------------------------------------------------------------- utilidades de malla
 
@@ -686,11 +787,12 @@ def tail():
     pts.append(Vector(TAIL[-1]))
     n = len(pts)
     # cola mullida: gruesa en la base, se ensancha un poco a media altura y acaba en punta redonda
-    radii = [0.052 - 0.012 * (i / (n - 1)) + 0.006 * math.sin(math.pi * i / (n - 1)) for i in range(n)]
-    radii[-1] = 0.03
+    # (más gorda que la de diseño: al encoger el gatito queda como un plumero)
+    radii = [1.45 * (0.052 - 0.008 * (i / (n - 1)) + 0.01 * math.sin(math.pi * i / (n - 1))) for i in range(n)]
+    radii[-1] = 0.045
     ob = path_tube('cola', pts, radii, seg=8)
     # punta redondeada
-    tip = ellipsoid('cola_punta', TAIL[-1], (0.036, 0.036, 0.045), seg=8, rings=4)
+    tip = ellipsoid('cola_punta', TAIL[-1], (0.054, 0.054, 0.066), seg=8, rings=4)
     # pesos: posición a lo largo de los huesos (fundido suave en las articulaciones)
     segs = [(name, Vector(TAIL[a]), Vector(TAIL[z])) for name, a, z in TAIL_BONES]
 
@@ -939,25 +1041,34 @@ def stand_legs(p, t, sway=0.0):
     leg_pose(p, 'd', flex=1, abd=1 - 1.2 * sway, knee=3 + 3 * max(0, sway), ankle=-1)
 
 
-def seated_legs(p, spread=4):
-    """Sentado en silla, sofá o taburete (asiento a ~0,47 m del suelo): pelvis algo hundida en el
-    cojín, muslos casi horizontales y pies en el suelo. La cadera no se inclina (movería las
-    piernas): la espalda se recuesta con la columna."""
-    root(p, loc=(0, -0.05, -0.335))
-    for s in 'id':
-        leg_pose(p, s, flex=80, abd=spread, knee=82, ankle=2)
+# Asientos del barco (silla 0,45, sofá 0,44, taburete ~0,45 m) y encimeras (cocina 0,96, banco 0,9).
+SEAT_Z = 0.45
+
+
+def seated_legs(p, spread=6, t=0.0):
+    """Sentado en silla, sofá o taburete: el gatito se SUBE al asiento (la raíz sube) con la
+    pelvis a la altura del cojín (un poco hundida), los muslitos horizontales y las patitas
+    colgando por delante del borde, balanceándose. La cadera no se inclina (movería las piernas):
+    la espalda se recuesta con la columna."""
+    # parte baja de los muslos (horizontales) = articulación de la cadera − su grosor (~0,1 m)
+    lift = SEAT_Z - (CHIBI_DIMS['hip_joint'] - 0.1) - 0.025
+    root(p, loc=(0, 0.06, lift))
+    for s, ph in (('i', 0.0), ('d', 0.5)):
+        sw = 10 * S(t, 1, ph)
+        leg_pose(p, s, flex=84, abd=spread, knee=70 + sw, ankle=-10 + 0.5 * sw)
 
 
 def floor_legs(p, t=0.0):
     """Sentado en el suelo: una pierna estirada y la otra con la rodilla arriba."""
-    root(p, loc=(0, -0.02, -0.74))
+    # culete en el suelo: la articulación de la cadera a ~0,1 m (el grosor de los muslitos)
+    root(p, loc=(0, -0.02, 0.1 - CHIBI_DIMS['hip_joint']))
     leg_pose(p, 'i', flex=86, abd=8, rot=6, knee=6, ankle=-8)
     leg_pose(p, 'd', flex=128, abd=6, knee=124, ankle=-2)
 
 
 # --- ciclos de paso
 
-def walk_legs(p, t, amp=22.0, knee_amp=34.0, bob=0.032, lean=4.0, limp=0.0, duty=0.55):
+def walk_legs(p, t, amp=30.0, knee_amp=44.0, bob=0.03, lean=4.0, limp=0.0, duty=0.55):
     """Ciclo de paso (t en [0, 1)): pierna izquierda adelante en t = 0,25 (y apoya el talón).
     En el apoyo (fracción `duty` del ciclo) la cadera barre a velocidad constante, así el pie
     apoyado retrocede uniforme y, con la fase sincronizada con la distancia (STRIDE), no patina;
@@ -1046,7 +1157,7 @@ def a_andar(t):
 
 def a_correr(t):
     p = base()
-    walk_legs(p, t, amp=32.0, knee_amp=86.0, bob=0.05, lean=12.0, duty=0.5)
+    walk_legs(p, t, amp=42.0, knee_amp=90.0, bob=0.045, lean=12.0, duty=0.5)
     ph = 2 * math.pi * t
     for s, sg in (('i', -1), ('d', 1)):
         sw = sg * 42 * math.sin(ph)
@@ -1056,7 +1167,7 @@ def a_correr(t):
 
 def a_andar_carga(t):
     p = base()
-    walk_legs(p, t, amp=19.0, knee_amp=30.0)
+    walk_legs(p, t, amp=27.0, knee_amp=40.0)
     carry_arms(p, t, 2.0 * C(t, 2))
     spine(p, low=(-1, 0, 0), chest=(-3, 0, 0), head=(4, 0, 0))
     return p
@@ -1064,7 +1175,7 @@ def a_andar_carga(t):
 
 def a_cojear(t):
     p = base()
-    walk_legs(p, t, amp=18.0, knee_amp=28.0, lean=6.0, limp=0.7)
+    walk_legs(p, t, amp=26.0, knee_amp=38.0, lean=6.0, limp=0.7)
     ph = 2 * math.pi * t
     arm_pose(p, 'i', flex=-14 * math.sin(ph), abd=12 + 6 * max(0, -math.sin(ph)), el=18)
     arm_pose(p, 'd', flex=16, abd=2, cross=8, el=32 + 6 * math.sin(ph), wrist=-10)
@@ -1074,7 +1185,7 @@ def a_cojear(t):
 def a_sentado(t):
     p = base()
     b = S(t, 2)
-    seated_legs(p)
+    seated_legs(p, t=t)
     spine(p, low=(-3, 0, 0), chest=(2 - 1.2 * b, 0, 0),
           head=(4 + 3 * S(t, 1, 0.4), 0, 16 * S(t, 1, 0.1)))
     for s in 'id':
@@ -1102,11 +1213,17 @@ def a_suelo(t):
     return p
 
 
+# Lo que se corre el gatito tumbado hacia la cabecera (m).
+LIE_SHIFT = 0.55
+
+
 def a_dormir(t):
     p = base()
     b = S(t, 2)
     # boca arriba: la barriga redonda y la cabezota apoyan en el colchón y en la almohada
-    root(p, loc=(0, 0, 0.21), rot=(90, 0, 0))
+    # la espalda de la cabezota (~0,23 m detrás del eje) apoya en la almohada; el cuerpo se corre
+    # hacia la cabecera (la raíz va en los pies de la cama, pensada para un cuerpo de 1,9 m)
+    root(p, loc=(0, -LIE_SHIFT, 0.215), rot=(90, 0, 0))
     leg_pose(p, 'i', flex=10, abd=4, knee=14, ankle=-20)
     leg_pose(p, 'd', flex=2, abd=3, knee=3, ankle=-24)
     spine(p, chest=(-1.5 * b, 0, 0), neck=(6, 0, 6), head=(6, 4, 16))
@@ -1119,29 +1236,33 @@ def a_dormir(t):
 def a_trabajar(t):
     p = base()
     stand_legs(p, t, 0.0)
-    p['raiz_loc'] = (0, 0, -0.02)
-    leg_pose(p, 'i', flex=4, abd=4, knee=8, ankle=-4)
-    leg_pose(p, 'd', flex=4, abd=4, knee=8, ankle=-4)
-    spine(p, hips=(4, 0, 0), low=(6, 0, 0), chest=(4, 0, 0), head=(16 + 2 * S(t), 0, 4 * S(t, 1, 0.2)))
-    arm_pose(p, 'd', flex=58 + 14 * S(t), abd=6, cross=10, el=42 + 12 * S(t, 1, 0.1), wrist=-14)
-    arm_pose(p, 'i', flex=56 + 11 * S(t, 1, 0.27), abd=6, cross=10, el=46 + 8 * S(t, 1, 0.37), wrist=-14)
+    # de puntillas (el pie se planta en la punta) y con los bracitos en alto: llega a la encimera
+    tip = 34 + 6 * S(t, 2)
+    leg_pose(p, 'i', flex=2, abd=4, knee=2, ankle=-tip)
+    leg_pose(p, 'd', flex=2, abd=4, knee=2, ankle=-tip)
+    spine(p, hips=(2, 0, 0), low=(2, 0, 0), chest=(-2, 0, 0), head=(8 + 2 * S(t), 0, 4 * S(t, 1, 0.2)))
+    arm_pose(p, 'd', flex=128 + 14 * S(t), abd=6, cross=10, el=24 + 14 * S(t, 1, 0.1), wrist=-30)
+    arm_pose(p, 'i', flex=124 + 11 * S(t, 1, 0.27), abd=6, cross=10, el=26 + 10 * S(t, 1, 0.37), wrist=-30)
     return p
 
 
 def a_remover(t):
     p = base()
     stand_legs(p, t, 0.0)
-    spine(p, hips=(3, 0, 0), low=(5, 0, 0), chest=(3, 0, -4 + 3 * S(t, 2)), head=(22, 0, 3 * S(t, 2, 0.2)))
+    # de puntillas para asomarse a la olla de la cocina (alta para un gatito)
+    for s in 'id':
+        leg_pose(p, s, flex=2, abd=4, knee=2, ankle=-36)
+    spine(p, hips=(2, 0, 0), low=(2, 0, 0), chest=(0, 0, -4 + 3 * S(t, 2)), head=(14, 0, 3 * S(t, 2, 0.2)))
     # la mano del cucharón dibuja un círculo dentro de la olla (dos vueltas por ciclo)
-    arm_pose(p, 'd', flex=52 + 9 * S(t, 2), abd=4, cross=18 + 11 * C(t, 2), el=48 + 9 * C(t, 2), wrist=-16)
-    arm_pose(p, 'i', flex=42, abd=10, cross=18, el=54, wrist=-8)
+    arm_pose(p, 'd', flex=130 + 9 * S(t, 2), abd=4, cross=14 + 11 * C(t, 2), el=26 + 9 * C(t, 2), wrist=-30)
+    arm_pose(p, 'i', flex=112, abd=10, cross=16, el=36, wrist=-20)
     return p
 
 
 def a_arrodillado(t):
     p = base()
     # rodilla derecha en el suelo con el empeine apoyado; el pie izquierdo plantado delante
-    root(p, loc=(0, 0.02, -0.32))
+    root(p, loc=(0, 0.02, 0.06 - CHIBI_DIMS['knee']))
     leg_pose(p, 'i', flex=84, abd=6, knee=78, ankle=0)
     leg_pose(p, 'd', flex=0, abd=4, knee=92, ankle=-80)
     spine(p, low=(14, 0, 0), chest=(10, 0, 0), head=(14, 0, 5 * S(t)))
@@ -1328,7 +1449,7 @@ def cards_hands(p, t, play=0.0):
 def a_cartas(t):
     p = base()
     b = S(t, 2)
-    seated_legs(p)
+    seated_legs(p, t=t)
     play = smooth(max(0.0, S(t, 1, 0.1)) ** 6 * 1.6)
     spine(p, low=(3, 0, 0), chest=(4 - b + 4 * play, 0, 0),
           head=(14 + 8 * play, 0, 14 * S(t, 1, 0.35)))
@@ -1349,7 +1470,7 @@ def a_cartas_pie(t):
 def a_leer(t):
     p = base()
     b = S(t, 2)
-    seated_legs(p)
+    seated_legs(p, t=t)
     turn = smooth(max(0.0, S(t, 1, 0.15)) ** 8 * 2.0)
     spine(p, low=(-3, 0, 0), chest=(3 - b, 0, 0), head=(24 + 2 * S(t, 1, 0.4), 0, 3 * S(t)))
     arm_pose(p, 'd', flex=44 + 6 * turn, abd=6, cross=20 + 12 * turn, el=86 - 10 * turn, wrist=-14 + 10 * turn)
@@ -1481,7 +1602,7 @@ def moving_bones(poses):
 # rodillas ni flotan al abrir las piernas, y el paso tiene su vaivén real.
 PLANTED = {'idle', 'idle_carga', 'idle_cojo', 'andar', 'correr', 'andar_carga', 'cojear', 'trabajar', 'remover', 'martillear', 'lanzar',
            'lanzar_gancho', 'recoger', 'usar', 'hablar', 'cubierto', 'herido', 'saludar', 'beber', 'cartas_pie'}
-FOOT_Z = 0.08
+FOOT_Z = CHIBI_DIMS['ankle']
 
 
 def lowest_foot(arm):
@@ -1598,6 +1719,7 @@ def build():
     parts += hats()
     parts += coat()
     body = cf.join(parts, 'persona')
+    chibi_warp(body)
     smooth_shade(body)
     skel = make_armature()
     skel.parent = body
