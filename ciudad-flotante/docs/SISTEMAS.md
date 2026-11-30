@@ -503,3 +503,12 @@ Implementado en la simulación y probado. Las áreas de presentación deben cone
   - Grúa, radar, vivero, ahumadero y sala común como fuentes continuas.
   - Radio y radar al recibir el aviso.
   - Música de la llegada y ambiente del puerto.
+
+## 18. Encargos de la tripulación (`quests.ts`)
+
+- **Cuándo:** a las 7:00 desde el día 2; un encargo en los días 2–3 y dos desde el día 4, de habitantes distintos. Tras cumplir o perder uno, llega otro de relevo 2 h después (máximo 3 al día, entre las 7 y las 21 h).
+- **Qué:** plantillas por oficio y fase de la partida (días, módulos y planos a bordo). Los de objeto se entregan con «Entregar» en la ficha del habitante (mochila y almacenes); los de acción (pescar, rescatar, reparar, fabricar, construir) se cumplen solos con las estadísticas del jugador.
+- **Plazo y premio:** de 6 a 24 h. Al cumplirlo: recompensa útil o un plano aún no aprendido, +12 de ánimo y aprecio (corazones en la ficha) de quien lo pidió. Al vencer: −5 de ánimo.
+- **Técnica:** RNG propio derivado de la semilla, el día y el contador (no altera `sim.rng`); campo opcional `state.quests` validado en save.ts. API: `sim.quests()`, `sim.deliverQuest(id)`, `sim.offerQuest(npcId?)`.
+- El director de eventos tira cada 130–260 min (`DIRECTOR_INTERVAL`) para reducir el tiempo ocioso.
+
