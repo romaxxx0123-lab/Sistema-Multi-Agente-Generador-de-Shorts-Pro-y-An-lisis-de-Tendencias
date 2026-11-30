@@ -335,14 +335,15 @@ export class World {
         if (d < 40) { if (r.kind === 'arbol') trees++; else if (r.kind === 'roca') rocks++; else if (r.kind === 'arbusto') food++; }
       }
       const wd = this.waterDist(x, z) * TILE;
-      if (!isFinite(wd) || wd > 13) continue;
-      let flat = 0;
+      if (!isFinite(wd) || wd > 13 || food < 10) continue;            // sin comida cerca no se funda nada
+      let flat = 0, pts = 0;
       for (let gx = -44; gx <= 44; gx += 4) for (let gz = -44; gz <= 44; gz += 4) {
         if (gx * gx + gz * gz > 44 * 44) continue;
+        pts++;
         const qx = x + gx, qz = z + gz;
         if (this.walkable(qx, qz) && this.slopeAt(qx, qz) < 0.3) flat++;
       }
-      const s = trees * 0.9 + rocks * 0.25 + food * 3.2 - slope * 60 - wd * 1.1 - Math.abs(y - 6) * 1.2 + flat * 0.35;
+      const s = trees * 0.9 + rocks * 0.25 + food * 3.2 - slope * 60 - wd * 1.1 - Math.abs(y - 6) * 1.2 + (flat / Math.max(1, pts)) * 30;
       if (s > score) { score = s; best = { x, z }; }
     }
     return best;
@@ -353,7 +354,8 @@ export class World {
     let wood = 0;
     for (const res of this.res) {
       if (res.cleared || (res.kind !== 'arbol' && res.kind !== 'arbusto' && res.kind !== 'hierba')) continue;
-      if (dist(res.x, res.z, x, z) > r) continue;
+      const dd = dist(res.x, res.z, x, z);
+      if (dd > r || (res.kind !== 'arbol' && dd > Math.min(r, 3))) continue;
       if (res.kind === 'arbol') wood += Math.floor(res.amount * 0.5);
       res.cleared = true; res.dead = true; res.amount = 0;
     }

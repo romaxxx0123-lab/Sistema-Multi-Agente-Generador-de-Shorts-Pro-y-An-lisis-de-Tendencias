@@ -19,7 +19,7 @@ export interface Counters {
 
 const ERAS = ['Supervivencia', 'Asentamiento', 'Oficios', 'Labranza', 'Comercio', 'República', 'Imperio'];
 const MAX_STRUCT: Partial<Record<SKind, number>> = {
-  taller: 3, granja: 4, panaderia: 2, botica: 2, mercado: 2, almacen: 3, pozo: 2, ayuntamiento: 1, monumento: 1, horno: 2, fragua: 2,
+  taller: 3, granja: 7, panaderia: 3, botica: 2, mercado: 2, almacen: 3, pozo: 2, ayuntamiento: 1, monumento: 1, horno: 2, fragua: 2,
 };
 
 export class Sim {
@@ -595,7 +595,7 @@ export class Sim {
       if (!st.built) continue;
       const own = this.byId(st.owner);
       if (st.kind === 'mercado' && own && own.alive) own.coins += 6;
-      if (st.kind === 'granja' && st.built && this.rng.chance(0.5)) { add(st.stock, 'grano', 1); add(st.stock, 'paja', 1); }
+      if (st.kind === 'granja' && st.built) { add(st.stock, 'grano', 2); if (this.rng.chance(0.5)) add(st.stock, 'paja', 1); }
     }
 
     this.updateStats();
