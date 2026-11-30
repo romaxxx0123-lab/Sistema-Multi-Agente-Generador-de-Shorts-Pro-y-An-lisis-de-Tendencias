@@ -1600,7 +1600,7 @@ def moving_bones(poses):
 
 
 # Clips de pie: en cada fotograma se sube o se baja el cuerpo para que el pie más bajo (tobillo o
-# punta) quede en el suelo, como en reposo (0,08 m). Así no se hunden los pies al doblar las
+# punta) quede en el suelo, como en reposo (FOOT_Z, el tobillo chibi: ~0,07 m). Así no se hunden los pies al doblar las
 # rodillas ni flotan al abrir las piernas, y el paso tiene su vaivén real.
 PLANTED = {'idle', 'idle_carga', 'idle_cojo', 'andar', 'correr', 'andar_carga', 'cojear', 'trabajar', 'remover', 'martillear', 'lanzar',
            'lanzar_gancho', 'recoger', 'usar', 'hablar', 'cubierto', 'herido', 'saludar', 'beber', 'cartas_pie'}

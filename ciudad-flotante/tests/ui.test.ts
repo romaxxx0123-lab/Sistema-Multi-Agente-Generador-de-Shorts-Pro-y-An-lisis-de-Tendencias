@@ -1471,6 +1471,11 @@ describe('retrato de habitante (gatito cartoon)', () => {
       expect(svg).toContain('#ffb3c4');
       expect(svg).toContain('#ff7b9c');
       expect(svg).toMatch(/M33 56 L17 53/);
+      // Cuerpo entero chibi, como el gatito 3D: cuerpecito más estrecho que la cabezota (que va de
+      // x = 22 a 78), patitas abajo y colita.
+      expect(svg).toContain('M38 71 C31 77 30 88 34 93 L66 93 C70 88 69 77 62 71 Z');
+      expect(svg).toMatch(/<ellipse cx="42" cy="95.5"/);
+      expect(svg).toContain('M63 90 Q78 92 76 77');
     }
   });
 

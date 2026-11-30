@@ -191,11 +191,11 @@ export const REQUIRED_CLIPS: readonly string[] = [
   ...new Set([...Object.values(POSE_CLIP), 'idle', 'idle_carga', 'idle_cojo', 'andar', 'correr', 'andar_carga', 'cojear', 'saludar', 'saludar_suelo']),
 ];
 
-/** Posiciones de reposo (coordenadas del personaje, como el rig procedimental) de los enganches. */
+/** Posiciones de reposo (coordenadas del gatito chibi: pies en el origen, frente −z) de los enganches. */
 const SOCKETS = {
   /** Empuñadura de la herramienta (el `toolMesh` del procedimental, bajo el puño). */
   tool: { bone: 'mano_d', at: new THREE.Vector3(0.24, 0.32, -0.006) },
-  /** Caja que carga delante de la barriga (bajo la cabezota). */
+  /** Caja que carga delante de la barriguita (bajo la cabezota, que mide ~0,6 m). */
   carry: { bone: 'pecho', at: new THREE.Vector3(0, 0.44, -0.33) },
   /** Manta: se tumba con el cuerpo (el `body` del procedimental). */
   blanket: { bone: 'raiz', at: new THREE.Vector3(0, 0, 0) },
