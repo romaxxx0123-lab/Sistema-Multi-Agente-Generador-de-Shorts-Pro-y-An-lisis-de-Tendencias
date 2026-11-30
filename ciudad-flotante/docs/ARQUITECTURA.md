@@ -159,12 +159,14 @@ guardan en el repositorio, así que el juego no necesita Blender para compilar.
   - Tinte: `appendHandModel(b, nombre, color)` MULTIPLICA el color de cada vértice por el del objeto (`tintedGeometry`, cacheado). Lo que debe tomar el color (cinta de los planos, saquito de semillas) se modela en blanco, y se conservan las sombras y `jitter_colors`.
   - Planos: el rollo (`vm_plano_rollo`) es papel azul de plano, igual para todos, como el icono; solo la cinta (`vm_plano_cinta`) lleva el color de cada plano.
   - Brazo (`vm_brazo`): zarpa de gatito atigrado naranja (rayas, almohadillas rosas, uñitas y mechones de pelo bajo el puño de la camisa de la tripulación), con el mismo marco, pivote y anclajes que la mano anterior. El puño de la manga va en la muñeca (con FOV 72 el antebrazo sale de pantalla a 1–4 cm) y la manga mide 1,1 m para que su extremo no se vea con ningún FOV del menú. Con FOV menor de 72°, viewmodel.ts acerca y encoge el modelo en mano (`VM_FOV`) para que el puño siga en cuadro.
-- Personajes con esqueleto (`models/personas.py` → modelo `persona`, `ANIMATIONS = True`):
-  - Una malla con piel. Materiales: skin, shirt, pants, shoes, hair, hat, coat, eyes, detalle y botones; el color por vértice multiplica el del material.
-  - Piezas en huesos hijos de la cabeza: peinados, moño y gorros.
-  - Un clip por pose (`CLIPS`). Los de pie apoyan el pie más bajo en el suelo.
+- Personajes con esqueleto: gatitos cartoon (`models/personas.py` → modelo `persona`, `ANIMATIONS = True`, `MAX_TRIS = 5000`):
+  - Una malla con piel, sombreado liso (MeshToonMaterial con rampa de 4 bandas y normales del modelo). Materiales: skin (pelaje), shirt, pants, shoes (sin uso), hair (mechones), hat, coat, eyes (iris), parpado, detalle y botones; el color por vértice multiplica el del material.
+  - Pelaje: `furFor(look)` elige uno de los 7 tipos de `FURS` (`CharacterLook.fur`, que sale de la apariencia), y `furColor` pinta rayas, manchas, hocico, calcetines y puntas a partir de la posición de reposo. Se calcula una vez por tipo.
+  - Piezas en huesos hijos de la cabeza: mechones, pompón y gorros (los mechones de la coronilla se ocultan bajo un gorro). Párpados: la pieza 'parpados' se añade al índice al parpadear y al dormir.
+  - Huesos: los del rig procedimental (cadera a 0,9 m, rodilla a 0,4 m, muñeca a 0,8 m) más cola_1..3 y oreja_i/oreja_d; hombros a 1,19 m.
+  - Un clip por pose (`CLIPS`), con cola y orejas animadas (`CAT_MOOD`). Los de pie y los de andar y correr apoyan el pie más bajo en el suelo. En el apoyo la cadera barre a velocidad constante, y `STRIDE` (metros por ciclo, medida en tests/arte_personajes.test.ts) sincroniza la fase con la distancia para que el pie no patine.
   - `src/render/ship/characterModel.ts` funde las primitivas en una plantilla compartida: una llamada de dibujo por personaje, con color e índice propios según el `CharacterLook`.
-  - Lo anima un AnimationMixer: fundidos de 0,25 s y andar y correr sincronizados con la velocidad. La herramienta va en `mano_d`, la caja en `pecho` y la manta en `raiz`.
+  - Lo anima un AnimationMixer con fundidos de 0,25 s. La herramienta va en `mano_d`, la caja en `pecho` y la manta en `raiz`.
   - Si el modelo falta, `CharacterRig` usa el rig procedimental (`setCharacterModels(false)` lo fuerza).
 - Muebles y máquinas del barco (props; `models/muebles.py` y `models/maquinas.py`):
   - `prop_<kind>` sustituye SOLO la geometría sólida «base» de `propModel` (src/render/ship/props.ts). Se modela en coordenadas del juego con las medidas del colisionador de data/modules.ts, y `fitToDims` lo ajusta a las del layout (desplaza los bordes enteros y estira solo el centro).
