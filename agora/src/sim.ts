@@ -517,6 +517,30 @@ export class Sim {
     if (this.tick % 12 === 0) { const n = this.world.res.length; this.world.regrow(this.rng); if (this.world.res.length !== n) this.ridx = null; }
   }
 
+  /** El tesoro también gasta: guardias a sueldo y, si el presidente tiene corazón, ayuda a los que pasan hambre. */
+  private publicSpending() {
+    const g = this.gov;
+    const pres = this.byId(g.president);
+    if (!pres || !pres.alive) return;
+    for (const id of g.guards) {
+      const gu = this.byId(id);
+      if (!gu || !gu.alive) continue;
+      if (g.treasury >= 2) { g.treasury -= 2; gu.coins += 2; }
+      else if (this.rng.chance(0.2)) { gu.role = 'plebeyo'; g.guards = g.guards.filter(x => x !== id); this.log(`${gu.name} deja la guardia: no le pagan`, 'gov'); }
+    }
+    const hungry = this.agents.filter(x => x.alive && x.coins < 4 && x.needs.hambre > 0.5);
+    if (!hungry.length || g.treasury < 30) return;
+    if (pres.traits.empatia > 0.35) {
+      const each = 4, budget = Math.floor(g.treasury * 0.3);
+      const n = Math.min(hungry.length, Math.floor(budget / each));
+      for (const x of hungry.slice(0, n)) { x.coins += each; g.treasury -= each; nudge(x, pres.id, { aff: 0.05, trust: 0.03 }); }
+      if (n && this.day % 6 === 0) this.log(`${pres.name} reparte ${n * each} monedas del tesoro entre los que pasan hambre`, 'gov');
+    } else {
+      for (const x of hungry) nudge(x, pres.id, { aff: -0.02 });
+      if (this.day % 12 === 0) this.log(`Hambre en las calles; ${pres.name} no abre el tesoro (${g.treasury} monedas)`, 'gov');
+    }
+  }
+
   /** La familia no deja pasar hambre: quien tiene de sobra y está cerca, comparte. */
   private shareFood(a: Agent) {
     const kin = [a.partner, ...a.parents, ...a.children].map(id => this.byId(id)).filter((x): x is Agent => !!x && x.alive);
@@ -563,9 +587,9 @@ export class Sim {
         else if (own.coins >= a.job.wage) { own.coins -= a.job.wage; a.coins += a.job.wage; nudge(a, own.id, { trust: 0.02, aff: 0.01 }); }
         else { nudge(a, own.id, { aff: -0.06, trust: -0.08 }); remember(a, this.tick, `${own.name} no me pagó la jornada`, 0.6, own.id); if (this.rng.chance(0.3)) { a.job = null; st.workers = st.workers.filter(w => w !== a.id); } }
       }
-      // impuestos
-      if (g.president && a.coins >= 8 && a.id !== g.president) {
-        const t = Math.max(1, Math.round(a.coins * g.tax));
+      // impuesto a las fortunas (la venta ya tributa en cada trato)
+      if (g.president && a.coins > 60 && a.id !== g.president) {
+        const t = Math.max(1, Math.round((a.coins - 60) * g.tax * 0.05));
         a.coins -= t; g.treasury += t;
         if (g.tax > 0.2) nudge(a, g.president, { aff: -0.03 });
       }
@@ -617,6 +641,7 @@ export class Sim {
     }
 
     this.updateStats();
+    this.publicSpending();
     if (this.day % 3 === 0) this.landFull = !this.findSpot(this.town.x, this.town.z, 8.5);
     // una obra con todo el material y el trabajo hecho se da por terminada
     for (const st of this.structs) if (!st.built && st.progress >= st.work - 0.01) { const o = this.byId(st.owner); if (o) this.finishStructure(st, o); }

@@ -135,7 +135,7 @@ const la = (st: Structure) => `${st.kind === 'choza' || BUILD[st.kind].fem ? 'la
 const alla = (st: Structure) => `${st.kind === 'choza' || BUILD[st.kind].fem ? 'a la' : 'al'} ${st.name.toLowerCase()}`;
 
 /** Conseguir un bien: zurrón, depósito, naturaleza, taller, tienda (o trueque) o un amigo. Encadena hacia atrás. */
-function acquire(a: Agent, s: Sim, it: Item, qty: number, depth = 0): Step[] | null {
+function acquire(a: Agent, s: Sim, it: Item, qty: number, depth = 0, urgent = false): Step[] | null {
   if ((a.inv[it] ?? 0) >= qty) return [];
   if (depth > 3) return null;
   const want = qty - (a.inv[it] ?? 0);
@@ -169,7 +169,7 @@ function acquire(a: Agent, s: Sim, it: Item, qty: number, depth = 0): Step[] | n
       const pre: Step[] = [];
       let ok = true;
       for (const k of Object.keys(rc.in) as Item[]) {
-        const sub = acquire(a, s, k, (rc.in[k] ?? 0) * batches, depth + 1);
+        const sub = acquire(a, s, k, (rc.in[k] ?? 0) * batches, depth + 1, urgent);
         if (!sub) { ok = false; break; }
         pre.push(...sub);
       }
@@ -190,7 +190,7 @@ function acquire(a: Agent, s: Sim, it: Item, qty: number, depth = 0): Step[] | n
   }
   // 3b) hay tienda pero no le alcanza: primero conseguir con qué pagar
   const anyShop = shopsWith(a, s, it)[0];
-  if (anyShop && depth < 2) {
+  if (anyShop && depth < 2 && !urgent) {
     const own = s.byId(anyShop.owner);
     const price = own ? askPrice(own, it, anyShop.stock[it] ?? 0) : 5;
     const money = planMoney(a, s, price * want, depth + 1);
@@ -203,6 +203,26 @@ function acquire(a: Agent, s: Sim, it: Item, qty: number, depth = 0): Step[] | n
   }
   if (friend) return [S('irAg', `buscar a ${friend.name}`, friend.id), S('favor', `pedirle ${ITEMS[it].label.toLowerCase()}`, friend.id, want, it)];
   return null;
+}
+
+/** Cuánto tardaría un plan, en pasos de 15 min: caminata más trabajo. Con apuro se elige lo más rápido. */
+function estCost(a: Agent, s: Sim, plan: Step[]): number {
+  let x = a.x, z = a.z, t = 0;
+  const sp = Math.max(0.3, speedOf(a));
+  for (const st of plan) {
+    let tx = NaN, tz = NaN;
+    if (st.op === 'ir' || st.op === 'irRec') {
+      tx = st.x; tz = st.z;
+      const b = st.op === 'ir' && st.a1 ? s.structById(st.a1) : undefined;
+      if (b) { tx = b.x; tz = b.z; }
+    } else if (st.op === 'irAg') { const b = s.byId(st.a1); if (b) { tx = b.x; tz = b.z; } }
+    if (!isNaN(tx)) { t += dist(x, z, tx, tz) / sp; x = tx; z = tz; continue; }
+    t += st.op === 'turno' ? 6 : st.op === 'fabricar' ? 5 : st.op === 'empleo' ? 30 : st.op === 'esperar' ? (st.a2 || 8)
+      : st.op === 'dormir' ? 30
+      : st.op === 'talar' || st.op === 'minar' || st.op === 'forrajear' || st.op === 'hierba' || st.op === 'cavar' || st.op === 'excavar'
+        ? 4 * Math.max(1, Math.ceil((st.a2 || 4) / 6)) : 1;
+  }
+  return t;
 }
 
 /** Su propia obra sin terminar, si la tiene. */
@@ -267,7 +287,7 @@ const bestFood = (a: Agent) => foodItems.find(i => (a.inv[i] ?? 0) > 0);
 
 export const GOALS: GoalDef[] = [
   {
-    id: 'sed', urg: a => a.needs.sed * a.needs.sed * 2.9 + (a.needs.sed > 0.6 ? 0.9 : 0),
+    id: 'sed', urg: a => a.needs.sed * a.needs.sed * 2.9 + (a.needs.sed > 0.6 ? 0.9 : 0) + (a.needs.sed > 0.85 ? 1.6 : 0),
     plan: (a, s) => {
       const well = s.nearestStruct(['pozo'], a.x, a.z, st => st.built, 70);
       if (well) return [goS(well, 'ir al pozo'), S('beber', 'beber del pozo', well.id)];
@@ -288,15 +308,16 @@ export const GOALS: GoalDef[] = [
         g ? [...g, ...(a.needs.hambre > 0.3 ? [S('comer', label, 0, 0, it)] : [])] : null;
       const f = bestFood(a);
       if (f && (!kids || foodValue(a.inv) > kids * 0.9)) return [S('comer', `comer ${ITEMS[f].label.toLowerCase()}`, 0, 0, f)];
-      const opts: (() => Step[] | null)[] = [
-        () => (a.coins >= 5 ? withEat(acquire(a, s, 'pan', 2 + kids), 'pan', 'comer pan') : null),
-        () => (s.nearestStruct(['granja', 'mercado'], a.x, a.z, st => st.built && (st.stock.grano ?? 0) >= 3, 50)
-          ? withEat(acquire(a, s, 'grano', 5 + extra), 'grano', 'comer grano') : null),
-        () => withEat(acquire(a, s, 'baya', 3 + extra), 'baya', 'comer lo recogido'),
-        () => withEat(acquire(a, s, 'pan', 1), 'pan', 'comer pan'),
-        () => withEat(acquire(a, s, 'grano', 2 + extra), 'grano', 'comer grano crudo'),
+      // se comparan las vías y se elige la más rápida: con hambre, nadie busca empleo para después comprar
+      const urgent = a.needs.hambre > 0.55;
+      const opts: (Step[] | null)[] = [
+        a.coins >= 5 ? withEat(acquire(a, s, 'pan', 2 + kids, 0, urgent), 'pan', 'comer pan') : null,
+        withEat(acquire(a, s, 'grano', 5 + extra, 0, urgent), 'grano', 'comer grano'),
+        withEat(acquire(a, s, 'baya', 3 + extra, 0, urgent), 'baya', 'comer lo recogido'),
       ];
-      for (const o of opts) { const p = o(); if (p && p.length) return p; }
+      let best: Step[] | null = null, bc = Infinity;
+      for (const p of opts) if (p && p.length) { const c = estCost(a, s, p); if (c < bc) { bc = c; best = p; } }
+      if (best) return best;
       // desesperado: ir al matorral agotado y esperar que rebrote
       const bush = s.world.nearestRes('arbusto', a.x, a.z, 400, true);
       if (bush) return [S('irRec', 'ir al matorral', bush.id, 0, '', bush.x, bush.z),
@@ -763,6 +784,10 @@ const OPS: Record<OpId, (a: Agent, st: Step, s: Sim) => Res> = {
       add(sh.stock, it, -1); add(a.inv, it, 1); bought++;
     }
     if (!bought) return 'fail';
+    if (s.gov.president && own.id !== s.gov.president) {
+      const tx = Math.min(own.coins, Math.round(price * bought * s.gov.tax));
+      own.coins -= tx; s.gov.treasury += tx;
+    }
     nudge(a, own.id, { aff: 0.04, trust: 0.04 });
     nudge(own, a.id, { aff: 0.05, trust: 0.04 });
     learnChance(a, 'comercio'); learnChance(own, 'comercio');
