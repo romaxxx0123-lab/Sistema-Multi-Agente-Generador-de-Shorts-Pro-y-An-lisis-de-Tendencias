@@ -7,7 +7,7 @@ import { afterEach, beforeEach, describe, expect, it } from 'vitest';
 import { ITEM_IDS, ITEMS } from '../src/data/items';
 import { MODULE_LIST } from '../src/data/modules';
 import { RECIPE_LIST } from '../src/data/recipes';
-import { REGION_LIST } from '../src/data/regions';
+import { REGION_LIST, REGIONS } from '../src/data/regions';
 import { EVENT_TYPES } from '../src/sim/events';
 import { addItem, countItem, createInventory, moveStack } from '../src/sim/inventory';
 import { createNewGame } from '../src/sim/newGame';
@@ -520,7 +520,7 @@ describe('paneles: pilas, combustible, guardar y avisos', () => {
     expect(list.at(-1)!.text).toBe('Aviso F');
   });
 
-  it('avisos: titular corto (2–6 palabras) por tabla o por la primera cláusula; el cambio de región no sale', () => {
+  it('avisos: titular corto (2–7 palabras) por tabla o por la primera cláusula; el cambio de región no sale', () => {
     const words = (t: string): number => t.split(/\s+/).length;
     expect(toastHeadline('¡Fuego en la cocina! Llena un cubo de agua de mar en la borda y apágalo antes de que se extienda.')!.title).toBe('¡Fuego en la cocina!');
     expect(toastHeadline('Obra terminada: Taller')!.title).toBe('Obra terminada');
@@ -530,8 +530,10 @@ describe('paneles: pilas, combustible, guardar y avisos', () => {
     // Sin regla: primera cláusula, recortada si es larga (el texto entero va al tooltip y al Diario).
     expect(firstClause('Consejos ocultos. F1 los vuelve a mostrar')).toBe('Consejos ocultos');
     expect(firstClause('Guardas todo lo de la mochila (la hoja del cuaderno se queda contigo)')).toBe('Guardas todo lo de la mochila');
-    const long = toastHeadline('Caña de pescar en la barra rápida de abajo del todo para lanzar al agua')!.title;
-    expect(words(long)).toBeLessThanOrEqual(6);
+    // Largo: se corta en un enlace natural («para», «en»…) o, si no hay, con «…».
+    expect(toastHeadline('Necesitas un martillo para ayudar en la obra')!.title).toBe('Necesitas un martillo');
+    const long = toastHeadline('Rumbo norte siempre recto bajo cielo gris hacia tierras lejanas nuevas')!.title;
+    expect(words(long)).toBeLessThanOrEqual(7);
     expect(long.endsWith('…')).toBe(true);
     for (const t of Object.values(EVENT_HEADLINE)) expect(words(t)).toBeLessThanOrEqual(5);
   });
@@ -555,8 +557,9 @@ describe('paneles: pilas, combustible, guardar y avisos', () => {
     const u = sim.state.utilities;
     const note = demolishLossNote(env, dep);
     expect(note).not.toBeNull();
-    const text = String(note!.children.at(-1));
-    expect(text).toMatch(/^Si lo desmontas ahora, se perderían \d+ L de agua \(la capacidad bajaría a \d+ L\)\.$/);
+    // A la vista, la cifra; la frase completa, al pasar el ratón.
+    expect(String(note!.children.at(-1))).toMatch(/^ −\d+ L$/);
+    expect(String(note!.props['title'])).toMatch(/^Si lo desmontas ahora, se perderían \d+ L de agua \(la capacidad bajaría a \d+ L\)\.$/);
     // Sin agua de más, no hay aviso.
     u.waterL = 5;
     expect(demolishLossNote(env, dep)).toBeNull();
@@ -998,7 +1001,7 @@ describe('c2-ui: relaciones, cuaderno y llegada', () => {
     expect(a && b).toBeTruthy();
     let t = vtext(renderNpc(env, a!.id));
     expect(t).toContain('Relaciones');
-    expect(t).toMatch(/Aún no ha hecho amistades ni tiene roces a bordo/);
+    expect(t).toMatch(/Sin amigos ni roces/);
     (a!.relations ??= {})[b!.id] = 60;
     (b!.relations ??= {})[a!.id] = 60;
     const view = renderNpc(env, a!.id);
@@ -1092,7 +1095,7 @@ describe('c2-ui: relaciones, cuaderno y llegada', () => {
     const trade = renderTrade(fakeEnv(sim).env, sum.marketEventId!)!;
     expect(trade.title).toBe('Mercado de Puerto Esperanza');
     expect(vtext(trade)).toContain('Despedirse del mercado');
-    expect(vtext(trade)).toContain('Los puestos cierran cuando se acabe el tiempo');
+    expect(vtips(trade)).toContain('Los puestos cierran cuando se acabe el tiempo');
     // Después de la llegada, el Cuaderno ofrece volver a verla.
     const { env } = fakeEnv(sim);
     let shown = 0;
@@ -1149,6 +1152,12 @@ describe('HUD mínimo (con un mini-DOM)', () => {
     expect(toasts().length).toBeLessThanOrEqual(MAX_TOASTS);
     expect(toasts().at(-1)).toMatchObject({ text: '¡Cosecha lista!', count: 2 });
     expect(toasts().some((t) => t.kind === 'danger')).toBe(true);
+    // Un suceso que no cabe (dos peligros en pantalla) no se pega a otro aviso ni lo renombra.
+    hud.update(0.1, { panelOpen: false, menuOpen: false });
+    hud.notify('¡Fuego en el almacén! Llena un cubo de agua de mar en la borda.', 'danger');
+    hud.eventStarted(101, 'isla');
+    hud.notify('Tierra a la vista: una isla por proa.', 'info');
+    expect(toasts().map((t) => t.text)).toEqual(['¡Fuego en la cocina!', '¡Fuego en el almacén!']);
   });
 
   it('pantalla limpia: sin región ni millas ni frases fijas; ratón con pulso solo mientras falte el clic', () => {
@@ -1169,6 +1178,17 @@ describe('HUD mínimo (con un mini-DOM)', () => {
     // El consejo del tutorial cabe en una línea corta con teclas, sin párrafos.
     const tut = /Moverse\d+\/\d+(.*)/.exec(el.textContent)?.[1] ?? '';
     expect(tut).toMatch(/^WASD moverte · Mayús correr/);
+    // Al entrar en una región nueva, su nombre sale en grande (y no se queda fijo en pantalla).
+    const other = Object.keys(REGIONS).find((id) => id !== sim.state.voyage.regionId)!;
+    sim.state.voyage.regionId = other;
+    hud.update(0.3, { panelOpen: false, menuOpen: false });
+    expect(el.textContent).toContain(REGIONS[other]!.name);
+    for (let i = 0; i < 30; i++) hud.update(0.3, { panelOpen: false, menuOpen: false });
+    expect(el.textContent).not.toContain(REGIONS[other]!.name);
+    // Hambre baja: lo dice el medidor; no hay chapita «Hambriento» encima.
+    sim.state.player.needs.hunger = 10;
+    hud.update(0.3, { panelOpen: false, menuOpen: false });
+    expect(el.textContent).not.toMatch(/Hambriento/);
   });
 });
 

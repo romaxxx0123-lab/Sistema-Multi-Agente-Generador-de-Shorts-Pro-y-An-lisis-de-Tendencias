@@ -260,7 +260,7 @@ export class Menus {
       h(
         'div',
         { class: 'menu-side' },
-        h('div', { class: 'logo' }, h('div', { class: 'logo-mark', html: LOGO_SVG }), h('h1', { 'aria-label': 'Ciudad Flotante' }, h('span', { class: 'logo-l1' }, 'Ciudad'), ' ', h('span', { class: 'logo-l2' }, 'Flotante')), h('div', { class: 'tagline' }, 'Sobrevive, fabrica y construye a bordo de un barco que es tu hogar')),
+        h('div', { class: 'logo' }, h('div', { class: 'logo-mark', html: LOGO_SVG }), h('h1', { 'aria-label': 'Ciudad Flotante' }, h('span', { class: 'logo-l1' }, 'Ciudad'), ' ', h('span', { class: 'logo-l2' }, 'Flotante')), h('div', { class: 'tagline' }, 'Tu barco es tu hogar')),
         h(
           'nav',
           { class: 'menu-btns' },
@@ -271,11 +271,10 @@ export class Menus {
             if (latest) this.openSub('new');
             else this.ctx.newGame();
           }, { primary: !latest, key: 'new' }),
-          this.menuButton('Cargar partida', 'folder', () => this.openSub('load'), { disabled: this.list.length === 0, sub: this.list.length ? `${this.list.length} guardada${this.list.length === 1 ? '' : 's'}` : 'No hay partidas guardadas', key: 'load' }),
+          this.menuButton('Cargar partida', 'folder', () => this.openSub('load'), { disabled: this.list.length === 0, sub: this.list.length ? `${this.list.length} guardada${this.list.length === 1 ? '' : 's'}` : undefined, key: 'load' }),
           this.menuButton('Ajustes', 'gear', () => this.openSub('settings'), { key: 'set' }),
           this.menuButton('Controles', 'keyboard', () => this.openSub('controls'), { key: 'ctl' }),
         ),
-        h('div', { class: 'credits' }, 'Un survival low-poly en el navegador. Hecho con Three.js, TypeScript y las tipografías Fredoka y Nunito. Sonido procedural.'),
       ),
       card ? h('div', { class: 'menu-card-wrap' }, card) : null,
     );
@@ -286,7 +285,7 @@ export class Menus {
       'div',
       { class: 'menu-card' },
       h('h2', null, gl('ship'), 'Nueva partida'),
-      h('p', { class: 'muted' }, 'Zarpas de puerto con lo justo, dos tripulantes y un barco por hacer. Tus partidas guardadas en ranuras no se tocan; el guardado automático pasará a ser el de la nueva travesía.'),
+      h('p', { class: 'muted', title: 'Tus partidas guardadas en ranuras no se tocan; el guardado automático pasará a ser el de la nueva travesía.' }, 'Un barco por hacer y dos tripulantes.'),
       h('div', { class: 'menu-row' }, this.back(), btn('Zarpar', () => this.ctx.newGame(), { primary: true, glyph: 'play' })),
     );
   }
@@ -361,7 +360,7 @@ export class Menus {
       'div',
       { class: 'menu-card' },
       h('h2', null, gl('exit'), 'Salir al menú principal'),
-      h('p', { class: 'muted' }, 'Lo que no hayas guardado se perderá. Puedes guardar ahora en el guardado automático.'),
+      h('p', { class: 'muted' }, 'Lo no guardado se pierde.'),
       h(
         'div',
         { class: 'menu-row' },
@@ -466,7 +465,6 @@ export class Menus {
           );
         }),
       ),
-      h('div', { class: 'faint small' }, 'El juego también guarda solo al empezar cada día (guardado automático).'),
       h('div', { class: 'menu-row' }, this.back()),
     );
   }
@@ -632,7 +630,8 @@ export class Menus {
           h('button', { key: v, type: 'button', class: cx('seg-btn', s[k] === v && 'active'), onclick: () => this.set(k, v as never) }, label),
         ),
       );
-    const row = (label: string, ctrl: VNode, hint?: string): VNode => h('div', { class: 'set-row' }, h('div', { class: 'set-label' }, h('b', null, label), hint ? h('small', { class: 'faint' }, hint) : null), ctrl);
+    // La aclaración de cada ajuste, al pasar el ratón por su nombre (sin frases bajo cada fila).
+    const row = (label: string, ctrl: VNode, hint?: string): VNode => h('div', { class: 'set-row' }, h('div', { class: 'set-label', title: hint ?? false }, h('b', null, label)), ctrl);
     return h(
       'div',
       { class: 'menu-card wide settings' },
@@ -650,14 +649,14 @@ export class Menus {
             'div',
             { class: 'set-reload' },
             gl('info'),
-            h('span', null, s.quality === 'baja' ? 'Ya va en calidad baja, pero el suavizado de bordes (y su coste) sigue hasta recargar la página.' : 'El suavizado de bordes de esta calidad se aplica al recargar la página.'),
+            h('span', { title: s.quality === 'baja' ? 'Ya va en calidad baja, pero el suavizado de bordes (y su coste) sigue hasta recargar la página.' : 'El suavizado de bordes de esta calidad se aplica al recargar la página.' }, 'Se aplica al recargar'),
             btn(this.root === 'pause' ? 'Guardar y recargar' : 'Recargar ahora', () => this.reloadForQuality(), { small: true, glyph: 'save', title: this.root === 'pause' ? 'Guarda en el guardado automático y recarga: luego, «Continuar»' : 'Recarga la página' }),
           )
         : null,
       row('Mostrar FPS', toggle('showFps')),
       h('div', { class: 'set-group' }, 'Juego'),
       row('Volumen', range('volume', 0, 100, 1, (v) => `${Math.round(v * 100)} %`, 100)),
-      row('Consejos (tutorial)', sw(this.tipsOn(), (v) => this.setTips(v)), 'Consejos breves que no interrumpen'),
+      row('Consejos', sw(this.tipsOn(), (v) => this.setTips(v)), 'Consejos breves que no interrumpen'),
       h(
         'div',
         { class: 'menu-row' },

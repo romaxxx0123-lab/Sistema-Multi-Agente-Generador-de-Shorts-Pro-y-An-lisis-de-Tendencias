@@ -208,7 +208,8 @@ export class BuildHud {
   private readonly modal: HTMLElement;
   private scale = 1;
   private sizeKey = '';
-  private keysCollapsed = false;
+  /** Atajos plegados de partida: la chapita «Atajos H» los despliega (pantalla limpia). */
+  private keysCollapsed = true;
   private palH = 0;
   /** Estructura del diálogo abierto (`confirmShape`). */
   private confirmShape = '';
@@ -428,12 +429,13 @@ export class BuildHud {
 
   /** Primera ficha de la lista de mejoras: qué hace la herramienta. */
   private upgradeHelpHtml(any: boolean): string {
-    const text = any
-      ? 'Señala un módulo en el barco o elige uno de esta lista. La mejora se paga al empezar y, mientras dura la obra, el módulo se sigue usando.'
+    const text = any ? 'Señala un módulo o elige de la lista' : 'Nada que mejorar aún';
+    const tip = any
+      ? 'La mejora se paga al empezar y, mientras dura la obra, el módulo se sigue usando.'
       : 'Ningún módulo del barco admite mejoras todavía: construye almacenes, depósitos, generadores, camarotes, cocinas…';
     return (
-      `<div class="bm-card bm-uphelp">` +
-      `<div class="bm-card-head"><span class="bm-card-ico">${gl('star', 'bm-gl big')}</span><span class="bm-card-name">Mejorar instalaciones</span></div>` +
+      `<div class="bm-card bm-uphelp" title="${esc(tip)}">` +
+      `<div class="bm-card-head"><span class="bm-card-ico">${gl('star', 'bm-gl big')}</span><span class="bm-card-name">Mejorar</span></div>` +
       `<div class="bm-card-desc">${esc(text)}</div>` +
       `<div class="bm-card-foot">${kbd('Clic')} o ${kbd('1–9')} mejorar · en obras, cancelar</div>` +
       `</div>`
@@ -453,7 +455,7 @@ export class BuildHud {
     let foot = '';
     const where = esc(levelName(u.level));
     if (u.state === 'max') {
-      body = `<div class="bm-card-desc">Nivel máximo: ya tiene todas sus mejoras.</div>`;
+      body = `<div class="bm-card-desc">${gl('check')} Nivel máximo</div>`;
       foot = `<div class="bm-card-foot">${gl('check')}${where}</div>`;
     } else if (busy) {
       body =
@@ -504,11 +506,11 @@ export class BuildHud {
     return (
       `<div class="${cls}" role="button" data-act="mod" data-v="${d.id}" title="${esc(d.desc)}">` +
       `<div class="bm-card-head"><span class="bm-card-ico">${gl(glyphName, 'bm-gl big')}</span><span class="bm-card-name">${esc(d.name)}</span>${upBadge}${keyHint}</div>` +
-      `<div class="bm-card-desc">${esc(d.desc)}</div>` +
+      // Sin frase descriptiva: coste con iconos, tiempo y efecto; la descripción, al pasar el ratón.
       `<div class="bm-card-cost">${cost}</div>` +
       `<div class="bm-card-stats">${stats}</div>` +
-      // Bloqueada: el motivo ocupa el lugar del pie (tamaño y niveles), que ya no importa.
-      (lock || `<div class="bm-card-foot">${gl('map')}${esc(c.sizeText)} · ${esc(c.levelsText)}</div>`) +
+      // Bloqueada: el motivo ocupa el lugar del pie (tamaño), que ya no importa.
+      (lock || `<div class="bm-card-foot" title="${esc(c.levelsText)}">${gl('map')}${esc(c.sizeText)}</div>`) +
       `</div>`
     );
   }
@@ -522,7 +524,7 @@ export class BuildHud {
       statHtml({ glyph: 'clock', text: x.timeText, tone: 'dim', title: 'Tiempo de obra (más rápido si ayudas en la proa)' }) +
       statHtml({ glyph: 'ship', text: x.atMax ? `${x.lengthNowM} m (máx.)` : `${x.lengthNowM} → ${x.lengthAfterM} m`, tone: 'good', title: 'Eslora del barco' });
     let foot = '';
-    let desc = `<div class="bm-card-desc">Alarga el barco dos secciones por la proa: más cubierta y más bodega.</div>`;
+    let desc = '';
     if (busy) {
       const p = Math.floor((x.progress ?? 0) * 100);
       desc = `<div class="bm-card-prog"><span>En obras · <b data-prog-text="expansion">${p} %</b>${x.etaMin !== null ? ` · faltan ${esc(durationText(x.etaMin))}` : ''}</span><div class="bm-bar work"><i data-prog="expansion" style="width:${p}%"></i></div></div>`;
@@ -663,13 +665,13 @@ export class BuildHud {
   private upgradeInfoHtml(u: UpgradePreview): string {
     const hint = (h: string | null) => (h ? `<br><span class="bm-info-hint">${esc(h)}</span>` : '');
     if (u.state === 'none') return `<div class="bm-info-foot dim">${gl('info')}<span>${esc(u.reason ?? 'No admite mejoras')}</span></div>`;
-    if (u.state === 'max') return `<div class="bm-info-foot good">${gl('check')}<span><b>${esc(u.reason ?? 'Nivel máximo')}</b><br><span class="bm-info-hint">Ya tiene todas sus mejoras</span></span></div>`;
+    if (u.state === 'max') return `<div class="bm-info-foot good">${gl('check')}<span><b>${esc(u.reason ?? 'Nivel máximo')}</b></span></div>`;
     if (u.state === 'busy') {
       const p = Math.floor((u.progress ?? 0) * 100);
       // Parada (arde): ni cuenta atrás, ni «se sigue usando», ni el martillo, que ahora no ayuda.
       const how = u.paused
         ? `<div class="bm-info-line bad">${esc(upgradeProgressText(u))}.</div><div class="bm-info-line"><span class="bm-info-hint">${esc(u.hint ?? UPGRADE_STALL_HINT)}</span></div>`
-        : `<div class="bm-info-line">${esc(upgradeProgressText(u))}. ${u.inUse ? 'Se sigue usando mientras tanto; el martillo acelera la obra' : 'El martillo acelera la obra'}</div>`;
+        : `<div class="bm-info-line" title="${u.inUse ? 'Se sigue usando mientras tanto; el martillo acelera la obra' : 'El martillo acelera la obra'}">${esc(upgradeProgressText(u))}</div>`;
       return (
         `<div class="bm-up-next">${gl(u.paused ? 'fire' : 'hammer')}<span>Mejorando a <b>${esc(u.nextName ?? '')}</b></span></div>` +
         `<div class="bm-bar ${u.paused ? 'bad' : 'work'}"><i style="width:${p}%"></i></div>` +
@@ -678,11 +680,10 @@ export class BuildHud {
       );
     }
     let html =
-      `<div class="bm-up-next">${gl('arrow')}<span>Nivel ${u.toTier ?? ''}: <b>${esc(u.nextName ?? '')}</b></span></div>` +
-      (u.desc ? `<div class="bm-info-line">${esc(u.desc)}</div>` : '') +
+      `<div class="bm-up-next" title="${esc(u.desc ?? '')}">${gl('arrow')}<span>Nv ${u.toTier ?? ''}: <b>${esc(u.nextName ?? '')}</b></span></div>` +
       (u.effects.length ? `<div class="bm-card-stats">${u.effects.map(statHtml).join('')}</div>` : '') +
       `<div class="bm-card-cost">${u.cost.map(costHtml).join('')}</div>` +
-      (u.timeText ? `<div class="bm-info-line">${gl('clock')} Obra: ${esc(u.timeText)} · se sigue usando mientras dura</div>` : '');
+      (u.timeText ? `<div class="bm-info-line" title="Se sigue usando mientras dura la obra">${gl('clock')} ${esc(u.timeText)}</div>` : '');
     if (u.state === 'ok') html += `<div class="bm-info-foot good">${gl('star')}<span><b>Clic: mejorar</b></span></div>`;
     else if (u.state === 'cost') html += `<div class="bm-info-foot warn">${gl('alert')}<span>${esc(u.reason ?? '')}${hint(u.hint)}</span></div>`;
     else html += `<div class="bm-info-foot bad">${gl('lock')}<span>${esc(u.reason ?? 'No se puede mejorar')}${hint(u.hint)}</span></div>`;

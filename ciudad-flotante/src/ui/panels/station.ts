@@ -681,15 +681,13 @@ export function demolishLossNote(env: UiEnv, m: ModuleInstance): VNode | null {
   if (l.waterLossL >= 0.5) parts.push(`se perderían ${Math.round(l.waterLossL)} L de agua (${l.waterCapacityAfterL > 0 ? `la capacidad bajaría a ${Math.round(l.waterCapacityAfterL)} L` : 'no quedaría ningún depósito para beber'})`);
   if (l.batteryLossKWh >= 0.5) parts.push(`se perderían ${Math.round(l.batteryLossKWh)} kWh de carga (${l.batteryCapacityAfterKWh > 0 ? `la capacidad bajaría a ${Math.round(l.batteryCapacityAfterKWh)} kWh` : 'no quedaría ninguna batería'})`);
   if (!parts.length) return null;
-  return h('div', { class: 'note faint small demolish-loss' }, gl('trash'), `Si lo desmontas ahora, ${parts.join(' y ')}.`);
+  // A la vista, solo la cifra que se perdería; la frase completa, al pasar el ratón.
+  const short = [l.waterLossL >= 0.5 ? `−${Math.round(l.waterLossL)} L` : null, l.batteryLossKWh >= 0.5 ? `−${Math.round(l.batteryLossKWh)} kWh` : null].filter(Boolean).join(' · ');
+  return h('div', { class: 'note faint small demolish-loss', title: `Si lo desmontas ahora, ${parts.join(' y ')}.` }, gl('trash'), ` ${short}`);
 }
 
 /** Atajos del depósito sin pasar por este panel (los mismos que da el aviso de interacción). */
-const TANK_SHORTCUTS: VInput[] = [
-  h('span', null, kbd('E'), ' ante el depósito: beber'),
-  h('span', null, kbd('R'), ' llenar una botella'),
-  h('span', null, kbd('Mantén'), ' ', kbd('E'), ' abrir este panel'),
-];
+const TANK_SHORTCUTS: VInput = helpTip('E ante el depósito: beber · R: llenar una botella · Mantén E: abrir este panel');
 
 function tankBody(env: UiEnv, m: ModuleInstance): VNode {
   const sim = env.ctx.sim;

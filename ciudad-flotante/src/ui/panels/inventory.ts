@@ -7,6 +7,7 @@
  *    y el Cuaderno del Albatros (hojas leídas y las que faltan, ver story.ts).
  *  - Barco: energía, agua, tripulación y camas, despensa y módulos con problemas.
  */
+import { helpTip } from './tip';
 import { ITEMS } from '../../data/items';
 import { REGIONS } from '../../data/regions';
 import type { StationKind } from '../../data/recipes';
@@ -25,7 +26,7 @@ import { bedSummary, CATEGORY_NAMES, eventTone, foodSummary, itemEffects, module
 import { cx, h, type VInput, type VNode } from '../vdom';
 import { storyStatus } from '../../sim/actions';
 import { notebookView } from '../story';
-import { bar, btn, empty, gl, grid, icon, kbd, meter, section, type SlotOpts } from '../widgets';
+import { bar, btn, chip, empty, gl, grid, icon, kbd, meter, section, type SlotOpts } from '../widgets';
 import type { PanelView } from './index';
 import { STATION_GLYPH, STATION_LABEL, recipeDetail, recipeRow } from './crafting';
 
@@ -80,7 +81,8 @@ export function renderInventory(env: UiEnv): PanelView {
   const used = st.player.inventory.slots.filter((s) => !!s).length;
   return {
     title: 'Inventario',
-    subtitle: `${used}/${st.player.inventory.slots.length} ranuras ocupadas`,
+    // Huecos: chapita con cifras en la cabecera, sin frase.
+    head: h('div', { class: 'pn-chips' }, chip(`${used}/${st.player.inventory.slots.length}`, used >= st.player.inventory.slots.length ? 'warn' : 'dim', 'bag', 'Ranuras ocupadas')),
     glyph: 'bag',
     tabs,
     body,
@@ -125,23 +127,18 @@ function itemsTab(env: UiEnv): VNode {
     h(
       'div',
       { class: 'inv-left' },
-      h('div', { class: 'grid-label' }, gl('hand'), 'Barra rápida', h('span', { class: 'faint' }, 'teclas 1-8 · rueda del ratón')),
+      h('div', { class: 'grid-label', title: 'Teclas 1-8 · rueda del ratón' }, gl('hand'), 'Barra rápida'),
       grid(env, player, 8, (i) => slotOpts(i), 0, HOTBAR_SLOTS),
       h(
         'div',
         { class: 'grid-label' },
         gl('bag'),
         'Mochila',
+        // Los controles, en la «?» junto al título (sin frases bajo la rejilla).
+        helpTip('Arrastra para ordenar · Clic der. o doble clic: usar o empuñar (una herramienta de la mochila pasa a la barra) · Con el ratón encima, 1–8 la lleva a la barra rápida'),
         h('span', { class: 'grid-label-act' }, btn('Ordenar', () => sortBackpack(env), { small: true, title: 'Junta las pilas y ordena la mochila por tipo (la barra rápida no se toca)' })),
       ),
       grid(env, player, 8, (i) => slotOpts(i), HOTBAR_SLOTS),
-      h(
-        'div',
-        { class: 'inv-hint' },
-        h('span', null, gl('info'), 'Arrastra para ordenar.'),
-        h('span', null, kbd('Clic der.'), ' o doble clic: usar o empuñar (una herramienta de la mochila pasa a la barra).'),
-        h('span', null, 'Con el ratón encima, ', kbd('1'), '–', kbd('8'), ' la lleva a la barra rápida.'),
-      ),
     ),
     h('div', { class: 'inv-right scroll' }, detailSection(env, sel, selStack), equipSection(env), statusSection(env)),
   );
@@ -223,7 +220,7 @@ function hotbarTarget(env: UiEnv): number {
 function detailSection(env: UiEnv, sel: number | null, stack: { id: string; qty: number } | null | undefined): VNode {
   const sim = env.ctx.sim;
   if (sel === null || !stack) {
-    return section('Objeto', empty('Haz clic en una ranura para ver qué es y qué puedes hacer con ello.', 'hand'));
+    return section('Objeto', empty('Elige un objeto', 'hand'));
   }
   const def = ITEMS[stack.id];
   if (!def) return section('Objeto', empty('Objeto desconocido'));
@@ -286,7 +283,7 @@ function equipSection(env: UiEnv): VNode {
         'div',
         { class: 'equip-info' },
         def ? h('b', null, def.name) : h('span', { class: 'muted' }, 'Sin abrigo'),
-        h('div', { class: 'faint small' }, def ? `Protege del frío en cubierta (${Math.round((def.warmthProtection ?? 0) * 100)} %)` : 'Equipa un abrigo desde el inventario (clic derecho) para no pasar frío en cubierta.'),
+        def ? h('div', { class: 'faint small', title: 'Protección contra el frío en cubierta' }, gl('thermo'), ` ${Math.round((def.warmthProtection ?? 0) * 100)} %`) : null,
       ),
       c ? btn('Quitar', () => env.act(sim.unequipClothing(), 'info'), { small: true }) : null,
     ),
@@ -348,10 +345,10 @@ const STATIONS: StationKind[] = ['mano', 'banco', 'taller', 'cocina', 'ahumadero
 
 /** Dónde se fabrica lo de cada estación (pestaña Fabricar, recetas de consulta). */
 const STATION_WHERE: Record<string, { where: string; missing: string; type: string }> = {
-  banco: { where: 'Ve al banco de trabajo y pulsa E para fabricarlo.', missing: 'banco de trabajo', type: 'banco_trabajo' },
-  taller: { where: 'Se fabrica en el taller mecánico (necesita electricidad).', missing: 'taller mecánico', type: 'taller' },
-  cocina: { where: 'Se cocina en la cocina (necesita leña o combustible en el fogón).', missing: 'cocina', type: 'cocina' },
-  ahumadero: { where: 'Se ahúma en el ahumadero, en cubierta (la leña va en la receta).', missing: 'ahumadero', type: 'ahumadero' },
+  banco: { where: 'En el banco de trabajo', missing: 'banco de trabajo', type: 'banco_trabajo' },
+  taller: { where: 'En el taller (con electricidad)', missing: 'taller mecánico', type: 'taller' },
+  cocina: { where: 'En la cocina (con fuego)', missing: 'cocina', type: 'cocina' },
+  ahumadero: { where: 'En el ahumadero', missing: 'ahumadero', type: 'ahumadero' },
 };
 
 function craftTab(env: UiEnv): VNode {
@@ -400,11 +397,11 @@ function craftTab(env: UiEnv): VNode {
     if (station === 'mano') {
       const av = hand.find((a) => a.recipe.id === r.id);
       const reason = av?.reason ?? null;
-      detail = recipeDetail(env, r, reason, btn('Fabricar', () => env.act(sim.craftByHand(r.id), 'good'), { primary: true, disabled: !av?.canCraft, glyph: 'hand' }), 'Se fabrica al momento con lo que llevas encima y lo que hay en los almacenes.');
+      detail = recipeDetail(env, r, reason, btn('Fabricar', () => env.act(sim.craftByHand(r.id), 'good'), { primary: true, disabled: !av?.canCraft, glyph: 'hand' }), null);
     } else {
       const w = STATION_WHERE[station] ?? STATION_WHERE['banco']!;
       const has = sim.state.ship.modules.some((m) => m.status !== 'construction' && m.type === w.type);
-      detail = recipeDetail(env, r, selRow.locked ? selRow.reason : null, null, h('span', null, gl(has ? 'info' : 'alert'), has ? w.where : `Aún no tienes ${w.missing} a bordo: constrúyelo con B.`));
+      detail = recipeDetail(env, r, selRow.locked ? selRow.reason : null, null, h('span', null, gl(has ? 'info' : 'alert'), has ? w.where : `Falta ${w.missing} (B)`));
     }
   }
   return h(
@@ -506,11 +503,11 @@ function logTab(env: UiEnv): VNode {
                         ev.objectives.map((o, i) => h('li', { key: i, class: o.done ? 'done' : '' }, h('span', { class: 'ev-check' }, o.done ? '✓' : ''), o.text)),
                       )
                     : null,
-                  ev.choices.length ? h('div', { class: 'ev-hint' }, gl('helm'), 'Hay decisiones pendientes en el timón del puente') : null,
+                  ev.choices.length ? h('div', { class: 'ev-hint' }, gl('helm'), 'Decide en el timón') : null,
                 ),
               ),
             )
-          : empty('Nada fuera de lo normal. El mar está tranquilo… por ahora.', 'waves'),
+          : empty('Mar en calma', 'waves'),
       ),
       section(
         'Diario de a bordo',
@@ -649,7 +646,7 @@ function shipTab(env: UiEnv): VNode {
             ),
           ),
         ]
-      : empty('Aún no hay instalación eléctrica. Con el plano de Energía podrás construir generadores y baterías.', 'plug'),
+      : empty('Sin instalación eléctrica', 'plug'),
   );
 
   const water = section(
@@ -662,7 +659,7 @@ function shipTab(env: UiEnv): VNode {
       kv('Consumo y pérdidas', `${num(u.water.outPerHour, 1)} L/h`),
       kv('Balance', h('span', { class: net < -0.05 ? 'warn' : net > 0.05 ? 'good' : '' }, `${signed(net, 1)} L/h`)),
     ),
-    st.ship.modules.some((m) => m.leak) ? h('div', { class: 'note warn' }, gl('leak'), 'Hay una fuga en un depósito: repárala con martillo y kit.') : null,
+    st.ship.modules.some((m) => m.leak) ? h('div', { class: 'note warn' }, gl('leak'), 'Fuga en un depósito') : null,
   );
 
   const crew = section(
@@ -693,9 +690,9 @@ function shipTab(env: UiEnv): VNode {
             { class: 'food-grid' },
             food.items.map((f) => h('div', { key: f.id, class: 'food-item', title: itemName(f.id) }, icon(f.id, 'ico ico-md'), h('b', null, String(f.qty)))),
           ),
-          h('div', { class: cx('note', food.days < 1 ? 'warn' : '') }, gl('clock'), `Reservas para unos ${num(food.days, 1)} días con ${food.crew} bocas.`),
+          h('div', { class: cx('note', food.days < 1 ? 'warn' : '') }, gl('clock'), `≈ ${num(food.days, 1)} días · ${food.crew} bocas`),
         ]
-      : empty('No queda comida en los almacenes. ¡Pesca o rescata barriles!', 'alert'),
+      : empty('¡Sin comida!', 'alert'),
   );
 
   const status = section(
@@ -716,7 +713,7 @@ function shipTab(env: UiEnv): VNode {
             ),
           ),
         )
-      : h('div', { class: 'note good' }, gl('check'), 'Todo en orden: no hay daños ni averías.'),
+      : h('div', { class: 'note good' }, gl('check'), 'Todo en orden'),
   );
 
   return h('div', { class: 'ship-layout scroll' }, h('div', { class: 'ship-col' }, energy, water, status), h('div', { class: 'ship-col' }, crew, pantry));

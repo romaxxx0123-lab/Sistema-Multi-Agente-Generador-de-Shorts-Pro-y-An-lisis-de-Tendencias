@@ -8,7 +8,7 @@ import { ROLES, TRAITS } from '../../data/names';
 import { hash01 } from '../../render/ship/geo';
 import { lookFromAppearance } from '../../render/ship/character';
 import { furFor } from '../../render/ship/characterModel';
-import { FRIEND_AT, isFemaleNpc, npcAdj, npcMoodFactors, npcRoleName, npcTraitName, RIVAL_AT } from '../../sim/npc';
+import { FRIEND_AT, npcAdj, npcMoodFactors, npcRoleName, npcTraitName, RIVAL_AT } from '../../sim/npc';
 import type { NpcRole, NpcState } from '../../sim/types';
 import type { UiEnv } from '../env';
 import { signed } from '../fmt';
@@ -165,7 +165,7 @@ export function renderNpc(env: UiEnv, npcId: string): PanelView | null {
     { class: 'npc-card' },
     h('div', { class: 'npc-portrait', html: portrait(npc) }),
     h('div', { class: 'npc-name' }, npc.name),
-    h('div', { class: 'npc-trait', title: trait?.desc ?? '' }, npcTraitName(npc), trait ? h('small', { class: 'faint' }, ` · ${trait.desc}`) : null),
+    h('div', { class: 'npc-trait', title: trait?.desc ?? '' }, npcTraitName(npc)),
     h('div', { class: 'npc-chips' }, chip(npcRoleName(npc, npc.role), 'info', 'wrench'), npc.sick ? chip(npcAdj(npc, 'Enfermo'), 'warn', 'sick') : null, npc.injured ? chip(npcAdj(npc, 'Herido'), 'warn', 'medical') : null, away ? chip('De expedición', 'dim', 'ship') : null, !npc.bed ? chip('Sin cama', 'warn', 'bed') : null),
     h('div', { class: cx('npc-mood', `tone-${moodTone}`) }, h('div', { class: 'mood-head' }, gl(moodGlyph), h('span', null, 'Ánimo'), h('b', null, String(Math.round(mood)))), bar(mood / 100, `var(--${moodTone})`)),
     h(
@@ -178,11 +178,13 @@ export function renderNpc(env: UiEnv, npcId: string): PanelView | null {
     ),
   );
 
-  const status = h('div', { class: 'npc-doing' }, gl('eye'), h('span', null, 'Ahora: '), h('b', null, sim.npcStatus(npc.id) || '—'));
+  const status = h('div', { class: 'npc-doing', title: 'Ahora mismo' }, gl('eye'), h('b', null, sim.npcStatus(npc.id) || '—'));
+  // Lo que hace ya está arriba: los bocadillos, sin repetirlo y como mucho dos.
+  const said = talk.lines.filter((l) => !/^Ahora mismo\b/i.test(l)).slice(-2);
   const lines = h(
     'div',
     { class: 'talk' },
-    talk.lines.map((l, i) => h('div', { key: `${i}-${l.length}`, class: cx('bubble', i === 0 && 'first') }, l)),
+    said.map((l, i) => h('div', { key: `${i}-${l.length}`, class: cx('bubble', i === 0 && 'first') }, l)),
   );
 
   const opts = talk.options.filter((o) => !o.id.startsWith('rol:'));
@@ -208,8 +210,7 @@ export function renderNpc(env: UiEnv, npcId: string): PanelView | null {
 
   const giving = env.ps.giving && !away
     ? section(
-        'Darle un objeto',
-        h('div', { class: 'faint small' }, 'Clic en un objeto: si es comida, bebida o medicina y lo necesita, lo usa; lo demás lo guarda en el almacén.'),
+        h('span', { title: 'Si es comida, bebida o medicina y lo necesita, lo usa; lo demás lo guarda en el almacén.' }, 'Darle un objeto'),
         grid(env, { kind: 'player' }, 8, (i, s) => ({
           noDrag: true,
           hints: s ? [`Clic: dárselo a ${npc.name}`] : [],
@@ -241,7 +242,6 @@ export function renderNpc(env: UiEnv, npcId: string): PanelView | null {
             },
           },
           h('b', null, npcRoleName(npc, r)),
-          h('small', null, ROLES[r].desc),
         ),
       ),
     ),
@@ -262,9 +262,8 @@ export function renderNpc(env: UiEnv, npcId: string): PanelView | null {
 
   return {
     title: npc.name,
-    subtitle: `${npcRoleName(npc, npc.role)} · a bordo desde el día ${npc.joinedDay}`,
     glyph: 'person',
-    body: h('div', { class: 'npc-layout' }, card, h('div', { class: 'npc-main scroll' }, status, lines, away ? empty(`Está fuera del barco. Podrás hablar con ${isFemaleNpc(npc) ? 'ella' : 'él'} cuando vuelva.`, 'ship') : actions, giving, why, ties, roles)),
+    body: h('div', { class: 'npc-layout' }, card, h('div', { class: 'npc-main scroll' }, status, lines, away ? empty('Fuera del barco', 'ship') : actions, giving, why, ties, roles)),
     cls: 'pn-wide',
   };
 }
@@ -310,6 +309,6 @@ function relationsSection(env: UiEnv, npc: NpcState): VNode {
             );
           }),
         )
-      : empty(alone ? 'Es la única persona de la tripulación además de ti.' : 'Aún no ha hecho amistades ni tiene roces a bordo. Comer juntos y la sala común unen; las discusiones separan.', 'people'),
+      : empty(alone ? 'Sin más tripulación' : 'Sin amigos ni roces', 'people'),
   );
 }

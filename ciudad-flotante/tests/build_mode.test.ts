@@ -679,9 +679,9 @@ describe('herramienta Mejorar: estado de cada módulo', () => {
     const c = upgradeConfirmModel(upgradePreview(sim, alm));
     expect(c.kind).toBe('upgrade');
     expect(c.title).toBe('¿Mejorar el almacén?');
-    expect(c.lines[0]).toMatch(/^Nivel 2: Almacén con altillo\. /);
+    expect(c.lines[0]).toBe('Nivel 2: Almacén con altillo.');
     // Sin «unas 45 min» (minuto es masculino): la duración va sin artículo.
-    expect(c.lines[1]).toMatch(/^La obra dura 1 h y el almacén se sigue usando mientras tanto\./);
+    expect(c.lines[1]).toBe('La obra dura 1 h y el almacén se sigue usando.');
     expect(c.chips?.map((e) => e.text)).toEqual(['+12 huecos']);
     expect(c.items.every((i) => i.have !== undefined && i.have >= i.qty)).toBe(true);
     expect(c.danger).toBe(false);
@@ -718,8 +718,8 @@ describe('herramienta Mejorar: estado de cada módulo', () => {
     giveFor(sim, sim.checkExpandHull().cost);
     const info = expansionInfo(sim, stock(sim));
     const x = expandConfirmModel(info);
-    expect(x.lines[1]).toBe(`La obra dura ${info.timeText}; puedes ayudar con el martillo en la proa.`);
-    expect(x.lines[2]).toBe('Cada ampliación cuesta más que la anterior: esta es la 2.ª.');
+    expect(x.lines[1]).toBe(`La obra dura ${info.timeText}; ayuda con el martillo en la proa.`);
+    expect(x.lines[2]).toBe('Ampliación 2.ª: cada una cuesta más.');
     // El coste del diálogo es el escalado de la simulación, no el base de los datos.
     expect(Object.fromEntries(x.items.map((i) => [i.id, i.qty]))).toEqual(sim.checkExpandHull().cost);
   });

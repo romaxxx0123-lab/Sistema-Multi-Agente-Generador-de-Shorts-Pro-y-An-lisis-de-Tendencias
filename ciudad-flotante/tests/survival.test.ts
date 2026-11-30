@@ -2833,7 +2833,7 @@ describe('tutorial: primer día (ronda de pruebas 2)', () => {
     raw.refresh = () => {};
     raw.root = 'pause';
     const tips = (): VNode => {
-      const row = vfind(raw.settingsCard(), (v) => String(v.props['class']).includes('set-row') && vtext(v).startsWith('Consejos (tutorial)'))[0]!;
+      const row = vfind(raw.settingsCard(), (v) => String(v.props['class']).includes('set-row') && vtext(v).startsWith('Consejos'))[0]!;
       return vfind(row, (v) => v.props['role'] === 'switch')[0]!;
     };
     const click = (v: VNode): void => (v.props['onclick'] as () => void)();

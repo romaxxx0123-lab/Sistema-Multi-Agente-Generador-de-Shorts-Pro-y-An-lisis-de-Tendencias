@@ -2352,7 +2352,7 @@
 .hud-click {
   position: absolute;
   left: 50%;
-  top: 50%;
+  top: calc(50% + 64px);
   display: flex;
   flex-direction: column;
   align-items: center;
@@ -2687,6 +2687,29 @@
 .hud.mode-build .toast,
 .hud.mode-build .ev-chip,
 .hud.mode-build .tl-clock,
-.hud.mode-build .tl-chip {
+.hud.mode-build .tl-chip,
+.hud.mode-build .cond {
   pointer-events: none;
+}
+
+/* Estados del jugador: chapitas con icono (los peligros, además, con su palabra). */
+.hud .conds .cond {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  pointer-events: auto;
+}
+
+.hud .conds .cond .gl {
+  width: 16px;
+  height: 16px;
+}
+
+.hud .conds .cond.cond-ico {
+  padding: 3px;
+  background: var(--sea-lo);
+}
+
+.hud .conds .cond.cond-danger {
+  animation: th-chip-throb 1.2s ease-in-out infinite;
 }

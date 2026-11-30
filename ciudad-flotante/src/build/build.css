@@ -417,8 +417,9 @@
   flex-direction: column;
   gap: 5px;
   /* Alto mínimo común; si una ficha necesita más (cuatro materiales, varias estadísticas), la fila
-     entera crece con ella en vez de recortar el pie. */
-  min-height: 168px;
+     entera crece con ella en vez de recortar el pie. Sin la frase descriptiva (va en el `title`),
+     la ficha es más baja: coste, tiempo y efecto. */
+  min-height: 128px;
   overflow: hidden;
   padding: 8px 9px 8px;
   border-radius: var(--radius);

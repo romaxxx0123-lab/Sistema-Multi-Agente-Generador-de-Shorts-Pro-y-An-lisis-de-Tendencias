@@ -4,7 +4,7 @@
  */
 import type { UiEnv } from '../env';
 import { h } from '../vdom';
-import { gl, kbd } from '../widgets';
+import { gl } from '../widgets';
 import type { PanelView } from './index';
 import { transferHelp, transferView } from './transfer';
 
@@ -14,7 +14,6 @@ export function renderCrate(env: UiEnv, crateId: number): PanelView | null {
   const n = crate.inventory.slots.length;
   return {
     title: crate.label || 'Caja',
-    subtitle: 'Una caja en el suelo. Cuando la vacíes, desaparecerá.',
     glyph: 'box',
     body: [
       transferView(env, {
@@ -24,7 +23,6 @@ export function renderCrate(env: UiEnv, crateId: number): PanelView | null {
         canStore: true,
       }),
       transferHelp(),
-      h('div', { class: 'help-line' }, h('span', null, kbd('E'), ' sobre una caja: cogerlo todo si cabe'), h('span', null, kbd('Mantén'), ' ', kbd('E'), ' abrir la caja para elegir')),
     ],
     cls: 'pn-wide pn-auto',
   };

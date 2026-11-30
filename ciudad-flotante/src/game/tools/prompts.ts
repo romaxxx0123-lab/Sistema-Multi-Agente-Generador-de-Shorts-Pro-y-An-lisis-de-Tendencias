@@ -103,7 +103,7 @@ export function propAction(sim: Simulation, prop: PropInstance): PropAction | nu
 const VERB: Record<Exclude<InteractKind, 'dormir'>, string> = {
   cocina: 'Cocinar',
   almacen: 'Almacén',
-  banco: 'Banco de trabajo',
+  banco: 'Fabricar',
   taller: 'Taller',
   huerto: 'Bancal',
   colector: 'Colector',
@@ -114,7 +114,7 @@ const VERB: Record<Exclude<InteractKind, 'dormir'>, string> = {
   panel: 'Panel solar',
   timon: 'Timón',
   motor: 'Motor',
-  ahumadero: 'Ahumadero',
+  ahumadero: 'Ahumar',
   vivero: 'Vivero',
   grua: 'Grúa',
   radar: 'Radar',

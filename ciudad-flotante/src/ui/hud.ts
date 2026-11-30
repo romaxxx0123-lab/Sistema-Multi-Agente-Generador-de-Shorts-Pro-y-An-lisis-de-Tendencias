@@ -1,11 +1,14 @@
 /**
- * HUD discreto durante el juego:
- *  - necesidades compactas abajo a la izquierda (se destacan al bajar) y estados del jugador;
- *  - reloj, clima, región con progreso y fondeo arriba a la izquierda;
- *  - tarjetas de eventos activos con objetivos arriba a la derecha (máx. 2);
- *  - punto de mira y aviso de interacción (tecla, texto, subtexto, anillo de progreso, alternativa);
+ * HUD de juego, mínimo e iconográfico (el juego muestra, no explica; el detalle va a los tooltips y
+ * al Diario):
+ *  - medidores redondos abajo a la izquierda y, encima, los estados como chapitas con icono;
+ *  - medallón arriba a la izquierda: sol/luna con el día, hora, clima como icono y dial de la región
+ *    (su nombre sale en grande al entrar en ella); debajo, solo lo urgente (tormenta, fondeo, rumbo);
+ *  - fichas de sucesos arriba a la derecha: icono en un anillo que se vacía, nombre corto y minutos;
+ *  - consejo del tutorial en una línea con teclas (se encoge al rato y al completarse);
+ *  - punto de mira, aviso de interacción y un ratón que late mientras falte el clic para la cámara;
  *  - barra rápida de 8 ranuras con la prenda equipada;
- *  - "+3 Madera", avisos (toasts), banner de plano aprendido y de nuevo día, FPS;
+ *  - "+3 Madera", avisos con titular corto (como mucho 2), rótulos de plano, día y región, FPS;
  *  - viñeta roja al perder salud, escarcha con frío y capa de sueño.
  */
 import type { NotifyKind } from '../core/EventBus';
@@ -52,6 +55,23 @@ const NEEDS = [
   { k: 'energy', label: 'Energía', glyph: 'energy', low: 25, crit: 10 },
   { k: 'warmth', label: 'Calor', glyph: 'warmth', low: 35, crit: 20 },
 ] as const;
+
+/** Icono de cada estado del jugador (chapitas sobre los medidores). */
+const COND_GLYPH: Record<string, string> = {
+  inconsciente: 'skull',
+  acogedor: 'bed',
+  quemandose: 'fire',
+  deshidratado: 'thirst',
+  famelico: 'hunger',
+  congelado: 'warmth',
+  enfermo: 'sick',
+  mojado: 'rain',
+  abrigado: 'shirt',
+  fogon: 'pot',
+  recuperando: 'heart',
+};
+/** Estados que ya cuenta un medidor bajo (o que no aportan): no salen como chapita. */
+const COND_HIDDEN = new Set(['sediento', 'hambriento', 'frio', 'agotado', 'cubierto']);
 
 const TOAST_TTL: Record<NotifyKind, number> = { info: 3, good: 3.5, warn: 5, danger: 6.5 };
 /** Avisos visibles a la vez en el HUD (los más viejos y menos graves ceden el sitio). */
@@ -125,8 +145,11 @@ const HEADLINE_RULES: readonly [RegExp, string | ((m: RegExpExecArray) => string
   [/^Dejamos atrás/, null],
 ];
 
-/** Primera frase o cláusula de un texto, como mucho `max` palabras (con «…» si se corta). */
-export function firstClause(text: string, max = 6): string {
+/**
+ * Primera frase o cláusula de un texto, como mucho `max` palabras: si es más larga, se corta en el
+ * primer enlace natural («para», «que», «en», «y», una coma…) y, si no hay, con «…».
+ */
+export function firstClause(text: string, max = 7): string {
   const t = text.trim();
   let c: string;
   if (/^[¡¿]/.test(t)) {
@@ -137,7 +160,12 @@ export function firstClause(text: string, max = 6): string {
   }
   c = c.replace(/[,.]$/, '');
   const words = c.split(/\s+/);
-  return words.length > max ? `${words.slice(0, Math.max(1, max - 1)).join(' ')}…` : c;
+  if (words.length <= max) return c;
+  for (let i = 2; i < Math.min(words.length, max + 1); i++) {
+    const w = words[i]!;
+    if (/^(para|porque|que|en|y|o|con|sin|hasta|cuando|si)$/i.test(w) || /,$/.test(words[i - 1]!)) return words.slice(0, i).join(' ').replace(/,$/, '');
+  }
+  return `${words.slice(0, Math.max(1, max - 1)).join(' ')}…`;
 }
 
 /**
@@ -210,7 +238,7 @@ export function pushToast(list: ToastEntry[], t: Omit<ToastEntry, 'count'>, max 
 const TUT_SHORT: Record<string, string> = {
   mover: 'WASD moverte · Mayús correr · Espacio saltar',
   gancho: 'Gancho (1) · Clic a los restos',
-  comer: 'F o Clic derecho: comer y beber',
+  comer: 'Comida en la mano · F o Clic derecho',
   cuaderno: 'Tab mochila · Clic derecho en la hoja',
   almacen: 'E en las estanterías: guardar',
   fabricar: 'E en el banco: fabrica una caña',
@@ -221,7 +249,7 @@ const TUT_SHORT: Record<string, string> = {
   construir: 'B construir · Clic colocar · R girar',
   mejorar: 'B construir · U mejorar',
   plantar: 'B huerto · E en el bancal',
-  timon: 'Sube al puente · E en el timón',
+  timon: 'Sube al puente · E en la rueda',
   reparar: 'R junto a lo dañado',
 };
 
@@ -327,7 +355,8 @@ export class Hud {
     if (glyph) entry.glyph = glyph;
     if (detail !== title) entry.detail = detail;
     this.toasts = pushToast(this.toasts, entry, MAX_TOASTS);
-    return this.toasts.at(-1)?.id ?? entry.id;
+    // Su id en la cola (el de uno agrupado) o -1 si no ha cabido (lo desplazaron avisos más graves).
+    return this.toasts.find((x) => x.id === entry.id || (x.text === title && x.kind === kind))?.id ?? -1;
   }
 
   /** El juego espera un clic en la pantalla para capturar el ratón. */
@@ -606,9 +635,14 @@ export class Hud {
         trend ? h('span', { class: cx('need-trend', trend) }, trend === 'up' ? '▲' : '▼') : null,
       );
     });
-    const list = this.conds.slice(0, 4).map((c) => h('span', { key: c.id, class: `cond cond-${c.kind}` }, c.label));
+    // Estados: iconos con tooltip; solo los peligros llevan palabra. Los que ya dice un medidor bajo
+    // («Hambriento», «Sediento», «Frío», «Agotado») y los informativos («A cubierto») no salen.
+    const list = this.conds
+      .filter((c) => !COND_HIDDEN.has(c.id) && c.kind !== 'info')
+      .slice(0, 4)
+      .map((c) => h('span', { key: c.id, class: cx('cond', `cond-${c.kind}`, c.kind !== 'danger' && 'cond-ico'), title: c.label }, gl(COND_GLYPH[c.id] ?? 'info'), c.kind === 'danger' ? h('span', null, c.label) : null));
     // Con el inventario lleno, lo que se consiga cae en cajas a los pies: conviene saberlo.
-    if (p.inventory.slots.every((sl) => !!sl)) list.push(h('span', { key: 'lleno', class: 'cond cond-warn', title: 'Lo que consigas irá a una caja a tus pies' }, 'Inventario lleno'));
+    if (p.inventory.slots.every((sl) => !!sl)) list.push(h('span', { key: 'lleno', class: 'cond cond-warn cond-ico', title: 'Inventario lleno: lo que consigas irá a una caja a tus pies' }, gl('bag')));
     return h('div', { key: 'needs', class: 'hud-needs' }, list.length ? h('div', { class: 'conds' }, list) : null, h('div', { class: 'need-list' }, rows));
   }
 
@@ -817,7 +851,7 @@ export class Hud {
     const age = this.time - b.born;
     const out = age > b.ttl - 0.6;
     if (b.kind === 'day') {
-      return h('div', { key: 'bn', class: cx('hud-banner', 'day', out && 'out') }, h('div', { class: 'bn-title' }, b.title), h('div', { class: 'bn-name' }, b.name));
+      return h('div', { key: 'bn', class: cx('hud-banner', 'day', out && 'out') }, h('div', { class: 'bn-title' }, b.title), b.name ? h('div', { class: 'bn-name' }, b.name) : null);
     }
     return h(
       'div',

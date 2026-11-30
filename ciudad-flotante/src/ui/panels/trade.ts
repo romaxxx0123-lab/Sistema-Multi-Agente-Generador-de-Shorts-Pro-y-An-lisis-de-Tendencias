@@ -11,6 +11,7 @@ import { stacksText } from '../fmt';
 import { cx, h } from '../vdom';
 import { btn, chip, empty, gl, stackList } from '../widgets';
 import type { PanelView } from './index';
+import { helpTip } from './tip';
 
 export function renderTrade(env: UiEnv, eventId: number): PanelView | null {
   const sim = env.ctx.sim;
@@ -40,10 +41,9 @@ export function renderTrade(env: UiEnv, eventId: number): PanelView | null {
   );
   return {
     title: port ? ev.title : 'Comercio',
-    subtitle: ev.description,
     glyph: 'merchant',
-    head: chip(eventStatusText(sim, ev), 'info', 'clock'),
-    body: h('div', { class: 'trade' }, rows.length ? rows : empty(port ? 'Los puestos ya no tienen nada que ofrecer.' : 'El mercante no tiene nada que ofrecer.'), h('div', { class: 'faint small' }, port ? 'Cada trato se puede hacer una vez. Los puestos cierran cuando se acabe el tiempo.' : 'Cada trato se puede hacer una vez. El mercante se irá cuando se acabe el tiempo.')),
+    head: h('div', { class: 'pn-chips' }, chip(eventStatusText(sim, ev), 'info', 'clock'), helpTip(`${ev.description} Cada trato se puede hacer una vez. ${port ? 'Los puestos cierran cuando se acabe el tiempo.' : 'El mercante se irá cuando se acabe el tiempo.'}`)),
+    body: h('div', { class: 'trade' }, rows.length ? rows : empty('Nada más que ofrecer')),
     foot: despedir
       ? h('div', { class: 'foot-row' }, btn('Volver al timón', () => env.open({ kind: 'helm' }), { small: true, glyph: 'back' }), btn(port ? despedir.label : 'Despedir al mercante', () => {
           if (env.act(sim.eventChoice(eventId, 'despedir'), 'info')) env.close();

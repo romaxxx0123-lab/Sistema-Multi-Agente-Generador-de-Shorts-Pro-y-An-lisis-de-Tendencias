@@ -56,8 +56,8 @@ export function demolishConfirmModel(p: DemolishPreview): ConfirmModel {
   const lines = p.inConstruction
     ? ['La obra se cancela y se recuperan todos los materiales.']
     : [
-        `Se recupera la mitad de los materiales${p.tier > 1 ? ' (también de sus mejoras)' : ''}. Los habitantes que dormían o trabajaban aquí buscarán otro sitio.`,
-        ...(p.upgradeInProgress ? [`La mejora en obras (${p.upgradeInProgress}) se cancela y se recupera entera.`] : []),
+        `Recuperas la mitad${p.tier > 1 ? ' (también de sus mejoras)' : ''}.`,
+        ...(p.upgradeInProgress ? [`La mejora en obras (${p.upgradeInProgress}) se devuelve entera.`] : []),
       ];
   return {
     kind: 'demolish',
@@ -70,8 +70,8 @@ export function demolishConfirmModel(p: DemolishPreview): ConfirmModel {
     warnings: p.losses,
     note:
       p.contents > 0
-        ? `Lo que contenga (${p.contents} ${p.contents === 1 ? 'objeto' : 'objetos'}) quedará en una caja en el suelo, junto con los materiales.`
-        : 'Lo que contenga quedará en una caja en el suelo, junto con los materiales.',
+        ? `Su contenido (${p.contents}) queda en una caja en el suelo.`
+        : 'Todo queda en una caja en el suelo.',
     confirmLabel: p.inConstruction ? 'Cancelar obra' : 'Desmontar',
     danger: true,
   };
@@ -83,13 +83,13 @@ export function upgradeConfirmModel(u: UpgradePreview): ConfirmModel {
     title: `¿Mejorar ${withArticle(u.name)}?`,
     glyph: 'star',
     lines: [
-      `Nivel ${u.toTier ?? u.tier + 1}: ${u.nextName ?? ''}. ${u.desc ?? ''}`.trim(),
-      `La obra dura ${u.timeText ?? '—'} y ${withArticle(u.name)} se sigue usando mientras tanto. Los habitantes libres ayudan, y tú también con el martillo.`,
+      `Nivel ${u.toTier ?? u.tier + 1}: ${u.nextName ?? ''}.`,
+      `La obra dura ${u.timeText ?? '—'} y ${withArticle(u.name)} se sigue usando.`,
     ],
     chips: u.effects,
     items: u.cost.map((c) => ({ id: c.id, name: c.name, qty: c.need, have: c.have })),
-    itemsLabel: 'Coste (se paga ahora)',
-    note: 'Si cancelas la mejora antes de que termine, recuperas todo lo pagado.',
+    itemsLabel: 'Coste',
+    note: 'Cancelar devuelve todo.',
     confirmLabel: 'Mejorar',
     danger: false,
   };
@@ -108,7 +108,7 @@ export function cancelUpgradeConfirmModel(u: UpgradePreview): ConfirmModel {
     progressTone: u.paused ? 'bad' : 'work',
     items: u.cost.map((c) => ({ id: c.id, name: c.name, qty: c.need })),
     itemsLabel: 'Recuperas',
-    note: 'Lo que no quepa en tu mochila quedará en una caja a tus pies.',
+    note: 'Lo que no quepa, en una caja a tus pies.',
     confirmLabel: 'Cancelar mejora',
     danger: true,
   };
@@ -120,9 +120,9 @@ export function expandConfirmModel(info: ExpansionInfo): ConfirmModel {
     title: '¿Ampliar el casco?',
     glyph: 'ship',
     lines: [
-      `El barco crecerá dos secciones por la proa: de ${info.lengthNowM} m a ${info.lengthAfterM} m de eslora, con más cubierta y más bodega.`,
-      `La obra dura ${info.timeText}; puedes ayudar con el martillo en la proa.`,
-      ...(info.done > 0 ? [`Cada ampliación cuesta más que la anterior: esta es la ${info.done + 1}.ª.`] : []),
+      `Eslora: ${info.lengthNowM} m → ${info.lengthAfterM} m.`,
+      `La obra dura ${info.timeText}; ayuda con el martillo en la proa.`,
+      ...(info.done > 0 ? [`Ampliación ${info.done + 1}.ª: cada una cuesta más.`] : []),
     ],
     items: info.cost.map((c) => ({ id: c.id, name: c.name, qty: c.need, have: c.have })),
     itemsLabel: 'Coste',
