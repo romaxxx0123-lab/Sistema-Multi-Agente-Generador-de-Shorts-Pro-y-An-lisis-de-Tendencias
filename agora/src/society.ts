@@ -9,10 +9,11 @@ export interface Gov {
   president: number; term: number; nextElection: number; electionOpen: boolean;
   candidates: number[]; votes: Map<number, number>; tax: number; treasury: number;
   laws: string[]; outlaws: Set<number>; guards: number[]; founded: number; scandals: number;
+  since: number;                 // desde cuándo gobierna el presidente actual
 }
 export const newGov = (): Gov => ({
   president: 0, term: 0, nextElection: 0, electionOpen: false, candidates: [], votes: new Map(),
-  tax: 0.08, treasury: 0, laws: [], outlaws: new Set(), guards: [], founded: 0, scandals: 0,
+  tax: 0.08, treasury: 0, laws: [], outlaws: new Set(), guards: [], founded: 0, scandals: 0, since: 0,
 });
 
 export type PlotKind = 'paliza' | 'robo' | 'golpe';
@@ -372,6 +373,7 @@ export function closeElection(s: Sim) {
   const prev = s.byId(s.gov.president);
   if (prev && prev.id !== win) prev.role = 'plebeyo';
   const p = s.byId(win); if (!p) return;
+  if (s.gov.president !== win) s.gov.since = s.tick;
   s.gov.president = win; s.gov.term++; s.gov.scandals = 0;
   p.role = 'presidente'; p.fame += 8;
   s.log(`${p.name} ${p.house} es elegido PRESIDENTE con ${wv}/${total} votos (mandato ${s.gov.term})`, 'epic');

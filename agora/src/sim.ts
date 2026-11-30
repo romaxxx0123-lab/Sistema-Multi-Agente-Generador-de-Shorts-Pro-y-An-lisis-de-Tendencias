@@ -1,5 +1,5 @@
 // La simulación: el pulso del mundo y el árbitro de todo lo que ocurre.
-import { RNG, Chronicle, Tone, clamp, dist, TICKS_PER_DAY, DAYS_PER_YEAR, isNight, WORLD } from './core';
+import { RNG, Chronicle, Tone, clamp, dist, TICKS_PER_DAY, DAYS_PER_YEAR, TICKS_PER_YEAR, isNight, WORLD } from './core';
 import { World, ResKind } from './world';
 import {
   Agent, makeAgent, resetIds, updateBody, isAdult, ageYears, opinion, nudge, remember,
@@ -7,7 +7,7 @@ import {
 } from './agent';
 import { Item, ITEMS, Know, KNOW, KNOW_LIST, Skill, SKind, SKIND_LIST, BUILD, RECIPES, NATURAL, add, count, foodValue } from './economy';
 import { Structure, makeStructure, resetSid, needsOf, materialsReady } from './structures';
-import { Design, allowed, feasible, hasNewTech, finalize, mutate, baseDesign, designValue, art, foundersDesign } from './design';
+import { Design, WALL, allowed, feasible, hasNewTech, finalize, mutate, baseDesign, designValue, art, foundersDesign } from './design';
 import { think, act } from './mind';
 import * as soc from './society';
 import { Gov, newGov, Plot } from './society';
@@ -17,7 +17,7 @@ export interface Counters {
   crafted: number; healed: number; gathered: number; taught: number; births: number; deaths: number; childHunger: number;
 }
 
-const ERAS = ['Supervivencia', 'Asentamiento', 'Oficios', 'Labranza', 'Comercio', 'República', 'Imperio'];
+const ERAS = ['Supervivencia', 'Asentamiento', 'Oficios', 'Labranza', 'Comercio', 'República', 'República avanzada', 'Imperio'];
 const MAX_STRUCT: Partial<Record<SKind, number>> = {
   taller: 3, granja: 7, panaderia: 3, botica: 2, mercado: 2, almacen: 3, pozo: 2, ayuntamiento: 1, monumento: 1, horno: 2, fragua: 2,
 };
@@ -725,7 +725,13 @@ export class Sim {
     if (e === 2 && (b('granja') || b('panaderia'))) e = 3;
     if (e === 3 && b('mercado')) e = 4;
     if (e === 4 && this.gov.president) e = 5;
-    if (e === 5 && b('monumento') && this.living() >= 50) e = 6;
+    // república avanzada e imperio exigen hechos: gobierno estable y una ciudad de piedra, ladrillo y vidrio
+    const houses = this.structs.filter(s => s.built && s.kind === 'choza');
+    const solid = houses.length ? houses.filter(s => { const d = this.designById(s.design); return !!d && WALL[d.wall].tier >= 2.4; }).length / houses.length : 0;
+    const has = (f: (d: Design) => boolean) => this.structs.some(s => { const d = s.built ? this.designById(s.design) : undefined; return !!d && f(d); });
+    const stable = this.gov.president !== 0 && this.tick - this.gov.since >= TICKS_PER_YEAR;
+    if (e === 5 && stable && solid >= 0.3 && b('horno')) e = 6;
+    if (e === 6 && b('monumento') && this.living() >= 80 && solid >= 0.5 && has(d => d.wall === 'ladrillo') && has(d => d.glass)) e = 7;
     if (e > this.era) {
       this.era = e;
       this.log(`— EDAD DE ${ERAS[e].toUpperCase()} —`, 'epic');

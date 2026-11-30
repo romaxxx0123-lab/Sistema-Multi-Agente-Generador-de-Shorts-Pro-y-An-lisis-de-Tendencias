@@ -212,7 +212,7 @@ function designGeometry(d: Design) {
   }
   const W = [0, 3.0, 4.4, 6.0][d.size], D = [0, 2.6, 3.6, 4.8][d.size], FH = 2.1, base = 0.25;
   const H = FH * d.floors, top = base + H;
-  k.add(box(W + 0.4, base + 3.5, D + 0.4, 1.2), STONE, 'piedra', 0, (base - 3.5) / 2, 0);   // zócalo: en ladera, terraza
+  k.add(box(W + 0.4, base, D + 0.4, 1.2), STONE, 'piedra', 0, base / 2, 0);
   for (let f = 0; f < d.floors; f++) {
     const y0 = base + FH * f;
     k.add(box(W, FH, D, WALL_DEN[d.wall]), wallC, wpat, 0, y0 + FH / 2, 0);
@@ -279,6 +279,8 @@ export class Renderer {
   bodyMat = new THREE.MeshLambertMaterial({ vertexColors: true, flatShading: true });
   winOpen = new THREE.MeshBasicMaterial({ color: 0x241c14 });
   winGlass = new THREE.MeshBasicMaterial({ color: 0x8fb4c8 });
+  plinthGeo = new THREE.BoxGeometry(1, 1, 1);
+  plinthMat = new THREE.MeshLambertMaterial({ color: 0x8d887d, flatShading: true });
   dummy = new THREE.Object3D();
   col = new THREE.Color();
   target = new THREE.Vector3();
@@ -485,6 +487,19 @@ export class Renderer {
       body.castShadow = true; body.receiveShadow = true;
       g.add(body);
       if (geo.wins) g.add(new THREE.Mesh(geo.wins, d.glass ? this.winGlass : this.winOpen));
+      // terraza a medida: tan honda como baja el terreno bajo el edificio
+      const W = d.kind === 'pozo' ? 3 : d.kind === 'monumento' ? 4.2 * (0.8 + d.size * 0.35) : [0, 3.0, 4.4, 6.0][d.size];
+      const D = d.kind === 'pozo' ? 3 : d.kind === 'monumento' ? W : [0, 2.6, 3.6, 4.8][d.size];
+      const r = Math.max(W, D) / 2 + 0.2;
+      let low = st.y;
+      for (let k = 0; k < 8; k++) low = Math.min(low, this.sim.world.heightAt(st.x + Math.cos(k * 0.785) * r, st.z + Math.sin(k * 0.785) * r));
+      const depth = st.y - low + 0.15;
+      if (depth > 0.3) {
+        const pl = new THREE.Mesh(this.plinthGeo, this.plinthMat);
+        pl.scale.set(W + 0.5, depth, D + 0.5); pl.position.y = -depth / 2 + 0.05;
+        pl.castShadow = true; pl.receiveShadow = true;
+        g.add(pl);
+      }
     }
     g.position.set(st.x, st.y, st.z); g.rotation.y = st.rot;
     return g;
