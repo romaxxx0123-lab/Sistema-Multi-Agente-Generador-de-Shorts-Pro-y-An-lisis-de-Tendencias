@@ -13,8 +13,13 @@ import { clamp01, easeOutCubic, type V3 } from './aim';
 import { finiteVec } from './effects';
 import type { ToolEnv } from './env';
 import type { RailInfo } from './targets';
+import { fishLabel, fishVivo, ReelGame, ReelView } from './minigame';
 
-export type FishPhase = 'idle' | 'casting' | 'flying' | 'waiting' | 'bite' | 'reeling' | 'retract';
+/**
+ * `fight`: tras el clic en la picada, pelea con el pez (ver `ReelGame`): mantener el clic tira,
+ * soltarlo afloja. Sin el clic en la picada todo sigue como antes (el pez se escapa y se espera otra).
+ */
+export type FishPhase = 'idle' | 'casting' | 'flying' | 'waiting' | 'bite' | 'fight' | 'reeling' | 'retract';
 
 /** Tiempo para reaccionar cuando pica (s). */
 export const BITE_WINDOW = 1.4;
@@ -50,8 +55,21 @@ export class FishingTool {
   private nibble = 0;
   private windowLeft = 0;
   private fishFlying = 0;
+  /** Pelea en curso con el pez. */
+  game: ReelGame | null = null;
+  /** Clic mantenido este frame (lo pasa `Interaction`). */
+  holding = false;
+  /** Peleas perfectas seguidas. */
+  streak = 0;
+  /** Resultado de la última pelea (pruebas y depuración). */
+  lastFight: { result: string; perfect: boolean } | null = null;
+  private readonly view = new ReelView();
+  private reelSfx = 0;
 
-  constructor(private readonly env: ToolEnv) {}
+  constructor(
+    private readonly env: ToolEnv,
+    private readonly rng: () => number = Math.random,
+  ) {}
 
   get busy(): boolean {
     return this.phase !== 'idle';
@@ -77,6 +95,8 @@ export class FishingTool {
         return { key: 'Clic', text: 'Recoger' };
       case 'bite':
         return { key: 'Clic', text: '¡Ha picado!', progress: clamp01(this.windowLeft / BITE_WINDOW) };
+      case 'fight':
+        return { key: 'Clic', text: '¡Tira!', progress: this.game ? clamp01(this.game.progress) : 0 };
       case 'reeling':
       case 'retract':
         return { key: '', text: 'Recogiendo el sedal…' };
@@ -89,7 +109,7 @@ export class FishingTool {
   cast(rail: RailInfo, look: V3): void {
     if (this.busy) return;
     // Distancia al agua: algo más allá del costado; desplazamiento lateral según la mirada.
-    const out = 3.2 + Math.random() * 2.6;
+    const out = 3.2 + clamp01(this.rng()) * 2.6;
     const tx = -rail.nz;
     const tz = rail.nx;
     const hl = Math.hypot(look.x, look.z) || 1;
@@ -105,8 +125,57 @@ export class FishingTool {
 
   /** Clic con la caña lanzada: recoger (si ha picado, captura). */
   click(): void {
-    if (this.phase === 'bite') this.catchNow();
+    if (this.phase === 'bite') this.startFight();
     else if (this.phase === 'waiting') this.startRetract();
+  }
+
+  /** Juega sola la pelea (escenas automáticas y depuración). */
+  auto = false;
+
+  /** Clic mantenido (lo llama `Interaction` cada frame). */
+  setHold(down: boolean): void {
+    this.holding = !!down;
+  }
+
+  /** Empieza la pelea: el pez es más vivo cuanto más grande y cuantos más días se llevan. */
+  private startFight(): void {
+    const size = clamp01(this.rng());
+    const days = this.env.ctx.sim.state.player.stats?.daysSurvived ?? 0;
+    this.game = new ReelGame(this.rng, fishVivo(days, size));
+    this.phase = 'fight';
+    this.t = 0;
+    this.reelSfx = 0;
+    this.holding = true;
+    this.view.show(fishLabel(size));
+    this.env.vm.kick(0.8);
+    this.env.sfx('carrete', this.env.ctx.sim.state.player.pos);
+  }
+
+  /** Fin de la pelea: captura (con premio si fue perfecta) o se escapa. */
+  private endFight(): void {
+    const g = this.game;
+    this.game = null;
+    if (!g) return;
+    this.lastFight = { result: g.result, perfect: g.perfect };
+    if (g.result === 'caught') {
+      this.view.end(g.perfect ? '¡Perfecta!' : '¡Lo tienes!', true);
+      this.catchNow(g.perfect);
+      return;
+    }
+    this.streak = 0;
+    this.env.toolUsed('cana', 'fail');
+    this.env.sfx('escapado', { x: this.tx, y: this.bob.y, z: this.tz });
+    if (g.result === 'snapped') {
+      // Sedal roto: el corcho vuelve suelto; hay que lanzar otra vez.
+      this.view.end('¡Sedal roto!', false);
+      this.env.toast('¡Sedal roto!', 'warn');
+      this.env.fx.particles.burst(this.bob, { count: 10, color: '#e8f4f2', speed: 1.4, up: 2, life: 0.45, size: 0.05, gravity: 8, floor: this.bob.y - 0.2 });
+      this.startRetract();
+    } else {
+      this.view.end('Se escapa', false);
+      this.env.toast('Se ha escapado', 'info');
+      this.startWaiting();
+    }
   }
 
   cancel(message?: string): void {
@@ -121,6 +190,7 @@ export class FishingTool {
 
   abort(): void {
     this.finish();
+    this.view.hide();
   }
 
   private startRetract(): void {
@@ -139,6 +209,8 @@ export class FishingTool {
     fx.fish.visible = false;
     fx.alert.visible = false;
     this.fishFlying = 0;
+    if (this.game) this.view.hide();
+    this.game = null;
     this.env.vm.setPart('colgante', true);
     this.env.vm.stop();
   }
@@ -147,19 +219,28 @@ export class FishingTool {
     this.phase = 'waiting';
     this.t = 0;
     this.biteAt = Math.max(1.5, this.env.ctx.sim.fishBiteDelay());
-    const n = 1 + Math.floor(Math.random() * 3);
+    const n = 1 + Math.min(2, Math.floor(clamp01(this.rng()) * 3));
     this.nibbles = [];
-    for (let i = 0; i < n; i++) this.nibbles.push(this.biteAt * (0.25 + Math.random() * 0.65));
+    for (let i = 0; i < n; i++) this.nibbles.push(this.biteAt * (0.25 + clamp01(this.rng()) * 0.65));
     this.nibbles.sort((a, b) => a - b);
     this.env.vm.play('wait');
   }
 
-  private catchNow(): void {
+  private catchNow(perfect = false): void {
     const sim = this.env.ctx.sim;
     const before = sim.state.player.stats.fishCaught;
     const res = sim.catchFish();
     if (res.ok) {
       this.env.toast(res.msg ?? '¡Captura!', 'good');
+      if (perfect) {
+        // Premio a la pelea perfecta: otra tirada de la sim (con su misma probabilidad) y racha.
+        this.streak++;
+        const extra = sim.catchFish();
+        this.env.toast(this.streak > 1 ? `¡Perfecta! Racha ×${this.streak}` : '¡Perfecta! +1 tirada', 'good');
+        if (extra.ok && extra.msg) this.env.toast(extra.msg, 'good');
+        this.env.toolUsed('cana', 'hit');
+        this.env.fx.particles.burst(this.bob, { count: 22, color: '#ffe070', color2: '#8fe06a', speed: 2.2, up: 4, life: 0.8, size: 0.08, gravity: 7, floor: this.bob.y - 0.3 });
+      } else this.streak = 0;
       this.env.toolUsed('cana', 'success');
       this.env.sfx('carrete', sim.state.player.pos);
       // El pez sale del agua hacia la mano (si lo que ha picado es un pez).
@@ -180,6 +261,7 @@ export class FishingTool {
   }
 
   update(dt: number): void {
+    this.view.tick(dt);
     if (!this.busy) return;
     this.t += dt;
     const fx = this.env.fx;
@@ -243,6 +325,28 @@ export class FishingTool {
           this.env.sfx('picada', { x: this.tx, y: this.bob.y, z: this.tz });
           this.env.toolUsed('cana', 'hit');
         }
+        break;
+      }
+      case 'fight': {
+        const g = this.game;
+        if (!g) {
+          this.startWaiting();
+          break;
+        }
+        const res = g.step(dt, this.auto ? g.autoHold() : this.holding);
+        this.view.render(g, dt);
+        // El corcho se hunde y da tirones tanto más fuertes cuanto más vivo es el pez.
+        const k = 0.1 + g.vivo * 0.22;
+        const sink = -0.18 - Math.abs(Math.sin(this.t * (10 + g.vivo * 8))) * 0.1 - g.danger * 0.08;
+        this.floatAt(this.tx + Math.sin(this.t * (7 + g.vivo * 6)) * k, this.tz + Math.cos(this.t * (5 + g.vivo * 5)) * k, sink);
+        if (this.t % 0.3 < dt) fx.ripples.spawn(this.bob, 0.5 + g.vivo * 0.5, 0.45);
+        this.reelSfx -= dt;
+        if ((this.auto || this.holding) && g.inZone && this.reelSfx <= 0) {
+          this.reelSfx = 0.34;
+          this.env.sfx('carrete', this.env.ctx.sim.state.player.pos);
+          this.env.vm.kick(0.15);
+        }
+        if (res !== 'playing') this.endFight();
         break;
       }
       case 'bite': {
@@ -312,13 +416,19 @@ export class FishingTool {
     fx.bobber.visible = true;
     fx.fishLine.visible = true;
     fx.bobber.position.copy(this.bob);
-    fx.bobber.rotation.set(this.phase === 'bite' ? Math.sin(this.t * 17) * 0.4 : 0, 0, this.phase === 'bite' ? Math.cos(this.t * 13) * 0.4 : 0);
+    const thrash = this.phase === 'bite' || this.phase === 'fight';
+    fx.bobber.rotation.set(thrash ? Math.sin(this.t * 17) * 0.4 : 0, 0, thrash ? Math.cos(this.t * 13) * 0.4 : 0);
     let sag = 0.35;
     let wobble = 0;
     if (this.phase === 'flying') sag = 0.12;
     else if (this.phase === 'bite') {
       sag = 0.02;
       wobble = 0.03;
+    } else if (this.phase === 'fight') {
+      // Sedal tenso con el clic; flojo al soltar; vibra cerca de romperse.
+      const g = this.game;
+      sag = g ? 0.12 * (1 - g.tension) : 0.04;
+      wobble = 0.02 + (g ? g.danger * 0.06 : 0);
     } else if (this.phase === 'reeling' || this.phase === 'retract') sag = 0.1;
     fx.fishLine.set(_a, this.bob, sag, wobble, dtRender);
   }

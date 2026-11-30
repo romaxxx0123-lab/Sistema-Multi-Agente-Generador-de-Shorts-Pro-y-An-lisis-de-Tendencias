@@ -42,7 +42,7 @@ import { lookDir, yawPitchTo } from './tools/aim';
 import { ToolEffects } from './tools/effects';
 import type { ToolEnv } from './tools/env';
 import { FishingTool } from './tools/fishing';
-import { HOOK_SCAN_RANGE, HookTool } from './tools/hook';
+import { HOOK_SCAN_RANGE, hookFlight, HookTool } from './tools/hook';
 import { finiteVec } from './tools/effects';
 import { cratePrompt, crateFits, crateQuick, holdPrompt, npcPrompt, propAction, propPrompt, propQuick, sitePrompt, type QuickAction } from './tools/prompts';
 import {
@@ -294,6 +294,7 @@ export class Interaction implements ToolEnv {
       this.fireTarget = null;
       this.debrisTarget = null;
       this.rail = null;
+      this.fx.setMarker(null, false);
       this.publish(p.alive && p.sleeping ? this.sleepPrompt() : null, null);
       this.updateViewModel(dt, heldId);
       return;
@@ -307,7 +308,10 @@ export class Interaction implements ToolEnv {
       input.consume('Mouse2');
     }
     this.wasEnabled = enabled;
-    if (!enabled) this.eHold = null;
+    if (!enabled) {
+      this.eHold = null;
+      this.fishing.setHold(false);
+    }
     const aim = this.makeAim();
 
     // --- Objetivos ---
@@ -337,6 +341,12 @@ export class Interaction implements ToolEnv {
       this.building = null;
       this.vm.stop();
     }
+
+    // --- Diana del gancho: dónde caerá el garfio ---
+    const dt0 = this.debrisTarget;
+    const showMark = enabled && tool === 'gancho' && !!dt0 && dt0.dist <= HOOK_RANGE && !this.hook.busy && !this.timed;
+    const mark = showMark && dt0 ? this.hookAim(dt0) : null;
+    this.fx.setMarker(mark ? mark.at : null, !!mark?.ok, mark ? (mark.radius * 0.75) / 0.9 : 1);
 
     // --- Aviso y resaltado ---
     if (ctx.ui.panelOpen) this.publish(null, this.focusHighlight(this.focus));
@@ -370,6 +380,29 @@ export class Interaction implements ToolEnv {
     cam.getWorldPosition(_o);
     cam.getWorldDirection(_d);
     return { o: _o, d: _d };
+  }
+
+  /**
+   * Puntería del gancho: el garfio cae en el punto del rayo de la mirada más cercano al resto,
+   * con media deriva de ayuda. Engancha si el resto (que sigue derivando) queda a `radius` m.
+   */
+  hookAim(t: DebrisTarget): { at: { x: number; y: number; z: number }; radius: number; ok: boolean } | null {
+    const { o, d } = this.cameraRay();
+    if (!finiteVec(o) || !finiteVec(d)) return null;
+    const tp = t.point;
+    const along = Math.max(0, (tp.x - o.x) * d.x + (tp.y - o.y) * d.y + (tp.z - o.z) * d.z);
+    const flight = hookFlight(t.dist);
+    const db = t.debris;
+    const vx = Number.isFinite(db.vel?.x) ? db.vel.x * TIME_SCALE : 0;
+    const vz = Number.isFinite(db.vel?.z) ? db.vel.z * TIME_SCALE : 0;
+    const x = o.x + d.x * along + vx * flight * 0.5;
+    const z = o.z + d.z * along + vz * flight * 0.5;
+    const radius = (DEBRIS_RADIUS[db.kind] ?? 1) + 0.9 + t.dist * 0.035;
+    const px = db.pos.x + vx * flight;
+    const pz = db.pos.z + vz * flight;
+    const at = { x, y: this.waterHeight(x, z), z };
+    if (!Number.isFinite(at.x) || !Number.isFinite(at.y) || !Number.isFinite(at.z)) return null;
+    return { at, radius, ok: Math.hypot(px - x, pz - z) <= radius };
   }
 
   private scanDebrisTarget(): DebrisTarget | null {
@@ -475,7 +508,11 @@ export class Interaction implements ToolEnv {
       return;
     }
 
-    // --- Caña lanzada: el clic recoge ---
+    // --- Gancho tirando de un resto pesado: clic al tensarse el cabo ---
+    if (click && this.hook.busy) this.hook.click();
+
+    // --- Caña lanzada: el clic recoge (en la pelea con el pez cuenta el clic mantenido) ---
+    this.fishing.setHold(clickHeld);
     if (this.fishing.busy) {
       if (click) this.fishing.click();
     } else if (click && !this.timed && !this.hook.busy) {
@@ -654,8 +691,10 @@ export class Interaction implements ToolEnv {
           this.toast(`Demasiado lejos (${Math.round(t.dist)} m)`, 'warn');
           return;
         }
-        if (t) this.hook.throwAt(t);
-        else this.hook.throwMiss(this.missPoint(_w));
+        if (t) {
+          const a = this.hookAim(t);
+          this.hook.throwAt(t, a ? { at: a.at, radius: a.radius + 0.35 } : undefined);
+        } else this.hook.throwMiss(this.missPoint(_w));
         return;
       }
       case 'cana': {
@@ -1242,6 +1281,16 @@ export class Interaction implements ToolEnv {
       ctx.input.injectKey(code, false);
       game.cmd.step!(1);
       return this.toolState;
+    }) as never);
+    // Juega sola la pelea con el pez (escenas automáticas): pescaAuto(false) la devuelve al jugador.
+    registerDebug('pescaAuto', ((on = true) => {
+      this.fishing.auto = !!on;
+      return { auto: this.fishing.auto, phase: this.fishing.phase, fight: this.fishing.game ? { tension: this.fishing.game.tension, progress: this.fishing.game.progress } : null, last: this.fishing.lastFight };
+    }) as never);
+    // Estado de los tirones del gancho (escenas automáticas).
+    registerDebug('tirones', (() => {
+      const h = this.hook.haul;
+      return { phase: this.hook.phase, haul: h ? { u: h.u, taut: h.taut, inWindow: h.inWindow, combo: h.combo, hits: h.hits } : null };
     }) as never);
     // Hace que pique ya (para probar la pesca sin esperar).
     registerDebug('picarYa', (() => {

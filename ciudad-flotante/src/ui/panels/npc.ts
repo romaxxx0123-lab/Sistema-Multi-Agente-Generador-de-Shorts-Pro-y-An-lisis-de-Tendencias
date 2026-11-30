@@ -9,12 +9,13 @@ import { hash01 } from '../../render/ship/geo';
 import { lookFromAppearance } from '../../render/ship/character';
 import { furFor } from '../../render/ship/characterModel';
 import { FRIEND_AT, npcAdj, npcMoodFactors, npcRoleName, npcTraitName, RIVAL_AT } from '../../sim/npc';
+import { QUEST_ACTION_GLYPH, questFavor, type QuestView } from '../../sim/quests';
 import type { NpcRole, NpcState } from '../../sim/types';
 import type { UiEnv } from '../env';
-import { signed } from '../fmt';
+import { duration, itemName, signed } from '../fmt';
 import { shade } from '../icons';
 import { cx, h, type VNode } from '../vdom';
-import { bar, btn, chip, empty, gl, grid, section } from '../widgets';
+import { bar, btn, chip, empty, gl, grid, icon, section } from '../widgets';
 import type { PanelView } from './index';
 
 /** Misma semilla que usa NpcView para el aspecto (pelo, gorro). */
@@ -259,11 +260,12 @@ export function renderNpc(env: UiEnv, npcId: string): PanelView | null {
     : null;
 
   const ties = relationsSection(env, npc);
+  const quest = questSection(env, npc, away);
 
   return {
     title: npc.name,
     glyph: 'person',
-    body: h('div', { class: 'npc-layout' }, card, h('div', { class: 'npc-main scroll' }, status, lines, away ? empty('Fuera del barco', 'ship') : actions, giving, why, ties, roles)),
+    body: h('div', { class: 'npc-layout' }, card, h('div', { class: 'npc-main scroll' }, status, quest, lines, away ? empty('Fuera del barco', 'ship') : actions, giving, why, ties, roles)),
     cls: 'pn-wide',
   };
 }
@@ -310,5 +312,53 @@ function relationsSection(env: UiEnv, npc: NpcState): VNode {
           }),
         )
       : empty(alone ? 'Sin más tripulación' : 'Sin amigos ni roces', 'people'),
+  );
+}
+
+/**
+ * Encargo que ha pedido este habitante: objeto (o acción) con «1/3», tiempo que queda, recompensa en
+ * iconos y el botón «Entregar» (coge lo pedido de la mochila y de los almacenes). Los de acción se
+ * cumplen solos. Debajo, el aprecio ganado con encargos cumplidos (corazones). Null si no hay nada.
+ */
+export function questSection(env: UiEnv, npc: NpcState, away: boolean): VNode | null {
+  const sim = env.ctx.sim;
+  let q: QuestView | undefined;
+  try {
+    q = sim.quests().find((x) => x.npcId === npc.id);
+  } catch {
+    q = undefined;
+  }
+  const favor = questFavor(sim, npc.id);
+  if (!q && favor <= 0) return null;
+  const hearts = favor > 0 ? h('span', { class: 'q-favor', title: `Encargos cumplidos: ${favor}` }, gl('heart'), `×${favor}`) : null;
+  if (!q) return h('div', { class: 'npc-quest done' }, gl('check'), h('b', null, 'Sin encargos'), hearts);
+  const what = q.item ? icon(q.item, 'ico q-big') : gl(q.action ? QUEST_ACTION_GLYPH[q.action] : 'star', 'gl q-big');
+  const deliver = q.action
+    ? h('span', { class: cx('q-auto', q.ready && 'ready') }, gl(q.ready ? 'check' : 'eye'), q.ready ? '¡Hecho!' : 'Se cumple solo')
+    : btn(
+        'Entregar',
+        () => {
+          env.act(sim.deliverQuest(q.id), 'good');
+        },
+        { key: `dq${q.id}`, primary: true, disabled: !q.ready || away, glyph: 'hand', cls: 'q-deliver', title: q.ready ? `Dar ${q.label} a ${npc.name}` : `Te faltan ${q.qty - q.have}` },
+      );
+  return h(
+    'div',
+    { class: cx('npc-quest', q.ready && 'ready', q.left < 120 && !q.ready && 'urgent'), title: `«${q.say}»` },
+    h('div', { class: 'q-head' }, gl('star'), h('b', null, 'Encargo'), h('span', { class: 'q-time' }, gl('clock'), duration(q.left)), hearts),
+    h(
+      'div',
+      { class: 'q-body' },
+      what,
+      h('div', { class: 'q-what' }, h('b', null, q.label), h('div', { class: 'q-bar' }, h('i', { style: { width: `${Math.round((q.have / q.qty) * 100)}%` } }), h('span', null, `${q.have}/${q.qty}`))),
+      deliver,
+    ),
+    h(
+      'div',
+      { class: 'q-reward', title: 'Recompensa' },
+      gl('plus'),
+      q.reward.map((r, i) => h('span', { key: i, class: 'q-rw' }, icon(r.id, 'ico ico-sm'), r.qty > 1 ? h('b', null, `×${r.qty}`) : null, h('span', null, itemName(r.id)))),
+      h('span', { class: 'q-rw mood' }, gl('smile'), h('b', null, 'Ánimo')),
+    ),
   );
 }

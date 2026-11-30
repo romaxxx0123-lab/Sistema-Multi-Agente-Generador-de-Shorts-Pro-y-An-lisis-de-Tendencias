@@ -21,6 +21,7 @@ import * as construction from './construction';
 import * as debris from './debris';
 import * as events from './events';
 import * as needs from './needs';
+import * as quests from './quests';
 import * as npc from './npc';
 import * as stations from './stations';
 import * as tutorial from './tutorial';
@@ -174,6 +175,7 @@ export class Simulation {
     npc.tickNpcs(this, dt);
     debris.tickDebris(this, dt);
     events.tickEvents(this, dt);
+    quests.tickQuests(this);
     tutorial.tickTutorial(this, dt);
   }
 
@@ -332,6 +334,21 @@ export class Simulation {
   }
   trade(eventId: number, offerIndex: number): ActionResult {
     return events.trade(this, eventId, offerIndex);
+  }
+
+  /* ================= COMANDOS: encargos de la tripulación (quests.ts) ================= */
+
+  /** Encargos activos (los que vencen antes, primero) con progreso, plazo y recompensa. */
+  quests(): quests.QuestView[] {
+    return quests.listQuests(this);
+  }
+  /** Entrega un encargo: coge lo pedido de la mochila y luego de los almacenes. */
+  deliverQuest(id: number): ActionResult {
+    return quests.deliverQuest(this, id);
+  }
+  /** Pide un encargo ya (depuración y escenas); `npcId` fuerza quién lo pide. */
+  offerQuest(npcId?: string): quests.Quest | null {
+    return quests.offerQuest(this, npcId);
   }
 
   /* ================= Utilidades para UI ================= */

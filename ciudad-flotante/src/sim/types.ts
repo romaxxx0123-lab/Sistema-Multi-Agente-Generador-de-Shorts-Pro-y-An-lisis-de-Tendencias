@@ -459,6 +459,8 @@ export interface GameState {
   log: LogEntry[];
   /** Hilo narrativo. Ausente en partidas antiguas. */
   story?: StoryState;
+  /** Encargos de la tripulación (ver quests.ts). Ausente en partidas antiguas: se crea al vuelo. */
+  quests?: import('./quests').QuestsState;
   nextId: number;
 }
 

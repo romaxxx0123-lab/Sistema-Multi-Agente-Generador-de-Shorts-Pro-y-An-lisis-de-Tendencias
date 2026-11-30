@@ -18,6 +18,7 @@ import { RECIPE_LIST } from '../data/recipes';
 import type { GameContext } from '../game/context';
 import type { PromptInfo } from '../game/types';
 import { eventStatusText } from '../sim/events';
+import { onQuestEvent, QUEST_ACTION_GLYPH, type QuestEvent, type QuestView } from '../sim/quests';
 import { healthRatePerHour, playerConditions, warmthEnvironment, type PlayerCondition } from '../sim/needs';
 import { clockText, dayOf, isNight } from '../sim/time';
 import { currentRegion, isAnchored, milesToRegionEnd } from '../sim/voyage';
@@ -39,7 +40,7 @@ interface FeedEntry {
 }
 
 interface Banner {
-  kind: 'unlock' | 'day';
+  kind: 'unlock' | 'day' | 'quest';
   title: string;
   name: string;
   text: string;
@@ -140,6 +141,9 @@ const HEADLINE_RULES: readonly [RegExp, string | ((m: RegExpExecArray) => string
   [/^Tutorial completado/, '¡Tutorial completado!', 'star'],
   [/^Plano aprendido/, '¡Plano aprendido!', 'book'],
   [/^No se pudo guardar/, 'Error al guardar', 'save'],
+  // Encargos: el cumplido lo celebra el rótulo con la recompensa (no un aviso más).
+  [/^¡Encargo cumplido!/, null],
+  [/^Encargo perdido/, 'Encargo perdido', 'clock'],
   [/dañada o no es compatible/, 'Partida dañada', 'save'],
   // Cambio de región: lo anuncia el gran rótulo del HUD, no un aviso.
   [/^Dejamos atrás/, null],
@@ -279,6 +283,8 @@ export class Hud {
   private healthRate = 0;
   private warmthTarget = 50;
   private eventBorn = new Map<number, number>();
+  /** Cuándo apareció cada encargo (su ficha late al principio). */
+  private questBorn = new Map<number, number>();
   /** Opacidades suavizadas de la viñeta de daño y de la escarcha. */
   private fxDamage = 0;
   private fxFrost = 0;
@@ -305,6 +311,22 @@ export class Hud {
     this.el = document.createElement('div');
     this.el.className = 'hud';
     layer.appendChild(this.el);
+    onQuestEvent(ctx.bus, (e) => this.questEvent(e));
+  }
+
+  /** Encargos de la tripulación: ficha nueva que late y, al cumplirlo, rótulo con la recompensa. */
+  questEvent(e: QuestEvent): void {
+    if (e.kind === 'nuevo') {
+      this.questBorn.set(e.questId, this.time);
+      const npc = this.ctx.sim.state.npcs.find((n) => n.id === e.npcId);
+      if (npc) this.pushHeadline(`Encargo de ${npc.name}`, 'info', 'star', `Encargo de ${npc.name}`);
+      return;
+    }
+    if (e.kind === 'cumplido') {
+      const reward = e.reward ?? [];
+      const name = reward.map((r) => (ITEMS[r.id]?.category === 'plano' ? blueprintShort(itemName(r.id)) : `+${r.qty} ${itemName(r.id)}`)).join(' · ');
+      this.banners.push({ kind: 'quest', title: '¡Encargo cumplido!', name, text: '', itemId: reward[0]?.id ?? null, born: this.time, ttl: 4.5 });
+    }
   }
 
   /* ---------------- Entradas ---------------- */
@@ -435,6 +457,7 @@ export class Hud {
     this.prevHealth = null;
     this.flash = 0;
     this.eventBorn.clear();
+    this.questBorn.clear();
     this.tutShown = null;
     this.tutDoneId = null;
     this.tutDoneAt = -10;
@@ -762,7 +785,49 @@ export class Hud {
         );
       }),
       evs.length > 3 ? h('div', { key: 'more', class: 'ev-more', title: 'Más sucesos en el Diario (J)' }, `+${evs.length - 3}`) : null,
+      this.questChips(),
     );
+  }
+
+  /**
+   * Encargos de la tripulación: ficha pequeña como las de sucesos, con el objeto (o la acción) en
+   * un anillo que se vacía con el plazo, «1/3», la inicial de quien lo pide y el tiempo que queda.
+   * Lista para entregar: brilla en verde. El detalle (frase, recompensa), en el tooltip.
+   */
+  private questChips(): VNode[] {
+    let list: QuestView[] = [];
+    try {
+      list = this.ctx.sim.quests();
+    } catch {
+      list = [];
+    }
+    const C = 2 * Math.PI * 15;
+    return list.slice(0, 2).map((q) => {
+      const born = this.questBorn.get(q.id);
+      const fresh = born !== undefined && this.time - born < 2.5;
+      const urgent = q.left < 120 && !q.ready;
+      const reward = q.reward.map((r) => `${r.qty > 1 ? `${r.qty}× ` : ''}${itemName(r.id)}`).join(', ');
+      const how = q.action ? 'Se cumple solo al hacerlo' : q.ready ? `Entrégaselo a ${q.npcName}` : 'Entrega en su ficha';
+      const tip = `${q.npcName}: «${q.say}»\n${q.label} · ${q.have}/${q.qty}\nRecompensa: ${reward}\n${how}`;
+      return h(
+        'div',
+        { key: `q${q.id}`, class: cx('ev-chip', 'q-chip', q.ready ? 'tone-good' : urgent ? 'tone-warn' : 'tone-quest', q.ready && 'ready', fresh && 'fresh'), title: tip },
+        h(
+          'span',
+          { class: 'ev-ring' },
+          h(
+            'svg',
+            { viewBox: '0 0 36 36' },
+            h('circle', { cx: 18, cy: 18, r: 15, class: 'bg' }),
+            h('circle', { cx: 18, cy: 18, r: 15, class: 'fg', 'stroke-dasharray': C.toFixed(1), 'stroke-dashoffset': ((1 - q.frac) * C).toFixed(1) }),
+          ),
+          q.item ? icon(q.item, 'ico q-ico') : gl(q.action ? QUEST_ACTION_GLYPH[q.action] : 'star', 'gl ev-ico'),
+        ),
+        h('b', { key: `n${q.have}`, class: cx('q-n', 'th-pop') }, q.ready ? gl('check') : `${q.have}/${q.qty}`),
+        h('span', { class: 'q-who', title: q.npcName }, q.npcName.slice(0, 1)),
+        h('span', { class: 'ev-left' }, shortLeft(q.left)),
+      );
+    });
   }
 
   private tutorial(panelOpen: boolean): VNode {
@@ -855,7 +920,7 @@ export class Hud {
     }
     return h(
       'div',
-      { key: 'bn', class: cx('hud-banner', 'unlock', out && 'out') },
+      { key: 'bn', class: cx('hud-banner', 'unlock', b.kind === 'quest' && 'quest', out && 'out') },
       b.itemId ? icon(b.itemId, 'ico bn-ico') : null,
       h('div', null, h('div', { class: 'bn-title' }, b.title), h('div', { class: 'bn-name' }, b.name), b.text ? h('div', { class: 'bn-text' }, b.text) : null),
     );

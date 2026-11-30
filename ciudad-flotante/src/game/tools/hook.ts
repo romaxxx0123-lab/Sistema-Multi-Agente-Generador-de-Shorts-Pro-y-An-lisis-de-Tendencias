@@ -17,6 +17,7 @@ import { clamp01, easeInOutSine, easeOutCubic } from './aim';
 import { finiteVec } from './effects';
 import type { ToolEnv } from './env';
 import type { DebrisTarget } from './targets';
+import { HaulRhythm, HEAVY_DEBRIS, HEAVY_PULL_TIME } from './minigame';
 
 export type HookPhase = 'idle' | 'windup' | 'flying' | 'pulling' | 'retract';
 
@@ -52,6 +53,16 @@ export class HookTool {
   private group: THREE.Object3D | null = null;
   /** Altura del resto sobre el agua según DebrisView (cabeceo, hundimiento): se conserva al arrastrarlo. */
   private floatY = 0;
+  /** Lanzamiento con puntería: el garfio cae en `aimAt` y engancha si el resto está a `catchR` m. */
+  private aimed = false;
+  private readonly aimAt = new THREE.Vector3();
+  private catchR = 0;
+  private kind = '';
+  /** Tirones con ritmo (restos pesados). */
+  haul: HaulRhythm | null = null;
+  /** Avance visual suavizado del arrastre (el tirón se nota como un estirón, no un salto). */
+  private visU = 0;
+  private lastTaut = 0;
 
   constructor(private readonly env: ToolEnv) {}
 
@@ -77,6 +88,7 @@ export class HookTool {
       case 'flying':
         return { key: '', text: this.targetId !== null ? `Lanzando el gancho a: ${this.targetName}` : 'Lanzando el gancho…' };
       case 'pulling':
+        if (this.haul) return { key: 'Clic', text: this.haul.combo > 1 ? `¡Tirón! ×${this.haul.combo}` : 'Clic al tensarse', progress: this.haul.u };
         return { key: '', text: 'Recogiendo…', progress: clamp01(this.t / PULL_TIME) };
       case 'retract':
         return { key: '', text: 'Recogiendo el cabo…' };
@@ -86,13 +98,41 @@ export class HookTool {
   }
 
   /** Lanza el garfio a un resto concreto. */
-  throwAt(target: DebrisTarget): void {
+  throwAt(target: DebrisTarget, aim?: { at: { x: number; y: number; z: number }; radius: number }): void {
     if (this.busy) return;
     this.targetId = target.debris.id;
     this.targetName = DEBRIS_NAMES[target.debris.kind] ?? 'Resto';
+    this.kind = target.debris.kind;
     this.begin();
     this.to.set(target.point.x, target.point.y, target.point.z);
-    this.flightDur = 0.32 + target.dist / 26;
+    this.flightDur = hookFlight(target.dist);
+    // Con puntería: cae donde marca la diana; engancha si el resto (que deriva) sigue cerca.
+    if (aim && Number.isFinite(aim.at.x) && Number.isFinite(aim.at.y) && Number.isFinite(aim.at.z) && Number.isFinite(aim.radius)) {
+      this.aimed = true;
+      this.aimAt.set(aim.at.x, aim.at.y, aim.at.z);
+      this.to.copy(this.aimAt);
+      this.catchR = Math.max(0.5, aim.radius);
+    }
+  }
+
+  /** Clic durante el arrastre: tirón con ritmo (restos pesados). */
+  click(): void {
+    if (this.phase !== 'pulling' || !this.haul) return;
+    const r = this.haul.tug();
+    if (r !== 'hit') return;
+    const p = this.env.ctx.sim.state.player.pos;
+    this.env.sfx('tirar_cabo', p);
+    this.env.sfx('gancho', p);
+    this.env.toolUsed('gancho', 'hit');
+    this.env.vm.kick(0.9);
+    const pt = this.debrisPoint(_a);
+    if (pt) {
+      _b.copy(pt).lerp(this.hull, this.visU);
+      _b.y = this.env.waterHeight(_b.x, _b.z) + 0.05;
+      const n = 10 + Math.min(4, this.haul.combo) * 3;
+      this.env.fx.particles.burst(_b, { count: n, color: '#e8f4f2', color2: '#ffe070', speed: 2.2, up: 3.4, life: 0.6, size: 0.09, gravity: 8, floor: _b.y - 0.15 });
+      this.env.fx.ripples.spawn(_b, 1.3, 0.7);
+    }
   }
 
   /** Lanza el garfio al agua sin objetivo (punto en coordenadas de mundo). */
@@ -117,6 +157,9 @@ export class HookTool {
     this.phase = 'windup';
     this.t = 0;
     this.pullU = 0;
+    this.visU = 0;
+    this.aimed = false;
+    this.haul = null;
     this.release = false;
     this.group = null;
     this.env.vm.play('throw');
@@ -155,6 +198,8 @@ export class HookTool {
     this.targetId = null;
     this.group = null;
     this.release = false;
+    this.aimed = false;
+    this.haul = null;
     const fx = this.env.fx;
     fx.grapnel.visible = false;
     fx.hookRope.visible = false;
@@ -215,8 +260,10 @@ export class HookTool {
         break;
       }
       case 'flying': {
-        // El objetivo sigue derivando: el garfio lo persigue.
-        if (this.targetId !== null) {
+        // El objetivo sigue derivando: el garfio lo persigue (salvo con puntería: va a la diana).
+        if (this.targetId !== null && this.aimed) {
+          if (!this.env.ctx.sim.state.debris.some((x) => x.id === this.targetId)) this.targetId = null;
+        } else if (this.targetId !== null) {
           const ok = this.debrisPoint(_a);
           if (ok && finiteVec(ok)) this.to.copy(ok);
           else if (ok) {
@@ -249,11 +296,22 @@ export class HookTool {
           this.env.toast('Se ha soltado: el resto ya no está', 'info');
           break;
         }
-        this.pullU = easeInOutSine(clamp01(this.t / PULL_TIME));
-        this.tugTimer -= dt;
-        if (this.tugTimer <= 0) {
-          this.tugTimer = 0.42;
-          this.env.sfx('tirar_cabo', this.env.ctx.sim.state.player.pos);
+        const haul = this.haul;
+        if (haul) {
+          haul.update(dt);
+          this.visU += (haul.u - this.visU) * Math.min(1, dt * 10);
+          this.pullU = easeInOutSine(clamp01(this.visU));
+          // El cabo se tensa a pulsos: crujido flojito para marcar el ritmo.
+          const taut = haul.taut;
+          if (taut > 0.6 && this.lastTaut <= 0.6) this.env.sfx('tirar_cabo', this.env.ctx.sim.state.player.pos);
+          this.lastTaut = taut;
+        } else {
+          this.pullU = easeInOutSine(clamp01(this.t / PULL_TIME));
+          this.tugTimer -= dt;
+          if (this.tugTimer <= 0) {
+            this.tugTimer = 0.42;
+            this.env.sfx('tirar_cabo', this.env.ctx.sim.state.player.pos);
+          }
         }
         this.splashTimer -= dt;
         if (this.splashTimer <= 0) {
@@ -262,7 +320,7 @@ export class HookTool {
           _b.y = this.env.waterHeight(_b.x, _b.z) + 0.05;
           fx.particles.burst(_b, { count: 5, color: '#e8f4f2', color2: '#9ed8e6', speed: 1.2, up: 1.6, life: 0.5, size: 0.07, gravity: 7, floor: _b.y - 0.1 });
         }
-        if (this.t >= PULL_TIME) this.collect();
+        if (haul ? haul.finished && this.visU > 0.97 : this.t >= PULL_TIME) this.collect();
         break;
       }
       case 'retract': {
@@ -292,7 +350,20 @@ export class HookTool {
     fx.particles.burst(_a, { count: 18, color: '#e8f4f2', color2: '#9ed8e6', speed: 1.8, up: 3.6, life: 0.7, size: 0.08, gravity: 9, floor: _a.y - 0.2 });
     fx.ripples.spawn(_a, 1.6, 1.1);
     this.env.sfx('chapoteo', { x: w.x, y: _a.y, z: w.z });
+    if (this.targetId !== null && this.aimed) {
+      // ¿Ha caído junto al resto? Si no, al agua (sin castigo: se recoge y se vuelve a lanzar).
+      const d = this.env.ctx.sim.state.debris.find((x) => x.id === this.targetId);
+      const miss = !d || Math.hypot(d.pos.x - w.x, d.pos.z - w.z) > this.catchR;
+      if (miss) {
+        this.targetId = null;
+        this.env.toast('¡Al agua! Apunta por delante', 'info');
+        this.env.toolUsed('gancho', 'fail');
+      } else this.grap.set(d.pos.x, this.env.waterHeight(d.pos.x, d.pos.z) + 0.15, d.pos.z);
+    }
     if (this.targetId !== null) {
+      this.haul = HEAVY_DEBRIS.has(this.kind) ? new HaulRhythm(HEAVY_PULL_TIME) : null;
+      this.visU = 0;
+      this.lastTaut = 0;
       this.phase = 'pulling';
       this.t = 0;
       this.tugTimer = 0;
@@ -365,8 +436,10 @@ export class HookTool {
     let wobble = 0;
     if (this.phase === 'flying') sag = 0.15 + 0.5 * clamp01(this.t / this.flightDur);
     else if (this.phase === 'pulling') {
-      sag = 0.08;
-      wobble = 0.04;
+      // Resto pesado: el cabo se afloja y se tensa a pulsos (el momento del tirón).
+      const taut = this.haul ? this.haul.taut : 1;
+      sag = 0.08 + (1 - taut) * 0.3;
+      wobble = 0.04 + taut * 0.05;
     } else if (this.phase === 'retract') sag = 0.35 * (1 - clamp01(this.t / RETRACT_TIME));
     fx.hookRope.set(_c, this.grap, sag, wobble, dtRender);
   }
@@ -384,6 +457,11 @@ export class HookTool {
     }
     return this.group;
   }
+}
+
+/** Duración del vuelo del garfio hasta `dist` m. */
+export function hookFlight(dist: number): number {
+  return 0.32 + (Number.isFinite(dist) ? Math.max(0, dist) : 10) / 26;
 }
 
 /** Alcance máximo para mostrar un resto como objetivo (los más lejanos salen como "demasiado lejos"). */

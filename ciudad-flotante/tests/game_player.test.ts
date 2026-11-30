@@ -1507,3 +1507,319 @@ describe('[jugosidad] cámara, aterrizaje, carteles y picada con carácter', () 
     fx.dispose();
   });
 });
+
+/* ------------------------------------------------------------------ */
+/* [habilidad] pelea con el pez y tirones del gancho                   */
+/* ------------------------------------------------------------------ */
+import { FishingTool, BITE_WINDOW } from '../src/game/tools/fishing';
+import { hookFlight } from '../src/game/tools/hook';
+import { fishVivo, HaulRhythm, HEAVY_PULL_TIME, PERFECT_SLACK, REEL_TIME, ReelGame, TUG_BEAT, zoneHalf } from '../src/game/tools/minigame';
+import type { DebrisTarget, RailInfo } from '../src/game/tools/targets';
+
+/** Generador pseudoaleatorio fijo (reloj y azar inyectados: pruebas deterministas). */
+function lcg(seed: number): () => number {
+  let s = seed >>> 0;
+  return () => {
+    s = (Math.imul(s, 1664525) + 1013904223) >>> 0;
+    return s / 4294967296;
+  };
+}
+
+function playReel(g: ReelGame, fps: number, strat: (g: ReelGame) => boolean): ReelGame {
+  for (let i = 0; i < fps * (REEL_TIME + 1) && g.result === 'playing'; i++) g.step(1 / fps, strat(g));
+  return g;
+}
+
+describe('[habilidad] pelea con el pez', () => {
+  it('es determinista: mismo azar y mismas entradas, mismo resultado', () => {
+    const a = playReel(new ReelGame(lcg(7), 0.5), 60, (g) => g.autoHold());
+    const b = playReel(new ReelGame(lcg(7), 0.5), 60, (g) => g.autoHold());
+    expect(a.result).toBe(b.result);
+    expect(a.t).toBe(b.t);
+    expect(a.tension).toBe(b.tension);
+  });
+
+  it('bien jugada se captura (y perfecta), a 30, 60 y 144 fps, en 3–6 s', () => {
+    for (const vivo of [0, 0.4, 0.9]) {
+      for (const fps of [30, 60, 144]) {
+        const g = playReel(new ReelGame(lcg(3 + fps), vivo), fps, (x) => x.autoHold());
+        expect(g.result, `vivo ${vivo} a ${fps} fps`).toBe('caught');
+        expect(g.t).toBeGreaterThan(2.5);
+        expect(g.t).toBeLessThan(REEL_TIME);
+        expect(g.outTime).toBeLessThanOrEqual(PERFECT_SLACK);
+        expect(g.perfect).toBe(true);
+      }
+    }
+  });
+
+  it('mantener el clic sin soltar rompe el sedal; no hacer nada deja escapar al pez', () => {
+    const hold = playReel(new ReelGame(lcg(1), 0.2), 60, () => true);
+    expect(hold.result).toBe('snapped');
+    expect(hold.t).toBeLessThan(2);
+    const idle = playReel(new ReelGame(lcg(1), 0.2), 60, () => false);
+    expect(idle.result).toBe('escaped');
+    expect(idle.t).toBeGreaterThanOrEqual(REEL_TIME - 1e-6);
+  });
+
+  it('fácil al principio: los peces pequeños del primer día son tranquilos (zona ancha y quieta al empezar)', () => {
+    expect(fishVivo(0, 0)).toBeLessThan(0.15);
+    expect(fishVivo(10, 1)).toBeGreaterThan(fishVivo(0, 1));
+    expect(fishVivo(0, 1)).toBeGreaterThan(fishVivo(0, 0));
+    expect(zoneHalf(fishVivo(0, 0))).toBeGreaterThan(zoneHalf(fishVivo(10, 1)));
+    expect(fishVivo(Number.NaN, Number.NaN)).toBeGreaterThanOrEqual(0);
+    const g = new ReelGame(lcg(9), 0.9);
+    // Los primeros instantes la zona no se mueve y está al alcance desde la tensión inicial.
+    expect(Math.abs(g.centerAt(0.5) - g.centerAt(0))).toBeLessThan(1e-9);
+    // Zona siempre dentro de la barra y lejos del punto de rotura.
+    for (let t = 0; t < REEL_TIME; t += 0.05) {
+      const c = g.centerAt(t);
+      expect(c - g.half).toBeGreaterThan(0);
+      expect(c + g.half).toBeLessThanOrEqual(0.9 + 1e-9);
+    }
+  });
+
+  it('un jugador torpe pero razonable (reacciona tarde) también la saca en los peces tranquilos', () => {
+    let lag = 0;
+    let wantHold = false;
+    const g = playReel(new ReelGame(lcg(5), 0.1), 60, (x) => {
+      if (++lag % 9 === 0) wantHold = x.tension < x.center;
+      return wantHold;
+    });
+    expect(g.result).toBe('caught');
+  });
+});
+
+function fishEnv(): { env: ToolEnv; caught: () => number; toasts: string[] } {
+  let calls = 0;
+  const toasts: string[] = [];
+  const stats = { fishCaught: 0, daysSurvived: 0 };
+  const sim = {
+    state: { player: { pos: { x: 0, y: 3.2, z: 6 }, stats } },
+    fishBiteDelay: () => 2,
+    catchFish: () => {
+      calls++;
+      stats.fishCaught++;
+      return { ok: true, msg: '¡Pescas un pescado!' };
+    },
+  };
+  const env: ToolEnv = {
+    ctx: { sim } as unknown as GameContext,
+    vm: { play() {}, stop() {}, setPart() {}, kick() {} } as unknown as ViewModel,
+    fx: new ToolEffects(new THREE.Scene()),
+    handWorld: (_a, out) => out.set(0, 4.5, 6.5),
+    shipToWorld: (x, y, z, out) => out.set(x, y, z),
+    waterHeight: () => 0,
+    sfx() {},
+    toast: (t) => {
+      toasts.push(t);
+    },
+    toolUsed() {},
+  };
+  return { env, caught: () => calls, toasts };
+}
+
+const RAIL = { ok: true, reason: null, nx: 0, nz: 1, edgeX: 0, edgeZ: 7, edgeDist: 0.5, posOk: true } as RailInfo;
+
+function runUntil(f: FishingTool, phase: string, max = 20): number {
+  let t = 0;
+  while (f.phase !== phase && t < max) {
+    f.update(1 / 60);
+    f.late(1 / 60);
+    t += 1 / 60;
+  }
+  return t;
+}
+
+describe('[habilidad] la caña con la pelea', () => {
+  it('sin tocar nada se comporta como antes: pica, se escapa y vuelve a esperar, sin capturas', () => {
+    const { env, caught, toasts } = fishEnv();
+    const f = new FishingTool(env, lcg(2));
+    f.cast(RAIL, { x: 0, y: 0, z: 1 });
+    runUntil(f, 'bite');
+    expect(f.phase).toBe('bite');
+    const t = runUntil(f, 'waiting', 5);
+    expect(f.phase).toBe('waiting');
+    expect(t).toBeGreaterThan(BITE_WINDOW - 0.05);
+    expect(t).toBeLessThan(BITE_WINDOW + 0.1);
+    expect(caught()).toBe(0);
+    expect(toasts).toContain('Se ha escapado');
+    expect(f.game).toBeNull();
+  });
+
+  it('clic en la picada abre la pelea; jugada bien, captura (perfecta: premio de otra tirada y racha)', () => {
+    const { env, caught, toasts } = fishEnv();
+    const f = new FishingTool(env, lcg(4));
+    f.cast(RAIL, { x: 0, y: 0, z: 1 });
+    runUntil(f, 'bite');
+    f.click();
+    expect(f.phase).toBe('fight');
+    expect(f.prompt?.text).toBe('¡Tira!');
+    let t = 0;
+    while (f.phase === 'fight' && t < REEL_TIME + 1) {
+      f.setHold(f.game!.autoHold());
+      f.update(1 / 60);
+      f.late(1 / 60);
+      t += 1 / 60;
+    }
+    expect(f.lastFight).toEqual({ result: 'caught', perfect: true });
+    expect(caught()).toBe(2);
+    expect(f.streak).toBe(1);
+    expect(toasts.some((s) => s.startsWith('¡Perfecta!'))).toBe(true);
+    runUntil(f, 'idle', 3);
+    expect(f.phase).toBe('idle');
+  });
+
+  it('clic en la picada y luego nada: el pez se escapa y se sigue esperando (sin captura)', () => {
+    const { env, caught } = fishEnv();
+    const f = new FishingTool(env, lcg(6));
+    f.cast(RAIL, { x: 0, y: 0, z: 1 });
+    runUntil(f, 'bite');
+    f.click();
+    f.setHold(false);
+    runUntil(f, 'waiting', REEL_TIME + 1);
+    expect(f.phase).toBe('waiting');
+    expect(f.lastFight?.result).toBe('escaped');
+    expect(caught()).toBe(0);
+  });
+
+  it('tirar sin soltar rompe el sedal: el corcho vuelve y hay que lanzar otra vez', () => {
+    const { env, caught, toasts } = fishEnv();
+    const f = new FishingTool(env, lcg(8));
+    f.cast(RAIL, { x: 0, y: 0, z: 1 });
+    runUntil(f, 'bite');
+    f.click();
+    f.setHold(true);
+    runUntil(f, 'idle', 4);
+    expect(f.phase).toBe('idle');
+    expect(f.lastFight?.result).toBe('snapped');
+    expect(toasts).toContain('¡Sedal roto!');
+    expect(caught()).toBe(0);
+    expect(env.fx.fishLine.line.geometry.getAttribute('position').array.every(Number.isFinite)).toBe(true);
+  });
+});
+
+describe('[habilidad] gancho: puntería y tirones', () => {
+  it('sin tirones, un resto pesado se recoge igual (más despacio); acertar acelera, fallar no castiga', () => {
+    const run = (clicks: 'none' | 'good' | 'bad'): number => {
+      const r = new HaulRhythm(HEAVY_PULL_TIME);
+      let t = 0;
+      while (!r.finished && t < 10) {
+        r.update(1 / 60);
+        t += 1 / 60;
+        if (clicks === 'good' && r.inWindow) expect(r.tug()).toBe('hit');
+        if (clicks === 'bad' && !r.inWindow && Math.round(t * 60) % 7 === 0) r.tug();
+      }
+      return t;
+    };
+    const none = run('none');
+    const good = run('good');
+    const bad = run('bad');
+    expect(none).toBeCloseTo(HEAVY_PULL_TIME, 1);
+    expect(good).toBeLessThan(none * 0.7);
+    expect(bad).toBeCloseTo(none, 1);
+  });
+
+  it('el cabo se tensa a pulsos regulares (pista para el tirón) y un pulso no vale dos veces', () => {
+    const r = new HaulRhythm();
+    const peaks: number[] = [];
+    let prev = 0;
+    for (let i = 0; i < 180; i++) {
+      r.update(1 / 60);
+      if (r.taut >= 0.8 && prev < 0.8) peaks.push(r.t);
+      prev = r.taut;
+    }
+    expect(peaks.length).toBeGreaterThanOrEqual(3);
+    for (let i = 1; i < peaks.length; i++) expect(peaks[i]! - peaks[i - 1]!).toBeCloseTo(TUG_BEAT, 1);
+    const q = new HaulRhythm();
+    while (!q.inWindow) q.update(1 / 60);
+    expect(q.tug()).toBe('hit');
+    q.update(0.2);
+    expect(q.tug()).not.toBe('hit');
+  });
+
+  function hookEnv(): { env: ToolEnv; sim: Simulation; collected: number[] } {
+    const sim = new Simulation(createNewGame(1));
+    const collected: number[] = [];
+    (sim as unknown as { collectDebris: (id: number) => unknown }).collectDebris = (id: number) => {
+      collected.push(id);
+      return { ok: true, msg: 'ok' };
+    };
+    const env: ToolEnv = {
+      ctx: { sim, renderer: { worldRoot: new THREE.Group() } } as unknown as GameContext,
+      vm: { play() {}, stop() {}, setPart() {}, kick() {} } as unknown as ViewModel,
+      fx: new ToolEffects(new THREE.Scene()),
+      handWorld: (_a, out) => out.set(0, 4.5, 6),
+      shipToWorld: (x, y, z, out) => out.set(x, y, z),
+      waterHeight: () => 0,
+      sfx() {},
+      toast() {},
+      toolUsed() {},
+    };
+    return { env, sim, collected };
+  }
+
+  function target(sim: Simulation, kind: 'barril' | 'caja'): DebrisTarget {
+    const d = spawnDebris(sim, kind, { x: 2, z: 14 });
+    d.vel.x = 0;
+    d.vel.z = 0;
+    return { debris: d, dist: Math.hypot(d.pos.x, d.pos.z - 6), point: { x: d.pos.x, y: 0.15, z: d.pos.z } };
+  }
+
+  function tick(h: HookTool, max: number, until: () => boolean): number {
+    let t = 0;
+    while (!until() && t < max) {
+      h.update(1 / 60);
+      h.late(1 / 60);
+      t += 1 / 60;
+    }
+    return t;
+  }
+
+  it('apuntando bien engancha el barril (con tirones); apuntando lejos cae al agua sin recogerlo', () => {
+    const { env, sim, collected } = hookEnv();
+    const h = new HookTool(env);
+    const t = target(sim, 'barril');
+    h.throwAt(t, { at: { x: t.debris.pos.x + 0.5, y: 0, z: t.debris.pos.z }, radius: 2 });
+    tick(h, 5, () => h.phase === 'pulling' || h.phase === 'retract');
+    expect(h.phase).toBe('pulling');
+    expect(h.haul).not.toBeNull();
+    const pullT = tick(h, 6, () => h.phase !== 'pulling');
+    expect(collected).toEqual([t.debris.id]);
+    expect(pullT).toBeGreaterThan(HEAVY_PULL_TIME - 0.1);
+    tick(h, 3, () => !h.busy);
+
+    const h2 = new HookTool(env);
+    const t2 = target(sim, 'barril');
+    h2.throwAt(t2, { at: { x: t2.debris.pos.x + 6, y: 0, z: t2.debris.pos.z }, radius: 2 });
+    tick(h2, 5, () => h2.phase === 'pulling' || h2.phase === 'retract');
+    expect(h2.phase).toBe('retract');
+    tick(h2, 3, () => !h2.busy);
+    expect(collected).toEqual([t.debris.id]);
+  });
+
+  it('sin puntería (llamada antigua) y con un resto ligero, todo como antes: lo persigue y lo recoge en PULL_TIME', () => {
+    const { env, sim, collected } = hookEnv();
+    const h = new HookTool(env);
+    const t = target(sim, 'caja');
+    h.throwAt(t);
+    const fly = tick(h, 5, () => h.phase === 'pulling');
+    expect(fly).toBeLessThan(0.31 + hookFlight(t.dist) + 0.1);
+    expect(h.haul).toBeNull();
+    tick(h, 3, () => h.phase !== 'pulling');
+    expect(collected).toEqual([t.debris.id]);
+    expect(env.fx.hookRope.line.geometry.getAttribute('position').array.every(Number.isFinite)).toBe(true);
+  });
+
+  it('la diana del garfio se oculta con datos no finitos y nunca deja NaN', () => {
+    const fx = new ToolEffects(new THREE.Scene());
+    fx.setMarker({ x: 1, y: 0, z: 9 }, true, 2);
+    expect(fx.marker.visible).toBe(true);
+    fx.setMarker({ x: Number.NaN, y: 0, z: 9 }, true, 2);
+    expect(fx.marker.visible).toBe(false);
+    fx.setMarker({ x: 1, y: 0, z: 9 }, false, Number.NaN);
+    expect(Number.isFinite(fx.marker.scale.x)).toBe(true);
+    fx.hideAll();
+    expect(fx.marker.visible).toBe(false);
+    fx.dispose();
+  });
+});

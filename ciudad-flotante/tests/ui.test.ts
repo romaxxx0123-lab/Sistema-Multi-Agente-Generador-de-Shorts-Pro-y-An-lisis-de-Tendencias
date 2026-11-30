@@ -1627,3 +1627,81 @@ describe('retrato de habitante (gatito cartoon)', () => {
     expect(ill).toContain('#f6e3c4');
   });
 });
+
+describe('encargos en la interfaz', () => {
+  const g = globalThis as unknown as { document?: unknown };
+  let saved: unknown;
+  beforeEach(() => {
+    saved = g.document;
+    g.document = {
+      createElement: (t: string) => new FElement(t),
+      createElementNS: (ns: string, t: string) => new FElement(t, ns),
+      createTextNode: (t: string) => new FText(t),
+    };
+  });
+  afterEach(() => {
+    g.document = saved;
+  });
+
+  /** Partida en el día 3 con un encargo de madera pedido por el primer habitante. */
+  const withQuest = () => {
+    const sim = newSim();
+    sim.state.time = 2 * 1440 + 9 * 60;
+    sim.state.quests = { active: [], seq: 1, lastDay: 3, today: 0, nextAt: null, done: 0, failed: 0, favors: {} };
+    const npc = sim.state.npcs[0]!;
+    sim.state.quests.active.push({ id: 1, npcId: npc.id, item: 'madera', qty: 3, startedAt: sim.state.time, endsAt: sim.state.time + 600, reward: [{ id: 'cuerda', qty: 2 }], mood: 12, say: '¿Me traes madera?' });
+    for (const inv of [sim.state.player.inventory, ...sim.state.ship.modules.map((m) => m.inventory)]) if (inv) for (let i = 0; i < inv.slots.length; i++) if (inv.slots[i]?.id === 'madera') inv.slots[i] = null;
+    return { sim, npc };
+  };
+
+  it('la ficha del habitante enseña su encargo con «Entregar» (activo solo si hay lo pedido)', () => {
+    const { sim, npc } = withQuest();
+    const { env, toasts } = fakeEnv(sim);
+    let view = renderNpc(env, npc.id);
+    expect(vtext(view)).toContain('Encargo');
+    expect(vtext(view)).toContain('0/3');
+    let btn = findByClass(view, 'q-deliver')[0]!;
+    expect(btn).toBeTruthy();
+    expect((btn.props as Record<string, unknown>)['disabled']).toBe(true);
+    addItem(sim.state.player.inventory, 'madera', 3);
+    view = renderNpc(env, npc.id);
+    expect(vtext(view)).toContain('3/3');
+    btn = findByClass(view, 'q-deliver')[0]!;
+    expect((btn.props as Record<string, unknown>)['disabled']).toBe(false);
+    ((btn.props as Record<string, unknown>)['onclick'] as (e: unknown) => void)({ stopPropagation: () => {} });
+    expect(toasts.at(-1)?.text).toMatch(/^¡Encargo cumplido!/);
+    expect(sim.quests()).toHaveLength(0);
+    // Sin encargo: queda el aprecio ganado (corazones), sin párrafos.
+    expect(vtext(renderNpc(env, npc.id))).toMatch(/Sin encargos.*×1/);
+  });
+
+  it('el HUD pinta una ficha por encargo (0/3, inicial y tiempo) y celebra el cumplido con un rótulo', () => {
+    const { sim, npc } = withQuest();
+    const ctx = { sim, bus: sim.bus, settings: { tutorial: false }, mode: 'play' };
+    const hud = new Hud(new FElement('div') as unknown as HTMLElement, ctx as never);
+    hud.update(0.1, { panelOpen: false, menuOpen: false });
+    const el = hud.el as unknown as FElement;
+    expect(el.textContent).toContain('0/3');
+    expect(el.textContent).toContain(npc.name.slice(0, 1));
+    expect(el.textContent).toMatch(/10h/);
+    addItem(sim.state.player.inventory, 'madera', 3);
+    expect(sim.deliverQuest(1).ok).toBe(true);
+    hud.update(0.1, { panelOpen: false, menuOpen: false });
+    expect(el.textContent).toContain('¡Encargo cumplido!');
+    expect(el.textContent).toContain('+2 Cuerda');
+    // El aviso del diario no se duplica como titular (lo celebra el rótulo).
+    expect(toastHeadline('¡Encargo cumplido! +2 Cuerda')).toBeNull();
+    expect(toastHeadline('Encargo perdido: 3× Madera (Marina)')?.title).toBe('Encargo perdido');
+  });
+
+  it('un encargo nuevo sale como titular corto «Encargo de …»', () => {
+    const sim = newSim();
+    sim.state.time = 2 * 1440 + 9 * 60;
+    const ctx = { sim, bus: sim.bus, settings: { tutorial: false }, mode: 'play' };
+    const hud = new Hud(new FElement('div') as unknown as HTMLElement, ctx as never);
+    const q = sim.offerQuest(sim.state.npcs[0]!.id);
+    expect(q).toBeTruthy();
+    const toasts = (hud as unknown as { toasts: ToastEntry[] }).toasts;
+    expect(toasts.at(-1)?.text).toBe(`Encargo de ${sim.state.npcs[0]!.name}`);
+  });
+});

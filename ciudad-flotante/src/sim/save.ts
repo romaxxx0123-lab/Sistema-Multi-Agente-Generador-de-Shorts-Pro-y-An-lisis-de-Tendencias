@@ -36,6 +36,7 @@ import { HOTBAR_SLOTS, PLAYER_SLOTS } from './constants';
 import { addItem } from './inventory';
 import { maxTier, moduleStat } from './moduleStats';
 import { createNewGame, makeNpc } from './newGame';
+import { sanitizeQuests } from './quests';
 import { instantiateModule } from './ship';
 import { dayOf } from './time';
 import type { GameState, Inventory, ModuleInstance, NpcState, Rotation } from './types';
@@ -453,6 +454,13 @@ export function restoreState(raw: unknown): GameState {
   story.pages = [...new Set(story.pages.filter((n): n is number => Number.isInteger(n) && n >= 1 && n <= STORY_PAGES.length))].sort((a, b) => a - b);
   if (story.arrived || story.pages.length >= PAGES_TO_REVEAL) story.revealed = true;
   sanitizeStoryExtras(story as unknown as Obj);
+
+  // --- Encargos de la tripulación (opcional): validados; si no valen, se descartan.
+  if ('quests' in s) {
+    const q = sanitizeQuests(s.quests, s.npcs.map((n) => n.id));
+    if (q) s.quests = q;
+    else delete s.quests;
+  }
 
   // --- Listas simples.
   s.unlocks = s.unlocks.filter((u) => typeof u === 'string');

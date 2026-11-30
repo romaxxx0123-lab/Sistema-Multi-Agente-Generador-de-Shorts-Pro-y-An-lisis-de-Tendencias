@@ -2718,3 +2718,241 @@
 .help-tip { width: 20px; height: 20px; border-radius: 50%; display: inline-grid; place-items: center; opacity: 0.7; transition: opacity 0.15s; }
 .help-tip:hover { opacity: 1; }
 .help-line, .inv-hint { background: none !important; border: none !important; box-shadow: none !important; }
+
+/* ------------------------------------------------------------------ */
+/* Encargos de la tripulación (HUD y ficha del habitante)              */
+/* ------------------------------------------------------------------ */
+
+.ev-chip.tone-quest {
+  --ev-c: var(--candy-yellow-hi);
+  background: linear-gradient(180deg, #3d6fa8, #234a7a);
+}
+
+.ev-chip.q-chip {
+  gap: 6px;
+  padding-right: 6px;
+}
+
+.ev-chip.q-chip.ready {
+  background: linear-gradient(180deg, #3f9a5c, #24683b);
+  animation: th-slide-left 0.55s var(--bounce), th-chip-throb 1.4s ease-in-out 0.55s infinite;
+}
+
+.q-chip .ev-ring circle.bg {
+  fill: var(--ink);
+  stroke: rgba(27, 34, 51, 0.25);
+}
+
+.q-chip .ev-ring .ev-ico {
+  color: #234a7a;
+}
+
+.hud .ev-ring > .q-ico {
+  position: relative;
+  width: 24px;
+  height: 24px;
+  margin: auto;
+  filter: drop-shadow(0 1px 0 var(--line));
+}
+
+.ev-chip .q-n {
+  display: inline-flex;
+  align-items: center;
+  min-width: 30px;
+  justify-content: center;
+  font-size: 16px;
+}
+
+.ev-chip .q-n .gl {
+  width: 18px;
+  height: 18px;
+  color: var(--candy-green-hi);
+}
+
+.ev-chip .q-who {
+  display: inline-grid;
+  place-items: center;
+  width: 22px;
+  height: 22px;
+  border: 2px solid var(--line);
+  border-radius: 50%;
+  background: var(--candy-yellow-hi);
+  color: var(--line);
+  font-size: 13px;
+  font-weight: 700;
+  text-shadow: none;
+}
+
+.hud-banner.unlock.quest {
+  border-color: var(--candy-green-hi);
+}
+
+.hud-banner.unlock.quest .bn-title {
+  color: var(--candy-green-hi);
+}
+
+/* Ficha del habitante: su encargo con «Entregar». */
+.npc-quest {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  margin: 2px 0 8px;
+  padding: 8px 10px;
+  border: 3px solid var(--line);
+  border-radius: 16px;
+  background: linear-gradient(180deg, #3d6fa8, #234a7a);
+  box-shadow: inset 0 2px 0 rgba(255, 255, 255, 0.15), 0 4px 0 var(--line-soft);
+  color: #fff;
+}
+
+.npc-quest.ready {
+  background: linear-gradient(180deg, #3f9a5c, #24683b);
+}
+
+.npc-quest.urgent {
+  border-color: var(--candy-red-hi);
+}
+
+.npc-quest.done {
+  flex-direction: row;
+  align-items: center;
+  background: rgba(255, 255, 255, 0.08);
+  box-shadow: none;
+}
+
+.npc-quest .q-head {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  font-family: var(--font-game);
+  font-size: 16px;
+  text-shadow: 0 2px 0 var(--line);
+}
+
+.npc-quest .q-head > .gl {
+  color: var(--candy-yellow-hi);
+}
+
+.npc-quest .q-time,
+.npc-quest .q-favor {
+  display: inline-flex;
+  align-items: center;
+  gap: 3px;
+  padding: 0 7px;
+  border: 2px solid var(--line);
+  border-radius: 999px;
+  background: rgba(0, 0, 0, 0.2);
+  font-size: 13px;
+  text-shadow: none;
+}
+
+.npc-quest .q-time {
+  margin-left: auto;
+}
+
+.npc-quest .q-favor .gl {
+  color: #ff8fa8;
+}
+
+.npc-quest .gl {
+  width: 16px;
+  height: 16px;
+}
+
+.npc-quest .q-body {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+}
+
+.npc-quest .q-big {
+  width: 40px;
+  height: 40px;
+  flex: none;
+  filter: drop-shadow(0 2px 0 var(--line));
+}
+
+.npc-quest .q-what {
+  display: flex;
+  flex: 1;
+  min-width: 0;
+  flex-direction: column;
+  gap: 4px;
+  font-family: var(--font-game);
+  font-size: 17px;
+  text-shadow: 0 2px 0 var(--line);
+}
+
+.npc-quest .q-bar {
+  position: relative;
+  height: 16px;
+  border: 2px solid var(--line);
+  border-radius: 999px;
+  background: rgba(0, 0, 0, 0.3);
+  overflow: hidden;
+}
+
+.npc-quest .q-bar i {
+  position: absolute;
+  inset: 0 auto 0 0;
+  background: var(--candy-yellow-hi);
+  transition: width 0.4s ease;
+}
+
+.npc-quest.ready .q-bar i {
+  background: var(--candy-green-hi);
+}
+
+.npc-quest .q-bar span {
+  position: relative;
+  display: block;
+  font-size: 12px;
+  line-height: 12px;
+  text-align: center;
+  color: var(--line);
+  text-shadow: none;
+  font-weight: 700;
+}
+
+.npc-quest .q-deliver {
+  flex: none;
+  font-size: 16px;
+}
+
+.npc-quest .q-deliver:not(:disabled) {
+  animation: th-chip-throb 1.4s ease-in-out infinite;
+}
+
+.npc-quest .q-auto {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  font-size: 13px;
+  opacity: 0.85;
+}
+
+.npc-quest .q-reward {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 6px;
+  font-size: 13px;
+}
+
+.npc-quest .q-reward > .gl {
+  color: var(--candy-green-hi);
+}
+
+.npc-quest .q-rw {
+  display: inline-flex;
+  align-items: center;
+  gap: 3px;
+  padding: 1px 7px 1px 3px;
+  border: 2px solid var(--line);
+  border-radius: 999px;
+  background: rgba(255, 255, 255, 0.14);
+}
+
+.npc-quest .q-rw.mood .gl {
+  color: var(--candy-yellow-hi);
+}
