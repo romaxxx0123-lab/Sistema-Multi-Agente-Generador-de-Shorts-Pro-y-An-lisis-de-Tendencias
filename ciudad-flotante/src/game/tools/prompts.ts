@@ -246,10 +246,9 @@ export function propPrompt(sim: Simulation, prop: PropInstance): PromptInfo | nu
   }
 }
 
-export function npcPrompt(sim: Simulation, npc: NpcState): PromptInfo {
+export function npcPrompt(_sim: Simulation, npc: NpcState): PromptInfo {
   // El nombre basta; lo que hace se ve (y está en su ficha). Dormido: zzz.
   const sleeping = npc.activity === 'sleeping';
-  void sim;
   return { key: 'E', text: `Hablar con ${npc.name}`, sub: sleeping ? 'Zzz…' : undefined };
 }
 
