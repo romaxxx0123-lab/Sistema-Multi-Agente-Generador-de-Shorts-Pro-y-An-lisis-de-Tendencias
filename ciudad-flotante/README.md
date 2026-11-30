@@ -1,7 +1,7 @@
 # Ciudad Flotante
 
-Survival 3D low-poly en el navegador. Vives a bordo de un barco que es tu hogar y una pequeña
-ciudad flotante: recoges lo que el mar trae, pescas, cocinas, fabricas herramientas, reparas
+Survival 3D cartoon en el navegador. Eres un gatito marinero que vive a bordo de un barco que es su
+hogar y una pequeña ciudad flotante: recoges lo que el mar trae, pescas, cocinas, fabricas herramientas, reparas
 averías, convives con otros habitantes y amplías el barco mientras viaja sin descanso por el océano.
 
 El diseño completo está en [docs/GDD.md](docs/GDD.md).
@@ -20,6 +20,12 @@ proyecto), o en local con los pasos de abajo.
 - Habitantes autónomos con oficios, rutinas, ánimo, amistades y roces.
 - Viaje por siete regiones con clima dinámico y trece tipos de eventos que se resuelven a bordo.
 - Un misterio que seguir: las páginas del cuaderno del *Albatros* llevan a **Puerto Esperanza**.
+- Estilo cartoon alegre (referencia: Super Mario Odyssey): tripulación de **gatitos** con siete pelajes,
+  sombreado cartoon con sombras de color, mar turquesa e interfaz de juego con tema náutico.
+- Sensaciones de juego: carteles «+N» al recoger, impactos con peso, rebotes y una picada que se ve y
+  se oye. En Ajustes, «Movimiento de cámara» quita el balanceo y las sacudidas si mareas.
+- Modelos 3D hechos con Blender por scripts (personajes con esqueleto, zarpa en primera persona,
+  muebles, máquinas, restos y mundo); ver docs/ARQUITECTURA.md §8.
 
 ## Cómo jugar
 

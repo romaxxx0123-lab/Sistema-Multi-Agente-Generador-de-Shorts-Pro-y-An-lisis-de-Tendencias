@@ -9,7 +9,7 @@ Documento de referencia para desarrollar y ampliar el juego. El diseño de juego
 |---|---|---|
 | Plataforma | Navegador de escritorio (WebGL2) | Se juega sin instalar nada; adaptable a escritorio con Electron/Tauri más adelante. |
 | Motor | Three.js 0.186 + TypeScript estricto + Vite 7 | Control total, build rápido, sin dependencias pesadas. |
-| Estilo | Low-poly con sombreado plano, colores de `src/render/palette.ts` | Coherencia visual y rendimiento. |
+| Estilo | Cartoon low-poly (referencia Super Mario Odyssey): sombreado cartoon global de todos los Lambert (`src/render/toon.ts`: rampa de 3 tonos, luz de borde y brillo tenue), sombras de color desde la luz ambiente (`src/render/world/atmosphere.ts`), colores vivos de `src/render/palette.ts`, gatitos con MeshToonMaterial e interfaz con tema náutico cartoon (`src/ui/theme.css`) | Aspecto de juego pulido y alegre sin coste: ni pasadas extra ni llamadas de dibujo. |
 | Simulación | Pura (sin three.js ni DOM), determinista (RNG con estado guardado) | Testeable con Vitest, guardado fiable, ampliable. |
 | Mundo | Cuadrícula de celdas de 4 m × 3 niveles, módulos rectangulares | Construcción clara, validación robusta, geometría generada. |
 | Física | Propia y simple: superficies por celda + AABBs | Suficiente para un barco; sin motor físico externo. |

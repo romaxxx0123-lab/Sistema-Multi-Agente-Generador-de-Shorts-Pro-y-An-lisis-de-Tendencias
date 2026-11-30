@@ -593,7 +593,7 @@ export class Menus {
   private settingsCard(): VNode {
     const s = this.ctx.settings;
     const reload = this.qualityNeedsReload();
-    const range = (k: 'sensitivity' | 'fov' | 'volume', min: number, max: number, step: number, fmt: (v: number) => string, scale = 1): VNode =>
+    const range = (k: 'sensitivity' | 'fov' | 'volume' | 'cameraMotion', min: number, max: number, step: number, fmt: (v: number) => string, scale = 1): VNode =>
       h(
         'div',
         { class: 'set-range' },
@@ -643,6 +643,7 @@ export class Menus {
       row('Cámara', seg('perspective', [['first', 'Primera persona'], ['third', 'Tercera persona']]), 'En partida también se cambia con V'),
       h('div', { class: 'set-group' }, 'Imagen'),
       row('Campo de visión', range('fov', 55, 100, 1, (v) => `${Math.round(v)}°`)),
+      row('Movimiento de cámara', range('cameraMotion', 0, 100, 5, (v) => `${Math.round(v * 100)} %`, 100), 'Balanceo al andar, rebote y sacudidas; 0 % si te mareas'),
       row('Calidad gráfica', seg<Quality>('quality', [['baja', 'Baja'], ['media', 'Media'], ['alta', 'Alta']]), 'Baja si el juego va a tirones'),
       reload
         ? h(
