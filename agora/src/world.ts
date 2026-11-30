@@ -33,6 +33,8 @@ export class World {
     this.heights = new Float32Array((MAP + 1) * (MAP + 1));
     this.generate();
     this.buildNav();
+    // de entrada: barro en las orillas, arenales y cuevas en la montaña (a pedido sólo si faltara)
+    for (const k of ['barro', 'arena', 'cueva'] as ResKind[]) this.ensure(k);
   }
 
   private generate() {
@@ -290,11 +292,11 @@ export class World {
   walkable(x: number, z: number) { return this.inBounds(x, z) && this.navAt(x, z); }
 
   /** Recurso vivo más cercano de un tipo. */
-  nearestRes(kind: ResKind, x: number, z: number, maxR = 70, includeEmpty = false): Res | null {
+  nearestRes(kind: ResKind, x: number, z: number, maxR = 70, includeEmpty = false, skip?: (r: Res) => boolean): Res | null {
     let best: Res | null = null, bd = maxR * maxR;
     const myComp = this.compAt(x, z);
     for (const r of this.res) {
-      if (r.kind !== kind || r.cleared) continue;
+      if (r.kind !== kind || r.cleared || (skip && skip(r))) continue;
       if (!includeEmpty && (r.dead || r.amount <= 0)) continue;
       if (myComp >= 0 && this.compAt(r.x, r.z) !== myComp) continue;
       const d = (r.x - x) * (r.x - x) + (r.z - z) * (r.z - z);

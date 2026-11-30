@@ -503,6 +503,7 @@ export class Sim {
       if (!a.alive) continue;
       updateBody(a, this.tick, night);
       if (ageYears(a) < 8) this.care(a);
+      else if (a.needs.hambre > 0.75 && (this.tick + a.id) % 4 === 0) this.shareFood(a);
       if ((this.tick + a.id) % 5 === 0 || !a.plan || a.replan) think(a, this);
       act(a, this);
       if (ageYears(a) < 7) {                      // los críos siguen a su madre
@@ -514,6 +515,23 @@ export class Sim {
 
     if (this.tick % TICKS_PER_DAY === 0) this.daily();
     if (this.tick % 12 === 0) { const n = this.world.res.length; this.world.regrow(this.rng); if (this.world.res.length !== n) this.ridx = null; }
+  }
+
+  /** La familia no deja pasar hambre: quien tiene de sobra y está cerca, comparte. */
+  private shareFood(a: Agent) {
+    const kin = [a.partner, ...a.parents, ...a.children].map(id => this.byId(id)).filter((x): x is Agent => !!x && x.alive);
+    for (const k of kin) {
+      if (dist(k.x, k.z, a.x, a.z) > 10 || k.needs.hambre > 0.6) continue;
+      for (const it of ['pan', 'grano', 'baya'] as Item[]) {
+        if ((k.inv[it] ?? 0) < 2) continue;
+        const n = Math.min(k.inv[it] ?? 0, it === 'pan' ? 1 : 3);
+        add(k.inv, it, -n);
+        a.needs.hambre = clamp(a.needs.hambre - ITEMS[it].food * n, 0, 1);
+        nudge(a, k.id, { aff: 0.06, trust: 0.04, debt: 2 });
+        if (a.needs.hambre < 0.5) remember(a, this.tick, `${k.name} compartió su comida conmigo`, 0.7, k.id);
+        return;
+      }
+    }
   }
 
   /** Crianza: mientras haya familia, al crío no le falta agua ni comida que haya en casa. */

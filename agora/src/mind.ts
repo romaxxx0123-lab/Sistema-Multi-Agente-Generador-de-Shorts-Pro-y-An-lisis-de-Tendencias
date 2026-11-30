@@ -56,10 +56,11 @@ function shopsWith(a: Agent, s: Sim, it: Item): Structure[] {
 function bestShop(a: Agent, s: Sim, it: Item): Structure | null {
   let best: Structure | null = null, bs = -Infinity;
   for (const st of shopsWith(a, s, it)) {
+    if (tried(a, s, 'comprar', st.id)) continue;
     const o = s.byId(st.owner); if (!o) continue;
     const op = opinion(a, o.id);
     const price = askPrice(o, it, st.stock[it] ?? 0);
-    if (price > a.coins + invValue(a.inv, [it, 'pan', 'baya', 'remedio']) * 0.8) continue;
+    if (price > budgetFor(a, it)) continue;
     const sc = op.aff * 3.2 + op.trust * 1.4 - op.fear * 2 - price * 0.22 - dist(a.x, a.z, st.x, st.z) * 0.022;
     if (sc > bs) { bs = sc; best = st; }
   }
@@ -75,6 +76,9 @@ function workplace(a: Agent, s: Sim): Structure | null {
   return null;
 }
 const canKnow = (a: Agent, k: Know) => KNOW[k].req.every(r => a.know.has(r));
+/** ¿Ya le salió mal esto, ahí, hace poco? Entonces busca otra vía. */
+const tried = (a: Agent, s: Sim, op: OpId, id: number) => (a.blocked.get(`${op}:${id}`) ?? 0) > s.tick;
+const budgetFor = (a: Agent, it: Item) => a.coins + invValue(a.inv, [it, 'pan', 'baya', 'grano', 'remedio']) * 0.8;
 const load = (a: Agent) => count(a.inv);
 /** Depósitos de los que este agente puede sacar: lo suyo, su casa y los almacenes de gente de confianza. */
 function depots(a: Agent, s: Sim): Structure[] {
@@ -83,6 +87,7 @@ function depots(a: Agent, s: Sim): Structure[] {
 }
 function withdrawFrom(a: Agent, s: Sim, it: Item, qty: number): Step[] | null {
   for (const st of depots(a, s)) {
+    if (tried(a, s, 'retirar', st.id)) continue;
     if ((st.stock[it] ?? 0) >= Math.min(qty, 2)) {
       return [goS(st, `sacar ${ITEMS[it].label.toLowerCase()} del ${BUILD[st.kind].label.toLowerCase()}`),
               S('retirar', `coger ${ITEMS[it].label.toLowerCase()}`, st.id, qty, it)];
@@ -100,7 +105,7 @@ function planMoney(a: Agent, s: Sim, need: number, depth: number): Step[] | null
     const sells = BUILD[mine.kind].sells.filter(i => (a.inv[i] ?? 0) > 0);
     if (sells.length) return [goS(mine, `abastecer su ${BUILD[mine.kind].label.toLowerCase()}`), S('abastecer', 'poner precio', mine.id)];
   }
-  const market = s.nearestStruct(['mercado'], a.x, a.z, st => st.built && st.owner !== a.id && knows(a, st) && (s.byId(st.owner)?.coins ?? 0) >= 3);
+  const market = s.nearestStruct(['mercado'], a.x, a.z, st => st.built && st.owner !== a.id && knows(a, st) && (s.byId(st.owner)?.coins ?? 0) >= 3 && !tried(a, s, 'vender', st.id));
   if (market) {
     const surplus = (['tabla', 'madera', 'piedra', 'baya', 'hierba', 'pan', 'remedio', 'hacha'] as Item[])
       .find(i => (a.inv[i] ?? 0) >= 3 && ITEMS[i].value >= 1);
@@ -110,8 +115,10 @@ function planMoney(a: Agent, s: Sim, need: number, depth: number): Step[] | null
     }
   }
   const job = workplace(a, s);
-  if (job) return [goS(job, `cumplir su turno en ${BUILD[job.kind].label.toLowerCase()}`), S('turno', 'trabajar la jornada', job.id)];
-  const hiring = s.structs.find(st => st.built && BUILD[st.kind].produce && st.owner !== a.id && st.workers.length < 3 && knows(a, st));
+  const spec = job ? BUILD[job.kind].produce : undefined;
+  if (job && spec && !tried(a, s, 'turno', job.id) && (canPay(job.stock, spec.in) || canPay(a.inv, spec.in)))
+    return [goS(job, `cumplir su turno en ${BUILD[job.kind].label.toLowerCase()}`), S('turno', 'trabajar la jornada', job.id)];
+  const hiring = s.structs.find(st => st.built && BUILD[st.kind].produce && st.owner !== a.id && st.workers.length < 3 && knows(a, st) && !tried(a, s, 'empleo', st.id));
   if (hiring) {
     const own = s.byId(hiring.owner);
     return [goS(hiring, `pedir trabajo a ${own ? own.name : '?'}`), S('empleo', 'pedir empleo', hiring.id)];
@@ -146,9 +153,10 @@ function acquire(a: Agent, s: Sim, it: Item, qty: number, depth = 0): Step[] | n
   if (nat && (!nat.know || a.know.has(nat.know))) {
     const heavy = nat.res === 'arbol' || nat.res === 'roca' || nat.res === 'cueva';
     if (!heavy || armStrength(a) >= 0.35) {
-      let r = s.world.nearestRes(nat.res, a.x, a.z, nat.res === 'arbol' || nat.res === 'roca' ? 140 : 400);
+      const op = NAT_OP[nat.res];
+      let r = s.world.nearestRes(nat.res, a.x, a.z, nat.res === 'arbol' || nat.res === 'roca' ? 140 : 400, false, q => tried(a, s, op, q.id) || tried(a, s, 'irRec', q.id));
       if (!r && s.ensureResource(nat.res, a)) r = s.world.nearestRes(nat.res, a.x, a.z, 400);
-      if (r) return [S('irRec', nat.verb, r.id, 0, '', r.x, r.z), S(NAT_OP[nat.res], nat.verb, r.id, qty)];
+      if (r) return [S('irRec', nat.verb, r.id, 0, '', r.x, r.z), S(op, nat.verb, r.id, qty)];
     }
   }
 
@@ -594,6 +602,7 @@ export function act(a: Agent, s: Sim) {
     if (p.i >= p.steps.length) a.plan = null;
   } else if (r === 'fail') {
     a.failWhy = `${p.goal}: falló ${st.op}`;
+    if (st.a1) a.blocked.set(`${st.op}:${st.a1}`, s.tick + 36);          // no insistir en lo mismo, en el mismo sitio
     a.plan = null; a.replan = 1; a.path = null; a.stuck = 0;
     if (++a.fails > 4 && !VITAL.has(p.goal)) { a.blocked.set(p.goal, s.tick + 50 + a.fails * 15); a.fails = 0; }
   }
@@ -736,14 +745,15 @@ const OPS: Record<OpId, (a: Agent, st: Step, s: Sim) => Res> = {
     while (bought < Math.max(1, st.a2) && (sh.stock[it] ?? 0) > 0) {
       if (a.coins >= price) { a.coins -= price; own.coins += price; }
       else {
-        // trueque: paga con lo que lleva, de lo más valioso a lo menos
-        let owed = price;
+        // paga lo que tenga en monedas y completa en trueque, de lo más valioso a lo menos
+        let owed = price - a.coins;
         const pay: Inv = {};
         for (const g of ITEM_LIST.filter(i => !keep.includes(i) && (a.inv[i] ?? 0) > 0).sort((x, y) => ITEMS[y].value - ITEMS[x].value)) {
           while (owed > 0 && (a.inv[g] ?? 0) - (pay[g] ?? 0) > 0) { pay[g] = (pay[g] ?? 0) + 1; owed -= ITEMS[g].value * 0.8; }
           if (owed <= 0) break;
         }
         if (owed > 0) break;
+        own.coins += a.coins; a.coins = 0;
         for (const g of Object.keys(pay) as Item[]) {
           add(a.inv, g, -(pay[g] ?? 0));
           if (BUILD[sh.kind].sells.includes(g)) add(sh.stock, g, pay[g] ?? 0); else add(own.inv, g, pay[g] ?? 0);

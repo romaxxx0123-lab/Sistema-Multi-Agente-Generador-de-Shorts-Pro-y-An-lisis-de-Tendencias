@@ -34,7 +34,7 @@ export class UI {
       <span><b>WASD</b> mover</span><span><b>F</b> seguir</span><span><b>espacio</b> pausa</span><span><b>1-5</b> tiempo</span></div>`;
     const right = el('div'); right.id = 'right';
     right.append(this.chron, this.town);
-    for (const p of [this.top, this.dossier, right, this.foot, this.tag]) this.root.appendChild(p);
+    for (const p of [this.top, this.dossier, right, this.tag]) this.root.appendChild(p);
     this.buildTop();
     this.root.addEventListener('click', e => {
       const t = (e.target as HTMLElement).closest('[data-aid]') as HTMLElement | null;
@@ -94,7 +94,7 @@ export class UI {
       const dd = fmtDate(e.t);
       return `<div class="ev ${e.tone}"><span class="d">${dd.y}·${String(dd.d).padStart(2, '0')}</span><span class="x">${esc(e.text)}</span></div>`;
     }).join('');
-    bd.innerHTML = rows || '<div class="ev"><span class="d"></span><span class="x">Nada aún.</span></div>';
+    bd.innerHTML = rows || '';
   }
 
   private renderTown() {
@@ -206,16 +206,16 @@ export class UI {
           ].filter(Boolean).join(' · ');
           return `<div class="rel" data-aid="${b.id}"><span>${esc(b.name)} <span style="color:var(--ink-low)">${tags}</span></span>
             <span class="m"><i style="left:${clamp(r.o.aff * 0.5 + 0.5, 0, 1) * 100}%;background:${r.o.aff > 0.2 ? 'var(--moss)' : r.o.aff < -0.2 ? 'var(--blood)' : 'var(--bronze)'}"></i></span></div>`;
-        }).join('') || '<div class="mem">No conoce a nadie todavía.</div>'}
+        }).join('') || ''}
 
         <div class="sub">Memoria</div>
         ${a.mem.slice(-7).reverse().map(m => {
           const dd = fmtDate(m.t);
           return `<div class="mem ${m.secret ? 'secret' : ''}"><b>Año ${dd.y}·${dd.d}</b> — ${esc(m.text)}${m.secret ? ' 🤫' : ''}</div>`;
-        }).join('') || '<div class="mem">Sin recuerdos.</div>'}
+        }).join('') || ''}
 
         <div class="sub">Haber y saber</div>
-        <div>${inv.map(i => `<span class="pill">${ITEMS[i].glyph} ${ITEMS[i].label} ${a.inv[i]}</span>`).join('') || '<span class="pill">zurrón vacío</span>'}</div>
+        <div>${inv.map(i => `<span class="pill">${ITEMS[i].glyph} ${ITEMS[i].label} ${a.inv[i]}</span>`).join('') || ''}</div>
         <div>${[...a.know].map(k => `<span class="pill y">${KNOW[k as Know].label}</span>`).join('')}</div>
         <div>${skills.map(([k, v]) => `<span class="pill ${v > 0.5 ? 'g' : ''}">${SKILL_LABEL[k]} ${pct(v)}</span>`).join('')}</div>
       </div>`;
@@ -224,10 +224,8 @@ export class UI {
   private notables(): string {
     const s = this.sim;
     const top = s.agents.filter(a => a.alive).sort((x, y) => y.status - x.status).slice(0, 12);
-    return `<div class="hd"><span class="dot"></span>Quién es quién<span class="r">clic en una figura</span></div>
+    return `<div class="hd"><span class="dot"></span>Notables</div>
       <div class="bd">
-        <div class="mem">Elegí a alguien en el mundo —o en esta lista— para leerle la mente: su plan, su cuerpo, sus rencores y lo que recuerda.</div>
-        <div class="sub">Los más prestigiosos</div>
         ${top.map(a => `<div class="rel" data-aid="${a.id}"><span>${esc(a.name)} <span style="color:var(--ink-low)">${a.role !== 'plebeyo' ? a.role : ''} ${esc(a.house)}</span></span>
           <span class="m"><i style="left:${clamp(a.status / 60, 0, 1) * 100}%"></i></span></div>`).join('')}
       </div>`;
