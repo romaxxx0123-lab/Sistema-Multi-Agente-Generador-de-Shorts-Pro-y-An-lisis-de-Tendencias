@@ -608,7 +608,6 @@ export class Sim {
       // vejez
       const y = ageYears(a);
       if (a.ageDays > a.maxAge * 0.82 && this.rng.chance(0.004 * (1 + (a.ageDays / a.maxAge - 0.82) * 14))) this.kill(a, 'vejez');
-      else if (y > 12 && a.needs.hambre > 0.97 && this.rng.chance(0.08)) this.kill(a, 'hambre');
       // huérfanos
       if (y < 15 && !a.home) {
         const m = this.byId(a.parents[1] ?? 0);
