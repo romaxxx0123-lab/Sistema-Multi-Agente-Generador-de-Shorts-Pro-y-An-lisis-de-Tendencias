@@ -685,11 +685,12 @@ def tail():
             pts.append(Vector(a).lerp(Vector(b), k / 2))
     pts.append(Vector(TAIL[-1]))
     n = len(pts)
-    radii = [0.046 - 0.016 * (i / (n - 1)) for i in range(n)]
-    radii[-1] = 0.018
+    # cola mullida: gruesa en la base, se ensancha un poco a media altura y acaba en punta redonda
+    radii = [0.052 - 0.012 * (i / (n - 1)) + 0.006 * math.sin(math.pi * i / (n - 1)) for i in range(n)]
+    radii[-1] = 0.03
     ob = path_tube('cola', pts, radii, seg=8)
     # punta redondeada
-    tip = ellipsoid('cola_punta', TAIL[-1], (0.03, 0.03, 0.03), seg=8, rings=4)
+    tip = ellipsoid('cola_punta', TAIL[-1], (0.036, 0.036, 0.045), seg=8, rings=4)
     # pesos: posición a lo largo de los huesos (fundido suave en las articulaciones)
     segs = [(name, Vector(TAIL[a]), Vector(TAIL[z])) for name, a, z in TAIL_BONES]
 
