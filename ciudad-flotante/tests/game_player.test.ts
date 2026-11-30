@@ -1075,7 +1075,7 @@ describe('[fix3] martillo en las mejoras, aviso de la caña en interiores y hoja
     expect(h.ia.focus?.prop?.interact).toBe('dormir');
     expect(h.ui.prompt?.text).toMatch(/^Dormir/);
     // Su aviso habla del sueño: con el martillo en la mano, la segunda línea dice que el clic ayuda.
-    expect(h.ui.prompt?.alt).toEqual({ key: 'Clic', text: 'Ayudar en la mejora (0 %)' });
+    expect(h.ui.prompt?.alt).toEqual({ key: 'Clic', text: 'Martillear 0 %' });
     const p0 = m.upgrade!.progress;
     holdClick(h, 60);
     expect(m.upgrade!.progress).toBeGreaterThan(p0);

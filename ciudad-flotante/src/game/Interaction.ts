@@ -29,7 +29,7 @@ import { ITEMS, type ToolKind } from '../data/items';
 import { moduleDef } from '../data/modules';
 import { DEBRIS_RADIUS } from '../render/ship/debrisModels';
 import { HOOK_RANGE, HOTBAR_SLOTS, INTERACT_RANGE, TIME_SCALE, WATERLINE_Y } from '../sim/constants';
-import { DEBRIS_NAMES, hullBounds, spawnDebris } from '../sim/debris';
+import { hullBounds, spawnDebris } from '../sim/debris';
 import { distanceToModule, EXTINGUISH_RANGE, moduleLabel } from '../sim/events';
 import { findModule } from '../sim/helpers';
 import { addItem, countItem } from '../sim/inventory';
@@ -777,7 +777,7 @@ export class Interaction implements ToolEnv {
       show,
       avatar: 'repair',
       avatarTool: isHammer ? 'martillo' : 'llave',
-      prompt: { key: '', text: `Reparando ${name}…`, progress: 0 },
+      prompt: { key: '', text: 'Reparando…', progress: 0 },
       events: [],
       check: () => {
         const m = findModule(sim, id);
@@ -943,7 +943,7 @@ export class Interaction implements ToolEnv {
     const s = sim.state.player.sleeping!;
     const energy = Math.round(sim.state.player.needs.energy);
     if (s.until !== null && sim.state.time < s.until) return { key: '', text: 'Desmayado', sub: `Energía ${energy} %`, disabled: true };
-    return { key: 'E', text: 'Levantarse', sub: `Durmiendo… Energía ${energy} %` };
+    return { key: 'E', text: 'Despertar', progress: Math.min(1, Math.max(0, energy / 100)) };
   }
 
   private focusHighlight(f: Focus | null): HighlightTarget | null {
@@ -989,7 +989,7 @@ export class Interaction implements ToolEnv {
     const m = findModule(this.ctx.sim, f.moduleId);
     if (!m?.upgrade || m.status === 'construction') return null;
     const cs = this.ctx.sim.constructionStatus(m.id);
-    return cs ? { key: 'Clic', text: `Ayudar en la mejora (${Math.floor(cs.progress * 100)} %)` } : null;
+    return cs ? { key: 'Clic', text: `Martillear ${Math.floor(cs.progress * 100)} %` } : null;
   }
 
   /** Aviso de la herramienta seleccionada (gancho, caña, cubo) según lo que hay delante. */
@@ -1000,13 +1000,12 @@ export class Interaction implements ToolEnv {
       case 'gancho': {
         const t = this.debrisTarget;
         if (!t) return null;
-        const name = DEBRIS_NAMES[t.debris.kind] ?? 'Resto';
         const dist = Math.round(t.dist);
         const why = canHookFrom(sim, p.pos);
-        if (why) return { key: 'Clic', text: `Lanzar el gancho: ${name}`, sub: why, disabled: true };
-        if (t.dist > HOOK_RANGE) return { key: 'Clic', text: `Lanzar el gancho: ${name}`, sub: `Demasiado lejos (${dist} m)`, disabled: true };
+        if (why) return { key: 'Clic', text: 'Lanzar', sub: why, disabled: true };
+        if (t.dist > HOOK_RANGE) return { key: 'Clic', text: 'Lanzar', sub: 'Muy lejos', disabled: true };
         const extra = t.debris.survivors ? ' · ¡Hay náufragos!' : '';
-        return { key: 'Clic', text: `Lanzar el gancho: ${name}`, sub: `A ${dist} m${extra}` };
+        return { key: 'Clic', text: `Lanzar · ${dist} m`, sub: extra ? extra.replace(/^\s*[·,]\s*/, '') : undefined };
       }
       case 'cana':
       case 'cubo': {
@@ -1050,7 +1049,7 @@ export class Interaction implements ToolEnv {
     } else {
       // 1) Fuego con el cubo de agua en la mano: lo más urgente.
       if (fire && heldId === 'cubo_agua') {
-        prompt = { key: 'Clic', text: `Echar agua al fuego: ${moduleLabel(fire.module)}`, sub: `Intensidad ${Math.round(fire.module.fire)} %` };
+        prompt = { key: 'Clic', text: 'Apagar', progress: Math.min(1, Math.max(0, fire.module.fire / 100)) };
         hl = { kind: 'module', id: fire.module.id };
       }
       // 2) Objetivo de la tecla E.
@@ -1076,9 +1075,8 @@ export class Interaction implements ToolEnv {
       if (r && (tank === null || r.module.id === tank)) {
         const name = moduleDef(r.module.type).name;
         const what = r.module.status === 'broken' ? `Averiado: ${r.module.brokenReason ?? 'roto'}` : r.module.leak ? 'Tiene una fuga' : `Estado ${Math.round(r.module.condition)} %`;
-        const need = r.info.tool === 'martillo' ? 'martillo + kit de reparación' : 'llave inglesa + pieza mecánica';
         if (!prompt) {
-          prompt = { key: 'R', text: `Reparar ${name}`, sub: r.info.ok ? `${what} · Usa ${need}` : (r.info.reason ?? what), disabled: !r.info.ok };
+          prompt = { key: 'R', text: 'Reparar', sub: r.info.ok ? undefined : (r.info.reason ?? what), disabled: !r.info.ok };
           hl = { kind: 'module', id: r.module.id };
         } else if (!prompt.alt || tank !== null) prompt = { ...prompt, alt: { key: 'R', text: `Reparar ${name}`, disabled: !r.info.ok } };
       }

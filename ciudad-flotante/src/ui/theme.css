@@ -2713,3 +2713,8 @@
 .hud .conds .cond.cond-danger {
   animation: th-chip-throb 1.2s ease-in-out infinite;
 }
+
+/* «?» de ayuda (panels/tip.ts): chapita redonda y discreta; las filas que solo la llevan no son barras. */
+.help-tip { width: 20px; height: 20px; border-radius: 50%; display: inline-grid; place-items: center; opacity: 0.7; transition: opacity 0.15s; }
+.help-tip:hover { opacity: 1; }
+.help-line, .inv-hint { background: none !important; border: none !important; box-shadow: none !important; }

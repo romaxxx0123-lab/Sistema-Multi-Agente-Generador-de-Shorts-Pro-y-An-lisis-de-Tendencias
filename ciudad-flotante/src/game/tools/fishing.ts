@@ -8,7 +8,6 @@
  * Si no se hace clic a tiempo: "Se ha escapado" y se sigue esperando otra picada.
  */
 import * as THREE from 'three';
-import { isFishBankActive } from '../../sim/events';
 import type { PromptInfo } from '../types';
 import { clamp01, easeOutCubic, type V3 } from './aim';
 import { finiteVec } from './effects';
@@ -75,9 +74,9 @@ export class FishingTool {
       case 'flying':
         return { key: '', text: 'Lanzando la caña…' };
       case 'waiting':
-        return { key: 'Clic', text: 'Recoger el sedal', sub: isFishBankActive(this.env.ctx.sim) ? 'Esperando a que pique… (hay un banco de peces)' : 'Esperando a que pique…' };
+        return { key: 'Clic', text: 'Recoger' };
       case 'bite':
-        return { key: 'Clic', text: '¡Ha picado! Recoge ya', progress: clamp01(this.windowLeft / BITE_WINDOW) };
+        return { key: 'Clic', text: '¡Ha picado!', progress: clamp01(this.windowLeft / BITE_WINDOW) };
       case 'reeling':
       case 'retract':
         return { key: '', text: 'Recogiendo el sedal…' };

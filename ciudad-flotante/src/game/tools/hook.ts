@@ -77,7 +77,7 @@ export class HookTool {
       case 'flying':
         return { key: '', text: this.targetId !== null ? `Lanzando el gancho a: ${this.targetName}` : 'Lanzando el gancho…' };
       case 'pulling':
-        return { key: '', text: `Recogiendo: ${this.targetName}`, sub: 'Tirando del cabo…', progress: clamp01(this.t / PULL_TIME) };
+        return { key: '', text: 'Recogiendo…', progress: clamp01(this.t / PULL_TIME) };
       case 'retract':
         return { key: '', text: 'Recogiendo el cabo…' };
       default:
