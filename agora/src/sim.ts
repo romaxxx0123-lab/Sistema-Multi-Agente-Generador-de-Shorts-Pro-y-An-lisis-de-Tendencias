@@ -5,7 +5,7 @@ import {
   Agent, makeAgent, resetIds, updateBody, isAdult, ageYears, opinion, nudge, remember,
   injure, Part, CARRY,
 } from './agent';
-import { Item, ITEMS, Know, KNOW, KNOW_LIST, Skill, SKind, SKIND_LIST, BUILD, RECIPES, NATURAL, add, count } from './economy';
+import { Item, ITEMS, Know, KNOW, KNOW_LIST, Skill, SKind, SKIND_LIST, BUILD, RECIPES, NATURAL, add, count, foodValue } from './economy';
 import { Structure, makeStructure, resetSid, needsOf, materialsReady } from './structures';
 import { Design, allowed, feasible, hasNewTech, finalize, mutate, baseDesign, designValue, art, foundersDesign } from './design';
 import { think, act } from './mind';
@@ -14,7 +14,7 @@ import { Gov, newGov, Plot } from './society';
 
 export interface Counters {
   talks: number; lies: number; fights: number; thefts: number; plots: number; trades: number;
-  crafted: number; healed: number; gathered: number; taught: number; births: number; deaths: number;
+  crafted: number; healed: number; gathered: number; taught: number; births: number; deaths: number; childHunger: number;
 }
 
 const ERAS = ['Supervivencia', 'Asentamiento', 'Oficios', 'Labranza', 'Comercio', 'República', 'Imperio'];
@@ -32,7 +32,7 @@ export class Sim {
   chron = new Chronicle();
   tick = 0; day = 0; era = 0; maxPop = 240;
   town = { x: 0, z: 0 };
-  counters: Counters = { talks: 0, lies: 0, fights: 0, thefts: 0, plots: 0, trades: 0, crafted: 0, healed: 0, gathered: 0, taught: 0, births: 0, deaths: 0 };
+  counters: Counters = { talks: 0, lies: 0, fights: 0, thefts: 0, plots: 0, trades: 0, crafted: 0, healed: 0, gathered: 0, taught: 0, births: 0, deaths: 0, childHunger: 0 };
   private idx = new Map<number, Agent>();
   private ridx: Map<number, import('./world').Res> | null = null;
   private sidx = new Map<number, Structure>();
@@ -138,6 +138,7 @@ export class Sim {
     if (!a.alive) return;
     a.alive = false; a.deathTick = this.tick; a.cause = cause; a.plan = null; a.draft = null;
     this.counters.deaths++;
+    if (cause === 'hambre' && ageYears(a) < 10) this.counters.childHunger++;
     this.log(`Muere ${a.name} ${a.house} a los ${Math.floor(ageYears(a))} años — ${cause}`, 'bad');
     // herencia: pareja, hijos, o el vecino de más confianza
     const heirs: Agent[] = [];
@@ -584,9 +585,8 @@ export class Sim {
       const p = this.byId(m.partner);
       if (!p || !p.alive) continue;
       const home = this.structById(m.home);
-      const st = home ? home.stock : {};
-      const food = (m.inv.pan ?? 0) + (m.inv.baya ?? 0) * 0.3 + (st.pan ?? 0) + (st.baya ?? 0) * 0.3 + (st.grano ?? 0) * 0.2;
-      if (food < 1 || m.health < 0.5 || this.living() >= this.maxPop) continue;
+      const food = foodValue(m.inv) + foodValue(p.inv) * 0.5 + (home ? foodValue(home.stock) : 0);
+      if (food < 0.6 || m.health < 0.5 || m.needs.hambre > 0.7 || this.living() >= this.maxPop) continue;
       if (this.rng.chance(0.02)) this.birth(m, p);
     }
 

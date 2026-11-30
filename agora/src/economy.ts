@@ -128,6 +128,8 @@ export const add = (inv: Inv, it: Item, n: number) => { inv[it] = Math.max(0, (i
 export const count = (inv: Inv) => ITEM_LIST.reduce((s, i) => s + (inv[i] ?? 0), 0);
 export const canPay = (inv: Inv, cost: Inv) => ITEM_LIST.every(i => (inv[i] ?? 0) >= (cost[i] ?? 0));
 export function payFrom(inv: Inv, cost: Inv) { for (const i of ITEM_LIST) if (cost[i]) add(inv, i, -(cost[i] as number)); }
+/** Cuánto alimenta lo que hay (cualquier comida cuenta). */
+export const foodValue = (inv: Inv) => ITEM_LIST.reduce((v, i) => v + (inv[i] ?? 0) * ITEMS[i].food, 0);
 /** Valor de trueque de lo que uno lleva (sin contar lo que no quiere soltar). */
 export const invValue = (inv: Inv, skip: Item[] = []) =>
   ITEM_LIST.reduce((v, i) => v + (skip.includes(i) ? 0 : (inv[i] ?? 0) * ITEMS[i].value), 0);

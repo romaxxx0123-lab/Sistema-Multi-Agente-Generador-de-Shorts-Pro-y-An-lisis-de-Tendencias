@@ -33,7 +33,7 @@ console.log(`\nHeridos ahora: ${hurt.length}`);
 for (const a of hurt.slice(0, 4)) { const w = worstInjury(a); console.log(`  ${a.name}: ${w?.kind} en ${w?.part} ${Math.round((w?.severity ?? 0) * 100)}% → ${a.plan?.goal}: ${a.plan?.steps.map(s => s.label).join(' · ')}`); }
 const causes: Record<string, number> = {};
 for (const a of sim.agents) if (!a.alive) causes[a.cause] = (causes[a.cause] ?? 0) + 1;
-console.log('Causas de muerte:', JSON.stringify(causes));
+console.log('Causas de muerte:', JSON.stringify(causes), `· niños muertos de hambre: ${sim.counters.childHunger}`);
 console.log(`\nArquitectura: ${sim.designs.length} diseños · recursos que el mundo creó a pedido: ${[...sim.ensured].join(', ') || '—'}`);
 for (const d of [...sim.designs].sort((x, y) => y.uses - x.uses).slice(0, 10)) console.log(`  ${String(d.uses).padStart(3)}× ${d.name} — de ${d.inventorName} (prestigio ${d.prestige.toFixed(1)})`);
 console.log('\nÚltimos hechos:');

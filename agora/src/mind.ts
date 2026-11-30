@@ -5,7 +5,7 @@ import {
   injure, learnChance, eat, worstInjury, Part, CARRY, armStrength, worstArm,
 } from './agent';
 import { art } from './design';
-import { Item, ITEMS, ITEM_LIST, Know, KNOW, SKind, BUILD, RECIPES, NATURAL, Inv, add, has, askPrice, canPay, payFrom, count, invValue } from './economy';
+import { Item, ITEMS, ITEM_LIST, Know, KNOW, SKind, BUILD, RECIPES, NATURAL, Inv, add, has, askPrice, canPay, payFrom, count, invValue, foodValue } from './economy';
 import { Structure, needsOf, materialsReady, deliveredFrac } from './structures';
 import type { ResKind } from './world';
 import { clamp, dist, isNight, TICKS_PER_DAY, DAYS_PER_YEAR } from './core';
@@ -231,7 +231,7 @@ function workSite(a: Agent, s: Sim, site: Structure): Step[] | null {
 }
 /** Lo que no se suelta: algo de comida, el remedio, las herramientas y lo que pide su propia obra. */
 function keepList(a: Agent, s: Sim, dropping: boolean): Inv {
-  const k: Inv = dropping ? { baya: 6, pan: 3, remedio: 2, hierba: 4, hacha: 1, pico: 1 } : { baya: 4, pan: 2, remedio: 1, hacha: 1, pico: 1 };
+  const k: Inv = dropping ? { baya: 6, pan: 3, grano: 6, remedio: 2, hierba: 4, hacha: 1, pico: 1 } : { baya: 4, pan: 2, grano: 4, remedio: 1, hacha: 1, pico: 1 };
   const own = ownSite(a, s);
   if (own) { const n = needsOf(own); for (const it of Object.keys(n) as Item[]) k[it] = Math.max(k[it] ?? 0, n[it] ?? 0); }
   if (dropping && !a.home) k.madera = Math.max(k.madera ?? 0, 12);
@@ -251,6 +251,10 @@ export interface GoalDef { id: string; urg(a: Agent, s: Sim): number; plan(a: Ag
 export const VITAL = new Set(['sed', 'hambre', 'dolor', 'sueno']);
 
 const foodItems: Item[] = ['pan', 'baya', 'grano'];
+/** Críos propios (menores de 8) con hambre: los padres juntan comida para ellos. */
+const kidsOf = (a: Agent, s: Sim) => a.children.map(id => s.byId(id)).filter((c): c is Agent => !!c && c.alive && ageYears(c) < 8);
+const hungryKids = (a: Agent, s: Sim) => kidsOf(a, s).filter(c => c.needs.hambre > 0.35).length;
+const kidsHunger = (a: Agent, s: Sim) => Math.max(0, ...kidsOf(a, s).map(c => c.needs.hambre - 0.3));
 const bestFood = (a: Agent) => foodItems.find(i => (a.inv[i] ?? 0) > 0);
 
 export const GOALS: GoalDef[] = [
@@ -266,19 +270,25 @@ export const GOALS: GoalDef[] = [
   },
   {
     id: 'hambre',
-    urg: a => a.needs.hambre * a.needs.hambre * 2.7 + (a.health < 0.6 ? 0.35 : 0) + (a.needs.hambre > 0.6 ? 0.9 : 0) + (a.needs.hambre > 0.85 ? 1.3 : 0),
+    urg: (a, s) => a.needs.hambre * a.needs.hambre * 2.7 + (a.health < 0.6 ? 0.35 : 0) + (a.needs.hambre > 0.6 ? 0.9 : 0)
+      + (a.needs.hambre > 0.85 ? 1.3 : 0) + kidsHunger(a, s) * 1.4,
     plan: (a, s) => {
+      // quien tiene críos con hambre junta de más: la crianza los alimenta de lo que lleven sus padres
+      const kids = hungryKids(a, s);
+      const extra = kids * 3;
+      const withEat = (g: Step[] | null, it: Item, label: string): Step[] | null =>
+        g ? [...g, ...(a.needs.hambre > 0.3 ? [S('comer', label, 0, 0, it)] : [])] : null;
       const f = bestFood(a);
-      if (f) return [S('comer', `comer ${ITEMS[f].label.toLowerCase()}`, 0, 0, f)];
-      if (a.coins >= 5) { const pan = acquire(a, s, 'pan', 2); if (pan) return [...pan, S('comer', 'comer pan', 0, 0, 'pan')]; }
-      const near = s.nearestStruct(['granja', 'mercado'], a.x, a.z, st => st.built && (st.stock.grano ?? 0) >= 3, 50);
-      if (near) { const gr = acquire(a, s, 'grano', 4); if (gr) return [...gr, S('comer', 'comer grano', 0, 0, 'grano')]; }
-      const b = acquire(a, s, 'baya', 3);
-      if (b) return [...b, S('comer', 'comer lo recogido', 0, 0, 'baya')];
-      const pan = acquire(a, s, 'pan', 1);
-      if (pan) return [...pan, S('comer', 'comer pan', 0, 0, 'pan')];
-      const gr = acquire(a, s, 'grano', 2);
-      if (gr) return [...gr, S('comer', 'comer grano crudo', 0, 0, 'grano')];
+      if (f && (!kids || foodValue(a.inv) > kids * 0.9)) return [S('comer', `comer ${ITEMS[f].label.toLowerCase()}`, 0, 0, f)];
+      const opts: (() => Step[] | null)[] = [
+        () => (a.coins >= 5 ? withEat(acquire(a, s, 'pan', 2 + kids), 'pan', 'comer pan') : null),
+        () => (s.nearestStruct(['granja', 'mercado'], a.x, a.z, st => st.built && (st.stock.grano ?? 0) >= 3, 50)
+          ? withEat(acquire(a, s, 'grano', 5 + extra), 'grano', 'comer grano') : null),
+        () => withEat(acquire(a, s, 'baya', 3 + extra), 'baya', 'comer lo recogido'),
+        () => withEat(acquire(a, s, 'pan', 1), 'pan', 'comer pan'),
+        () => withEat(acquire(a, s, 'grano', 2 + extra), 'grano', 'comer grano crudo'),
+      ];
+      for (const o of opts) { const p = o(); if (p && p.length) return p; }
       // desesperado: ir al matorral agotado y esperar que rebrote
       const bush = s.world.nearestRes('arbusto', a.x, a.z, 400, true);
       if (bush) return [S('irRec', 'ir al matorral', bush.id, 0, '', bush.x, bush.z),
@@ -436,9 +446,8 @@ export const GOALS: GoalDef[] = [
       if (y < 18 || y > 42) return 0;
       if (s.tick - a.lastBaby < 3 * DAYS_PER_YEAR * TICKS_PER_DAY) return 0;
       const home = s.structById(a.home);
-      const st = home ? home.stock : {};
-      const food = (a.inv.pan ?? 0) + (a.inv.baya ?? 0) * 0.3 + (st.pan ?? 0) + (st.baya ?? 0) * 0.3 + (st.grano ?? 0) * 0.2;
-      if (food < 1.5 || s.living() >= s.maxPop) return 0;
+      const food = foodValue(a.inv) + (home ? foodValue(home.stock) : 0);
+      if (food < 0.8 || s.living() >= s.maxPop) return 0;
       return 1.7;
     },
     plan: (a, s) => {
@@ -620,9 +629,10 @@ const OPS: Record<OpId, (a: Agent, st: Step, s: Sim) => Res> = {
     return a.stuck > 24 ? 'fail' : 'run';
   },
   beber: a => { a.needs.sed = 0; a.thought = 'Bebe'; return 'ok'; },
-  comer: (a, st) => {
+  comer: (a, st, s) => {
     let ate = 0;
-    for (let k = 0; k < 8 && a.needs.hambre > 0.12; k++) {
+    const reserve = hungryKids(a, s) * 3;
+    for (let k = 0; k < 8 && a.needs.hambre > 0.15 && foodItems.reduce((n, i) => n + (a.inv[i] ?? 0), 0) > reserve; k++) {
       const it = (bestFood(a) ?? st.s1) as Item | undefined;
       if (!it || !eat(a, it)) break;
       ate++;
