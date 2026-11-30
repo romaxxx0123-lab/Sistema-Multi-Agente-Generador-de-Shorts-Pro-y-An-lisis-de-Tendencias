@@ -106,7 +106,7 @@ export function fight(s: Sim, att: Agent, def: Agent, reason: string) {
   const sd = strengthOf(def) * s.rng.range(0.7, 1.3);
   const winner = sa >= sd ? att : def;
   const loser = sa >= sd ? def : att;
-  const sev = clamp(0.18 + Math.abs(sa - sd) * 0.3 + winner.traits.agresion * 0.22, 0.1, 0.9);
+  const sev = clamp(0.18 + Math.abs(sa - sd) * 0.3 + winner.traits.agresion * 0.22, 0.1, reason === 'orden' ? 0.35 : 0.75);
   const part: Part = s.rng.pick(['codo der', 'codo izq', 'cabeza', 'torso', 'espalda', 'brazo izq', 'pierna der', 'mano der']);
   const kind = sev > 0.55 ? 'fractura' : 'golpe';
   injure(loser, kind, part, sev, s.day, winner.id);
@@ -129,6 +129,14 @@ export function fight(s: Sim, att: Agent, def: Agent, reason: string) {
     nudge(w, att.id, { aff: -0.22 * (0.5 + w.traits.empatia), fear: 0.3 });
     remember(w, s.tick, `Vi a ${att.name} golpear a ${def.name}`, 0.7, att.id);
     if (reason !== 'orden') w.suspects.set(att.id, (w.suspects.get(att.id) ?? 0) + 0.4);
+  }
+  // la guardia detiene: multa al tesoro, cuenta saldada
+  if (reason === 'orden' && winner === att) {
+    const fine = Math.min(def.coins, 20);
+    def.coins -= fine; s.gov.treasury += fine;
+    def.crimes = 0; s.gov.outlaws.delete(def.id);
+    remember(def, s.tick, `${att.name} me detuvo y pagué ${fine} monedas de multa`, 0.9, att.id);
+    s.log(`${att.name} detiene a ${def.name}`, 'gov');
   }
   if (loser.health <= 0.05) s.kill(loser, `heridas tras la pelea con ${winner.name}`);
 }
@@ -264,6 +272,7 @@ export function execute(s: Sim, p: Plot) {
   for (const m of p.members) {
     const a = s.byId(m);
     if (a && a.alive && target.alive) fight(s, a, target, 'rencor');
+    if (target.health < 0.4 && leader.traits.agresion < 0.85) break;     // con la víctima en el suelo, la turba para
   }
 }
 
@@ -352,7 +361,7 @@ export function closeElection(s: Sim) {
   const prev = s.byId(s.gov.president);
   if (prev && prev.id !== win) prev.role = 'plebeyo';
   const p = s.byId(win); if (!p) return;
-  s.gov.president = win; s.gov.term++;
+  s.gov.president = win; s.gov.term++; s.gov.scandals = 0;
   p.role = 'presidente'; p.fame += 8;
   s.log(`${p.name} ${p.house} es elegido PRESIDENTE con ${wv}/${total} votos (mandato ${s.gov.term})`, 'epic');
   for (const a of s.agents) {

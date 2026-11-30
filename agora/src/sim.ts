@@ -599,6 +599,7 @@ export class Sim {
       for (const p of Object.keys(a.body.parts) as Part[]) a.body.parts[p] = clamp(a.body.parts[p] + 0.02, 0, 1);
       if (a.health < 0.4 && this.rng.chance(0.02)) { injure(a, 'fiebre', 'torso', this.rng.range(0.15, 0.35), this.day); remember(a, this.tick, 'Caí enfermo', 0.6); }
 
+      if (a.crimes > 0 && this.rng.chance(1 / 60)) a.crimes--;        // los delitos prescriben
       // el tiempo apaga los sentimientos
       for (const o of a.op.values()) { o.aff *= 0.9985; o.fear *= 0.995; o.trust *= 0.999; }
       a.fame *= 0.999;
