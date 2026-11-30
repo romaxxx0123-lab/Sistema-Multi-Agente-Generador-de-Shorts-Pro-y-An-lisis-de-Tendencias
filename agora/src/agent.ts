@@ -140,6 +140,16 @@ export function injure(a: Agent, kind: InjKind, part: Part, severity: number, da
   a.health = clamp(a.health - severity * 0.22, 0, 1);
 }
 
+/** Fuerza útil de los brazos: manda la derecha (brazo, codo, mano); la izquierda ayuda. */
+export const ARM_PARTS: Part[] = ['codo der', 'mano der', 'brazo der', 'codo izq', 'brazo izq'];
+export function armStrength(a: Agent): number {
+  const p = a.body.parts;
+  return Math.min(p['brazo der'], p['codo der'], p['mano der']) * 0.7 + Math.min(p['brazo izq'], p['codo izq']) * 0.3;
+}
+export function worstArm(a: Agent): Part {
+  return ARM_PARTS.reduce((w, p) => (a.body.parts[p] < a.body.parts[w] ? p : w), ARM_PARTS[0]);
+}
+
 export function worstInjury(a: Agent): Injury | null {
   let w: Injury | null = null;
   for (const i of a.body.injuries) if (!w || i.severity > w.severity) w = i;

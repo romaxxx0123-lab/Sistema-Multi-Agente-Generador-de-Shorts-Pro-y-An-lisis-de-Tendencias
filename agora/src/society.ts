@@ -1,6 +1,6 @@
 // Sociedad: palabra, rumor, mentira, violencia, conjura y poder.
 import type { Sim } from './sim';
-import { Agent, opinion, nudge, remember, injure, isAdult, ageYears, Part, PARTS, learnChance } from './agent';
+import { Agent, opinion, nudge, remember, injure, isAdult, ageYears, Part, PARTS, learnChance, armStrength } from './agent';
 import { Know, KNOW, KNOW_LIST, BUILD, Item, ITEMS, add, SKind } from './economy';
 import { Structure } from './structures';
 import { clamp, dist, TICKS_PER_DAY } from './core';
@@ -97,7 +97,7 @@ export function teachKnowledge(s: Sim, a: Agent, b: Agent): boolean {
 
 // ------------------------------------------------------------------ violencia
 const strengthOf = (a: Agent) => (0.4 + a.skills.lucha * 1.5) * (0.5 + 0.5 * a.health)
-  * (0.6 + 0.4 * (a.body.parts['brazo der'] + a.body.parts['brazo izq']) / 2)
+  * (0.5 + 0.5 * armStrength(a))
   * (0.7 + a.traits.valor * 0.5) * ((a.inv.hacha ?? 0) > 0 ? 1.35 : 1) * (ageYears(a) < 16 ? 0.5 : ageYears(a) > 60 ? 0.7 : 1);
 
 export function fight(s: Sim, att: Agent, def: Agent, reason: string) {

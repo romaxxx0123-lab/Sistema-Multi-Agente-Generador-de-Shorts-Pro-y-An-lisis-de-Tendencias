@@ -2,7 +2,7 @@
 import type { Sim } from './sim';
 import {
   Agent, Step, Plan, OpId, isAdult, ageYears, opinion, nudge, remember, speedOf,
-  injure, learnChance, eat, worstInjury, Part, CARRY,
+  injure, learnChance, eat, worstInjury, Part, CARRY, armStrength, worstArm,
 } from './agent';
 import { Item, ITEMS, ITEM_LIST, Know, KNOW, SKind, BUILD, add, has, askPrice, canPay, payFrom, count } from './economy';
 import { Structure, needsOf, materialsReady } from './structures';
@@ -143,7 +143,8 @@ function acquire(a: Agent, s: Sim, it: Item, qty: number, depth = 0): Step[] | n
     hierba: { res: 'hierba', op: 'hierba', verb: 'recoger hierbas' },
   };
   const nat = natural[it];
-  if (nat && (it !== 'hierba' || a.know.has('herboristeria'))) {
+  const heavy = nat && (nat.res === 'arbol' || nat.res === 'roca');
+  if (nat && (it !== 'hierba' || a.know.has('herboristeria')) && (!heavy || armStrength(a) >= 0.35)) {
     const far = it === 'baya' || it === 'hierba' ? 400 : 140;
     const r = s.world.nearestRes(nat.res, a.x, a.z, far);
     if (r) return [S('irRec', nat.verb, r.id, 0, '', r.x, r.z), S(nat.op, nat.verb, r.id, want)];
@@ -649,7 +650,7 @@ const OPS: Record<OpId, (a: Agent, st: Step, s: Sim) => Res> = {
     const site = nearStruct(a, s, st.a1); if (!site) return 'fail';
     if (site.built) return 'ok';
     if (!materialsReady(site)) return 'fail';
-    const labor = 0.6 + a.skills.construccion * 1.6 + (has(a.inv, 'hacha') ? 0.5 : 0);
+    const labor = (0.6 + a.skills.construccion * 1.6 + (has(a.inv, 'hacha') ? 0.5 : 0)) * (0.35 + 0.65 * armStrength(a));
     site.progress += labor;
     learnChance(a, 'construccion');
     if (!site.workers.includes(a.id)) site.workers.push(a.id);
@@ -878,12 +879,18 @@ function work(a: Agent, s: Sim, st: Step, kind: 'arbol' | 'roca' | 'arbusto' | '
   if (!r || r.amount <= 0) return 'fail';
   if (dist(a.x, a.z, r.x, r.z) > 4) return 'fail';
   if (load(a) >= CARRY) return 'fail';
+  const arm = armStrength(a);
+  if ((kind === 'arbol' || kind === 'roca') && arm < 0.35) {
+    const last = a.mem[a.mem.length - 1];
+    if (!last || !last.text.startsWith('No pude')) remember(a, s.tick, `No pude ${kind === 'arbol' ? 'talar' : 'picar piedra'}: me duele el ${worstArm(a)}`, 0.6);
+    return 'fail';
+  }
   if (a.opTimer <= 0) a.opTimer = kind === 'arbol' ? 3 : kind === 'roca' ? 4 : 2;
   a.moving = 0;
   if (--a.opTimer > 0) return 'run';
   const tool = kind === 'arbol' ? 'hacha' : kind === 'roca' ? 'pico' : null;
   const bonus = tool && has(a.inv, tool as Item) ? 1.8 : 1;
-  const got = Math.max(1, Math.round(per * bonus * (0.5 + a.skills[skill as keyof typeof a.skills] * 1.2) * (1 - a.needs.dolor * 0.4)));
+  const got = Math.max(1, Math.round(per * bonus * (0.5 + a.skills[skill as keyof typeof a.skills] * 1.2) * (1 - a.needs.dolor * 0.4) * (0.35 + 0.65 * arm)));
   const take = Math.min(got, Math.ceil(r.amount));
   r.amount -= take;
   if (r.amount <= 0) { r.amount = 0; r.dead = true; }
