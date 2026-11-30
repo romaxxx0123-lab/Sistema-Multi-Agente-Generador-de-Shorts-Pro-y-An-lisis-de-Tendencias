@@ -85,19 +85,20 @@ export const REPAIR_TIME = 1.25;
 export const HOLD_PANEL = 0.45;
 /** El anillo de «Mantén E» aparece a partir de aquí (antes es una pulsación normal). */
 const HOLD_HINT = 0.12;
-/**
- * Sacudida de cámara (0..1) por herramienta y fase: el golpe del martillo, el garfio que
- * engancha, la picada y la captura se notan; empezar o fallar, no.
- */
 /** Congelado de la animación en cada martillazo (s): el golpe «pesa» sin frenar el ritmo. */
 export const HIT_STOP = 0.06;
+/**
+ * Sacudida de cámara (0..1, «trauma») por herramienta y fase: el golpe del martillo, el garfio
+ * que engancha, la picada y la captura se notan; empezar o fallar, no. El giro crece con el
+ * cuadrado (0,5 → ¼ de SHAKE_MAX, unos 0,3°) y se apaga en ~0,2 s.
+ */
 export const TOOL_SHAKE: Record<string, Partial<Record<'start' | 'hit' | 'success' | 'fail', number>>> = {
-  martillo: { hit: 0.2, success: 0.28 },
-  llave: { hit: 0.12, success: 0.2 },
-  gancho: { hit: 0.32, success: 0.26 },
-  cana: { hit: 0.34, success: 0.3 },
-  cubo: { success: 0.12 },
-  cubo_agua: { success: 0.12 },
+  martillo: { hit: 0.42, success: 0.5 },
+  llave: { hit: 0.3, success: 0.4 },
+  gancho: { hit: 0.55, success: 0.45 },
+  cana: { hit: 0.6, success: 0.5 },
+  cubo: { success: 0.25 },
+  cubo_agua: { success: 0.25 },
 };
 
 /** Obra en curso: módulo en construcción o con una mejora en obras. */

@@ -463,7 +463,8 @@ export class Hud {
             { key: i, class: cx('slot', 'hb-slot', i === p.hotbar && 'sel', !s && 'empty') },
             h('span', { class: 'hk' }, String(i + 1)),
             s ? icon(s.id) : null,
-            s && s.qty > 1 ? h('span', { class: 'qty' }, String(s.qty)) : null,
+            // Con clave por cantidad: al cambiar, la cifra se monta de nuevo y hace «pop» (theme.css).
+            s && s.qty > 1 ? h('span', { key: `q${s.qty}`, class: 'qty th-pop' }, String(s.qty)) : null,
           ),
         ),
         h('div', { class: 'hb-sep' }),

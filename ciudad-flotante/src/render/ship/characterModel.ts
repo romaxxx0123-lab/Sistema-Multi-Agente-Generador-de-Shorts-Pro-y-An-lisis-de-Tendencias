@@ -760,9 +760,10 @@ export class CharacterModel {
   dispose(): void {
     this.mixer.stopAllAction();
     this.mixer.uncacheRoot(this.object);
-    // Los búferes de posición, huesos y pesos son de la plantilla (compartidos): solo se liberan
-    // el color y el índice propios.
+    // Los búferes de posición, normales, huesos y pesos son de la plantilla (compartidos): solo se
+    // liberan el color y el índice propios.
     this.geometry.deleteAttribute('position');
+    this.geometry.deleteAttribute('normal');
     this.geometry.deleteAttribute('skinIndex');
     this.geometry.deleteAttribute('skinWeight');
     this.geometry.dispose();

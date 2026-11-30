@@ -392,7 +392,8 @@ export class Renderer {
     u.uSunDirW.value.copy(atm.sunDir);
     u.uSunCol.value.copy(atm.sunColor).multiplyScalar(atm.day * (1 - atm.overcast * 0.9) * (1 - atm.fogAmount));
     u.uAlgae.value += ((reg.id === 'sargazos' ? 1 : 0) - u.uAlgae.value) * (1 - Math.exp(-dt / 6));
-    u.uReflect.value = 0.4 + 0.15 * atm.day;
+    // reflejo del cielo algo contenido: el agua conserva su turquesa (estilo cartoon)
+    u.uReflect.value = 0.32 + 0.12 * atm.day;
     u.uAmbScale.value = atm.hemiWater / Math.max(0.05, atm.hemiIntensity);
     const crest = THREE.MathUtils.smoothstep(this.waves.wind, 0.25, 0.95) * 0.85 + atm.storm * 0.35;
     this.ocean.sync(this.waves, this.shipRoot.matrixWorld, crest);

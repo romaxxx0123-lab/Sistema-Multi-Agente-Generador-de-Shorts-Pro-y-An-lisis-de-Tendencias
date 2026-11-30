@@ -35,7 +35,7 @@ function vivid(c: THREE.Color, sat: number, dl = 0, dh = 0): THREE.Color {
 export function regionColors(p: { water: string; waterDeep: string; sky: string; horizon: string; fog: string }): RegionColors {
   return {
     // Agua más turquesa y saturada (cresta clara, seno profundo pero con color, nunca negro).
-    water: vivid(new THREE.Color(p.water), 1.3, 0.02, -0.012),
+    water: vivid(new THREE.Color(p.water), 1.3, -0.035, -0.012),
     waterDeep: vivid(new THREE.Color(p.waterDeep), 1.25, 0.015, -0.01),
     sky: vivid(new THREE.Color(p.sky), 1.2, -0.01),
     horizon: vivid(new THREE.Color(p.horizon), 1.1, 0.01),

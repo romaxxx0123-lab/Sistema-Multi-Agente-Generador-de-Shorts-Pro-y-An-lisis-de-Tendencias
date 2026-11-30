@@ -52,6 +52,16 @@ function allFinite(...v: number[]): boolean {
   return true;
 }
 
+/**
+ * Subida al sacar un objeto (0..1 → 0..1) con un rebote corto: se pasa ~4 % y se asienta
+ * (easeOutBack suave). Bajarlo lo recorre al revés: un amago hacia arriba antes de guardarlo.
+ */
+export function equipPop(u: number): number {
+  const x = Math.max(0, Math.min(1, u));
+  const c1 = 0.9;
+  return 1 + (c1 + 1) * Math.pow(x - 1, 3) + c1 * Math.pow(x - 1, 2);
+}
+
 export type VmActionName = 'swing' | 'wrench' | 'throw' | 'pull' | 'cast' | 'wait' | 'reel' | 'dip' | 'pour' | 'eat' | 'use' | 'aim';
 
 interface ActionDef {
@@ -454,7 +464,8 @@ export class ViewModel {
     const bobX = Math.cos(mo.bobPhase) * 0.011 * amt;
     const bobY = (Math.abs(Math.sin(mo.bobPhase)) - 0.5) * 0.016 * amt;
     const idle = Math.sin(this.t * 1.6) * 0.004;
-    const lowered = (1 - this.equip) * 0.45;
+    // Al sacar un objeto sube con un saltito cartoon (se pasa un pelín y vuelve).
+    const lowered = (1 - equipPop(this.equip)) * 0.45;
     const sh = this.shake ? Math.sin(this.t * 60) * this.shake * 0.012 : 0;
     const b = this.blend;
     const px = base.x + b.x + bobX + this.swayX * 0.5 + sh;

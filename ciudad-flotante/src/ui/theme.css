@@ -81,10 +81,21 @@
 /* Barras de desplazamiento: cuerda y latón, nunca las del navegador.  */
 /* ================================================================== */
 
-.ui-root *,
-.bm-root * {
-  scrollbar-width: auto;
-  scrollbar-color: var(--brass) rgba(8, 24, 44, 0.55);
+/* En Chromium, `scrollbar-width`/`scrollbar-color` desactivan ::-webkit-scrollbar: se anulan para que
+   valga el dibujo propio. Donde no hay ::-webkit-scrollbar (Firefox), al menos los colores de latón. */
+@supports selector(::-webkit-scrollbar) {
+  .ui-root *,
+  .bm-root * {
+    scrollbar-width: auto;
+    scrollbar-color: auto;
+  }
+}
+
+@supports not selector(::-webkit-scrollbar) {
+  .ui-root *,
+  .bm-root * {
+    scrollbar-color: var(--brass) rgba(8, 24, 44, 0.55);
+  }
 }
 
 .ui-root ::-webkit-scrollbar,
@@ -111,6 +122,12 @@
 .ui-root ::-webkit-scrollbar-thumb:hover,
 .bm-root ::-webkit-scrollbar-thumb:hover {
   background: linear-gradient(90deg, #fff0b5, var(--brass-hi) 45%, var(--brass));
+}
+
+.ui-root .nb-paper::-webkit-scrollbar-track,
+.ui-root .notebook ::-webkit-scrollbar-track {
+  background: rgba(43, 58, 92, 0.14);
+  box-shadow: none;
 }
 
 .ui-root ::-webkit-scrollbar-corner,

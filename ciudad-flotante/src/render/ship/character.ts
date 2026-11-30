@@ -1,10 +1,12 @@
 /**
- * PERSONAJE LOW-POLY ARTICULADO (habitantes, jugador y náufragos).
+ * PERSONAJE ARTICULADO (habitantes, jugador y náufragos): GATITOS CARTOON.
  *
- * Con el modelo de Blender cargado (`persona`, ver characterModel.ts) cada personaje es UNA malla
- * con esqueleto (una llamada de dibujo) animada con un clip por pose y fundidos entre clips; la
- * herramienta va en el hueso de la mano derecha, la caja que carga en el pecho y la manta se tumba
- * con el cuerpo. Si el modelo falta, se usa el rig procedimental de siempre:
+ * Con el modelo de Blender cargado (`persona`, ver characterModel.ts) cada personaje es un gatito
+ * antropomorfo (cabezota, ojos con brillos que parpadean, cola y orejas vivas, pelaje según su
+ * aspecto) en UNA malla con esqueleto (una llamada de dibujo) animada con un clip por pose y
+ * fundidos entre clips; la herramienta va en el hueso de la mano derecha, la caja que carga delante
+ * de la barriga y la manta se tumba con el cuerpo. Si el modelo falta, se usa el rig procedimental
+ * de siempre (persona low-poly):
  *
  * Jerarquía: root (pies, yaw) → body (desplazamientos para tumbarse/sentarse) → hips →
  * torso → cuello/cabeza, hombros → codos → manos (con herramienta en la derecha) y

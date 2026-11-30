@@ -236,7 +236,7 @@ const FRAG_COLOR = /* glsl */ `
   float sh = clamp(vShade * 0.5 + 0.5, 0.0, 1.0);
   vec3 wc = mix(uDeep, uShallow, smoothstep(0.08, 0.95, sh));
   // Banda cartoon en las crestas: agua clara casi aguamarina antes de la espuma.
-  wc = mix(wc, mix(uShallow, uFoamCol, 0.3), smoothstep(0.86, 0.94, sh) * 0.4);
+  wc = mix(wc, mix(uShallow, uFoamCol, 0.3), smoothstep(0.86, 0.94, sh) * 0.3);
   wc = mix(wc, uAlgaeCol, vAlgae * 0.75);
   wc = mix(wc, uFoamCol, ocFoam);
   diffuseColor.rgb = wc;

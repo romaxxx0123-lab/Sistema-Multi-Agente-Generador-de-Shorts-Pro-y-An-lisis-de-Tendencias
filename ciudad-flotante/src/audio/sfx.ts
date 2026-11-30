@@ -826,6 +826,11 @@ function chapoteoCorcho(s: Synth): number {
   return max(splash(s, { size: 0.3, gain: 0.35 }), tone(s, { freq: 1100, freqTo: 380, glide: 0.04, attack: 0.002, decay: 0.05, gain: 0.15 }));
 }
 
+/** Mordisqueo: el corcho tiembla sin hundirse (un «plic» agudo y flojito, aviso de que hay pez). */
+function mordisqueo(s: Synth): number {
+  return max(splash(s, { size: 0.12, gain: 0.14 }), tone(s, { freq: 1700, freqTo: 900, glide: 0.03, attack: 0.002, decay: 0.035, gain: 0.08 }));
+}
+
 function apagar(s: Synth): number {
   return hiss(s, 0.7, 0.25);
 }
@@ -1148,6 +1153,7 @@ export const SFX: Record<string, SfxDef> = {
   tirar_cabo: def({ play: tirarCabo, gain: 0.41, gap: 0.25 }),
   chapoteo: def({ play: chapoteo, gain: 0.73, gap: 0.08, ref: 4, max: 60, bus: 'ext' }),
   chapoteo_corcho: def({ play: chapoteoCorcho, gain: 0.5, gap: 0.08, ref: 4, max: 50, bus: 'ext' }),
+  mordisqueo: def({ play: mordisqueo, gain: 0.45, gap: 0.12, ref: 4, max: 40, bus: 'ext' }),
   picada: def({ play: picada, gain: 0.6, gap: 0.1, ref: 5, max: 50, bus: 'ext', priority: 2 }),
   escapado: def({ play: escapado, gain: 0.6, gap: 0.2, ref: 5, max: 50, bus: 'ext' }),
   carrete: def({ play: (s) => carrete(s, {}), gain: 2.7, gap: 0.2 }),

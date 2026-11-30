@@ -386,7 +386,7 @@ describe('Catálogo de efectos', () => {
       'fuga', 'golpe_mar', 'apagar', 'rescate', 'recoger_resto', 'pez', 'pesca_basura', 'interruptor', 'encargo', 'cocinado',
       'fabricado', 'fabricar', 'plantar', 'cosechar', 'cuidar',
       // herramientas
-      'carrete', 'cana', 'chapoteo_corcho', 'picada', 'escapado', 'gancho_impulso', 'gancho', 'tirar_cabo', 'chapoteo', 'recoger',
+      'carrete', 'cana', 'chapoteo_corcho', 'mordisqueo', 'picada', 'escapado', 'gancho_impulso', 'gancho', 'tirar_cabo', 'chapoteo', 'recoger',
       'martillo', 'llave', 'agua_fuego',
       // nombres genéricos de la especificación
       'click', 'aviso',

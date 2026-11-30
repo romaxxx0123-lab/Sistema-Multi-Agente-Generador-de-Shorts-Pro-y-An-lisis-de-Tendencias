@@ -228,6 +228,8 @@ export class FishingTool {
           this.nibble = 0.35;
           fx.ripples.spawn(this.bob, 0.45, 0.6);
           this.env.vm.kick(0.25);
+          // Se oye el mordisqueo (flojito): la picada de verdad suena muy distinta.
+          this.env.sfx('mordisqueo', { x: this.tx, y: this.bob.y, z: this.tz });
         }
         this.nibble = Math.max(0, this.nibble - dt);
         const dip = this.nibble > 0 ? Math.sin(this.nibble * 30) * 0.05 : 0;

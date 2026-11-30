@@ -54,6 +54,7 @@ export function jumpDecision(onGround: boolean, coyote: number, vy: number, buff
   if (onGround) return 'ground';
   return coyote > 0 && vy <= 0 ? 'late' : null;
 }
+
 /** Muelle del aterrizaje: rigidez, amortiguación (ζ ≈ 0,45: un rebote corto) e impulso por golpe. */
 const LAND_K = 240;
 const LAND_C = 14;

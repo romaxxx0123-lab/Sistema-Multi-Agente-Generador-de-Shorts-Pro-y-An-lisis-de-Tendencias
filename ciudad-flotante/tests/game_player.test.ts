@@ -28,7 +28,7 @@ import { HookTool } from '../src/game/tools/hook';
 import { approachVelocity, NPC_RADIUS, NPC_SQUEEZE_TIME, NpcCollider, pushOutOfObstacles, steerAround, stepAssist, type Obstacle } from '../src/game/tools/locomotion';
 import { chooseBed, cratePrompt, crateQuick, holdPrompt, npcPrompt, propAction, propPrompt, propQuick, sitePrompt } from '../src/game/tools/prompts';
 import { canHookFrom, railFacing, scanDebris, scanFire, scanFocus, scanRepair, type Aim } from '../src/game/tools/targets';
-import { samplePose, ViewModel } from '../src/game/tools/viewmodel';
+import { equipPop, samplePose, ViewModel } from '../src/game/tools/viewmodel';
 
 function aimAt(sim: Simulation, feet: V3, target: V3): Aim {
   const eye = { x: feet.x, y: feet.y + EYE_HEIGHT, z: feet.z };
@@ -1276,12 +1276,14 @@ describe('[jugosidad] cámara, aterrizaje, carteles y picada con carácter', () 
     h.ia.toolUsed('cana', 'hit');
     expect(shakes).toEqual([TOOL_SHAKE['martillo']!.hit, TOOL_SHAKE['gancho']!.hit, TOOL_SHAKE['cana']!.hit]);
     for (const k of shakes) {
-      expect(k).toBeGreaterThan(0.1);
-      expect(k).toBeLessThan(0.5);
+      // Se nota (≥ 0,1° de giro) pero no marea (≤ 0,5°): el giro va con el cuadrado.
+      expect(k * k * SHAKE_MAX.x).toBeGreaterThan(0.0017);
+      expect(k * k * SHAKE_MAX.x).toBeLessThan(0.0088);
     }
   });
 
   it('martillazo con «hit-stop»: la acción se congela un instante en cada golpe sin perder el ritmo', () => {
+    type Peek = { action: { t: number } | null };
     const swings = (stop: boolean): { hits: number; frozen: number } => {
       const cam = new THREE.PerspectiveCamera(72, 16 / 9, 0.05, 100);
       const vm = new ViewModel(cam);
@@ -1290,20 +1292,20 @@ describe('[jugosidad] cámara, aterrizaje, carteles y picada con carácter', () 
       for (let i = 0; i < 30; i++) vm.update(1 / 60, mo, false);
       let hits = 0;
       let frozen = 0;
-      let lastHitAt = -1;
-      let frame = 0;
+      let justHit = false;
       vm.play('swing', (ev) => {
         if (ev !== 'hit') return;
         hits++;
-        lastHitAt = frame;
+        justHit = true;
         if (stop) vm.hitStop(HIT_STOP);
       });
-      let prev = '';
-      for (frame = 0; frame < 120; frame++) {
+      for (let frame = 0; frame < 120; frame++) {
+        const before = (vm as unknown as Peek).action?.t ?? 0;
+        const wasHit = justHit;
+        justHit = false;
         vm.update(1 / 60, mo, false);
-        const now = JSON.stringify(vm.root.children.map((c) => c.position.toArray().map((v) => v.toFixed(5))));
-        if (frame === lastHitAt + 1 && now === prev) frozen++;
-        prev = now;
+        const after = (vm as unknown as Peek).action?.t ?? 0;
+        if (wasHit && after === before) frozen++;
       }
       vm.dispose();
       return { hits, frozen };
@@ -1311,10 +1313,23 @@ describe('[jugosidad] cámara, aterrizaje, carteles y picada con carácter', () 
     const a = swings(false);
     const b = swings(true);
     expect(a.hits).toBeGreaterThanOrEqual(3);
-    // Mismo ritmo (como mucho un golpe menos en 2 s) y el frame tras cada golpe queda quieto.
+    expect(a.frozen).toBe(0);
+    // Cada golpe congela el frame siguiente, con el mismo ritmo (como mucho un golpe menos en 2 s).
+    expect(b.frozen).toBe(b.hits);
     expect(b.hits).toBeGreaterThanOrEqual(a.hits - 1);
     expect(HIT_STOP).toBeGreaterThan(0.03);
     expect(HIT_STOP).toBeLessThanOrEqual(0.1);
+  });
+
+  it('sacar un objeto da un saltito: sube, se pasa un pelín (≤ 6 %) y se asienta', () => {
+    expect(equipPop(0)).toBeCloseTo(0, 6);
+    expect(equipPop(1)).toBeCloseTo(1, 6);
+    let peak = 0;
+    for (let u = 0; u <= 1; u += 0.01) peak = Math.max(peak, equipPop(u));
+    expect(peak).toBeGreaterThan(1.02);
+    expect(peak).toBeLessThan(1.06);
+    expect(equipPop(-1)).toBe(equipPop(0));
+    expect(equipPop(2)).toBe(equipPop(1));
   });
 
   it('«+3 Madera»: el cartel entra con rebote, sube siempre y se desvanece del todo al final de su vida', () => {

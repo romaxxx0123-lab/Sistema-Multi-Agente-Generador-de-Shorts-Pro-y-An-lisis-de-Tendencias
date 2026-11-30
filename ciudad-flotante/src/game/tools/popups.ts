@@ -126,11 +126,13 @@ export class PickupPopups {
     if (shipPoint && Number.isFinite(shipPoint.x) && Number.isFinite(shipPoint.y) && Number.isFinite(shipPoint.z)) {
       at.set(shipPoint.x, shipPoint.y + 0.15, shipPoint.z);
     } else {
-      camera.updateMatrixWorld();
+      camera.updateWorldMatrix(true, false);
       camera.getWorldPosition(_v);
       camera.getWorldDirection(_d);
       _v.addScaledVector(_d, AHEAD);
-      shipRoot.updateMatrixWorld();
+      // Un pelín por encima de la mira: el cartel nunca tapa lo que se está apuntando.
+      _v.y += 0.2;
+      shipRoot.updateWorldMatrix(true, false);
       at.copy(shipRoot.worldToLocal(_v));
     }
     // Cascada: los que llegan juntos esperan un poco y se apilan hacia arriba.
@@ -164,8 +166,9 @@ export class PickupPopups {
     if (!this.items.length) return;
     const w = this.root.clientWidth || (this.root.parentElement?.clientWidth ?? 0);
     const h = this.root.clientHeight || (this.root.parentElement?.clientHeight ?? 0);
-    camera.updateMatrixWorld();
-    shipRoot.updateMatrixWorld();
+    // Solo sus propias matrices (no los miles de hijos del barco: eso ya lo hace el render).
+    camera.updateWorldMatrix(true, false);
+    shipRoot.updateWorldMatrix(true, false);
     for (const p of [...this.items]) {
       p.age += dt;
       p.bump += dt;
