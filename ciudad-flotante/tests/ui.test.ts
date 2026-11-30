@@ -1474,6 +1474,17 @@ describe('retrato de habitante (gatito cartoon)', () => {
     }
   });
 
+  it('usa el mismo tipo de pelaje (color y ojos) que el gato 3D', async () => {
+    const { portrait } = await import('../src/ui/panels/npc');
+    const { FURS } = await import('../src/render/ship/characterModel');
+    for (const seed of [1, 3, 7, 11]) {
+      for (const npc of newSim(seed).state.npcs) {
+        const svg = portrait(npc);
+        expect(FURS.some((f) => svg.includes(`fill="${f.base}"`) && svg.includes(`fill="${f.eyes}"`))).toBe(true);
+      }
+    }
+  });
+
   it('cambia la cara con el ánimo, el sueño, la enfermedad y las heridas', async () => {
     const { portrait } = await import('../src/ui/panels/npc');
     const npc = structuredClone(newSim(3).state.npcs[0]!);

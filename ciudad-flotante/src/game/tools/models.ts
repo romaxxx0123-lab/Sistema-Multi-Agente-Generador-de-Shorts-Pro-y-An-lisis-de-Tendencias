@@ -25,9 +25,9 @@ const STEEL = PALETTE.metal;
 const STEEL_DARK = PALETTE.metalDark;
 const ROPE = PALETTE.rope;
 
-/** Piel y manga del jugador (mismo aspecto que el avatar de tercera persona). */
 /** Pelaje naranja atigrado de la zarpa del jugador (el mismo que FUR en mano.py). */
 export const HAND_SKIN = '#f29a45';
+/** Manga de la camisa de la tripulación. */
 export const SLEEVE = '#457b9d';
 const SLEEVE_DARK = '#335f7a';
 

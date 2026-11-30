@@ -41,6 +41,11 @@ interface Row {
   above: boolean;
 }
 
+/**
+ * Regueros bajo ojos de buey y desagües: verdín pardo mezclado con el azul del casco (con el óxido
+ * anaranjado la mezcla salía malva). El mismo tono que los chorreones de scripts/blender/models/cubierta.py.
+ */
+const STAIN = '#3a4636';
 const RED_TOP = WATERLINE_Y + 0.25;
 const WHITE_TOP = WATERLINE_Y + 0.42;
 
@@ -456,7 +461,7 @@ export function buildHull(ctx: HullContext): HullGeometry {
     u.translate(ax, DECK_Y - 0.35, s * az + nz * 0.03);
     u.rotateY(Math.atan2(nx, nz));
     u.cylinderZ(0, 0, 0.0, 0.26, 0.12, 8, metalDark);
-    u.quadN(-0.07, -1.45, 0.005, 0.07, -1.45, 0.005, 0.12, -0.2, 0.005, -0.12, -0.2, 0.005, mix(PALETTE.hull, PALETTE.rust, 0.55));
+    u.quadN(-0.07, -1.45, 0.005, 0.07, -1.45, 0.005, 0.12, -0.2, 0.005, -0.12, -0.2, 0.005, mix(PALETTE.hull, STAIN, 0.45));
     u.box(-0.06, -1.25, 0.03, 0.06, -0.05, 0.1, metalDark);
     u.box(-0.32, -0.32, 0.03, 0.32, -0.24, 0.1, metalDark);
     u.box(-0.55, -1.3, 0.03, 0.55, -1.2, 0.1, metalDark);
@@ -560,8 +565,8 @@ export function buildHull(ctx: HullContext): HullGeometry {
         pf.translate(x + (hash01(cx, s, 5) - 0.5) * 0.1, PORTHOLE_Y - 0.31, s * (hw + 0.004));
         if (s < 0) pf.rotateY(Math.PI);
         // mancha que se difumina: tramo superior más intenso y punta más tenue
-        pf.quadN(-0.11, -len * 0.45, 0, 0.11, -len * 0.45, 0, 0.14, 0, 0, -0.14, 0, 0, mix(PALETTE.hull, PALETTE.rust, 0.32));
-        pf.quadN(-0.04, -len, 0, 0.04, -len, 0, 0.11, -len * 0.45, 0, -0.11, -len * 0.45, 0, mix(PALETTE.hull, PALETTE.rust, 0.18));
+        pf.quadN(-0.11, -len * 0.45, 0, 0.11, -len * 0.45, 0, 0.14, 0, 0, -0.14, 0, 0, mix(PALETTE.hull, STAIN, 0.3));
+        pf.quadN(-0.04, -len, 0, 0.04, -len, 0, 0.11, -len * 0.45, 0, -0.11, -len * 0.45, 0, mix(PALETTE.hull, STAIN, 0.16));
         pf.pop();
       }
       // interior (sobre el forro de la bodega)

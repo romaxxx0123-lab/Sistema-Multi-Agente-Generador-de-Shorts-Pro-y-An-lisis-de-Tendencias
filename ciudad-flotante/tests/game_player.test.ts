@@ -28,7 +28,7 @@ import { HookTool } from '../src/game/tools/hook';
 import { approachVelocity, NPC_RADIUS, NPC_SQUEEZE_TIME, NpcCollider, pushOutOfObstacles, steerAround, stepAssist, type Obstacle } from '../src/game/tools/locomotion';
 import { chooseBed, cratePrompt, crateQuick, holdPrompt, npcPrompt, propAction, propPrompt, propQuick, sitePrompt } from '../src/game/tools/prompts';
 import { canHookFrom, railFacing, scanDebris, scanFire, scanFocus, scanRepair, type Aim } from '../src/game/tools/targets';
-import { equipPop, samplePose, ViewModel } from '../src/game/tools/viewmodel';
+import { equipPop, FIDGET_DUR, FIDGET_EVERY, fidgetPose, samplePose, ViewModel } from '../src/game/tools/viewmodel';
 
 function aimAt(sim: Simulation, feet: V3, target: V3): Aim {
   const eye = { x: feet.x, y: feet.y + EYE_HEIGHT, z: feet.z };
@@ -1319,6 +1319,43 @@ describe('[jugosidad] cámara, aterrizaje, carteles y picada con carácter', () 
     expect(b.hits).toBeGreaterThanOrEqual(a.hits - 1);
     expect(HIT_STOP).toBeGreaterThan(0.03);
     expect(HIT_STOP).toBeLessThanOrEqual(0.1);
+  });
+
+  it('gesto de reposo: solo estando quieto un buen rato, corto y suave, y se corta al moverse', () => {
+    // La pose del gesto es 0 fuera de su duración y pequeña dentro.
+    expect(fidgetPose(-1)).toEqual({ y: 0, rx: 0, rz: 0 });
+    expect(fidgetPose(FIDGET_DUR)).toEqual({ y: 0, rx: 0, rz: 0 });
+    for (let t = 0; t < FIDGET_DUR; t += 0.05) {
+      const f = fidgetPose(t);
+      expect(Math.abs(f.y)).toBeLessThanOrEqual(0.0121);
+      expect(Math.abs(f.rx)).toBeLessThanOrEqual(0.071);
+      expect(Math.abs(f.rz)).toBeLessThanOrEqual(0.091);
+    }
+    type Peek = { fidgetT: number };
+    const cam = new THREE.PerspectiveCamera(72, 16 / 9, 0.05, 100);
+    const vm = new ViewModel(cam);
+    const still = { bobPhase: 0, bobAmount: 0, yaw: 0, pitch: 0, landKick: 0, light: 1 };
+    const walking = { ...still, bobAmount: 1 };
+    vm.show('martillo');
+    // Andando nunca juguetea.
+    let started = 0;
+    for (let i = 0; i < 60 * 20; i++) {
+      vm.update(1 / 60, walking, false);
+      if ((vm as unknown as Peek).fidgetT >= 0) started++;
+    }
+    expect(started).toBe(0);
+    // Quieto: el primer gesto llega entre FIDGET_EVERY[0]/2 y FIDGET_EVERY[1] s.
+    let firstAt = -1;
+    for (let i = 0; i < 60 * 20 && firstAt < 0; i++) {
+      vm.update(1 / 60, still, false);
+      if ((vm as unknown as Peek).fidgetT >= 0) firstAt = i / 60;
+    }
+    expect(firstAt).toBeGreaterThanOrEqual(FIDGET_EVERY[0] * 0.5 - 0.1);
+    expect(firstAt).toBeLessThanOrEqual(FIDGET_EVERY[1]);
+    // Moverse lo corta al momento.
+    vm.update(1 / 60, walking, false);
+    expect((vm as unknown as Peek).fidgetT).toBe(-1);
+    vm.dispose();
   });
 
   it('sacar un objeto da un saltito: sube, se pasa un pelín (≤ 6 %) y se asienta', () => {

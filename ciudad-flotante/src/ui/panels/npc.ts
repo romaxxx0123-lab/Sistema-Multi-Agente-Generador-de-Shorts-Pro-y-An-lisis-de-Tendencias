@@ -7,6 +7,7 @@ import { ITEMS } from '../../data/items';
 import { ROLES, TRAITS } from '../../data/names';
 import { hash01 } from '../../render/ship/geo';
 import { lookFromAppearance } from '../../render/ship/character';
+import { furFor } from '../../render/ship/characterModel';
 import { FRIEND_AT, isFemaleNpc, npcAdj, npcMoodFactors, npcRoleName, npcTraitName, RIVAL_AT } from '../../sim/npc';
 import type { NpcRole, NpcState } from '../../sim/types';
 import type { UiEnv } from '../env';
@@ -23,31 +24,34 @@ function seedOf(id: string): number {
   return Math.abs(hh % 1000) + hash01(hh) * 0.001;
 }
 
-/** Color de los ojos del gatito según su semilla (verde, ámbar, azul o miel). */
-const CAT_EYES = ['#7cc95b', '#f2b134', '#5bb7e8', '#d99a3c'] as const;
-
 /**
- * Retrato cartoon del habitante: un gatito redondo con los colores reales del personaje (pelaje,
- * ropa y gorro), ojos grandes con brillos, hocico, bigotes y una expresión según su ánimo
+ * Retrato cartoon del habitante: un gatito redondo con los colores reales del personaje (su tipo de
+ * pelaje, `furFor`, el mismo que pinta el modelo 3D: atigrado, carey, siamés…; ropa y gorro), ojos
+ * grandes del color de su tipo con brillos, hocico, bigotes y una expresión según su ánimo
  * (contento, serio o triste; ojos cerrados si duerme; mofletes verdes si está enfermo, tirita si
  * está herido). Las orejas salen por encima del gorro de lana; la gorra de marinero va entre ellas.
  */
 export function portrait(npc: NpcState): string {
   const seed = seedOf(npc.id);
   const look = lookFromAppearance(npc.appearance, seed);
-  const fur = npc.sick ? shade(look.skin, 0.92) : look.skin;
-  const furDark = shade(fur, 0.72);
+  const cat = furFor(look);
+  const tint = (c: string): string => (npc.sick ? shade(c, 0.92) : c);
+  const fur = tint(cat.base);
   const mood = npc.needs.mood;
   const sleeping = npc.activity === 'sleeping';
-  const iris = CAT_EYES[Math.floor(hash01(seed, 13) * CAT_EYES.length) % CAT_EYES.length]!;
+  const iris = cat.eyes;
   const O = '#1b2233';
   const S = `stroke="${O}" stroke-width="2.6" stroke-linejoin="round" stroke-linecap="round"`;
-  const cream = '#fff4e2';
+  // Hocico y pechera: blancos si su tipo los tiene; el siamés lleva la cara oscura (máscara).
+  const points = cat.points ? tint(cat.points) : null;
+  const muzzle = cat.muzzle ?? (points ? null : shade(fur, 1.12));
+  const cream = cat.muzzle ?? shade(fur, 1.12);
   const ear = (sx: number): string => {
     // Oreja izquierda (sx = -1) o derecha (sx = 1), con su interior rosa.
     const x = (v: number): number => 50 + sx * v;
+    const earFur = points ?? (cat.patches && sx > 0 ? tint(cat.patches[1]) : fur);
     return (
-      `<path d="M${x(13)} 37 L${x(25)} 11 Q${x(27)} 8 ${x(29)} 12 L${x(32)} 40 Z" fill="${fur}" ${S}/>` +
+      `<path d="M${x(13)} 37 L${x(25)} 11 Q${x(27)} 8 ${x(29)} 12 L${x(32)} 40 Z" fill="${earFur}" ${S}/>` +
       `<path d="M${x(17)} 33 L${x(25)} 17 L${x(27)} 33 Z" fill="#ffb3c4"/>`
     );
   };
@@ -69,7 +73,15 @@ export function portrait(npc: NpcState): string {
   const whiskers =
     `<g stroke="${O}" stroke-width="1.5" stroke-linecap="round" opacity="0.85" fill="none">` +
     `<path d="M33 56 L17 53 M33 59 L16 60 M34 62 L19 66 M67 56 L83 53 M67 59 L84 60 M66 62 L81 66"/></g>`;
-  const stripes = `<g stroke="${furDark}" stroke-width="3.2" stroke-linecap="round" fill="none"><path d="M50 26.5 V33 M43.5 28 L45.5 33.5 M56.5 28 L54.5 33.5"/></g>`;
+  // Dibujo del pelaje en la cara: rayas de atigrado en la frente, manchas de carey o máscara de siamés.
+  let coat = '';
+  if (cat.stripes)
+    coat =
+      `<g stroke="${tint(cat.stripes)}" stroke-width="3.2" stroke-linecap="round" fill="none">` +
+      `<path d="M50 26.5 V33 M43.5 28 L45.5 33.5 M56.5 28 L54.5 33.5 M28.5 49 L34 50 M29 54 L34 54 M71.5 49 L66 50 M71 54 L66 54"/></g>`;
+  else if (cat.patches)
+    coat = `<ellipse cx="38" cy="35" rx="9" ry="7" fill="${tint(cat.patches[0])}"/><ellipse cx="62" cy="31" rx="8" ry="6" fill="${tint(cat.patches[1])}"/>`;
+  else if (points) coat = `<ellipse cx="50" cy="52" rx="18" ry="15" fill="${points}" opacity="0.9"/>`;
   let hat = '';
   if (look.hat === 'beanie')
     hat =
@@ -98,8 +110,8 @@ export function portrait(npc: NpcState): string {
     (look.hat === 'beanie' ? '' : ears) +
     // Cabezota redonda con mofletes de pelo a los lados.
     `<path d="M26 50 C24 30 36 21 50 21 C64 21 76 30 74 50 L78 55 L73 57 C70 68 60 73 50 73 C40 73 30 68 27 57 L22 55 Z" fill="${fur}" ${S}/>` +
-    (look.hat === 'none' ? stripes : '') +
-    `<ellipse cx="44.5" cy="58" rx="7.5" ry="6" fill="${cream}"/><ellipse cx="55.5" cy="58" rx="7.5" ry="6" fill="${cream}"/>` +
+    (look.hat === 'none' || !cat.stripes ? coat : '') +
+    (muzzle ? `<ellipse cx="44.5" cy="58" rx="7.5" ry="6" fill="${muzzle}"/><ellipse cx="55.5" cy="58" rx="7.5" ry="6" fill="${muzzle}"/>` : '') +
     `<ellipse cx="33" cy="55" rx="4.6" ry="2.8" fill="${cheeks}" opacity="0.75"/><ellipse cx="67" cy="55" rx="4.6" ry="2.8" fill="${cheeks}" opacity="0.75"/>` +
     eye(40) +
     eye(60) +

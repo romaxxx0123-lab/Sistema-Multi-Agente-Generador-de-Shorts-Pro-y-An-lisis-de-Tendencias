@@ -62,6 +62,22 @@ export function equipPop(u: number): number {
   return 1 + (c1 + 1) * Math.pow(x - 1, 3) + c1 * Math.pow(x - 1, 2);
 }
 
+/** Gesto de reposo: cada cuánto (s, mín. y máx.) estando quieto y sin hacer nada, y cuánto dura. */
+export const FIDGET_EVERY: readonly [number, number] = [9, 15];
+export const FIDGET_DUR = 0.9;
+
+/**
+ * Gesto de reposo con carácter (como los personajes de dibujos que no se están quietos): la zarpa
+ * sube un pelín, mece el objeto dos o tres veces y vuelve. Desplazamiento (m) y giros (rad) que se
+ * suman a la pose; todo es 0 fuera de [0, FIDGET_DUR].
+ */
+export function fidgetPose(t: number): { y: number; rx: number; rz: number } {
+  if (!(t > 0) || t >= FIDGET_DUR) return { y: 0, rx: 0, rz: 0 };
+  const u = t / FIDGET_DUR;
+  const env = Math.sin(u * Math.PI);
+  return { y: 0.012 * env, rx: -0.07 * env, rz: Math.sin(u * Math.PI * 5) * 0.09 * env };
+}
+
 export type VmActionName = 'swing' | 'wrench' | 'throw' | 'pull' | 'cast' | 'wait' | 'reel' | 'dip' | 'pour' | 'eat' | 'use' | 'aim';
 
 interface ActionDef {
@@ -268,6 +284,9 @@ export class ViewModel {
   private shake = 0;
   /** Congelado breve de la acción tras un impacto («hit-stop»): el golpe se siente sólido (s). */
   private freeze = 0;
+  /** Gesto de reposo (la zarpa juguetea con lo que lleva): segundos que faltan y fase (−1 = no). */
+  private fidgetIn = FIDGET_EVERY[0];
+  private fidgetT = -1;
   private t = 0;
   private shown = true;
   private shadowOn = false;
@@ -458,6 +477,20 @@ export class ViewModel {
     this.updateSway(dt, mo.yaw, mo.pitch);
     this.shake *= Math.exp(-dt * 6);
 
+    // --- Gesto de reposo: quieto, sin acción y con el objeto ya en la mano ---
+    const still = !this.action && mo.bobAmount < 0.05 && this.equip >= 1;
+    if (this.fidgetT >= 0) {
+      this.fidgetT += dt;
+      if (this.fidgetT >= FIDGET_DUR || !still) this.fidgetT = -1;
+    } else if (still) {
+      this.fidgetIn -= dt;
+      if (this.fidgetIn <= 0) {
+        this.fidgetT = 0;
+        this.fidgetIn = FIDGET_EVERY[0] + Math.random() * (FIDGET_EVERY[1] - FIDGET_EVERY[0]);
+      }
+    } else this.fidgetIn = Math.max(this.fidgetIn, FIDGET_EVERY[0] * 0.5);
+    const fid = fidgetPose(this.fidgetT);
+
     // --- Composición ---
     const base = this.current.model.pose;
     const amt = mo.bobAmount;
@@ -469,14 +502,14 @@ export class ViewModel {
     const sh = this.shake ? Math.sin(this.t * 60) * this.shake * 0.012 : 0;
     const b = this.blend;
     const px = base.x + b.x + bobX + this.swayX * 0.5 + sh;
-    const py = base.y + b.y + bobY + idle - lowered - mo.landKick * 0.05 - this.swayY * 0.4;
+    const py = base.y + b.y + bobY + idle + fid.y - lowered - mo.landKick * 0.05 - this.swayY * 0.4;
     const pz = base.z + b.z;
     // Los giros de las acciones se reparten entre el brazo (codo) y la muñeca: el objeto gira
     // alrededor del puño sin que el antebrazo barra media pantalla.
     const arm = this.action?.def.armShare ?? ARM_SHARE;
-    const rx = base.rx + b.rx * arm + this.swayY * 1.2 - lowered * 0.6;
+    const rx = base.rx + b.rx * arm + this.swayY * 1.2 - lowered * 0.6 + fid.rx;
     const ry = base.ry + b.ry * arm + this.swayX * 1.5;
-    const rz = base.rz + b.rz * arm + bobX * 0.8 + sh;
+    const rz = base.rz + b.rz * arm + bobX * 0.8 + sh + fid.rz;
     // Red de seguridad: un valor no finito (entrada corrupta) nunca llega a la escena; se vuelve
     // al reposo. Con NaN en el modelo, los anclajes de la mano envenenarían la cuerda del gancho.
     if (!allFinite(px, py, pz, rx, ry, rz)) {
@@ -531,6 +564,7 @@ export class ViewModel {
     this.swayVY = 0;
     this.shake = 0;
     this.freeze = 0;
+    this.fidgetT = -1;
   }
 
   /** Desplazamiento actual de la inercia (pruebas). */

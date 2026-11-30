@@ -474,6 +474,27 @@ describe('[arte-mano] modelos de Blender del modelo en mano', () => {
     if (MEDIR) console.log(rows.join('\n'));
   }, 120_000);
 
+  it('el gesto de reposo de la zarpa (juguetear con el objeto) tampoco corta nada con el plano cercano', () => {
+    for (const fov of [72, 100]) {
+      for (const id of IDS) {
+        const vm = equipped(id, fov);
+        // Fuerza el gesto ya (normalmente llega tras 9–15 s quieto).
+        (vm as unknown as { fidgetIn: number }).fidgetIn = 0;
+        let depth = Infinity;
+        let cuts = 0;
+        for (let t = 0; t < 1.1; t += 1 / 30) {
+          vm.update(1 / 30, MOTION, false);
+          depth = Math.min(depth, framing(vm, fov).depth);
+          cuts = Math.max(cuts, nearPlaneCuts(vm, fov));
+        }
+        expect((vm as unknown as { fidgetT: number }).fidgetT, `${id}: el gesto terminó`).toBe(-1);
+        expect(depth, `FOV ${fov} ${id}`).toBeGreaterThan(NEAR + 0.02);
+        expect(cuts, `FOV ${fov} ${id}`).toBe(0);
+        vm.dispose();
+      }
+    }
+  }, 120_000);
+
   it('el extremo cortado de la manga no se ve nunca (FOV 55–100, reposo y todas las acciones)', () => {
     const seen: string[] = [];
     const procSeen: string[] = [];

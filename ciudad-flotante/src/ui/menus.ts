@@ -260,7 +260,7 @@ export class Menus {
       h(
         'div',
         { class: 'menu-side' },
-        h('div', { class: 'logo' }, h('div', { class: 'logo-mark', html: LOGO_SVG }), h('h1', null, 'Ciudad Flotante'), h('div', { class: 'tagline' }, 'Sobrevive, fabrica y construye a bordo de un barco que es tu hogar')),
+        h('div', { class: 'logo' }, h('div', { class: 'logo-mark', html: LOGO_SVG }), h('h1', { 'aria-label': 'Ciudad Flotante' }, h('span', { class: 'logo-l1' }, 'Ciudad'), ' ', h('span', { class: 'logo-l2' }, 'Flotante')), h('div', { class: 'tagline' }, 'Sobrevive, fabrica y construye a bordo de un barco que es tu hogar')),
         h(
           'nav',
           { class: 'menu-btns' },
