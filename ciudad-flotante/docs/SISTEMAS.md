@@ -332,6 +332,11 @@ clic derecho o F usa el consumible seleccionado. Modelo en mano en primera perso
   - Margen de salto de 0,1 s (`COYOTE_TIME`) y pausa de impacto de 0,06 s en los martillazos (`HIT_STOP`).
   - «!» sobre el corcho en la picada, saltito al sacar un objeto y gesto de reposo de la zarpa.
   - El ajuste `cameraMotion` (0..1) escala balanceo, rebote y sacudidas.
+- **Habilidad (src/game/tools/minigame.ts; la simulación no cambia):**
+  - Pelea con el pez (`ReelGame`): mantener el clic tira y soltarlo afloja. Arriba del todo se rompe el sedal; si se acaba el tiempo, el pez se escapa.
+  - Una pelea perfecta da otra tirada de `sim.catchFish` y suma a la racha. Sin clic en la picada, todo funciona como antes.
+  - La viveza del pez sube con los días y el tamaño: 0,08 + 0,04 por día (hasta 0,32 más) + 0,45 × tamaño.
+  - Gancho: una diana verde o roja marca dónde cae el garfio. Barril, cofre y balsa se recogen en 2,1 s sin tirones, y cada tirón a tiempo adelanta 0,42 s.
 
 ### Interfaz — ui
 HUD discreto, barra rápida, avisos, paneles de inventario/fabricación/diario/estado del barco,

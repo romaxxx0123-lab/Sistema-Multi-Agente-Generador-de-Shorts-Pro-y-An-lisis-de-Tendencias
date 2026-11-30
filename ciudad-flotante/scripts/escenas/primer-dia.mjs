@@ -125,7 +125,10 @@ export default async (page, h) => {
     if ((await ev(() => __game.cmd.jugador().tools.fishing)) !== 'bite') continue;
     if (attempt === 0) await sh('05-pica.png');
     await click(page, h);
+    // La picada abre la pelea con el pez (minijuego): la escena la resuelve sola.
+    await ev(() => __game.cmd.pescaAuto(true));
     await stepUntil(page, `g.cmd.jugador().tools.fishing === 'idle'`, 600);
+    await ev(() => __game.cmd.pescaAuto(false));
     fish = await ev(() => __game.state.player.stats.fishCaught);
   }
   check('pescar con la caña', fish >= 1, `${fish} capturas`);
