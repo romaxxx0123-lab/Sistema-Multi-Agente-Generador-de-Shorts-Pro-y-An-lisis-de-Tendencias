@@ -34,9 +34,10 @@ sentarse, tumbarse, arrodillarse. Además de los de siempre: `cola_1..3` (hijos 
 `oreja_i`/`oreja_d` (de la cabeza), que todas las acciones animan (cola viva, orejas que se mueven).
 En los clips de pie la altura de la raíz se ajusta en cada fotograma para que el pie más bajo
 apoye en el suelo (PLANTED). Los ciclos cierran: la última clave es la primera. Andar y correr
-tienen la misma fase (pierna izquierda delante en t = 0,25) para mezclarse según la velocidad; al
-hornearlos se mide la zancada (lo que retrocede el pie apoyado por ciclo) y se imprime: es la
-`STRIDE` de characterModel.ts, con la que el pie no patina.
+tienen la misma fase (pierna izquierda delante en t = 0,25) para mezclarse según la velocidad; en
+el apoyo la cadera barre a velocidad constante, así que el pie apoyado retrocede uniforme: lo que
+retrocede por ciclo es la `STRIDE` de characterModel.ts (tests/arte_personajes.test.ts la mide en
+el juego), con la que el pie no patina.
 
 El modelo raíz es la malla `persona`; el esqueleto `persona_esqueleto` es su hijo (así el
 manifiesto tiene caja envolvente y triángulos de la malla).
@@ -478,13 +479,13 @@ def leg(s, sx):
     """Pierna (pantalón) de la cadera al tobillo: rechoncha, con el bajo vuelto."""
     x = sx * 0.09
     rings = [
-        (x, 0.0, 0.1, 0.072, 0.074),
-        (x, 0.0, 0.15, 0.08, 0.082),
-        (x, 0.004, 0.32, 0.078, 0.08),
-        (x, 0.008, 0.4, 0.08, 0.082),
-        (x, 0.004, 0.5, 0.084, 0.086),
-        (x + sx * 0.008, 0.0, 0.66, 0.092, 0.096),
-        (x + sx * 0.012, 0.0, 0.82, 0.1, 0.11),
+        (x, 0.0, 0.1, 0.078, 0.08),
+        (x, 0.0, 0.16, 0.088, 0.09),
+        (x, 0.006, 0.3, 0.084, 0.086),
+        (x, 0.01, 0.4, 0.086, 0.088),
+        (x, 0.006, 0.52, 0.09, 0.092),
+        (x + sx * 0.008, 0.0, 0.66, 0.096, 0.1),
+        (x + sx * 0.012, 0.0, 0.82, 0.102, 0.112),
     ]
     w = zweights([
         (0.1, {f'pierna_{s}': 0.85, f'pie_{s}': 0.15}),
@@ -505,10 +506,10 @@ def foot(s, sx):
     """Pata trasera: bollo redondo de pelo con tres deditos y almohadillas rosas debajo."""
     x = sx * 0.09
     w = zweights([(0.0, {f'pie_{s}': 1.0}), (0.08, {f'pie_{s}': 1.0}), (0.13, {f'pie_{s}': 0.5, f'pierna_{s}': 0.5})])
-    paw = finish_part(ellipsoid(f'pata_{s}', (x, 0.04, 0.058), (0.078, 0.118, 0.06), seg=10, rings=6), 'skin', w)
+    paw = finish_part(ellipsoid(f'pata_{s}', (x, 0.045, 0.06), (0.084, 0.126, 0.062), seg=10, rings=6), 'skin', w)
     toes = []
     for k, dx in enumerate((-0.042, 0.0, 0.042)):
-        t = finish_part(ellipsoid(f'dedo_{s}_{k}', (x + dx, 0.128 - abs(dx) * 0.4, 0.04), (0.026, 0.03, 0.032), seg=6, rings=3), 'skin', w)
+        t = finish_part(ellipsoid(f'dedo_{s}_{k}', (x + dx * 1.05, 0.14 - abs(dx) * 0.4, 0.042), (0.028, 0.032, 0.034), seg=6, rings=3), 'skin', w)
         toes.append(t)
     pad = finish_part(ellipsoid(f'almohadilla_{s}', (x, 0.03, 0.006), (0.045, 0.055, 0.008), seg=6, rings=3), 'detalle', w)
     absolute(pad, PINK)
@@ -955,18 +956,27 @@ def floor_legs(p, t=0.0):
 
 # --- ciclos de paso
 
-def walk_legs(p, t, amp=22.0, knee_amp=34.0, bob=0.032, lean=4.0, limp=0.0):
-    """Ciclo de paso (t en [0, 1)): pierna izquierda adelante en t = 0,25. Pies planos en el
-    apoyo, punta levantada en el vuelo y despegue de puntera atrás."""
+def walk_legs(p, t, amp=22.0, knee_amp=34.0, bob=0.032, lean=4.0, limp=0.0, duty=0.55):
+    """Ciclo de paso (t en [0, 1)): pierna izquierda adelante en t = 0,25 (y apoya el talón).
+    En el apoyo (fracción `duty` del ciclo) la cadera barre a velocidad constante, así el pie
+    apoyado retrocede uniforme y, con la fase sincronizada con la distancia (STRIDE), no patina;
+    la rodilla cede un poco (rebote) y el pie va plano. En el vuelo la pierna vuelve con suavidad,
+    la rodilla se dobla y la punta sube."""
     ph = 2 * math.pi * t
-    for s, off in (('i', 0.0), ('d', math.pi)):
+    for s, strike in (('i', 0.25), ('d', 0.75)):
         k = 1.0 - limp * (1 if s == 'd' else 0)
-        f = ph + off
-        hip = amp * math.sin(f) * (0.55 + 0.45 * k)
-        swing = max(0.0, math.cos(f))          # vuelo: la pierna va hacia delante
-        knee = knee_amp * swing * k + 6 * max(0.0, math.sin(f)) * (1 - swing)
-        knee += 10 * max(0.0, -math.sin(f)) * max(0.0, -math.cos(f))  # despegue
-        toe = 10 * swing - 22 * max(0.0, -math.sin(f)) * max(0.0, -math.cos(f)) * k
+        a = amp * (0.55 + 0.45 * k)
+        u = (t - strike) % 1.0
+        if u < duty:
+            w = u / duty
+            hip = a * (1 - 2 * w)
+            knee = 9 * math.sin(math.pi * w)
+            toe = -18 * k * smooth((w - 0.82) / 0.18)  # despegue de puntera al final del apoyo
+        else:
+            w = (u - duty) / (1 - duty)
+            hip = -a + 2 * a * smooth(w)
+            knee = knee_amp * k * math.sin(math.pi * min(1.0, w * 1.15))
+            toe = 12 * math.sin(math.pi * w)
         ankle = toe - hip + knee
         leg_pose(p, s, flex=hip, abd=1.5, knee=knee, ankle=ankle)
     dip = math.sin(ph) ** 2
@@ -977,11 +987,12 @@ def walk_legs(p, t, amp=22.0, knee_amp=34.0, bob=0.032, lean=4.0, limp=0.0):
           neck=(0, 0, -1.5 * math.sin(ph)), head=(-1 + 1.2 * math.cos(2 * ph), 2 * lurch, -1.5 * math.sin(ph)))
 
 
-def walk_arms(p, t, amp=20.0, el=14.0):
+def walk_arms(p, t, amp=30.0, el=16.0):
+    """Brazos que balancean con garbo (contrarios a las piernas) y manos que se abren al ir atrás."""
     ph = 2 * math.pi * t
     for s, sg in (('i', -1), ('d', 1)):
         sw = sg * amp * math.sin(ph)
-        arm_pose(p, s, flex=sw, abd=6, el=el + 0.35 * max(0.0, sw), wrist=-2)
+        arm_pose(p, s, flex=sw, abd=9 + 3 * max(0.0, -sw) / amp, el=el + 0.6 * max(0.0, sw), wrist=-2 + 0.3 * min(0.0, sw))
 
 
 def carry_arms(p, t=0.0, bob=0.0):
@@ -1027,13 +1038,14 @@ def a_andar(t):
     p = base()
     walk_legs(p, t)
     walk_arms(p, t)
+    # cabezota que cabecea a cada paso y se mece un poco (rebote cartoon)
+    p['cabeza'] = (-(-2 + 4 * C(t, 2, 0.08)), 2.5 * S(t, 1, 0.1), -3 * S(t))
     return p
 
 
 def a_correr(t):
     p = base()
-    walk_legs(p, t, amp=36.0, knee_amp=78.0, bob=0.05, lean=12.0)
-    p['raiz_loc'] = (0, 0, -0.03 + 0.03 * C(t, 2))
+    walk_legs(p, t, amp=32.0, knee_amp=86.0, bob=0.05, lean=12.0, duty=0.5)
     ph = 2 * math.pi * t
     for s, sg in (('i', -1), ('d', 1)):
         sw = sg * 42 * math.sin(ph)
@@ -1093,10 +1105,10 @@ def a_dormir(t):
     p = base()
     b = S(t, 2)
     # boca arriba: la barriga redonda y la cabezota apoyan en el colchón y en la almohada
-    root(p, loc=(0, 0, 0.2), rot=(90, 0, 0))
+    root(p, loc=(0, 0, 0.21), rot=(90, 0, 0))
     leg_pose(p, 'i', flex=10, abd=4, knee=14, ankle=-20)
     leg_pose(p, 'd', flex=2, abd=3, knee=3, ankle=-24)
-    spine(p, chest=(-1.5 * b, 0, 0), neck=(-6, 0, 6), head=(-4, 4, 16))
+    spine(p, chest=(-1.5 * b, 0, 0), neck=(6, 0, 6), head=(6, 4, 16))
     # brazos a lo largo del cuerpo, bajo la manta
     arm_pose(p, 'd', flex=-3, abd=3, cross=-4, el=6, wrist=-2, lift=0.6 * b)
     arm_pose(p, 'i', flex=-3, abd=3, cross=-4, el=8, wrist=2)
@@ -1152,12 +1164,13 @@ def hammer_curve(t):
 def a_martillear(t):
     p = base()
     k = hammer_curve(t)
-    hit = 1.0 if 0.58 < t < 0.7 else 0.0
+    # golpe: el cuerpo acompaña y las rodillas ceden (squash) justo después del impacto
+    hit = math.sin(math.pi * max(0.0, min(1.0, (t - 0.56) / 0.2)))
     root(p, loc=(0, 0, -0.04))
-    leg_pose(p, 'i', flex=12, abd=5, knee=14, ankle=-2)
-    leg_pose(p, 'd', flex=-2, abd=5, knee=10, ankle=-8)
-    spine(p, hips=(4, 0, 0), low=(6 - 2 * k, 0, 0), chest=(5 - 3 * k + 2 * hit, 0, 3 - 4 * k), head=(18 - 4 * k, 0, 0))
-    arm_pose(p, 'd', flex=38 + 84 * k, abd=8 + 6 * k, cross=6, el=22 + 58 * k, wrist=-24 + 46 * k)
+    leg_pose(p, 'i', flex=12 + 6 * hit, abd=5, knee=14 + 12 * hit, ankle=-2 - 6 * hit)
+    leg_pose(p, 'd', flex=-2 + 4 * hit, abd=5, knee=10 + 10 * hit, ankle=-8 - 4 * hit)
+    spine(p, hips=(4, 0, 0), low=(6 - 5 * k + 4 * hit, 0, 0), chest=(5 - 7 * k + 7 * hit, 0, 3 - 6 * k), head=(18 - 8 * k + 6 * hit, 0, 0))
+    arm_pose(p, 'd', flex=38 + 100 * k, abd=8 + 6 * k, cross=6, el=22 + 64 * k, wrist=-24 + 52 * k)
     arm_pose(p, 'i', flex=54, abd=8, cross=12, el=30, wrist=-8)
     return p
 
@@ -1166,13 +1179,13 @@ def a_lanzar(t):
     p = base()
     # 0-0,4 coge impulso atrás; 0,4-0,58 lanza; 0,58-0,75 se queda; 0,75-1 vuelve
     if t < 0.4:
-        sw = mix(20, -35, smooth(t / 0.4))
-    elif t < 0.58:
-        sw = mix(-35, 100, smooth((t - 0.4) / 0.18))
+        sw = mix(20, -52, smooth(t / 0.4))
+    elif t < 0.56:
+        sw = mix(-52, 112, smooth((t - 0.4) / 0.16))
     elif t < 0.75:
-        sw = 100
+        sw = 112 - 8 * smooth((t - 0.56) / 0.19)
     else:
-        sw = mix(100, 20, smooth((t - 0.75) / 0.25))
+        sw = mix(104, 20, smooth((t - 0.75) / 0.25))
     fwd = (sw - 20) / 80
     root(p, loc=(0, 0.02 * fwd, -0.03))
     leg_pose(p, 'i', flex=22, abd=4, knee=18, ankle=-4)
@@ -1269,8 +1282,8 @@ def wave_arm(p, t, s='d'):
 
 def a_saludar(t):
     p = base()
-    stand_legs(p, t, 0.0)
-    spine(p, chest=(-2, -3, 0), head=(-4, 4, 4))
+    stand_legs(p, t, 0.5 * S(t, 2))
+    spine(p, hips=(0, 3 * S(t, 2), 0), low=(-2, -2 * S(t, 2), 0), chest=(-4, -5 + 3 * S(t, 2, 0.1), 0), head=(-6, 6 + 7 * S(t, 2, 0.2), 6))
     wave_arm(p, t)
     arm_pose(p, 'i', flex=4, abd=8, el=12)
     return p
@@ -1389,7 +1402,13 @@ def with_cat(name, fn):
 
     def pose(t):
         p = fn(t)
-        tail_pose(p, sway=sway * S(t, k, 0.1), tilt=tilt + 3 * S(t, k, 0.35), curl=curl + 6 * S(t, k, 0.6))
+        if name == 'dormir':
+            # tumbado boca arriba: la cola, a lo largo del colchón hacia los pies, con la punta rizada
+            p['cola_1'] = (75, 0.0, 0.0)
+            p['cola_2'] = (50, 0.0, 4 * S(t, k, 0.1))
+            p['cola_3'] = (78 + 4 * S(t, k, 0.4), 0.0, 8 * S(t, k, 0.2))
+        else:
+            tail_pose(p, sway=sway * S(t, k, 0.1), tilt=tilt + 3 * S(t, k, 0.35), curl=curl + 6 * S(t, k, 0.6))
         ear_pose(p, back=back, out=out, flick_i=flick(t, 0.31), flick_d=flick(t, 0.77, 0.05) if name != 'dormir' else 0.0)
         return p
     return pose
@@ -1459,7 +1478,7 @@ def moving_bones(poses):
 # Clips de pie: en cada fotograma se sube o se baja el cuerpo para que el pie más bajo (tobillo o
 # punta) quede en el suelo, como en reposo (0,08 m). Así no se hunden los pies al doblar las
 # rodillas ni flotan al abrir las piernas, y el paso tiene su vaivén real.
-PLANTED = {'idle', 'idle_carga', 'idle_cojo', 'andar', 'andar_carga', 'cojear', 'trabajar', 'remover', 'martillear', 'lanzar',
+PLANTED = {'idle', 'idle_carga', 'idle_cojo', 'andar', 'correr', 'andar_carga', 'cojear', 'trabajar', 'remover', 'martillear', 'lanzar',
            'lanzar_gancho', 'recoger', 'usar', 'hablar', 'cubierto', 'herido', 'saludar', 'beber', 'cartas_pie'}
 FOOT_Z = 0.08
 
@@ -1477,30 +1496,6 @@ def plant(arm, pose, rest):
     return pose
 
 
-# Clips de desplazamiento: al hornearlos se mide la zancada (characterModel.ts: STRIDE).
-STRIDE_CLIPS = ('andar', 'correr', 'andar_carga', 'cojear')
-
-
-def measure_stride(arm, poses, rest):
-    """Metros por ciclo con los que el pie apoyado no patina: lo que retrocede (−Y) el pie mientras
-    está en el suelo, por unidad de fase."""
-    n = len(poses) - 1
-    feet = []
-    for pose in poses:
-        apply_pose(arm, pose, rest)
-        bpy.context.view_layer.update()
-        feet.append({s: (arm.pose.bones[f'pie_{s}'].head.y, min(arm.pose.bones[f'pie_{s}'].head.z, arm.pose.bones[f'pie_{s}'].tail.z)) for s in 'id'})
-    rates = []
-    for i in range(n):
-        lo0 = min(feet[i][s][1] for s in 'id')
-        lo1 = min(feet[i + 1][s][1] for s in 'id')
-        for s in 'id':
-            (y0, z0), (y1, z1) = feet[i][s], feet[i + 1][s]
-            if z0 < lo0 + 0.01 and z1 < lo1 + 0.01:
-                rates.append((y0 - y1) * n)
-    return sum(rates) / len(rates) if rates else 0.0
-
-
 def bake_actions(arm):
     rest = {b.name: b.matrix_local.to_3x3() for b in arm.data.bones}
     arm.animation_data_create()
@@ -1512,10 +1507,6 @@ def bake_actions(arm):
         if name in PLANTED:
             arm.animation_data.action = None
             poses = [plant(arm, pp, rest) for pp in poses]
-            arm.animation_data.action = act
-        if name in STRIDE_CLIPS:
-            arm.animation_data.action = None
-            print(f'zancada {name}: {measure_stride(arm, poses, rest):.3f} m por ciclo')
             arm.animation_data.action = act
         bones, loc = moving_bones(poses)
         for i, pose in enumerate(poses):

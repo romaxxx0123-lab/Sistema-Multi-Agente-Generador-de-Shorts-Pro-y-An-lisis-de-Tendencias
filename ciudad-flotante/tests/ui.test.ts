@@ -1457,3 +1457,42 @@ describe('fix-ui: mejora parada, confort, almacén grande, cuaderno, llegada y t
     expect(helmNotices(sim2)).toEqual([]);
   });
 });
+
+describe('retrato de habitante (gatito cartoon)', () => {
+  it('dibuja un gatito con orejas, ojos, hocico y bigotes, con los colores del personaje', async () => {
+    const { portrait } = await import('../src/ui/panels/npc');
+    const sim = newSim(3);
+    for (const npc of sim.state.npcs) {
+      const svg = portrait(npc);
+      expect(svg.startsWith('<svg')).toBe(true);
+      expect(svg.endsWith('</svg>')).toBe(true);
+      expect(svg).not.toMatch(/NaN|undefined/);
+      // Orejas con su interior rosa, nariz rosa y bigotes.
+      expect(svg).toContain('#ffb3c4');
+      expect(svg).toContain('#ff7b9c');
+      expect(svg).toMatch(/M33 56 L17 53/);
+    }
+  });
+
+  it('cambia la cara con el ánimo, el sueño, la enfermedad y las heridas', async () => {
+    const { portrait } = await import('../src/ui/panels/npc');
+    const npc = structuredClone(newSim(3).state.npcs[0]!);
+    npc.needs.mood = 90;
+    const happy = portrait(npc);
+    npc.needs.mood = 10;
+    const sad = portrait(npc);
+    expect(happy).not.toBe(sad);
+    // Contento: boca en «w» con la lengüita fuera; triste: boca hacia abajo.
+    expect(happy).toContain('#ff7b8c');
+    expect(sad).not.toContain('#ff7b8c');
+    npc.activity = 'sleeping';
+    const asleep = portrait(npc);
+    // Dormido: sin pupilas ni brillos (ojos cerrados).
+    expect(asleep).not.toContain('r="2.2" fill="#fff"');
+    npc.sick = true;
+    npc.injured = true;
+    const ill = portrait(npc);
+    expect(ill).toContain('#9dcf7a');
+    expect(ill).toContain('#f6e3c4');
+  });
+});

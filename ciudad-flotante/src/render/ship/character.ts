@@ -77,7 +77,18 @@ export interface CharacterLook {
   height: number;
   /** Color del abrigo (null = sin abrigo). */
   coat: string | null;
+  /** Enfermo: el pelo (o la piel del procedimental) tira a verdoso, sin cambiar de tipo de gato. */
+  sick?: boolean;
+  /**
+   * Tipo de gato (índice en `FURS` de characterModel.ts: atigrado naranja, gris atigrado, negro con
+   * pechera, blanco, carey, siamés, pardo). Sin él, sale de `skin` y `hair`.
+   */
+  fur?: number;
 }
+
+/** Tinte de enfermo y cuánto se mezcla. */
+export const SICK_TINT = '#9dbf7a';
+export const SICK_MIX = 0.25;
 
 export interface RigState {
   pose: RigPose;
@@ -104,6 +115,8 @@ export function lookFromAppearance(a: { skin: number; shirt: number; pants: numb
     hairStyle: Math.floor(hash01(seed, 9) * 4),
     height: THREE.MathUtils.clamp(a.height || 1, 0.85, 1.15),
     coat: null,
+    // tipo de gato según la apariencia: tono de «piel» y de pelo (siete tipos, todos repartidos)
+    fur: (((a.skin % PALETTE.skins.length) + PALETTE.skins.length) % PALETTE.skins.length) * 2 + (((a.hair % PALETTE.hair.length) + PALETTE.hair.length) % PALETTE.hair.length) * 3,
   };
 }
 
@@ -389,7 +402,7 @@ export class CharacterRig {
     const shirt = coat ?? look.shirt;
     const dark = '#1d1d1d';
     const shoe = '#3b2a1e';
-    const skin = look.skin;
+    const skin = look.sick ? new THREE.Color(look.skin).lerp(new THREE.Color(SICK_TINT), SICK_MIX).getStyle() : look.skin;
     const build = (name: SegName, fn: (g: GeoBuilder) => void): void => {
       const g = new GeoBuilder();
       fn(g);

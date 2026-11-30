@@ -31,7 +31,7 @@ export interface AvatarPose {
   bed?: { x: number; y: number; z: number; yaw: number; blanket?: string } | null;
 }
 
-/** Aspecto fijo del jugador: camisa azul, gorro de lana rojo. */
+/** Aspecto fijo del jugador: gatito atigrado naranja, camisa azul y gorro de lana rojo. */
 export const PLAYER_LOOK: CharacterLook = {
   skin: '#e0ac69',
   shirt: '#457b9d',
@@ -42,6 +42,7 @@ export const PLAYER_LOOK: CharacterLook = {
   hairStyle: 0,
   height: 1.0,
   coat: null,
+  fur: 0,
 };
 
 /** Acción del controlador → pose (con sinónimos para que cualquier nombre razonable funcione). */

@@ -256,6 +256,8 @@ export class ViewModel {
   private swayVX = 0;
   private swayVY = 0;
   private shake = 0;
+  /** Congelado breve de la acción tras un impacto («hit-stop»): el golpe se siente sólido (s). */
+  private freeze = 0;
   private t = 0;
   private shown = true;
   private shadowOn = false;
@@ -320,6 +322,15 @@ export class ViewModel {
   /** Temblor breve (picada, tirón). */
   kick(amount: number): void {
     this.shake = Math.max(this.shake, amount);
+  }
+
+  /**
+   * Congela la acción en curso unos milisegundos justo en el impacto (martillazo): el truco de
+   * los juegos de acción para que un golpe «pese». Como mucho 0,1 s; no se acumula.
+   */
+  hitStop(seconds: number): void {
+    if (!Number.isFinite(seconds) || seconds <= 0) return;
+    this.freeze = Math.max(this.freeze, Math.min(0.1, seconds));
   }
 
   /** Muestra/oculta una pieza del modelo actual (garfio lanzado, corcho en el agua, agua del cubo…). */
@@ -412,7 +423,7 @@ export class ViewModel {
     if (this.action) {
       const a = this.action;
       const prevT = a.t;
-      a.t += dt;
+      a.t += Math.max(0, dt - this.freeze);
       const def = a.def;
       if (def.events && a.cb) {
         for (const ev of def.events) {
@@ -428,6 +439,7 @@ export class ViewModel {
         Object.assign(pose, ZERO);
       }
     } else Object.assign(pose, ZERO);
+    this.freeze = Math.max(0, this.freeze - dt);
     // Mezcla suave al empezar/terminar una acción.
     this.blendT = Math.min(1, this.blendT + dt / 0.12);
     lerpPose(this.blendFrom, pose, easeInOutSine(this.blendT), this.blend);
@@ -507,6 +519,7 @@ export class ViewModel {
     this.swayVX = 0;
     this.swayVY = 0;
     this.shake = 0;
+    this.freeze = 0;
   }
 
   /** Desplazamiento actual de la inercia (pruebas). */

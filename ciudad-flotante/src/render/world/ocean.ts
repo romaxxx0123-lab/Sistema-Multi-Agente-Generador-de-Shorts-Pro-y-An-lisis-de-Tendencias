@@ -198,6 +198,7 @@ uniform float uReflect;
 uniform float uSSS;
 uniform float uDrift;
 uniform float uGlint;
+uniform float uAmbScale;
 varying vec3 vOcWorld;
 varying float vWake;
 flat varying float vFoam;
@@ -235,7 +236,7 @@ const FRAG_COLOR = /* glsl */ `
   float sh = clamp(vShade * 0.5 + 0.5, 0.0, 1.0);
   vec3 wc = mix(uDeep, uShallow, smoothstep(0.08, 0.95, sh));
   // Banda cartoon en las crestas: agua clara casi aguamarina antes de la espuma.
-  wc = mix(wc, mix(uShallow, uFoamCol, 0.3), smoothstep(0.8, 0.9, sh) * 0.6);
+  wc = mix(wc, mix(uShallow, uFoamCol, 0.3), smoothstep(0.86, 0.94, sh) * 0.4);
   wc = mix(wc, uAlgaeCol, vAlgae * 0.75);
   wc = mix(wc, uFoamCol, ocFoam);
   diffuseColor.rgb = wc;
@@ -272,6 +273,7 @@ const FRAG_REFLECT = /* glsl */ `
  */
 const FRAG_GLINT = /* glsl */ `
 {
+  reflectedLight.indirectDiffuse *= uAmbScale;
   reflectedLight.directSpecular *= uGlint;
   float ocM = max(max(reflectedLight.directSpecular.r, reflectedLight.directSpecular.g), reflectedLight.directSpecular.b);
   if (ocM > 1.0) reflectedLight.directSpecular *= (2.0 - 1.0 / ocM) / ocM;
@@ -316,6 +318,8 @@ export class Ocean {
     uDrift: { value: 0 },
     /** Visibilidad de los destellos especulares (0 cielo cubierto … 1 disco limpio). */
     uGlint: { value: 1 },
+    /** Escala de la luz ambiente sobre el agua (el relleno cartoon es para los objetos). */
+    uAmbScale: { value: 1 },
     uNoiseT: { value: 0 },
     uAmp: { value: 0.3 },
     uCrest: { value: 0.2 },
@@ -359,7 +363,7 @@ export class Ocean {
         .replace('#include <opaque_fragment>', `${FRAG_REFLECT}\n#include <opaque_fragment>`)
         .replace('#include <lights_fragment_begin>', withoutPointLights(THREE.ShaderChunk.lights_fragment_begin));
     };
-    this.material.customProgramCacheKey = () => 'ciudad-flotante-oceano-v4';
+    this.material.customProgramCacheKey = () => 'ciudad-flotante-oceano-v5';
     this.mesh = new THREE.Mesh(buildOceanGeometry(this.spec), this.material);
     this.mesh.name = 'oceano';
     this.mesh.frustumCulled = false;

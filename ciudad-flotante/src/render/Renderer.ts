@@ -393,6 +393,7 @@ export class Renderer {
     u.uSunCol.value.copy(atm.sunColor).multiplyScalar(atm.day * (1 - atm.overcast * 0.9) * (1 - atm.fogAmount));
     u.uAlgae.value += ((reg.id === 'sargazos' ? 1 : 0) - u.uAlgae.value) * (1 - Math.exp(-dt / 6));
     u.uReflect.value = 0.4 + 0.15 * atm.day;
+    u.uAmbScale.value = atm.hemiWater / Math.max(0.05, atm.hemiIntensity);
     const crest = THREE.MathUtils.smoothstep(this.waves.wind, 0.25, 0.95) * 0.85 + atm.storm * 0.35;
     this.ocean.sync(this.waves, this.shipRoot.matrixWorld, crest);
     // Destellos del sol (o de la luna) en las facetas: el pico de Blinn-Phong se normaliza con la

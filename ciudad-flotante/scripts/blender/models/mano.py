@@ -249,9 +249,10 @@ def forearm():
     for k in range(9):
         a = 2 * math.pi * (k + 0.5) / 9
         out = n0 * math.cos(a) + b0 * math.sin(a)
-        base = at(0.012) + out * 0.036
-        tipp = at(-0.002) + out * 0.043
-        tufts.append(limb([base, (base + tipp) / 2, tipp], [0.008, 0.0055, 0.0012], seg=4, color=FUR if k % 2 else FUR_LIGHT, name=f'mechon{k}', phase=math.pi / 4))
+        base = at(0.012) + out * 0.035
+        tipp = at(0.001) + out * 0.04
+        # Mechón blandito: gordo y de punta roma (pelusa, no pinchos).
+        tufts.append(limb([base, (base + tipp) / 2, tipp], [0.0095, 0.0075, 0.0035], seg=5, color=FUR if k % 2 else FUR_LIGHT, name=f'mechon{k}', phase=math.pi / 4))
     # Puño de la manga de la camisa: un rollo grueso de tela (revés más claro) con la manga encima.
     roll = limb(
         [at(0.004), at(0.013), at(0.033), at(0.06), at(0.072)],

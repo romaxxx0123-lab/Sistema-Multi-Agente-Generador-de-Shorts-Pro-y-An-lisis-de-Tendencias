@@ -89,6 +89,8 @@ const HOLD_HINT = 0.12;
  * Sacudida de cámara (0..1) por herramienta y fase: el golpe del martillo, el garfio que
  * engancha, la picada y la captura se notan; empezar o fallar, no.
  */
+/** Congelado de la animación en cada martillazo (s): el golpe «pesa» sin frenar el ritmo. */
+export const HIT_STOP = 0.06;
 export const TOOL_SHAKE: Record<string, Partial<Record<'start' | 'hit' | 'success' | 'fail', number>>> = {
   martillo: { hit: 0.2, success: 0.28 },
   llave: { hit: 0.12, success: 0.2 },
@@ -597,8 +599,9 @@ export class Interaction implements ToolEnv {
     this.building.hits++;
     this.sfx('martillo', this.focus?.point ?? this.ctx.sim.state.player.pos);
     this.toolUsed('martillo', 'hit');
-    // Retroceso: el golpe vibra en la zarpa.
+    // Retroceso: el golpe vibra en la zarpa y la acción se congela un instante (impacto sólido).
     this.vm.kick(0.7);
+    this.vm.hitStop(HIT_STOP);
     const pt = this.focus?.point;
     if (pt) {
       this.shipToWorld(pt.x, pt.y, pt.z, _w);
@@ -756,6 +759,7 @@ export class Interaction implements ToolEnv {
       this.sfx(isHammer ? 'martillo' : 'llave', this.focus?.point ?? sim.state.player.pos);
       this.toolUsed(isHammer ? 'martillo' : 'llave', 'hit');
       this.vm.kick(isHammer ? 0.7 : 0.45);
+      this.vm.hitStop(isHammer ? HIT_STOP : HIT_STOP * 0.6);
       // Cada golpe salta: astillas con el martillo, chispas con la llave.
       const pt = this.focus?.point;
       if (pt) {

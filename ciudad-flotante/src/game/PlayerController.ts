@@ -42,6 +42,18 @@ const DECEL_GROUND = 32;
 const ACCEL_AIR = 6;
 /** Margen para pulsar salto antes de tocar el suelo (s). */
 const JUMP_BUFFER = 0.14;
+/** Margen para saltar tras salir de un borde sin saltar (s): perdona pulsar un pelín tarde. */
+export const COYOTE_TIME = 0.1;
+
+/**
+ * ¿Salta este frame? 'ground' pisando suelo; 'late' en el margen «coyote» (acaba de dejar el
+ * suelo sin saltar y aún no sube); null si no. `buffer` > 0 = se pulsó Espacio hace poco.
+ */
+export function jumpDecision(onGround: boolean, coyote: number, vy: number, buffer: number): 'ground' | 'late' | null {
+  if (!(buffer > 0)) return null;
+  if (onGround) return 'ground';
+  return coyote > 0 && vy <= 0 ? 'late' : null;
+}
 /** Muelle del aterrizaje: rigidez, amortiguación (ζ ≈ 0,45: un rebote corto) e impulso por golpe. */
 const LAND_K = 240;
 const LAND_C = 14;
@@ -113,6 +125,8 @@ export class PlayerController {
   /** Última posición escrita en el estado (para detectar teletransportes externos). */
   private written: Vec3 | null = null;
   private jumpBuffer = 0;
+  /** Tiempo que queda del margen de salto tras dejar de pisar suelo (ver COYOTE_TIME). */
+  private coyote = 0;
   private wasOnGround = true;
   private fallSpeed = 0;
   private stepIndex = 0;
@@ -195,6 +209,7 @@ export class PlayerController {
     this.vel.x = 0;
     this.vel.z = 0;
     this.jumpBuffer = 0;
+    this.coyote = 0;
     this.fallSpeed = 0;
     this.wasOnGround = true;
     this.landKick = 0;
@@ -321,8 +336,15 @@ export class PlayerController {
 
     // --- Salto ---
     if (canControl && input.pressed('Space')) this.jumpBuffer = JUMP_BUFFER;
-    const jump = this.jumpBuffer > 0 && body.onGround;
+    // Margen de salto («coyote»): justo después de salir de un borde o de un escalón aún se puede
+    // saltar (nunca tras haber saltado, porque saltar lo agota).
+    if (body.onGround) this.coyote = COYOTE_TIME;
+    else this.coyote = Math.max(0, this.coyote - dt);
+    const how = jumpDecision(body.onGround, this.coyote, body.vy, this.jumpBuffer);
+    const jump = how !== null;
     if (jump) {
+      if (how === 'late') body.onGround = true;
+      this.coyote = 0;
       this.jumpBuffer = 0;
       // Impulso cartoon: la cámara se agacha un pelín al despegar (anticipación) y la zarpa se queda atrás.
       this.land(JUMP_SQUASH);

@@ -102,6 +102,12 @@ export interface Atmosphere {
   hemiSky: THREE.Color;
   hemiGround: THREE.Color;
   hemiIntensity: number;
+  /**
+   * Luz ambiente con la que se ajustó el agua (el relleno cartoon de `hemiIntensity` es para los
+   * objetos; el mar, que ya refleja el cielo, se vería lechoso con él). El océano escala su luz
+   * ambiente por `hemiWater / hemiIntensity`.
+   */
+  hemiWater: number;
   waterShallow: THREE.Color;
   waterDeep: THREE.Color;
   foam: THREE.Color;
@@ -140,6 +146,7 @@ export function createAtmosphere(): Atmosphere {
     hemiSky: new THREE.Color(),
     hemiGround: new THREE.Color(),
     hemiIntensity: 1,
+    hemiWater: 1,
     waterShallow: new THREE.Color(),
     waterDeep: new THREE.Color(),
     foam: new THREE.Color(),
@@ -329,10 +336,12 @@ export function computeAtmosphere(time: number, region: RegionColors, w: Weather
   out.hemiSky.lerp(C.shadowSky, 0.3 * tint);
   out.hemiGround.lerp(C.shadowGround, 0.5 * tint);
   const dusk = golden * (1 - 0.7 * overcast);
-  out.hemiSky.lerp(C.goldAmbient, 0.4 * dusk);
-  out.hemiGround.lerp(C.goldAmbient, 0.3 * dusk);
+  out.hemiSky.lerp(C.goldAmbient, 0.45 * dusk);
+  // al ocaso el mar refleja el horizonte rosado: el rebote tiñe de malva las caras a contraluz
+  out.hemiGround.lerp(out.horizon, 0.45 * dusk).lerp(C.goldAmbient, 0.25 * dusk);
   // Relleno ambiente alto: en cartoon la cara en sombra queda a medio camino, no a oscuras.
-  out.hemiIntensity = (1.15 + 0.95 * day + 0.9 * dusk) * (1 - 0.2 * storm) + out.flash * 1.4;
+  out.hemiIntensity = (1.15 + 0.95 * day + 1.3 * dusk) * (1 - 0.2 * storm) + out.flash * 1.4;
+  out.hemiWater = (0.95 + 0.4 * day) * (1 - 0.2 * storm) + out.flash * 1.4;
 
   // --- Agua ---
   out.waterShallow.copy(region.water);

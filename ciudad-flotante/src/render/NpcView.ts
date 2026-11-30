@@ -300,7 +300,8 @@ export class NpcView {
       const saying = n.say && state.time < n.say.until ? n.say.text : null;
       e.bubble.setFov(fov);
       e.bubble.set(saying, info.pose === 'lie');
-      const headY = info.pose === 'lie' ? 0.75 : info.pose === 'eat' || info.pose === 'kneel' ? 1.55 * n.appearance.height : 1.95 * n.appearance.height;
+      // encima de la cabezota de gato (con las orejas)
+      const headY = info.pose === 'lie' ? 0.8 : info.pose === 'eat' || info.pose === 'kneel' ? 1.68 * n.appearance.height : 2.08 * n.appearance.height;
       _p.set(info.x, info.y + headY, info.z);
       e.bubble.update(_p, _cam, visible, dt);
     }
@@ -348,7 +349,8 @@ export class NpcView {
 
   private lookFor(n: NpcState, seed: number): ReturnType<typeof lookFromAppearance> {
     const look = lookFromAppearance(n.appearance, seed);
-    if (n.sick) look.skin = new THREE.Color(look.skin).lerp(new THREE.Color('#9dbf7a'), 0.25).getStyle();
+    // enfermo: el pelo tira a verdoso (sin cambiar de tipo de gato)
+    if (n.sick) look.sick = true;
     return look;
   }
 

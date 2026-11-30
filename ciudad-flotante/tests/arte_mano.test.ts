@@ -373,7 +373,8 @@ describe('[arte-mano] modelos de Blender del modelo en mano', () => {
       return best;
     };
     for (const id of IDS) expect(gap(id), id).toBeLessThan(0.006);
-  });
+    // La zarpa redondeada tiene más vértices que la mano: con la batería entera en paralelo pasa de 5 s.
+  }, 30_000);
 
   it('las piezas clave coinciden con sus anclajes (boca del martillo, punta de la caña, boca del cubo, argolla)', () => {
     const extent = (id: string, part: string): THREE.Box3 => {

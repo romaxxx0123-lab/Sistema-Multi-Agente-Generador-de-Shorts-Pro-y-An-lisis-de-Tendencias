@@ -29,7 +29,7 @@
  */
 import * as THREE from 'three';
 import { hasModel, modelAnimations, modelObject } from '../assets';
-import type { CharacterLook, RigPose, RigState } from './character';
+import { SICK_MIX, SICK_TINT, type CharacterLook, type RigPose, type RigState } from './character';
 
 /** Nombre del modelo en el .glb. */
 export const CHARACTER_MODEL = 'persona';
@@ -77,8 +77,9 @@ export const FURS: readonly Fur[] = [
   { name: 'pardo', base: '#a06d42', stripes: '#5b3a22', muzzle: '#f4e6d0', eyes: '#8fcf4a' },
 ];
 
-/** Tipo de gato de un aspecto: depende de su tono de «piel» y de su pelo (estable). */
+/** Tipo de gato de un aspecto: el suyo (`fur`) o, sin él, uno estable según su «piel» y su pelo. */
 export function furFor(look: CharacterLook): Fur {
+  if (look.fur !== undefined) return FURS[((Math.floor(look.fur) % FURS.length) + FURS.length) % FURS.length]!;
   let h = 7;
   for (const c of look.skin + '|' + look.hair) h = (h * 31 + c.charCodeAt(0)) >>> 0;
   return FURS[h % FURS.length]!;
@@ -114,9 +115,11 @@ export function furColor(fur: Fur, zone: Zone, x: number, y: number, z: number, 
     let k = 0;
     if (zone === Zone.Head || zone === Zone.Ear) {
       // frente y coronilla: rayas que van de delante atrás; mofletes: dos bigoteras horizontales
-      if (y > 1.56) k = smooth(0.35, 0.75, Math.cos((x / 0.105) * Math.PI * 2)) * smooth(1.56, 1.62, y) * (zone === Zone.Ear ? 0.4 : 1);
+      if (y > 1.54) k = smooth(0.2, 0.6, Math.cos((x / 0.1) * Math.PI * 2)) * smooth(1.54, 1.6, y) * (zone === Zone.Ear ? 0.4 : 1);
       const ax = Math.abs(x);
-      if (ax > 0.2 && y > 1.36 && y < 1.54) k = Math.max(k, smooth(0.45, 0.8, Math.cos(((y - 1.38) / 0.065) * Math.PI * 2)) * smooth(0.2, 0.26, ax));
+      if (ax > 0.2 && y > 1.36 && y < 1.54) k = Math.max(k, smooth(0.3, 0.7, Math.cos(((y - 1.38) / 0.065) * Math.PI * 2)) * smooth(0.2, 0.26, ax));
+      // nuca y espalda de la cabeza: rayas horizontales
+      if (f < -0.1 && y > 1.25) k = Math.max(k, smooth(0.3, 0.7, Math.cos(((y - 1.3) / 0.09) * Math.PI * 2)) * smooth(-0.1, -0.18, f));
     } else if (zone === Zone.Arm || zone === Zone.Hand) {
       k = smooth(0.4, 0.75, Math.cos((y / 0.075) * Math.PI * 2)) * smooth(0.7, 0.86, y);
     } else if (zone === Zone.Tail) {
@@ -177,10 +180,11 @@ export const POSE_CLIP: Record<Exclude<RigPose, 'walk' | 'stand' | 'wave'>, stri
 };
 
 /**
- * Clips de desplazamiento y su zancada: metros por ciclo del clip, medidos al hornearlos (lo que
- * retrocede el pie apoyado por ciclo; personas.py los imprime). Con ellos el pie no patina.
+ * Clips de desplazamiento y su zancada: metros por ciclo del clip, lo que retrocede el pie apoyado
+ * en un ciclo (en el apoyo la cadera barre a velocidad constante; tests/arte_personajes.test.ts lo
+ * mide). Con la fase avanzando distancia / zancada, el pie apoyado no patina.
  */
-export const STRIDE: Record<string, number> = { andar: 0.97, correr: 1.85, andar_carga: 0.81, cojear: 0.72 };
+export const STRIDE: Record<string, number> = { andar: 1.12, correr: 1.72, andar_carga: 0.98, cojear: 1.07 };
 
 /** Todos los clips que el modelo tiene que traer para usarse. */
 export const REQUIRED_CLIPS: readonly string[] = [
@@ -209,6 +213,8 @@ interface Template {
    * −z). La de `position` va cuantizada (la escala está en las matrices de enlace).
    */
   rest: Float32Array;
+  /** Color del pelaje de cada vértice por tipo de gato (se calcula una vez por tipo). */
+  furCache: Map<string, Float32Array>;
   skinIndex: THREE.BufferAttribute;
   skinWeight: THREE.BufferAttribute;
   /** Multiplicador (o color absoluto) RGB por vértice. */
@@ -398,6 +404,7 @@ function buildTemplate(): Template | null {
     normal: new THREE.Float32BufferAttribute(nor, 3),
     zone,
     rest,
+    furCache: new Map(),
     skinIndex: new THREE.Uint16BufferAttribute(si, 4),
     skinWeight: new THREE.Float32BufferAttribute(sw, 4),
     base,
@@ -427,6 +434,25 @@ export function characterTemplate(): Template | null {
     }
   }
   return template;
+}
+
+/** Pelaje (RGB por vértice, sin el multiplicador pintado) de un tipo de gato: uno por tipo, compartido. */
+function furColors(t: Template, fur: Fur, furry: boolean[]): Float32Array {
+  let out = t.furCache.get(fur.name);
+  if (!out) {
+    out = new Float32Array(t.vertexCount * 3);
+    const pos = t.rest;
+    for (let v = 0; v < t.vertexCount; v++) {
+      if (!furry[t.slotOf[v]!]) continue;
+      const k = v * 3;
+      furColor(fur, t.zone[v]! as Zone, pos[k]!, pos[k + 1]!, pos[k + 2]!, _c);
+      out[k] = _c.r;
+      out[k + 1] = _c.g;
+      out[k + 2] = _c.b;
+    }
+    t.furCache.set(fur.name, out);
+  }
+  return out;
 }
 
 /** Olvida la plantilla (pruebas: tras cambiar los modelos cargados). */
@@ -547,11 +573,20 @@ export class CharacterModel {
     const slotColor = t.slots.map((s) => (ABSOLUTE.has(s) || FURRY.has(s) ? null : _c.set(colors[s] ?? '#ffffff').clone()));
     const furry = t.slots.map((s) => FURRY.has(s));
     const arr = this.color.array as Float32Array;
-    const pos = t.rest;
+    const furRGB = furColors(t, fur, furry);
+    // enfermo: el pelo tira a verdoso
+    const sick = look.sick ? SICK_MIX : 0;
+    const tint = _fb.set(SICK_TINT);
     for (let v = 0; v < t.vertexCount; v++) {
       const slot = t.slotOf[v]!;
       const k = v * 3;
-      const c = furry[slot] ? furColor(fur, t.zone[v]! as Zone, pos[k]!, pos[k + 1]!, pos[k + 2]!, _c) : slotColor[slot];
+      if (furry[slot]) {
+        arr[k] = (furRGB[k]! + (tint.r - furRGB[k]!) * sick) * t.base[k]!;
+        arr[k + 1] = (furRGB[k + 1]! + (tint.g - furRGB[k + 1]!) * sick) * t.base[k + 1]!;
+        arr[k + 2] = (furRGB[k + 2]! + (tint.b - furRGB[k + 2]!) * sick) * t.base[k + 2]!;
+        continue;
+      }
+      const c = slotColor[slot];
       arr[k] = c ? c.r * t.base[k]! : t.base[k]!;
       arr[k + 1] = c ? c.g * t.base[k + 1]! : t.base[k + 1]!;
       arr[k + 2] = c ? c.b * t.base[k + 2]! : t.base[k + 2]!;

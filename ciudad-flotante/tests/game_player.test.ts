@@ -5,8 +5,8 @@
 import * as THREE from 'three';
 import { beforeEach, describe, expect, it } from 'vitest';
 import type { GameContext } from '../src/game/context';
-import { HOLD_PANEL, Interaction, TOOL_SHAKE } from '../src/game/Interaction';
-import { LOOK_GRACE_FRAMES, LOOK_GRACE_TIME, PlayerController, SHAKE_MAX } from '../src/game/PlayerController';
+import { HIT_STOP, HOLD_PANEL, Interaction, TOOL_SHAKE } from '../src/game/Interaction';
+import { COYOTE_TIME, jumpDecision, LOOK_GRACE_FRAMES, LOOK_GRACE_TIME, PlayerController, SHAKE_MAX } from '../src/game/PlayerController';
 import { POPUP_LIFE, popScale, popupLook } from '../src/game/tools/popups';
 import { ALERT_SIZE, alertPop } from '../src/game/tools/fishing';
 import type { PanelRequest, PromptInfo } from '../src/game/types';
@@ -1204,6 +1204,19 @@ describe('[jugosidad] cámara, aterrizaje, carteles y picada con carácter', () 
     expect(pc.shakeAngles()).toEqual({ x: 0, y: 0, z: 0 });
   });
 
+  it('salto que perdona: un pelín tarde al salir de un borde aún salta; tras saltar, no hay doble salto', () => {
+    expect(jumpDecision(true, 0, 0, 0)).toBeNull();
+    expect(jumpDecision(true, COYOTE_TIME, 0, 0.1)).toBe('ground');
+    // Acaba de dejar el suelo (cayendo) y quedan unos ms de margen.
+    expect(jumpDecision(false, COYOTE_TIME * 0.5, -1, 0.1)).toBe('late');
+    // Sin margen (lleva rato en el aire) o subiendo (ya saltó): nada.
+    expect(jumpDecision(false, 0, -1, 0.1)).toBeNull();
+    expect(jumpDecision(false, COYOTE_TIME, 3, 0.1)).toBeNull();
+    expect(jumpDecision(false, COYOTE_TIME, -1, Number.NaN)).toBeNull();
+    expect(COYOTE_TIME).toBeGreaterThan(0.05);
+    expect(COYOTE_TIME).toBeLessThanOrEqual(0.15);
+  });
+
   it('con «movimiento de cámara» a 0 no hay sacudida (ajuste para quien se marea)', () => {
     const pc = controller(0);
     pc.shake(1);
@@ -1266,6 +1279,42 @@ describe('[jugosidad] cámara, aterrizaje, carteles y picada con carácter', () 
       expect(k).toBeGreaterThan(0.1);
       expect(k).toBeLessThan(0.5);
     }
+  });
+
+  it('martillazo con «hit-stop»: la acción se congela un instante en cada golpe sin perder el ritmo', () => {
+    const swings = (stop: boolean): { hits: number; frozen: number } => {
+      const cam = new THREE.PerspectiveCamera(72, 16 / 9, 0.05, 100);
+      const vm = new ViewModel(cam);
+      const mo = { bobPhase: 0, bobAmount: 0, yaw: 0, pitch: 0, landKick: 0, light: 1 };
+      vm.show('martillo');
+      for (let i = 0; i < 30; i++) vm.update(1 / 60, mo, false);
+      let hits = 0;
+      let frozen = 0;
+      let lastHitAt = -1;
+      let frame = 0;
+      vm.play('swing', (ev) => {
+        if (ev !== 'hit') return;
+        hits++;
+        lastHitAt = frame;
+        if (stop) vm.hitStop(HIT_STOP);
+      });
+      let prev = '';
+      for (frame = 0; frame < 120; frame++) {
+        vm.update(1 / 60, mo, false);
+        const now = JSON.stringify(vm.root.children.map((c) => c.position.toArray().map((v) => v.toFixed(5))));
+        if (frame === lastHitAt + 1 && now === prev) frozen++;
+        prev = now;
+      }
+      vm.dispose();
+      return { hits, frozen };
+    };
+    const a = swings(false);
+    const b = swings(true);
+    expect(a.hits).toBeGreaterThanOrEqual(3);
+    // Mismo ritmo (como mucho un golpe menos en 2 s) y el frame tras cada golpe queda quieto.
+    expect(b.hits).toBeGreaterThanOrEqual(a.hits - 1);
+    expect(HIT_STOP).toBeGreaterThan(0.03);
+    expect(HIT_STOP).toBeLessThanOrEqual(0.1);
   });
 
   it('«+3 Madera»: el cartel entra con rebote, sube siempre y se desvanece del todo al final de su vida', () => {

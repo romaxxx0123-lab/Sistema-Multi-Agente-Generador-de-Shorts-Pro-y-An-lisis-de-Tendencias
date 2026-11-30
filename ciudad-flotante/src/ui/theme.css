@@ -387,19 +387,24 @@
   gap: 4px;
 }
 
+.hud.mode-build .need-list {
+  gap: 2px;
+}
+
 .hud.mode-build .need {
-  width: 42px;
+  width: 40px;
 }
 
 .hud.mode-build .need .need-ico {
-  width: 40px;
-  height: 40px;
-  padding: 9px;
+  width: 36px;
+  height: 36px;
+  padding: 8px;
 }
 
 .hud.mode-build .need .need-val {
+  min-width: 26px;
   margin-top: -10px;
-  font-size: 11px;
+  font-size: 10.5px;
 }
 
 .need-list {

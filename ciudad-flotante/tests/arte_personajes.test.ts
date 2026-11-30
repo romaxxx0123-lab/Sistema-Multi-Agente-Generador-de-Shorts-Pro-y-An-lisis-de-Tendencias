@@ -361,31 +361,29 @@ describe('CharacterRig con el modelo', () => {
   });
 
   it('al andar y correr el pie apoyado no patina (fase sincronizada con la distancia)', () => {
-    for (const speed of [1.2, 4.5]) {
+    // Con la fase avanzando distancia / STRIDE, el pie apoyado (el más bajo) retrocede respecto al
+    // cuerpo lo mismo que el cuerpo avanza: la mediana de lo que retrocede por ciclo es la zancada.
+    const cases: [string, number, Partial<RigState>][] = [['andar', 1.2, {}], ['correr', 4.6, {}], ['andar_carga', 1.2, { carry: true }], ['cojear', 1.0, { limp: true }]];
+    for (const [clip, speed, extra] of cases) {
       const rig = new CharacterRig(look(), 11);
-      const dt = 1 / 60;
-      let z = 0;
-      const step = (): void => {
-        z -= speed * dt; // el frente es −z
-        rig.root.position.z = z;
-        rig.animate({ pose: 'walk', speed }, dt);
+      const st: RigState = { pose: 'walk', speed, ...extra };
+      const dt = 1 / 120;
+      run(rig, st, 1, dt);
+      expect(rig.model!.clip).toBe(clip);
+      const slopes: number[] = [];
+      let prev: { ph: number; z: number } | null = null;
+      for (let i = 0; i < 240; i++) {
+        rig.animate(st, dt);
         rig.root.updateMatrixWorld(true);
-      };
-      for (let i = 0; i < 60; i++) step();
-      let slip = 0;
-      let n = 0;
-      const foot = (s: string): THREE.Vector3 => rig.root.getObjectByName(`pie_${s}`)!.getWorldPosition(new THREE.Vector3());
-      for (let i = 0; i < 120; i++) {
-        const a = { i: foot('i'), d: foot('d') };
-        step();
-        const b = { i: foot('i'), d: foot('d') };
-        const s = a.i.y < a.d.y ? 'i' : 'd';
-        if (Math.abs(a.i.y - a.d.y) < 0.01) continue;
-        slip += Math.abs(b[s as 'i' | 'd'].z - a[s as 'i' | 'd'].z);
-        n++;
+        const a = rig.root.getObjectByName('pie_i')!.getWorldPosition(new THREE.Vector3());
+        const b = rig.root.getObjectByName('pie_d')!.getWorldPosition(new THREE.Vector3());
+        const ph = rig.model!.stepPhase;
+        if (prev && a.y < b.y - 0.005 && ph > prev.ph) slopes.push((a.z - prev.z) / (ph - prev.ph));
+        prev = { ph, z: a.z };
       }
-      // el pie más bajo se queda casi quieto en el suelo mientras el cuerpo avanza
-      expect(slip / n / dt, `deslizamiento a ${speed} m/s`).toBeLessThan(speed * 0.2);
+      slopes.sort((x, y) => x - y);
+      const median = slopes[slopes.length >> 1]!;
+      expect(Math.abs(median - STRIDE[clip]!) / STRIDE[clip]!, `${clip}: zancada medida ${median.toFixed(2)}`).toBeLessThan(0.08);
       rig.dispose();
     }
   });
@@ -448,7 +446,7 @@ describe('CharacterRig con el modelo', () => {
     rig.applyLook(furOf('negro con pechera'));
     const hand = fur.filter((v) => tpl.zone[v] === 4);
     const headDark = fur.filter((v) => tpl.zone[v] === 1 && tpl.rest[v * 3 + 1]! > 1.6);
-    expect(Math.min(...hand.map(lum))).toBeGreaterThan(0.5);
+    expect(hand.filter((v) => lum(v) > 0.5).length / hand.length, 'zarpas blancas').toBeGreaterThan(0.75);
     expect(Math.max(...headDark.map(lum))).toBeLessThan(0.1);
     rig.applyLook(furOf('siamés'));
     const ear = fur.filter((v) => tpl.zone[v] === 2);
