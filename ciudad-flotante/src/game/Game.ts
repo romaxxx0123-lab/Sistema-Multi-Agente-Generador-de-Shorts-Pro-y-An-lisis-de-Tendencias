@@ -599,7 +599,7 @@ export class Game implements GameContext {
     ui.setAwaitingClick(wantLock && this.input.awaitingClick);
     if (this.input.freeLook && !this.freeLookHintShown) {
       this.freeLookHintShown = true;
-      ui.toast('Sin captura del ratón: lleva el cursor al borde de la pantalla o usa ← → para girar', 'info');
+      ui.toast('Gira con ← → o el borde', 'info');
     }
     if (playing && !this.paused) {
       if (this._mode === 'play') {

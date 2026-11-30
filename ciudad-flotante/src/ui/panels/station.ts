@@ -683,11 +683,11 @@ export function demolishLossNote(env: UiEnv, m: ModuleInstance): VNode | null {
   if (!parts.length) return null;
   // A la vista, solo la cifra que se perdería; la frase completa, al pasar el ratón.
   const short = [l.waterLossL >= 0.5 ? `−${Math.round(l.waterLossL)} L` : null, l.batteryLossKWh >= 0.5 ? `−${Math.round(l.batteryLossKWh)} kWh` : null].filter(Boolean).join(' · ');
-  return h('div', { class: 'note faint small demolish-loss', title: `Si lo desmontas ahora, ${parts.join(' y ')}.` }, gl('trash'), ` ${short}`);
+  return h('span', { class: 'faint small demolish-loss', title: `Si lo desmontas ahora, ${parts.join(' y ')}.` }, gl('trash'), ` ${short}`);
 }
 
 /** Atajos del depósito sin pasar por este panel (los mismos que da el aviso de interacción). */
-const TANK_SHORTCUTS: VInput = helpTip('E ante el depósito: beber · R: llenar una botella · Mantén E: abrir este panel');
+const TANK_SHORTCUTS = 'E ante el depósito: beber · R: llenar una botella · Mantén E: abrir este panel.';
 
 function tankBody(env: UiEnv, m: ModuleInstance): VNode {
   const sim = env.ctx.sim;
@@ -702,7 +702,6 @@ function tankBody(env: UiEnv, m: ModuleInstance): VNode {
     h(
       'div',
       { class: 'util-main' },
-      helpTip(`Todos los depósitos y colectores comparten la red de agua potable del barco. Este depósito aporta ${Math.round(moduleStat(m, 'waterCapacity'))} L de capacidad.`),
       waterKv(env),
       m.leak ? h('div', { class: 'note warn' }, gl('leak'), 'Fuga: −6 L/h') : null,
       h(
@@ -712,8 +711,12 @@ function tankBody(env: UiEnv, m: ModuleInstance): VNode {
         btn(`Llenar botella${bottles ? ` (tienes ${bottles})` : ''}`, () => env.act(sim.fillBottle(), 'good'), { glyph: 'drop', disabled: empty0, title: '1 L del depósito → 1 Botella de agua' }),
       ),
       empty0 ? h('div', { class: 'note warn', title: 'Recoge lluvia, destila agua de mar en la cocina o construye una potabilizadora' }, gl('alert'), 'Depósitos vacíos') : null,
-      h('div', { class: 'help-line' }, TANK_SHORTCUTS),
-      demolishLossNote(env, m),
+      h(
+        'div',
+        { class: 'help-line' },
+        helpTip(`Todos los depósitos y colectores comparten la red de agua potable del barco. Este depósito aporta ${Math.round(moduleStat(m, 'waterCapacity'))} L de capacidad. ${TANK_SHORTCUTS}`),
+        demolishLossNote(env, m),
+      ),
     ),
   );
 }

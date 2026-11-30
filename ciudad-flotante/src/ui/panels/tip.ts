@@ -7,5 +7,5 @@ import { h, type VNode } from '../vdom';
 
 export function helpTip(text: string | null | undefined): VNode | null {
   if (!text) return null;
-  return h('span', { class: 'chip chip-dim help-tip', title: text, 'aria-label': text, role: 'note', style: 'cursor:help' }, '?');
+  return h('span', { class: 'chip chip-dim help-tip', title: text, 'aria-label': text, role: 'note', style: 'cursor:help;align-self:flex-start;flex:none;width:auto' }, '?');
 }

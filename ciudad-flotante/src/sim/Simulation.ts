@@ -126,14 +126,21 @@ export class Simulation {
   /* ---------------- Mensajes ------------- */
 
   notify(text: string, kind: NotifyKind = 'info'): void {
+    // El HUD solo enseña un titular corto: los avisos que importan (no los informativos) quedan
+    // completos en el diario, sin repetir lo que acaba de anotarse.
+    if (kind !== 'info' && !this.state.log.slice(-4).some((l) => l.text === text)) this.pushLog(text, kind);
     this.bus.emit('notify', { text, kind });
   }
 
   /** Añade una entrada al diario de a bordo (y opcionalmente notifica). */
   log(text: string, kind: NotifyKind = 'info', notify = true): void {
+    this.pushLog(text, kind);
+    if (notify) this.bus.emit('notify', { text, kind });
+  }
+
+  private pushLog(text: string, kind: NotifyKind): void {
     this.state.log.push({ at: this.state.time, text, kind });
     if (this.state.log.length > 120) this.state.log.splice(0, this.state.log.length - 120);
-    if (notify) this.notify(text, kind);
   }
 
   /* ---------------- Bucle ------------- */

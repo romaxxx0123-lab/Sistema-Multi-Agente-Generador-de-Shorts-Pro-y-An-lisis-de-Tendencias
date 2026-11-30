@@ -651,7 +651,7 @@ export class Interaction implements ToolEnv {
         }
         const t = this.debrisTarget;
         if (t && t.dist > HOOK_RANGE) {
-          this.toast(`Demasiado lejos (${Math.round(t.dist)} m): espera a que se acerque`, 'warn');
+          this.toast(`Demasiado lejos (${Math.round(t.dist)} m)`, 'warn');
           return;
         }
         if (t) this.hook.throwAt(t);
@@ -942,7 +942,7 @@ export class Interaction implements ToolEnv {
     const sim = this.ctx.sim;
     const s = sim.state.player.sleeping!;
     const energy = Math.round(sim.state.player.needs.energy);
-    if (s.until !== null && sim.state.time < s.until) return { key: '', text: 'Desmayado', sub: `Recuperando fuerzas… Energía ${energy} %`, disabled: true };
+    if (s.until !== null && sim.state.time < s.until) return { key: '', text: 'Desmayado', sub: `Energía ${energy} %`, disabled: true };
     return { key: 'E', text: 'Levantarse', sub: `Durmiendo… Energía ${energy} %` };
   }
 
@@ -1004,7 +1004,7 @@ export class Interaction implements ToolEnv {
         const dist = Math.round(t.dist);
         const why = canHookFrom(sim, p.pos);
         if (why) return { key: 'Clic', text: `Lanzar el gancho: ${name}`, sub: why, disabled: true };
-        if (t.dist > HOOK_RANGE) return { key: 'Clic', text: `Lanzar el gancho: ${name}`, sub: `Demasiado lejos (${dist} m): espera a que se acerque`, disabled: true };
+        if (t.dist > HOOK_RANGE) return { key: 'Clic', text: `Lanzar el gancho: ${name}`, sub: `Demasiado lejos (${dist} m)`, disabled: true };
         const extra = t.debris.survivors ? ' · ¡Hay náufragos!' : '';
         return { key: 'Clic', text: `Lanzar el gancho: ${name}`, sub: `A ${dist} m${extra}` };
       }
