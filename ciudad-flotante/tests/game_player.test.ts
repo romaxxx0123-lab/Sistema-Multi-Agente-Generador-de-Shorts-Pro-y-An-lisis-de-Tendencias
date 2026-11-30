@@ -334,9 +334,11 @@ describe('cámara en tercera persona', () => {
     expect(verticalLimits(sim.layout, { x: 10, y: 0, z: -2 }).ceil).toBeLessThan(LEVEL_H);
   });
 
-  it('el pivote está a la altura de la cabeza del personaje', () => {
+  it('el pivote está a la altura de la cabeza del gatito chibi', () => {
     const r = computeArm({ layout: sim.layout, feet: { x: 6, y: LEVEL_H, z: 0 }, yaw: 0, pitch: 0, length: 0 });
-    expect(r.pivot.y).toBeGreaterThan(LEVEL_H + 1.4);
+    // Cabeza del gatito: centro a ~0,85 m y coronilla a ~1,15 m sobre los pies.
+    expect(r.pivot.y).toBeGreaterThan(LEVEL_H + 0.8);
+    expect(r.pivot.y).toBeLessThan(LEVEL_H + 1.2);
     expect(r.pos).toEqual(r.pivot);
   });
 });

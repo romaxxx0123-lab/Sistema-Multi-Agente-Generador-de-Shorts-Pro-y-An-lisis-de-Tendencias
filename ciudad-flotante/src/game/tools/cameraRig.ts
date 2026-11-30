@@ -16,8 +16,8 @@ import { cameraBoxes } from './targets';
 export const ARM_LENGTH = 3.3;
 /** Desplazamiento lateral hacia el hombro derecho (m). */
 export const ARM_SHOULDER = 0.55;
-/** Altura del pivote (cabeza) sobre los pies (m). */
-export const ARM_PIVOT_Y = 1.58;
+/** Altura del pivote (cabeza del gatito chibi: centro a ~0,85 m, coronilla a ~1,15 m) sobre los pies (m). */
+export const ARM_PIVOT_Y = 1.0;
 /** Radio de la "esfera" de la cámara para no rozar las paredes (m). */
 export const CAMERA_RADIUS = 0.22;
 /** Límites de cabeceo de la cámara en tercera persona (rad). */
