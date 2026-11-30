@@ -2909,8 +2909,8 @@
   font-size: 12px;
   line-height: 12px;
   text-align: center;
-  color: var(--line);
-  text-shadow: none;
+  color: #fff;
+  text-shadow: 0 1px 0 var(--line), 0 0 3px var(--line);
   font-weight: 700;
 }
 
