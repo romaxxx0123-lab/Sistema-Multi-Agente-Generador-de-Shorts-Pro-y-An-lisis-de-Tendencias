@@ -245,6 +245,17 @@ export function execute(s: Sim, p: Plot) {
 
   if (p.kind === 'golpe') {
     if (s.gov.president === target.id && p.members.length >= 3) {
+      // la guardia defiende la presidencia: cuantos más guardias, más difícil el golpe
+      const guards = s.gov.guards.map(id => s.byId(id)).filter((g): g is Agent => !!g && g.alive).length;
+      if (!s.rng.chance(p.members.length / (p.members.length + guards * 1.5 + 1))) {
+        s.log(`Fracasa el golpe de ${leader.name} contra ${target.name}: la guardia lo desbarata`, 'gov');
+        for (const m of p.members) {
+          const a = s.byId(m);
+          if (a && a.alive) { a.crimes += 3; s.gov.outlaws.add(a.id); remember(a, s.tick, `Fracasó nuestro golpe contra ${target.name}`, 0.9, target.id, true); }
+        }
+        for (const x of s.agents) if (x.alive && x.id !== target.id) nudge(x, target.id, { trust: 0.03 });
+        return;
+      }
       s.log(`¡GOLPE! ${leader.name} derroca a ${target.name} con ${p.members.length} conjurados`, 'epic');
       s.gov.president = 0; target.role = 'plebeyo';
       s.gov.scandals++;
@@ -387,6 +398,7 @@ export function campaign(s: Sim, cand: Agent, voter: Agent) {
 /** El presidente gobierna: impuestos, obra pública, guardia y, si es corrupto, la caja. */
 export function governAct(s: Sim, pres: Agent) {
   const g = s.gov;
+  if (g.laws.length > 20) g.laws.splice(0, g.laws.length - 20);     // el registro guarda los últimos decretos
   // impuestos según el ánimo del pueblo
   const poor = s.agents.filter(a => a.alive && a.coins < 4).length / Math.max(1, s.living());
   g.tax = clamp(0.06 + pres.traits.codicia * 0.18 - poor * 0.06, 0.02, 0.3);

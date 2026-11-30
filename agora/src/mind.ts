@@ -5,7 +5,7 @@ import {
   injure, learnChance, eat, worstInjury, Part, CARRY, armStrength, worstArm,
 } from './agent';
 import { art } from './design';
-import { Item, ITEMS, ITEM_LIST, Know, KNOW, SKind, BUILD, RECIPES, NATURAL, Inv, add, has, askPrice, canPay, payFrom, count, invValue, foodValue } from './economy';
+import { Item, ITEMS, ITEM_LIST, Know, KNOW, SKind, BUILD, RECIPES, NATURAL, Recipe, Inv, add, has, askPrice, canPay, payFrom, count, invValue, foodValue } from './economy';
 import { Structure, needsOf, materialsReady, deliveredFrac } from './structures';
 import type { ResKind } from './world';
 import { clamp, dist, isNight, TICKS_PER_DAY, DAYS_PER_YEAR } from './core';
@@ -225,6 +225,35 @@ function estCost(a: Agent, s: Sim, plan: Step[]): number {
   return t;
 }
 
+/** Qué conviene hacer en este taller: lo que piden las obras y lo que falta en el mostrador. */
+function pickRecipe(a: Agent, s: Sim, w: Structure): { it: Item; rc: Recipe } | null {
+  let best: { it: Item; rc: Recipe } | null = null, bs = 0;
+  for (const it of ITEM_LIST) {
+    const rc = RECIPES[it];
+    if (!rc || rc.at !== w.kind) continue;
+    if (BUILD[w.kind].produce?.out !== it && !a.know.has(rc.know)) continue;   // lo de siempre lo hace cualquiera; lo demás, quien sabe
+    const base = ITEMS[it].food > 0 || it === 'remedio' ? 30 : 12;
+    const sc = (s.siteDemand[it] ?? 0) + base - (w.stock[it] ?? 0);
+    if (sc > bs) { bs = sc; best = { it, rc }; }
+  }
+  return best;
+}
+/** Entre su empleo y sus negocios, trabajar donde más falta hace. */
+function bestWorkplace(a: Agent, s: Sim): { w: Structure; it: Item; rc: Recipe } | null {
+  const cands: Structure[] = [];
+  if (a.job) { const j = s.structById(a.job.at); if (j && j.built) cands.push(j); else a.job = null; }
+  for (const id of a.owns) { const st = s.structById(id); if (st && st.built && BUILD[st.kind].produce && !cands.includes(st)) cands.push(st); }
+  let best: { w: Structure; it: Item; rc: Recipe } | null = null, bs = 0;
+  for (const w of cands) {
+    if (tried(a, s, 'turno', w.id)) continue;
+    const p = pickRecipe(a, s, w);
+    if (!p) continue;
+    const sc = (s.siteDemand[p.it] ?? 0) + 12 - (w.stock[p.it] ?? 0);
+    if (sc > bs) { bs = sc; best = { w, ...p }; }
+  }
+  return best;
+}
+
 /** Su propia obra sin terminar, si la tiene. */
 function ownSite(a: Agent, s: Sim): Structure | null {
   for (const id of a.owns) { const st = s.structById(id); if (st && !st.built) return st; }
@@ -392,18 +421,17 @@ export const GOALS: GoalDef[] = [
       const shop = myShop(a, s);
       if (shop && BUILD[shop.kind].sells.some(i => (a.inv[i] ?? 0) >= 2))
         return [goS(shop, `abastecer ${la(shop)}`), S('abastecer', 'poner precio', shop.id)];
-      const w = workplace(a, s);
-      if (w && (w.stock[BUILD[w.kind].produce!.out] ?? 0) < 30) {     // con el mostrador lleno, no se produce para nadie
-        const spec = BUILD[w.kind].produce!;
+      const wp = bestWorkplace(a, s);
+      if (wp) {
         const pre: Step[] = [];
         let ok = true;
-        for (const k of Object.keys(spec.in) as Item[]) {
-          if (canPay(w.stock, { [k]: spec.in[k] })) continue;                  // la materia prima ya está en el taller
-          const sub = acquire(a, s, k, (spec.in[k] ?? 0) * 2);
+        for (const k of Object.keys(wp.rc.in) as Item[]) {
+          if (canPay(wp.w.stock, { [k]: wp.rc.in[k] })) continue;            // la materia prima ya está en el taller
+          const sub = acquire(a, s, k, (wp.rc.in[k] ?? 0) * 2);
           if (!sub) { ok = false; break; }
           pre.push(...sub);
         }
-        if (ok) return [...pre, goS(w, `ir ${alla(w)}`), S('turno', 'producir', w.id)];
+        if (ok) return [...pre, goS(wp.w, `ir ${alla(wp.w)}`), S('turno', `hacer ${ITEMS[wp.it].label.toLowerCase()}`, wp.w.id, 0, wp.it)];
       }
       // 3) acopio, sólo si va liviano: cargar sin destino no tiene sentido
       if (load(a) < CARRY * 0.6) {
@@ -427,11 +455,24 @@ export const GOALS: GoalDef[] = [
   },
   {
     id: 'fundar', urg: (a, s) => {
-      if (!isAdult(a) || !a.home || ownSite(a, s) || !s.canFoundMore() || s.landFull) return 0;
+      if (!isAdult(a) || !a.home || ownSite(a, s) || !s.canFoundMore()) return 0;
+      const reform = a.reformGap >= 2.5 ? 0.25 + a.reformGap * 0.06 : 0;
+      if (s.landFull && !reform) return 0;
       const n = a.owns.filter(id => { const st = s.structById(id); return st && BUILD[st.kind].sells.length > 0; }).length;
-      return (0.35 + a.traits.ambicion * 1.15) * (n ? 0.35 : 1) + 0.35 * clamp(load(a) / CARRY, 0, 1);
+      return (0.35 + a.traits.ambicion * 1.15) * (n ? 0.35 : 1) + 0.35 * clamp(load(a) / CARRY, 0, 1) + reform;
     },
     plan: (a, s) => {
+      // rehacer la casa propia cuando sabe hacer algo bastante mejor
+      if (a.reformGap >= 2.5) {
+        const home = s.structById(a.home);
+        const cur = home ? s.designById(home.design)?.prestige ?? 0 : 0;
+        if (home && home.built && home.owner === a.id) {
+          if (a.draft && a.draft.kind === home.kind && a.draft.prestige <= cur + 1) a.draft = null;
+          const d = s.pickDesign(a, home.kind);
+          if (d.prestige > cur + 1) return [S('reformar', `rehacer su casa: ${d.name.toLowerCase()}`, home.id, 0, home.kind)];
+        }
+        a.reformGap = 0;
+      }
       const kind = s.whatToBuild(a);
       if (!kind) return null;
       const d = s.pickDesign(a, kind);
@@ -826,20 +867,22 @@ const OPS: Record<OpId, (a: Agent, st: Step, s: Sim) => Res> = {
   },
   turno: (a, st, s) => {
     const sh = nearStruct(a, s, st.a1); if (!sh || !sh.built) return 'fail';
-    const spec = BUILD[sh.kind].produce;
-    if (!spec) return 'fail';
+    const out = (st.s1 || BUILD[sh.kind].produce?.out) as Item | undefined;
+    const rc = out ? RECIPES[out] : undefined;
+    if (!out || !rc || rc.at !== sh.kind) return 'fail';
     if (a.opTimer <= 0) a.opTimer = 6;
     const mine = sh.owner === a.id;
-    const src = canPay(a.inv, spec.in) ? a.inv : canPay(sh.stock, spec.in) ? sh.stock : null;
+    const src = canPay(a.inv, rc.in) ? a.inv : canPay(sh.stock, rc.in) ? sh.stock : null;
     if (!src) return 'fail';
     if (--a.opTimer > 0) return 'run';
-    payFrom(src, spec.in);
-    const qty = Math.max(1, Math.round(spec.qty * (0.6 + a.skills[spec.skill])));
-    if (mine && !BUILD[sh.kind].sells.includes(spec.out)) add(a.inv, spec.out, qty);
-    else { add(sh.stock, spec.out, qty); sh.price[spec.out] = askPrice(s.byId(sh.owner) ?? a, spec.out, sh.stock[spec.out] ?? 0); }
-    learnChance(a, spec.skill);
-    s.tryDiscover(a, spec.skill);
-    if (!mine && a.job) a.job.wage = Math.max(1, Math.round(ITEMS[spec.out].value * qty * 0.4));
+    payFrom(src, rc.in);
+    const qty = Math.max(1, Math.round(rc.qty * (0.6 + a.skills[rc.skill]) * (0.4 + 0.6 * armStrength(a))));
+    if (mine && !BUILD[sh.kind].sells.includes(out)) add(a.inv, out, qty);
+    else { add(sh.stock, out, qty); sh.price[out] = askPrice(s.byId(sh.owner) ?? a, out, sh.stock[out] ?? 0); }
+    learnChance(a, rc.skill);
+    s.tryDiscover(a, rc.skill);
+    s.counters.crafted++;
+    if (!mine && a.job) a.job.wage = Math.max(1, Math.round(ITEMS[out].value * qty * 0.4));
     return 'ok';
   },
   dormir: (a, st, s) => {
@@ -968,6 +1011,14 @@ const OPS: Record<OpId, (a: Agent, st: Step, s: Sim) => Res> = {
     }
     if (goto(a, s, st.x, st.z, 2) || --a.opTimer <= 0) return 'ok';
     return 'run';
+  },
+  reformar: (a, st, s) => {
+    const home = s.structById(st.a1);
+    if (!home || !home.built || home.owner !== a.id) return 'fail';
+    const d = a.draft && a.draft.kind === home.kind ? a.draft : s.pickDesign(a, home.kind);
+    if (!s.foundReform(a, home, d)) { a.reformGap = 0; return 'fail'; }
+    a.replan = 1;
+    return 'ok';
   },
   ocupar: (a, st, s) => {
     const h = nearStruct(a, s, st.a1);

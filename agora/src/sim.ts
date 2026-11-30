@@ -41,7 +41,8 @@ export class Sim {
   private DID = 1;
   knownEver = new Set<Know>();
   stats = { hungry: 0, hurt: 0, homeless: 0, loadAvg: 0 };
-  landFull = false;                 // ya no queda solar libre al alcance del pueblo
+  landFull = false;
+  siteDemand: Partial<Record<Item, number>> = {};   // lo que piden las obras abiertas                 // ya no queda solar libre al alcance del pueblo
   ensured = new Set<string>();
   seed: number;
 
@@ -208,6 +209,42 @@ export class Sim {
     }
     return null;
   }
+  removeStruct(st: Structure) {
+    this.structs = this.structs.filter(x => x !== st);
+    this.sidx.delete(st.id);
+    for (const x of this.agents) if (x.owns.includes(st.id)) x.owns = x.owns.filter(i => i !== st.id);
+  }
+  /** Cuánto mejor podría ser su casa con lo que sabe hoy (0 si no le interesa o no es suya). */
+  private reformGapOf(a: Agent): number {
+    const home = a.home ? this.structById(a.home) : undefined;
+    if (!home || !home.built || home.owner !== a.id) return 0;
+    if (this.structs.some(st => !st.built && st.replaces === home.id)) return 0;
+    const keen = a.traits.ambicion + Math.min(0.4, a.coins / 300);
+    if (keen < 0.45) return 0;
+    const cur = this.designById(home.design)?.prestige ?? 0;
+    const known = this.designs.filter(d => d.kind === home.kind && feasible(d, a.know));
+    const reach = Math.max(0, ...known.map(d => d.prestige)) + (hasNewTech(allowed(a.know), known) ? 2.5 : 0);
+    return reach - cur;
+  }
+  /** Rehacer un edificio propio en su mismo sitio: no hace falta tierra nueva. */
+  foundReform(a: Agent, old: Structure, d0: Design): Structure | null {
+    const cur = this.designById(old.design)?.prestige ?? 0;
+    if (d0.kind !== old.kind || d0.prestige <= cur + 1) return null;
+    const d = d0.id ? d0 : this.register(d0, a);
+    if (a.draft === d0) a.draft = null;
+    d.uses++;
+    const st = makeStructure(d, old.x, old.z, old.y, a.id, this.tick, old.rot);
+    st.replaces = old.id;
+    this.structs.push(st); this.sidx.set(st.id, st);
+    for (const k of Object.keys(st.cost) as Item[]) {
+      const n = Math.min(a.inv[k] ?? 0, st.cost[k] ?? 0);
+      if (n > 0) { add(a.inv, k, -n); add(st.delivered, k, n); }
+    }
+    a.owns.push(st.id); a.seen.add(st.id);
+    this.log(`${a.name} ${a.house} rehace su ${old.name.toLowerCase()}: será ${art(d)} ${d.name.toLowerCase()}`, 'good');
+    remember(a, this.tick, `Empecé a rehacer mi casa: ${d.name.toLowerCase()}`, 0.85);
+    return st;
+  }
   /** Sin solares libres, se derriba la casa abandonada más céntrica para levantar algo que el pueblo necesita. */
   private demolishFor(d: Design): { x: number; z: number } | null {
     const occupied = new Set<number>();
@@ -253,8 +290,19 @@ export class Sim {
     const spec = BUILD[st.kind];
     const owner = this.byId(st.owner);
     const la = st.kind === 'choza' || spec.fem ? 'la' : 'el';
-    this.log(`Se termina ${la} ${st.name.toUpperCase()}${owner ? ` — obra de ${owner.name}` : ''}`, spec.public || spec.prestige > 5 ? 'epic' : 'good');
-    if (st.kind === 'choza' && owner) this.moveIn(owner, st);
+    const old = st.replaces ? this.structById(st.replaces) : undefined;
+    if (old) {
+      // reforma terminada: la gente, el empleo y lo guardado pasan a la nueva; la vieja desaparece
+      for (const x of this.agents) { if (x.home === old.id) x.home = st.id; if (x.job && x.job.at === old.id) x.job.at = st.id; }
+      for (const k of Object.keys(old.stock) as Item[]) add(st.stock, k, old.stock[k] ?? 0);
+      st.workers = [...new Set([...st.workers, ...old.workers])];
+      this.removeStruct(old);
+      st.replaces = undefined;
+      this.log(`${owner ? owner.name : '?'} estrena ${la} ${st.name.toUpperCase()}`, 'good');
+    } else {
+      this.log(`Se termina ${la} ${st.name.toUpperCase()}${owner ? ` — obra de ${owner.name}` : ''}`, spec.public || spec.prestige > 5 ? 'epic' : 'good');
+      if (st.kind === 'choza' && owner) this.moveIn(owner, st);
+    }
     for (const w of st.workers) { const a = this.byId(w); if (a) { a.fame += 0.4; remember(a, this.tick, `Ayudé a levantar ${la} ${st.name.toLowerCase()}`, 0.5, st.owner); } }
     if (owner) {
       owner.fame += spec.prestige * 0.3; remember(owner, this.tick, `Levanté ${la} ${st.name.toLowerCase()}`, 0.9);
@@ -292,6 +340,9 @@ export class Sim {
       homeless: live.filter(x => isAdult(x) && !x.home).length / pop,
       loadAvg: live.reduce((s, x) => s + count(x.inv), 0) / pop / CARRY,
     };
+    const dem: Partial<Record<Item, number>> = {};
+    for (const st of this.structs) if (!st.built) { const n = needsOf(st); for (const k of Object.keys(n) as Item[]) dem[k] = (dem[k] ?? 0) + (n[k] ?? 0); }
+    this.siteDemand = dem;
   }
   /** Qué conviene fundar: lo que el pueblo necesita, lo que el agente sabe hacer y una casa a su altura. */
   whatToBuild(a: Agent): SKind | null {
@@ -599,7 +650,8 @@ export class Sim {
       for (const p of Object.keys(a.body.parts) as Part[]) a.body.parts[p] = clamp(a.body.parts[p] + 0.02, 0, 1);
       if (a.health < 0.4 && this.rng.chance(0.02)) { injure(a, 'fiebre', 'torso', this.rng.range(0.15, 0.35), this.day); remember(a, this.tick, 'Caí enfermo', 0.6); }
 
-      if (a.crimes > 0 && this.rng.chance(1 / 60)) a.crimes--;        // los delitos prescriben
+      if (a.crimes > 0 && this.rng.chance(1 / 60)) a.crimes--;
+      if (isAdult(a) && (this.day + a.id) % 5 === 0) a.reformGap = this.reformGapOf(a);        // los delitos prescriben
       // el tiempo apaga los sentimientos
       for (const o of a.op.values()) { o.aff *= 0.9985; o.fear *= 0.995; o.trust *= 0.999; }
       a.fame *= 0.999;

@@ -8,6 +8,7 @@ export interface Structure {
   delivered: Inv; stock: Inv; price: Partial<Record<Item, number>>;
   workers: number[]; founded: number; name: string; integrity: number;
   design: number; cost: Inv;
+  replaces?: number;             // reforma: al terminar, ocupa el lugar de este edificio
 }
 
 let SID = 1;

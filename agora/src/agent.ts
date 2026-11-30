@@ -31,7 +31,7 @@ export type OpId =
   | 'fabricar' | 'entregar' | 'obrar' | 'fundar' | 'comprar' | 'vender' | 'abastecer'
   | 'turno' | 'dormir' | 'hablar' | 'ensenar' | 'cortejar' | 'engendrar' | 'contratar'
   | 'empleo' | 'usar' | 'favor' | 'golpear' | 'robar' | 'votar' | 'campana' | 'gobernar'
-  | 'patrullar' | 'huir' | 'vagar' | 'esperar' | 'guardar' | 'retirar' | 'soltar' | 'cavar' | 'excavar' | 'ocupar';
+  | 'patrullar' | 'huir' | 'vagar' | 'esperar' | 'guardar' | 'retirar' | 'soltar' | 'cavar' | 'excavar' | 'ocupar' | 'reformar';
 
 export interface Step { op: OpId; a1: number; a2: number; s1: string; x: number; z: number; label: string; }
 export interface Plan { goal: string; steps: Step[]; i: number; urg: number; }
@@ -58,7 +58,8 @@ export interface Agent {
   blocked: Map<string, number>; fails: number; lastGoal: string;
   draft: Design | null;          // el diseño que tiene en mente para su próxima obra
   lastCrime: number;
-  failWhy: string;               // último tropiezo: qué meta o paso no salió (se ve en el alma)
+  failWhy: string;
+  reformGap: number;             // cuánto mejor podría ser su casa (se recalcula cada pocos días)               // último tropiezo: qué meta o paso no salió (se ve en el alma)
   tint: number; hair: number; skin: number; height: number;
   votedFor: number; crimes: number; kills: number;
 }
@@ -120,7 +121,7 @@ export function makeAgent(rng: RNG, tick: number, x: number, z: number, y: numbe
     plan: null, opTimer: 0, thought: 'Mira alrededor', lastTalk: -999, lastBaby: tick,
     seen: new Set<number>(), suspects: new Map<number, number>(), grudge: 0, fame: 0, replan: 0,
     path: null, pi: 0, ptx: 0, ptz: 0, stuck: 0,
-    blocked: new Map<string, number>(), fails: 0, lastGoal: '', draft: null, lastCrime: -1e9, failWhy: '',
+    blocked: new Map<string, number>(), fails: 0, lastGoal: '', draft: null, lastCrime: -1e9, failWhy: '', reformGap: 0,
     tint: rng.int(0, 7), hair: rng.int(0, 5), skin: rng.int(0, 4), height: rng.range(0.88, 1.12),
     votedFor: 0, crimes: 0, kills: 0,
   };
