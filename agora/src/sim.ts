@@ -458,7 +458,9 @@ export class Sim {
   /** Marca el terreno y empieza la obra; lo que ya lleva encima lo deja allí. */
   foundSite(a: Agent, d0: Design): Structure | null {
     let spot = this.findSpot(a.x, a.z, d0.kind === 'choza' ? 5 + d0.size * 0.5 : d0.kind === 'granja' ? 11 : 7.5 + d0.size);
-    if (!spot && d0.kind !== 'choza' && (BUILD[d0.kind].public || !this.structs.some(x => x.kind === d0.kind))) spot = this.demolishFor(d0);
+    const essential = d0.kind !== 'choza' && (BUILD[d0.kind].public || !this.structs.some(x => x.kind === d0.kind));
+    if (!spot && essential) spot = this.demolishFor(d0);
+    if (!spot && essential) spot = this.findSpot(a.x, a.z, 3.5);            // ciudad llena: lo esencial se levanta apretado
     if (!spot) return null;
     const d = d0.id ? d0 : this.register(d0, a);
     if (a.draft === d0) a.draft = null;

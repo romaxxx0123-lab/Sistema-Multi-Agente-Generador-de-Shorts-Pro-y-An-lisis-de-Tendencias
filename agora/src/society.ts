@@ -10,10 +10,11 @@ export interface Gov {
   candidates: number[]; votes: Map<number, number>; tax: number; treasury: number;
   laws: string[]; outlaws: Set<number>; guards: number[]; founded: number; scandals: number;
   since: number;                 // desde cuándo gobierna el presidente actual
+  lastAct: number;               // último acto de gobierno (uno por día)
 }
 export const newGov = (): Gov => ({
   president: 0, term: 0, nextElection: 0, electionOpen: false, candidates: [], votes: new Map(),
-  tax: 0.08, treasury: 0, laws: [], outlaws: new Set(), guards: [], founded: 0, scandals: 0, since: 0,
+  tax: 0.08, treasury: 0, laws: [], outlaws: new Set(), guards: [], founded: 0, scandals: 0, since: 0, lastAct: -1e9,
 });
 
 export type PlotKind = 'paliza' | 'robo' | 'golpe';
@@ -400,6 +401,8 @@ export function campaign(s: Sim, cand: Agent, voter: Agent) {
 /** El presidente gobierna: impuestos, obra pública, guardia y, si es corrupto, la caja. */
 export function governAct(s: Sim, pres: Agent) {
   const g = s.gov;
+  if (s.tick - g.lastAct < TICKS_PER_DAY) return;                    // se gobierna una vez por día
+  g.lastAct = s.tick;
   if (g.laws.length > 20) g.laws.splice(0, g.laws.length - 20);     // el registro guarda los últimos decretos
   // impuestos según el ánimo del pueblo
   const poor = s.agents.filter(a => a.alive && a.coins < 4).length / Math.max(1, s.living());
@@ -437,11 +440,11 @@ export function governAct(s: Sim, pres: Agent) {
     if (a.alive && g.outlaws.has(a.id) && a.crimes < 3) g.outlaws.delete(a.id);
   }
   // corrupción
-  if (pres.traits.codicia > 0.6 && g.treasury > 30 && s.rng.chance(0.3)) {
+  if (pres.traits.codicia > 0.6 && g.treasury > 30 && s.rng.chance(0.06)) {
     const take = Math.round(g.treasury * 0.25);
     g.treasury -= take; pres.coins += take;
     remember(pres, s.tick, `Tomé ${take} monedas del tesoro`, 0.8, 0, true);
-    if (s.rng.chance(0.35)) {
+    if (s.rng.chance(0.25)) {
       g.scandals++;
       s.log(`ESCÁNDALO: ${pres.name} saquea el tesoro (${take} monedas)`, 'bad');
       for (const a of s.agents) if (a.alive && a.id !== pres.id) {
