@@ -28,6 +28,7 @@ import { installDebug, registerDebug } from './debug';
 import { Input } from './Input';
 import { Interaction } from './Interaction';
 import { PlayerController } from './PlayerController';
+import { PickupPopups } from './tools/popups';
 import { DEFAULT_SETTINGS, type GameMode, type HighlightTarget, type Settings } from './types';
 import { addItem } from '../sim/inventory';
 import { BLUEPRINT_ORDER } from '../data/loot';
@@ -221,6 +222,8 @@ export class Game implements GameContext {
   private clickHintShown = false;
   private freeLookHintShown = false;
   readonly overlay: CoreOverlay;
+  /** «+3 Madera» flotantes al conseguir algo jugando. */
+  readonly popups: PickupPopups;
   /** Aviso de dispositivo (pantalla táctil o estrecha); se recalcula al cambiar el tamaño. */
   private deviceKind: 'touch' | 'narrow' | null = null;
   private fpsAcc = 0;
@@ -246,12 +249,19 @@ export class Game implements GameContext {
     this.build = new BuildMode(this);
     this.ui = new UI(container, this);
     this.overlay = new CoreOverlay(container);
+    this.popups = new PickupPopups(container);
     this.audio = new Audio(this);
     // Cada estallido de los fuegos de Puerto Esperanza suena en su posición (marco del océano ≈ local).
     this.renderer.onFirework = (x, y, z) => this.bus.emit('sfx', { name: 'fuego_artificial', x, y, z });
 
     this.bus.on('playerDied', () => this.setMode('dead'));
     this.bus.on('newDay', () => this.autosave());
+    // Lo que se consigue jugando salta en el mundo, donde estaba la acción (con un panel o menú
+    // abierto ya lo cuenta la interfaz).
+    this.bus.on('itemGained', (e) => {
+      if (this._mode !== 'play' || this.paused || this.ui.panelOpen || this.ui.menuOpen) return;
+      this.popups.gained(e.id, e.qty, this.interaction.actionPoint, this.player.camera, this.renderer.shipRoot);
+    });
     window.addEventListener('resize', () => this.onResize());
     // Guardar al ocultar o cerrar la página (recargar, cerrar la pestaña, publicar una versión nueva).
     // Es síncrono y corto (unos KB en localStorage); no se usa `beforeunload`, que puede bloquear.
@@ -337,6 +347,7 @@ export class Game implements GameContext {
     this.interaction.reset();
     this.build.reset();
     this.ui.reset();
+    this.popups.reset();
     this.paused = false;
     this.autosaveClock = 0;
     this.bus.emit('simReplaced', { reason });
@@ -615,6 +626,7 @@ export class Game implements GameContext {
     this.debrisView.sync(st, dt, (x, z) => this.renderer.waterHeight(x, z));
     this.renderer.update(st, layout, dt, camera);
     if (this._mode === 'play') this.interaction.lateUpdate();
+    this.popups.update(dt, camera, this.renderer.shipRoot, this._mode === 'play' && !this.paused && !ui.panelOpen && !ui.menuOpen);
     this.renderer.render(camera);
     ui.update(dt);
     this.audio.update(dt);

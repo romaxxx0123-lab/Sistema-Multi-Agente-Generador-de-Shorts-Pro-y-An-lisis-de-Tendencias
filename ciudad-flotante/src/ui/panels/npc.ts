@@ -23,64 +23,93 @@ function seedOf(id: string): number {
   return Math.abs(hh % 1000) + hash01(hh) * 0.001;
 }
 
-/** Retrato low-poly en SVG con los colores reales del habitante. */
+/** Color de los ojos del gatito según su semilla (verde, ámbar, azul o miel). */
+const CAT_EYES = ['#7cc95b', '#f2b134', '#5bb7e8', '#d99a3c'] as const;
+
+/**
+ * Retrato cartoon del habitante: un gatito redondo con los colores reales del personaje (pelaje,
+ * ropa y gorro), ojos grandes con brillos, hocico, bigotes y una expresión según su ánimo
+ * (contento, serio o triste; ojos cerrados si duerme; mofletes verdes si está enfermo, tirita si
+ * está herido). Las orejas salen por encima del gorro de lana; la gorra de marinero va entre ellas.
+ */
 export function portrait(npc: NpcState): string {
-  const look = lookFromAppearance(npc.appearance, seedOf(npc.id));
-  const skin = npc.sick ? shade(look.skin, 0.92) : look.skin;
+  const seed = seedOf(npc.id);
+  const look = lookFromAppearance(npc.appearance, seed);
+  const fur = npc.sick ? shade(look.skin, 0.92) : look.skin;
+  const furDark = shade(fur, 0.72);
   const mood = npc.needs.mood;
   const sleeping = npc.activity === 'sleeping';
-  const O = '#1b2227';
-  const S = `stroke="${O}" stroke-width="2.2" stroke-linejoin="round"`;
-  const hair = look.hair;
-  let hairBack = '';
-  let hairTop = '';
-  switch (look.hairStyle) {
-    case 0:
-      hairTop = `<path d="M33 40 L35 27 L50 21 L65 27 L67 40 L62 33 L38 33 Z" fill="${hair}" ${S}/>`;
-      break;
-    case 1:
-      hairTop = `<path d="M34 37 L36 27 L50 22 L64 27 L66 37 L59 31 L41 31 Z" fill="${hair}" ${S}/>`;
-      break;
-    case 2:
-      hairBack = `<path d="M31 36 L33 66 L40 68 L38 40 Z M69 36 L67 66 L60 68 L62 40 Z" fill="${shade(hair, 0.85)}" ${S}/>`;
-      hairTop = `<path d="M32 42 L34 26 L50 20 L66 26 L68 42 L63 32 L50 30 L37 32 Z" fill="${hair}" ${S}/>`;
-      break;
-    default:
-      hairBack = `<path d="M44 26 L56 26 L60 14 L50 10 L40 14 Z" fill="${shade(hair, 0.9)}" ${S}/>`;
-      hairTop = `<path d="M33 39 L35 27 L50 22 L65 27 L67 39 L60 32 L40 32 Z" fill="${hair}" ${S}/>`;
-  }
-  let hat = '';
-  if (look.hat === 'beanie') hat = `<path d="M33 34 C33 18 67 18 67 34 Z" fill="${look.hatColor}" ${S}/><rect x="32" y="31" width="36" height="6" rx="2" fill="${shade(look.hatColor, 0.8)}" ${S}/>`;
-  else if (look.hat === 'cap') hat = `<path d="M34 33 C34 20 66 20 66 33 Z" fill="${look.hatColor}" ${S}/><path d="M34 32 L22 35 L34 36 Z" fill="${shade(look.hatColor, 0.8)}" ${S}/><rect x="33" y="30" width="34" height="4" rx="1.5" fill="#264653" ${S}/>`;
-  const eyes = sleeping
-    ? `<path d="M40 46 h6 M54 46 h6" stroke="${O}" stroke-width="2.4" stroke-linecap="round"/>`
-    : `<rect x="40.5" y="43" width="5" height="6" rx="1.5" fill="${O}"/><rect x="54.5" y="43" width="5" height="6" rx="1.5" fill="${O}"/>`;
+  const iris = CAT_EYES[Math.floor(hash01(seed, 13) * CAT_EYES.length) % CAT_EYES.length]!;
+  const O = '#1b2233';
+  const S = `stroke="${O}" stroke-width="2.6" stroke-linejoin="round" stroke-linecap="round"`;
+  const cream = '#fff4e2';
+  const ear = (sx: number): string => {
+    // Oreja izquierda (sx = -1) o derecha (sx = 1), con su interior rosa.
+    const x = (v: number): number => 50 + sx * v;
+    return (
+      `<path d="M${x(13)} 37 L${x(25)} 11 Q${x(27)} 8 ${x(29)} 12 L${x(32)} 40 Z" fill="${fur}" ${S}/>` +
+      `<path d="M${x(17)} 33 L${x(25)} 17 L${x(27)} 33 Z" fill="#ffb3c4"/>`
+    );
+  };
+  const ears = ear(-1) + ear(1);
+  const eye = (cx: number): string =>
+    sleeping
+      ? `<path d="M${cx - 6} 46 Q${cx} 51 ${cx + 6} 46" fill="none" stroke="${O}" stroke-width="2.8" stroke-linecap="round"/>`
+      : `<ellipse cx="${cx}" cy="46" rx="6.6" ry="7.6" fill="${iris}" ${S}/>` +
+        `<ellipse cx="${cx}" cy="46.6" rx="3.6" ry="5.6" fill="${O}"/>` +
+        `<circle cx="${cx - 2.2}" cy="43.2" r="2.2" fill="#fff"/><circle cx="${cx + 2}" cy="49" r="1.1" fill="#fff"/>`;
   const mouth =
     mood >= 60
-      ? `<path d="M43 56 Q50 62 57 56" fill="none" stroke="${O}" stroke-width="2.4" stroke-linecap="round"/>`
+      ? `<path d="M44.5 59 Q47 63.5 50 59.5 Q53 63.5 55.5 59" fill="none" stroke="${O}" stroke-width="2.2" stroke-linecap="round"/>` +
+        `<path d="M47.6 61.4 Q50 66 52.4 61.4 Z" fill="#ff7b8c" stroke="${O}" stroke-width="1.4" stroke-linejoin="round"/>`
       : mood >= 35
-        ? `<path d="M44 58 h12" stroke="${O}" stroke-width="2.4" stroke-linecap="round"/>`
-        : `<path d="M43 60 Q50 54 57 60" fill="none" stroke="${O}" stroke-width="2.4" stroke-linecap="round"/>`;
-  const sick = npc.sick ? `<circle cx="61" cy="52" r="3" fill="#9dbf7a" opacity="0.8"/><circle cx="39" cy="52" r="3" fill="#9dbf7a" opacity="0.8"/>` : '';
-  const bandage = npc.injured ? `<path d="M36 36 L64 40" stroke="#f8f9fa" stroke-width="5" stroke-linecap="round"/><path d="M48 37 l2 5" stroke="#e5604d" stroke-width="2"/>` : '';
+        ? `<path d="M45 60 Q47.5 62 50 60 Q52.5 62 55 60" fill="none" stroke="${O}" stroke-width="2.2" stroke-linecap="round"/>`
+        : `<path d="M45 62.5 Q50 58 55 62.5" fill="none" stroke="${O}" stroke-width="2.2" stroke-linecap="round"/>`;
+  const cheeks = npc.sick ? '#9dcf7a' : '#ff9fb1';
+  const whiskers =
+    `<g stroke="${O}" stroke-width="1.5" stroke-linecap="round" opacity="0.85" fill="none">` +
+    `<path d="M33 56 L17 53 M33 59 L16 60 M34 62 L19 66 M67 56 L83 53 M67 59 L84 60 M66 62 L81 66"/></g>`;
+  const stripes = `<g stroke="${furDark}" stroke-width="3.2" stroke-linecap="round" fill="none"><path d="M50 26.5 V33 M43.5 28 L45.5 33.5 M56.5 28 L54.5 33.5"/></g>`;
+  let hat = '';
+  if (look.hat === 'beanie')
+    hat =
+      `<path d="M27 37 C27 14 73 14 73 37 Z" fill="${look.hatColor}" ${S}/>` +
+      `<rect x="25.5" y="33" width="49" height="8" rx="4" fill="${shade(look.hatColor, 0.8)}" ${S}/>` +
+      `<circle cx="50" cy="16" r="5" fill="${shade(look.hatColor, 1.25)}" ${S}/>`;
+  else if (look.hat === 'cap')
+    hat =
+      `<path d="M37 27 C37 15 63 15 63 27 Z" fill="${look.hatColor}" ${S}/>` +
+      `<rect x="35.5" y="25" width="29" height="5.5" rx="2.5" fill="#264653" ${S}/>` +
+      `<path d="M37 30 Q50 36 63 30" fill="none" stroke="${O}" stroke-width="2.2" stroke-linecap="round"/>`;
+  const bandage = npc.injured
+    ? `<g transform="rotate(-18 62 34)"><rect x="54" y="30" width="17" height="8" rx="3" fill="#f6e3c4" ${S}/>` +
+      `<path d="M60 34 h5 M62.5 31.5 v5" stroke="#e5604d" stroke-width="1.8" stroke-linecap="round"/></g>`
+    : '';
+  const sweat = npc.sick ? `<path d="M74 30 Q71 36 74 38 Q77 36 74 30 Z" fill="#8fd3ff" ${S}/>` : '';
   return (
     `<svg viewBox="0 0 100 100" xmlns="http://www.w3.org/2000/svg" aria-hidden="true">` +
-    `<defs><linearGradient id="pbg" x1="0" y1="0" x2="0" y2="1"><stop offset="0" stop-color="#7cc4e8"/><stop offset="1" stop-color="#2f6f86"/></linearGradient></defs>` +
+    `<defs><linearGradient id="pbg" x1="0" y1="0" x2="0" y2="1"><stop offset="0" stop-color="#8fd6f5"/><stop offset="1" stop-color="#3b8fc0"/></linearGradient></defs>` +
     `<rect width="100" height="100" rx="14" fill="url(#pbg)"/>` +
-    `<path d="M0 82 C20 78 30 86 50 82 C70 78 80 86 100 82 L100 100 L0 100 Z" fill="#1d5c74" opacity="0.6"/>` +
-    hairBack +
-    `<path d="M16 100 L20 80 C24 72 34 69 44 68 L56 68 C66 69 76 72 80 80 L84 100 Z" fill="${look.shirt}" ${S}/>` +
-    `<path d="M44 68 L50 76 L56 68" fill="${shade(look.shirt, 0.8)}" ${S}/>` +
-    `<rect x="44" y="58" width="12" height="12" fill="${shade(skin, 0.88)}" ${S}/>` +
-    `<path d="M34 34 L66 34 L68 50 L62 62 L50 66 L38 62 L32 50 Z" fill="${skin}" ${S}/>` +
-    `<path d="M31 44 L34 42 L34 50 Z M69 44 L66 42 L66 50 Z" fill="${shade(skin, 0.9)}" ${S}/>` +
-    eyes +
-    `<path d="M50 47 L48 54 L52 54" fill="none" stroke="${shade(skin, 0.6)}" stroke-width="1.8" stroke-linejoin="round"/>` +
+    `<circle cx="18" cy="20" r="9" fill="#fff" opacity="0.35"/><circle cx="84" cy="28" r="6" fill="#fff" opacity="0.3"/>` +
+    `<path d="M0 84 C20 79 30 88 50 84 C70 79 80 88 100 84 L100 100 L0 100 Z" fill="#1d5c84" opacity="0.55"/>` +
+    // Cuerpo: abrigo/camisa con la pechera de pelo claro.
+    `<path d="M14 100 L19 83 C23 75 33 72 42 71 L58 71 C67 72 77 75 81 83 L86 100 Z" fill="${look.shirt}" ${S}/>` +
+    `<path d="M41 71 L50 84 L59 71 Z" fill="${cream}" ${S}/>` +
+    (look.hat === 'beanie' ? '' : ears) +
+    // Cabezota redonda con mofletes de pelo a los lados.
+    `<path d="M26 50 C24 30 36 21 50 21 C64 21 76 30 74 50 L78 55 L73 57 C70 68 60 73 50 73 C40 73 30 68 27 57 L22 55 Z" fill="${fur}" ${S}/>` +
+    (look.hat === 'none' ? stripes : '') +
+    `<ellipse cx="44.5" cy="58" rx="7.5" ry="6" fill="${cream}"/><ellipse cx="55.5" cy="58" rx="7.5" ry="6" fill="${cream}"/>` +
+    `<ellipse cx="33" cy="55" rx="4.6" ry="2.8" fill="${cheeks}" opacity="0.75"/><ellipse cx="67" cy="55" rx="4.6" ry="2.8" fill="${cheeks}" opacity="0.75"/>` +
+    eye(40) +
+    eye(60) +
+    `<path d="M46.5 53.2 Q50 52 53.5 53.2 L50 57 Z" fill="#ff7b9c" stroke="${O}" stroke-width="1.8" stroke-linejoin="round"/>` +
     mouth +
-    sick +
-    hairTop +
+    whiskers +
     hat +
+    (look.hat === 'beanie' ? ears : '') +
     bandage +
+    sweat +
     `</svg>`
   );
 }

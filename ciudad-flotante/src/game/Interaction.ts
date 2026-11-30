@@ -85,6 +85,18 @@ export const REPAIR_TIME = 1.25;
 export const HOLD_PANEL = 0.45;
 /** El anillo de «Mantén E» aparece a partir de aquí (antes es una pulsación normal). */
 const HOLD_HINT = 0.12;
+/**
+ * Sacudida de cámara (0..1) por herramienta y fase: el golpe del martillo, el garfio que
+ * engancha, la picada y la captura se notan; empezar o fallar, no.
+ */
+export const TOOL_SHAKE: Record<string, Partial<Record<'start' | 'hit' | 'success' | 'fail', number>>> = {
+  martillo: { hit: 0.2, success: 0.28 },
+  llave: { hit: 0.12, success: 0.2 },
+  gancho: { hit: 0.32, success: 0.26 },
+  cana: { hit: 0.34, success: 0.3 },
+  cubo: { success: 0.12 },
+  cubo_agua: { success: 0.12 },
+};
 
 /** Obra en curso: módulo en construcción o con una mejora en obras. */
 const isBuildSite = (m?: ModuleInstance | null): m is ModuleInstance => !!m && (m.status === 'construction' || !!m.upgrade);
@@ -239,6 +251,18 @@ export class Interaction implements ToolEnv {
 
   toolUsed(tool: string, phase: 'start' | 'hit' | 'success' | 'fail'): void {
     this.ctx.bus.emit('toolUsed', { tool, phase });
+    // Los impactos se notan en la cámara (sacudida breve; ver PlayerController.shake).
+    const k = TOOL_SHAKE[tool]?.[phase];
+    if (k) this.ctx.player?.shake?.(k);
+  }
+
+  /**
+   * Punto de la acción en curso (coordenadas del barco): lo que mira el jugador. Ahí saltan los
+   * carteles «+3 Madera» (sin él, delante de la cámara).
+   */
+  get actionPoint(): { x: number; y: number; z: number } | null {
+    const pt = this.focus?.point;
+    return pt ? { x: pt.x, y: pt.y, z: pt.z } : null;
   }
 
   /* ================================================================== */
@@ -573,6 +597,8 @@ export class Interaction implements ToolEnv {
     this.building.hits++;
     this.sfx('martillo', this.focus?.point ?? this.ctx.sim.state.player.pos);
     this.toolUsed('martillo', 'hit');
+    // Retroceso: el golpe vibra en la zarpa.
+    this.vm.kick(0.7);
     const pt = this.focus?.point;
     if (pt) {
       this.shipToWorld(pt.x, pt.y, pt.z, _w);
@@ -729,6 +755,14 @@ export class Interaction implements ToolEnv {
       if (ev !== 'hit') return;
       this.sfx(isHammer ? 'martillo' : 'llave', this.focus?.point ?? sim.state.player.pos);
       this.toolUsed(isHammer ? 'martillo' : 'llave', 'hit');
+      this.vm.kick(isHammer ? 0.7 : 0.45);
+      // Cada golpe salta: astillas con el martillo, chispas con la llave.
+      const pt = this.focus?.point;
+      if (pt) {
+        this.shipToWorld(pt.x, pt.y, pt.z, _w);
+        if (isHammer) this.fx.particles.burst(_w, { count: 7, color: '#c89f6c', color2: '#8b5e3c', speed: 1.7, up: 1.9, life: 0.55, size: 0.035, gravity: 9.8 });
+        else this.fx.particles.burst(_w, { count: 8, color: '#fff3b0', color2: '#ffb347', speed: 2.2, up: 1.6, life: 0.35, size: 0.025, gravity: 9.8 });
+      }
     });
     this.toolUsed(isHammer ? 'martillo' : 'llave', 'start');
     this.timed = {

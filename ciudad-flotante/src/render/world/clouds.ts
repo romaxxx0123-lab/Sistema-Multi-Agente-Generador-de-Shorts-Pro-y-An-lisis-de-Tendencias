@@ -1,11 +1,34 @@
 /**
- * NUBES low-poly: cúmulos hechos de icosaedros instanciados (una sola llamada de dibujo). Derivan
- * hacia popa con el viaje y con el viento, aparecen/crecen al aumentar `weather.cloudiness`,
- * bajan, crecen y se oscurecen en tormenta, y se desvanecen en los bordes del campo.
+ * NUBES cartoon: cúmulos esponjosos hechos de esferas instanciadas (una sola llamada de dibujo),
+ * con normales suaves para que el sombreado cartoon (render/toon.ts) las pinte en bandas limpias
+ * (cara al sol blanca, panza lavanda) en vez de facetas de roca. Derivan hacia popa con el viaje y
+ * con el viento, aparecen/crecen al aumentar `weather.cloudiness`, bajan, crecen y se oscurecen en
+ * tormenta, y se desvanecen en los bordes del campo. En calidad baja, esferas de menos caras.
  */
 import * as THREE from 'three';
 import type { Quality } from '../../game/types';
 import type { Atmosphere } from './atmosphere';
+
+/** Subdivisión de la esfera de cada bola de nube según la calidad (1 = 80 triángulos, 2 = 180). */
+const PUFF_DETAIL: Record<Quality, number> = { baja: 1, media: 2, alta: 2 };
+
+/** Bola de nube: esfera con normales suaves (de esfera) y la base algo aplanada (panza plana). */
+export function puffGeometry(detail: number): THREE.BufferGeometry {
+  const geo = new THREE.IcosahedronGeometry(1, detail);
+  const pos = geo.getAttribute('position') as THREE.BufferAttribute;
+  const nor = geo.getAttribute('normal') as THREE.BufferAttribute;
+  for (let i = 0; i < pos.count; i++) {
+    const x = pos.getX(i);
+    const y = pos.getY(i);
+    const z = pos.getZ(i);
+    // normal de la esfera (redondeada), algo más hacia abajo en la panza aplanada
+    const ny = y < -0.25 ? y * 1.6 : y;
+    const l = Math.hypot(x, ny, z) || 1;
+    nor.setXYZ(i, x / l, ny / l, z / l);
+    if (y < -0.25) pos.setY(i, -0.25 + (y + 0.25) * 0.35);
+  }
+  return geo;
+}
 
 interface Puff {
   ox: number;
@@ -29,6 +52,8 @@ interface Cloud {
 const FIELD = 1500;
 const EDGE = 320;
 const COUNT: Record<Quality, number> = { baja: 18, media: 30, alta: 42 };
+/** Bolas por nube como mucho (núcleo + lóbulos + coronilla). */
+const MAX_PUFFS = 13;
 
 export class Clouds {
   readonly mesh: THREE.InstancedMesh;
@@ -39,19 +64,13 @@ export class Clouds {
   private p = new THREE.Vector3();
   private s = new THREE.Vector3();
   private maxInstances: number;
+  private detail: number;
 
   constructor(quality: Quality) {
-    this.material = new THREE.MeshLambertMaterial({ color: '#ffffff', flatShading: true, emissive: new THREE.Color(0, 0, 0) });
-    const geo = new THREE.IcosahedronGeometry(1, 1);
-    // Base algo aplanada: las nubes de buen tiempo tienen la panza plana.
-    const pos = geo.getAttribute('position') as THREE.BufferAttribute;
-    for (let i = 0; i < pos.count; i++) {
-      const y = pos.getY(i);
-      if (y < -0.25) pos.setY(i, -0.25 + (y + 0.25) * 0.35);
-    }
-    geo.computeVertexNormals();
-    this.maxInstances = COUNT.alta * 11;
-    this.mesh = new THREE.InstancedMesh(geo, this.material, this.maxInstances);
+    this.material = new THREE.MeshLambertMaterial({ color: '#ffffff', emissive: new THREE.Color(0, 0, 0) });
+    this.detail = PUFF_DETAIL[quality];
+    this.maxInstances = COUNT.alta * MAX_PUFFS;
+    this.mesh = new THREE.InstancedMesh(puffGeometry(this.detail), this.material, this.maxInstances);
     this.mesh.name = 'nubes';
     this.mesh.frustumCulled = false;
     this.mesh.castShadow = false;
@@ -84,6 +103,18 @@ export class Clouds {
         rot: new THREE.Quaternion().setFromEuler(e),
       });
     }
+    // Coronilla de bolitas encima del núcleo: el perfil "coliflor" de las nubes de dibujo animado.
+    const crown = 2 + Math.floor(this.rnd() * 2);
+    for (let k = 0; k < crown; k++) {
+      const a = this.rnd() * Math.PI * 2;
+      puffs.push({
+        ox: Math.cos(a) * 0.35 * stretch,
+        oy: 0.55 + this.rnd() * 0.2,
+        oz: Math.sin(a) * 0.25,
+        s: 0.45 + this.rnd() * 0.2,
+        rot: new THREE.Quaternion(),
+      });
+    }
     return {
       x: (this.rnd() * 2 - 1) * FIELD,
       z: (this.rnd() * 2 - 1) * FIELD,
@@ -104,6 +135,12 @@ export class Clouds {
   }
 
   setQuality(q: Quality): void {
+    if (PUFF_DETAIL[q] !== this.detail) {
+      this.detail = PUFF_DETAIL[q];
+      const old = this.mesh.geometry;
+      this.mesh.geometry = puffGeometry(this.detail);
+      old.dispose();
+    }
     const vis = new Map(this.clouds.map((c, i) => [i, c.vis]));
     this.build(q);
     this.clouds.forEach((c, i) => (c.vis = vis.get(i) ?? 0));

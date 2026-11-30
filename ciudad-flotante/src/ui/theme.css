@@ -24,9 +24,9 @@
   --sea-mid: #255d92;
   --sea-lo: #1a4672;
   --sea-deep: #12355a;
-  --paper: #fff5dd;
-  --paper-lo: #f1dfb6;
-  --paper-ink: #3d2a1a;
+  --th-paper: #fff5dd;
+  --th-paper-lo: #f1dfb6;
+  --th-paper-ink: #3d2a1a;
   /* Botones de caramelo. */
   --candy-blue-hi: #5aa2df;
   --candy-blue-lo: #2f6fae;
@@ -318,8 +318,8 @@
 .tl-region {
   border: 3px solid var(--line);
   border-radius: 14px;
-  background: linear-gradient(180deg, var(--paper), var(--paper-lo));
-  color: var(--paper-ink);
+  background: linear-gradient(180deg, var(--th-paper), var(--th-paper-lo));
+  color: var(--th-paper-ink);
   box-shadow: 0 4px 0 var(--line-soft);
 }
 
@@ -375,7 +375,31 @@
 
 /* Necesidades: medidores redondos con su icono (anillo que se vacía) y la cifra en una chapita. */
 .hud-needs {
+  /* Contexto de apilado propio: los medidores quedan bajo los paneles, como el resto del HUD. */
+  z-index: 0;
   gap: 8px;
+}
+
+/* En el modo construcción la paleta ocupa el pie: los medidores, más pequeños y en columna. */
+.hud.mode-build .need-list {
+  flex-direction: column;
+  align-items: flex-start;
+  gap: 4px;
+}
+
+.hud.mode-build .need {
+  width: 42px;
+}
+
+.hud.mode-build .need .need-ico {
+  width: 40px;
+  height: 40px;
+  padding: 9px;
+}
+
+.hud.mode-build .need .need-val {
+  margin-top: -10px;
+  font-size: 11px;
 }
 
 .need-list {
@@ -423,16 +447,16 @@
   --nc: #ff7a59;
 }
 
-.need .need-ico {
+.hud .need .need-ico {
   position: relative;
   z-index: 1;
-  width: 52px !important;
-  height: 52px !important;
+  width: 52px;
+  height: 52px;
   padding: 12px;
   border: 3px solid var(--line);
   border-radius: 50%;
   background:
-    radial-gradient(circle, rgba(18, 48, 82, 0.96) 0 15px, var(--line) 15.5px 17px, transparent 17.5px),
+    radial-gradient(circle closest-side, rgba(18, 48, 82, 0.96) 0 65%, var(--line) 67% 74%, transparent 76%),
     conic-gradient(var(--nc) calc(var(--v) * 1%), rgba(8, 24, 44, 0.85) 0);
   box-shadow: inset 0 0 0 2px rgba(255, 255, 255, 0.25), 0 4px 0 var(--line-soft);
   color: var(--nc);
@@ -639,8 +663,8 @@
 
 .hb-name {
   border: 3px solid var(--line);
-  background: linear-gradient(180deg, var(--paper), var(--paper-lo));
-  color: var(--paper-ink);
+  background: linear-gradient(180deg, var(--th-paper), var(--th-paper-lo));
+  color: var(--th-paper-ink);
   font-family: var(--font-game);
   font-weight: 600;
   box-shadow: 0 3px 0 var(--line-soft);
@@ -669,13 +693,13 @@
   gap: 10px;
   padding: 5px 16px 5px 6px;
   border: 3px solid var(--line);
-  background: linear-gradient(180deg, #fffaf0, var(--paper-lo));
-  color: var(--paper-ink);
+  background: linear-gradient(180deg, #fffaf0, var(--th-paper-lo));
+  color: var(--th-paper-ink);
   box-shadow: 0 4px 0 var(--line-soft);
 }
 
 .pr-text {
-  color: var(--paper-ink);
+  color: var(--th-paper-ink);
   font-family: var(--font-game);
   font-weight: 600;
   text-shadow: none;
@@ -723,6 +747,121 @@
   filter: saturate(0.3);
 }
 
+/* Sucesos en curso (arriba a la derecha): tablillas pintadas con un canto de color. */
+.ev-card {
+  border: 3px solid var(--line);
+  border-left: 3px solid var(--line);
+  border-radius: 16px;
+  background:
+    linear-gradient(90deg, var(--ev-c, var(--info)) 0 7px, transparent 7px),
+    linear-gradient(180deg, var(--sea-hi), var(--sea-lo));
+  box-shadow: inset 0 2px 0 rgba(255, 255, 255, 0.15), 0 4px 0 var(--line-soft);
+  animation: th-slide-left 0.55s var(--bounce);
+}
+
+.ev-card.tone-danger {
+  --ev-c: var(--candy-red-hi);
+  border-left-color: var(--line);
+}
+
+.ev-card.tone-warn {
+  --ev-c: var(--candy-yellow-hi);
+  border-left-color: var(--line);
+}
+
+.ev-card.tone-good {
+  --ev-c: var(--candy-green-hi);
+  border-left-color: var(--line);
+}
+
+.ev-head b {
+  font-family: var(--font-game);
+  font-weight: 600;
+  text-shadow: 0 2px 0 var(--line);
+}
+
+.ev-check {
+  border: 2px solid var(--line);
+  border-radius: 6px;
+  background: #fff6e2;
+  color: var(--candy-green-lo);
+}
+
+@keyframes th-slide-left {
+  0% {
+    opacity: 0;
+    transform: translateX(60px) scale(0.9);
+  }
+  65% {
+    opacity: 1;
+    transform: translateX(-5px) scale(1.02);
+  }
+  100% {
+    transform: none;
+  }
+}
+
+/* Lo que se acaba de recoger: chapitas que suben botando. */
+.feed-row {
+  border: 2px solid var(--line);
+  background: linear-gradient(180deg, var(--sea-hi), var(--sea-lo));
+  font-family: var(--font-game);
+  font-weight: 600;
+  text-shadow: 0 1.5px 0 var(--line);
+  box-shadow: 0 3px 0 var(--line-soft);
+  animation: th-pop-in 0.4s var(--bounce);
+}
+
+/* Rótulos grandes (día nuevo, desbloqueos): letra de juego contorneada. */
+.hud-banner .bn-name,
+.hud-banner.day .bn-title {
+  font-family: var(--font-game);
+  font-weight: 700;
+  color: #fff;
+  text-shadow: var(--stroke-3);
+}
+
+.hud-banner.day .bn-title {
+  font-size: 54px;
+  letter-spacing: 0.02em;
+  animation: th-pop-in 0.7s var(--bounce);
+}
+
+.hud-banner.day .bn-name {
+  font-size: 18px;
+  color: var(--brass-hi);
+  text-shadow: var(--stroke-2);
+}
+
+.hud-banner .bn-title {
+  font-family: var(--font-game);
+  font-weight: 600;
+  color: var(--brass-hi);
+  text-shadow: 0 2px 0 var(--line);
+}
+
+.hud-banner.unlock {
+  border: 4px solid var(--brass);
+  border-radius: 24px;
+  background:
+    repeating-linear-gradient(180deg, rgba(255, 255, 255, 0) 0 38px, rgba(0, 0, 0, 0.06) 38px 40px),
+    radial-gradient(120% 80% at 50% 0%, var(--sea-hi), var(--sea-lo));
+  box-shadow: 0 0 0 3px var(--line), 0 9px 0 3px rgba(8, 20, 38, 0.5), 0 24px 44px rgba(0, 0, 0, 0.4);
+  animation: th-panel-in 0.55s var(--bounce);
+}
+
+.hud-banner.unlock .bn-text {
+  color: #e3f0fb;
+  font-weight: 700;
+}
+
+.sl-box .sl-title,
+.sl-box .sl-clock {
+  font-family: var(--font-game);
+  font-weight: 600;
+  text-shadow: var(--stroke-2);
+}
+
 /* Avisos: banderines que entran deslizándose y botando. */
 .toast {
   position: relative;
@@ -730,8 +869,8 @@
   padding: 7px 18px 7px 8px;
   border: 3px solid var(--line);
   border-radius: 999px;
-  background: linear-gradient(180deg, #fffaf0, var(--paper-lo));
-  color: var(--paper-ink);
+  background: linear-gradient(180deg, #fffaf0, var(--th-paper-lo));
+  color: var(--th-paper-ink);
   box-shadow: 0 4px 0 var(--line-soft), 0 10px 18px rgba(0, 0, 0, 0.18);
   font-family: var(--font-game);
   font-weight: 600;
@@ -739,14 +878,14 @@
   animation: th-toast-in 0.5s var(--bounce);
 }
 
-.toast .gl {
+.hud .toast .gl {
   width: 26px;
   height: 26px;
   padding: 4px;
   border: 2px solid var(--line);
   border-radius: 50%;
   background: var(--sea-mid);
-  color: #fff !important;
+  color: #fff;
 }
 
 .toast.t-info {
@@ -757,7 +896,7 @@
   border-color: var(--line);
 }
 
-.toast.t-good .gl {
+.hud .toast.t-good .gl {
   background: var(--candy-green-lo);
 }
 
@@ -766,7 +905,7 @@
   background: linear-gradient(180deg, #fff3b8, #ffd86b);
 }
 
-.toast.t-warn .gl {
+.hud .toast.t-warn .gl {
   background: #f08c00;
 }
 
@@ -777,7 +916,7 @@
   text-shadow: 0 2px 0 rgba(90, 20, 10, 0.5);
 }
 
-.toast.t-danger .gl {
+.hud .toast.t-danger .gl {
   background: #8f1d10;
 }
 
@@ -812,7 +951,7 @@
   background:
     repeating-linear-gradient(180deg, rgba(0, 0, 0, 0) 0 21px, rgba(70, 120, 170, 0.16) 21px 22px),
     linear-gradient(170deg, #fffaf0, #f6e7c4);
-  color: var(--paper-ink);
+  color: var(--th-paper-ink);
   box-shadow: 0 5px 0 var(--line-soft), 0 12px 22px rgba(0, 0, 0, 0.2);
   transform: rotate(-1.2deg);
   animation: th-note-in 0.6s var(--bounce);
@@ -867,7 +1006,7 @@
 
 .tut-head b {
   font-weight: 600;
-  color: var(--paper-ink);
+  color: var(--th-paper-ink);
 }
 
 .tut-head .gl {
@@ -885,7 +1024,7 @@
 }
 
 .tut-text {
-  color: var(--paper-ink);
+  color: var(--th-paper-ink);
   font-weight: 700;
 }
 
@@ -1095,6 +1234,139 @@
   font-family: var(--font);
 }
 
+/* Tarjetas dentro de los paneles (habitante, carta de navegación, rumbos, comercio, bancales,
+   despensa, puestos, cifras del timón): marco grueso, esquinas redondas y sombra dura. */
+.pn .npc-card,
+.pn .chart-wrap,
+.pn .route,
+.pn .offer,
+.pn .plot,
+.pn .food-item,
+.pn .role,
+.pn .hs,
+.pn .stat-grid .stat {
+  border: 3px solid var(--line);
+  border-radius: 16px;
+  box-shadow: inset 0 2px 0 rgba(255, 255, 255, 0.1), 0 3px 0 rgba(8, 20, 38, 0.4);
+}
+
+.pn .npc-card,
+.pn .route,
+.pn .offer,
+.pn .plot,
+.pn .role,
+.pn .hs,
+.pn .stat-grid .stat {
+  background: linear-gradient(180deg, rgba(255, 255, 255, 0.1), rgba(255, 255, 255, 0.03));
+}
+
+.pn .chart-wrap {
+  border-radius: 20px;
+  overflow: hidden;
+}
+
+.pn .route,
+.pn .role,
+.pn .offer {
+  transition: transform 0.22s var(--bounce), box-shadow 0.12s, background 0.12s;
+}
+
+.pn .route:hover,
+.pn .role:hover,
+.pn .offer.can:hover {
+  transform: translateY(-3px);
+  box-shadow: inset 0 2px 0 rgba(255, 255, 255, 0.14), 0 6px 0 rgba(8, 20, 38, 0.4);
+}
+
+.pn .route.chosen,
+.pn .role.active {
+  border-color: var(--line);
+  background: linear-gradient(180deg, rgba(255, 210, 80, 0.34), rgba(255, 190, 60, 0.12));
+  box-shadow: 0 0 0 3px var(--brass), 0 4px 0 3px rgba(8, 20, 38, 0.45);
+}
+
+.pn .npc-name,
+.pn .it-name,
+.pn .rd-name,
+.pn .rc-region,
+.pn .big-stat b,
+.pn .hs b,
+.pn .stat-grid .stat b {
+  font-family: var(--font-game);
+  font-weight: 600;
+  text-shadow: 0 2px 0 var(--line);
+}
+
+.pn .npc-name {
+  font-size: 24px;
+}
+
+.pn .npc-portrait {
+  border-radius: 22px;
+  filter: drop-shadow(0 4px 0 var(--line-soft));
+}
+
+.pn .npc-portrait svg {
+  border-radius: 22px;
+}
+
+/* Lista de recetas: la elegida, en una ficha de latón. */
+.pn .rc-row {
+  border-width: 3px;
+  border-radius: 14px;
+  transition: transform 0.2s var(--bounce), background 0.12s;
+}
+
+.pn .rc-row:hover {
+  transform: translateX(3px);
+}
+
+.pn .rc-row.sel {
+  border-color: var(--line);
+  background: linear-gradient(180deg, rgba(255, 210, 80, 0.34), rgba(255, 190, 60, 0.12));
+  box-shadow: 0 3px 0 rgba(8, 20, 38, 0.45);
+}
+
+.pn .st-tut {
+  border: 3px solid var(--line);
+  border-radius: 14px;
+  background: linear-gradient(180deg, rgba(255, 210, 80, 0.24), rgba(255, 190, 60, 0.1));
+}
+
+.pn .tier-badge {
+  border: 2px solid var(--line);
+  border-radius: 999px;
+  background: linear-gradient(180deg, var(--candy-yellow-hi), var(--candy-yellow-lo));
+  color: #3b1f00;
+  font-family: var(--font-game);
+  font-weight: 600;
+}
+
+.pn .tier-badge .gl {
+  color: #3b1f00;
+}
+
+/* Bocadillos de los habitantes: con su piquito. */
+.pn .bubble {
+  border: 3px solid var(--line);
+  border-radius: 18px 18px 18px 6px;
+  box-shadow: 0 3px 0 var(--line-soft);
+}
+
+/* Descripción flotante de un objeto: bocadillo pintado. */
+.ui-tip {
+  border: 3px solid var(--line);
+  border-radius: 18px;
+  background: linear-gradient(180deg, var(--sea-hi), var(--sea-lo));
+  box-shadow: inset 0 0 0 2px rgba(255, 226, 150, 0.45), 0 5px 0 var(--line-soft), 0 14px 26px rgba(0, 0, 0, 0.35);
+}
+
+.ui-tip .tip-name {
+  font-family: var(--font-game);
+  font-weight: 600;
+  text-shadow: 0 2px 0 var(--line);
+}
+
 /* Ranuras del inventario y de las estaciones. */
 .inv-slot {
   transition: transform 0.22s var(--bounce), background 0.12s, box-shadow 0.12s;
@@ -1138,8 +1410,8 @@
 .pn .note {
   border: 3px solid var(--line);
   border-radius: 14px;
-  background: linear-gradient(180deg, #fffaf0, var(--paper-lo));
-  color: var(--paper-ink);
+  background: linear-gradient(180deg, #fffaf0, var(--th-paper-lo));
+  color: var(--th-paper-ink);
   font-weight: 700;
 }
 
@@ -1160,7 +1432,7 @@
 }
 
 .pn .note b {
-  color: var(--paper-ink);
+  color: var(--th-paper-ink);
 }
 
 .pn .empty-note {
@@ -1329,8 +1601,8 @@
   padding: 6px 14px;
   border: 3px solid var(--line);
   border-radius: 10px;
-  background: linear-gradient(180deg, var(--paper), var(--paper-lo));
-  color: var(--paper-ink);
+  background: linear-gradient(180deg, var(--th-paper), var(--th-paper-lo));
+  color: var(--th-paper-ink);
   font-weight: 800;
   box-shadow: 0 4px 0 var(--line-soft);
   transform: rotate(-1.2deg);
@@ -1412,7 +1684,8 @@
 }
 
 .ui-root .menu-btns > .menu-btn {
-  animation: th-slide-in 0.55s var(--bounce) both;
+  /* `backwards`: tras entrar, el botón vuelve a sus estilos (si no, la animación taparía el salto al pasar el ratón). */
+  animation: th-slide-in 0.55s var(--bounce) backwards;
 }
 
 .ui-root .menu-btns > .menu-btn:nth-child(2) {
@@ -1532,219 +1805,213 @@
 }
 
 /* ================================================================== */
-/* Modo construcción (DOM): mismas maderas y caramelos                 */
+/* Modo construcción (DOM): mismos marcos, caramelos y fichas           */
 /* ================================================================== */
 
-.bm-toolbtn {
-  border: 3px solid var(--line) !important;
-  border-radius: 14px !important;
-  background: linear-gradient(180deg, var(--candy-blue-hi), var(--candy-blue-lo)) !important;
-  color: #fff !important;
+.bm-root .panel.bm-palette,
+.bm-root .panel.bm-levels {
+  border-width: 4px;
+  border-color: var(--brass);
+  border-radius: 24px;
+  box-shadow: 0 0 0 3px var(--line), inset 0 0 0 2px var(--brass-lo), 0 8px 0 3px rgba(8, 20, 38, 0.5), 0 18px 36px rgba(0, 0, 0, 0.35);
+}
+
+.bm-root .bm-palette.demolishing {
+  border-color: var(--candy-red-lo);
+}
+
+.bm-root .bm-palette.upgrading {
+  border-color: var(--candy-yellow-hi);
+}
+
+.bm-root .bm-head {
+  border-bottom: 3px solid var(--line);
+}
+
+.bm-root .bm-tab,
+.bm-root .bm-toolbtn {
+  border: 3px solid var(--line);
+  border-radius: 14px;
+  background: linear-gradient(180deg, var(--candy-blue-hi), var(--candy-blue-lo));
+  color: #fff;
   font-family: var(--font-game);
   font-weight: 600;
   text-shadow: 0 2px 0 var(--line);
   box-shadow: inset 0 2px 0 rgba(255, 255, 255, 0.45), 0 4px 0 var(--line);
   transform: translateY(-2px);
-  transition: transform 0.2s var(--bounce), box-shadow 0.1s;
+  transition: transform 0.2s var(--bounce), box-shadow 0.1s, filter 0.1s;
 }
 
-.bm-toolbtn:hover {
+.bm-root .bm-tab:hover,
+.bm-root .bm-toolbtn:hover {
+  border-color: var(--line);
+  background: linear-gradient(180deg, #6db3ee, #3a7cbc);
   transform: translateY(-4px) scale(1.04);
   box-shadow: inset 0 2px 0 rgba(255, 255, 255, 0.5), 0 6px 0 var(--line);
 }
 
-.bm-toolbtn:active {
+.bm-root .bm-tab:active,
+.bm-root .bm-toolbtn:active {
   transform: translateY(2px) scale(1.05, 0.92);
   box-shadow: inset 0 2px 0 rgba(255, 255, 255, 0.35), 0 0 0 var(--line);
 }
 
-.bm-toolbtn.on,
-.bm-toolbtn.upgrade.on {
-  background: linear-gradient(180deg, var(--candy-yellow-hi), var(--candy-yellow-lo)) !important;
-  color: #3b1f00 !important;
+.bm-root .bm-tab.on,
+.bm-root .bm-toolbtn.on,
+.bm-root .bm-toolbtn.upgrade.on {
+  border-color: var(--line);
+  background: linear-gradient(180deg, var(--candy-yellow-hi), var(--candy-yellow-lo));
+  color: #3b1f00;
   text-shadow: 0 1px 0 rgba(255, 255, 255, 0.55);
+  animation: th-pop-in 0.35s var(--bounce);
 }
 
-.bm-toolbtn.demolish.on {
-  background: linear-gradient(180deg, var(--candy-red-hi), var(--candy-red-lo)) !important;
-  color: #fff !important;
+.bm-root .bm-toolbtn.demolish.on {
+  border-color: var(--line);
+  background: linear-gradient(180deg, var(--candy-red-hi), var(--candy-red-lo));
+  color: #fff;
+  text-shadow: 0 2px 0 rgba(90, 20, 10, 0.6);
 }
 
-.bm-toolbtn.off {
+.bm-root .bm-toolbtn.off {
   filter: saturate(0.2) brightness(0.8);
 }
 
-.bm-card {
-  border: 3px solid var(--line) !important;
-  border-radius: 16px !important;
-  background:
-    repeating-linear-gradient(180deg, rgba(255, 255, 255, 0) 0 22px, rgba(0, 0, 0, 0.04) 22px 23px),
-    linear-gradient(180deg, #fffaf0, var(--paper-lo)) !important;
-  color: var(--paper-ink);
-  box-shadow: 0 4px 0 var(--line-soft);
-  transition: transform 0.22s var(--bounce), box-shadow 0.12s;
+/* Fichas de la paleta: tablillas pintadas con contorno grueso que saltan al pasar el ratón. */
+.bm-root .bm-card {
+  border: 3px solid var(--line);
+  border-radius: 18px;
+  background: linear-gradient(180deg, rgba(255, 255, 255, 0.13), rgba(255, 255, 255, 0.04));
+  box-shadow: inset 0 2px 0 rgba(255, 255, 255, 0.14), 0 4px 0 rgba(8, 20, 38, 0.45);
+  transition: transform 0.22s var(--bounce), box-shadow 0.12s, background 0.12s;
 }
 
-.bm-card:hover {
+.bm-root .bm-card:hover {
+  border-color: var(--line);
+  background: linear-gradient(180deg, rgba(255, 226, 140, 0.24), rgba(255, 226, 140, 0.08));
   transform: translateY(-4px) rotate(-0.6deg);
-  box-shadow: 0 7px 0 var(--line-soft);
+  box-shadow: inset 0 2px 0 rgba(255, 255, 255, 0.18), 0 7px 0 rgba(8, 20, 38, 0.45);
 }
 
-.bm-card.sel {
-  background:
-    repeating-linear-gradient(180deg, rgba(255, 255, 255, 0) 0 22px, rgba(0, 0, 0, 0.04) 22px 23px),
-    linear-gradient(180deg, #fff3b8, #ffd86b) !important;
-  box-shadow: 0 0 0 3px rgba(255, 226, 120, 0.8), 0 6px 0 var(--line);
+.bm-root .bm-card.sel {
+  border-color: var(--line);
+  background: linear-gradient(180deg, rgba(255, 210, 80, 0.38), rgba(255, 190, 60, 0.16));
+  box-shadow: 0 0 0 3px var(--brass), 0 6px 0 3px rgba(8, 20, 38, 0.5);
   transform: translateY(-4px);
 }
 
-.bm-card .bm-card-name {
+.bm-root .bm-card.locked,
+.bm-root .bm-card.locked:hover {
+  border-color: var(--line);
+  background: rgba(8, 24, 44, 0.35);
+  transform: none;
+}
+
+.bm-root .bm-card-name {
   font-family: var(--font-game);
   font-weight: 600;
-  color: var(--paper-ink);
+  font-size: 15px;
+  text-shadow: 0 2px 0 var(--line);
 }
 
-.bm-card .bm-card-desc,
-.bm-card .bm-card-foot,
-.bm-card .dim {
-  color: #6a5238;
-}
-
-.bm-card .bm-card-ico {
+.bm-root .bm-card-ico {
   border: 3px solid var(--line);
   border-radius: 12px;
   background: radial-gradient(circle at 50% 30%, #4b8ccb, #1d4a74);
-  color: #fff;
+  box-shadow: 0 2px 0 var(--line-soft);
 }
 
-.bm-card .bm-card-key {
+.bm-root .bm-card.sel .bm-card-ico {
+  background: radial-gradient(circle at 40% 35%, var(--brass-hi), var(--brass) 55%, var(--brass-lo));
+  color: var(--line);
+  animation: th-wiggle 0.5s ease-out;
+}
+
+.bm-root .bm-card-key {
   border: 2px solid var(--line);
-  border-radius: 8px;
-  background: #fff;
+  border-radius: 7px;
+  background: linear-gradient(180deg, #ffffff, #e9e1cf);
   color: var(--line);
   font-family: var(--font-game);
   font-weight: 600;
   box-shadow: 0 2px 0 var(--line);
 }
 
-.bm-card .bm-cost b {
-  color: var(--paper-ink);
-}
-
-.bm-card .bm-cost.miss b {
-  color: #c4321f;
-}
-
-.bm-card .bm-stat.good {
-  color: #2f7d22;
-}
-
-.bm-card .bm-stat.bad {
-  color: #c4321f;
-}
-
-.bm-card .bm-stat.info {
-  color: #1f5f99;
-}
-
-.bm-card .bm-stat.warn {
-  color: #9a6400;
-}
-
-.bm-card.locked,
-.bm-card.na {
-  filter: saturate(0.25) brightness(0.86);
-}
-
-.bm-card .bm-card-lock {
-  color: #6a5238;
-}
-
-.bm-card .bm-card-lock.warn,
-.bm-card .bm-card-lock.bad {
-  color: #b04a10;
-}
-
-.bm-card .bm-bar {
+.bm-root .bm-bar {
   border: 2px solid var(--line);
-  background: #dcc597;
+  background: rgba(8, 24, 44, 0.6);
   box-sizing: content-box;
 }
 
-.bm-pip {
-  border: 2px solid var(--line);
+.bm-root .bm-pip {
+  border-width: 2px;
+  border-color: var(--line);
 }
 
-.bm-pip.on {
+.bm-root .bm-pip.on {
   background: var(--brass);
+  border-color: var(--line);
 }
 
-.bm-level {
-  border: 3px solid var(--line) !important;
-  border-radius: 12px !important;
+.bm-root .bm-level {
+  border: 3px solid var(--line);
+  border-radius: 12px;
   font-family: var(--font-game);
   font-weight: 600;
-  transition: transform 0.2s var(--bounce);
+  transition: transform 0.2s var(--bounce), background 0.12s;
 }
 
-.bm-level.on {
-  background: linear-gradient(180deg, var(--candy-yellow-hi), var(--candy-yellow-lo)) !important;
-  color: #3b1f00 !important;
-  transform: scale(1.08);
+.bm-root .bm-level:hover {
+  border-color: var(--line);
+  transform: translateX(3px) scale(1.04);
 }
 
-.bm-sum-title,
-.bm-confirm-title {
+.bm-root .bm-level.on {
+  border-color: var(--line);
+  background: linear-gradient(180deg, var(--candy-yellow-hi), var(--candy-yellow-lo));
+  color: #3b1f00;
+  transform: scale(1.06);
+}
+
+.bm-root .bm-sum-title,
+.bm-root .bm-levels-title,
+.bm-root .bm-keys-title,
+.bm-root .bm-confirm-title {
   font-family: var(--font-game);
   font-weight: 600;
   color: var(--brass-hi);
   text-shadow: 0 2px 0 var(--line);
 }
 
-.bm-tip,
-.bm-info {
-  border: 3px solid var(--line) !important;
-  border-radius: 16px !important;
-  background: linear-gradient(180deg, #fffaf0, var(--paper-lo)) !important;
-  color: var(--paper-ink) !important;
-  box-shadow: 0 4px 0 var(--line-soft), 0 10px 20px rgba(0, 0, 0, 0.2) !important;
+/* Rótulo junto al cursor: bocadillo con contorno. */
+.bm-root .bm-tip {
+  border: 3px solid var(--line);
+  border-radius: 16px;
+  background: linear-gradient(180deg, var(--sea-hi), var(--sea-lo));
+  box-shadow: inset 0 0 0 2px rgba(255, 226, 150, 0.45), 0 4px 0 var(--line-soft), 0 10px 20px rgba(0, 0, 0, 0.25);
 }
 
-.bm-tip .bm-tip-title,
-.bm-info .bm-info-head {
+.bm-root .bm-tip-title {
   font-family: var(--font-game);
   font-weight: 600;
-  color: var(--paper-ink);
+  font-size: 14.5px;
+  text-shadow: 0 2px 0 var(--line);
 }
 
-.bm-tip .bm-tip-text,
-.bm-tip .bm-tip-sub,
-.bm-info .bm-info-line,
-.bm-info .bm-info-foot,
-.bm-info .bm-info-hint,
-.bm-info .bm-info-state,
-.bm-info .dim {
-  color: #5a4630 !important;
+.bm-root .bm-info-head {
+  font-family: var(--font-game);
+  font-weight: 600;
+  text-shadow: 0 2px 0 var(--line);
 }
 
-.bm-tip.bad .bm-tip-text {
-  color: #b02a18 !important;
-}
-
-.bm-tip.warn .bm-tip-text {
-  color: #8a5800 !important;
-}
-
-.bm-info .good {
-  color: #2f7d22 !important;
-}
-
-.bm-info .bad {
-  color: #c4321f !important;
-}
-
-.bm-info .warn {
-  color: #9a6400 !important;
+.bm-root .bm-confirm {
+  border: 4px solid var(--brass);
+  border-radius: 26px;
+  background:
+    repeating-linear-gradient(180deg, rgba(255, 255, 255, 0) 0 46px, rgba(0, 0, 0, 0.055) 46px 48px),
+    radial-gradient(120% 70% at 50% 0%, var(--sea-hi), var(--sea-mid) 45%, var(--sea-lo));
+  box-shadow: 0 0 0 3px var(--line), inset 0 0 0 2px var(--brass-lo), 0 12px 0 3px rgba(8, 20, 38, 0.55), 0 30px 60px rgba(0, 0, 0, 0.45);
+  animation: th-panel-in 0.45s var(--bounce);
 }
 
 /* ================================================================== */

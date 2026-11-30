@@ -24,6 +24,16 @@ const FLIGHT_TIME = 0.62;
 const RETRACT_TIME = 0.45;
 const FISH_FLIGHT = 0.6;
 
+/** Tamaño del bocadillo «!» de la picada (m: se lee bien a la distancia del corcho). */
+export const ALERT_SIZE = 0.85;
+
+/** Rebote de entrada del «!» (0 → 1,25 → 1 en 0,22 s). */
+export function alertPop(t: number): number {
+  const u = Math.max(0, Math.min(1, t / 0.22));
+  const c1 = 2.4;
+  return 1 + (c1 + 1) * Math.pow(u - 1, 3) + c1 * Math.pow(u - 1, 2);
+}
+
 const _a = new THREE.Vector3();
 const _c = new THREE.Vector3();
 
@@ -128,6 +138,7 @@ export class FishingTool {
     fx.bobber.visible = false;
     fx.fishLine.visible = false;
     fx.fish.visible = false;
+    fx.alert.visible = false;
     this.fishFlying = 0;
     this.env.vm.setPart('colgante', true);
     this.env.vm.stop();
@@ -288,6 +299,7 @@ export class FishingTool {
 
   /** Antes de dibujar: corcho y sedal con las transformaciones finales de la caña. */
   late(dtRender: number): void {
+    this.updateAlert();
     if (!this.busy || this.phase === 'casting') return;
     const fx = this.env.fx;
     this.env.handWorld('punta', _a);
@@ -308,6 +320,25 @@ export class FishingTool {
       wobble = 0.03;
     } else if (this.phase === 'reeling' || this.phase === 'retract') sag = 0.1;
     fx.fishLine.set(_a, this.bob, sag, wobble, dtRender);
+  }
+
+  /**
+   * Bocadillo «!» de cartoon sobre el corcho mientras dura la picada: entra con un rebote, tiembla
+   * y se encoge a medida que se acaba la ventana para reaccionar (así se ve cuánto queda).
+   */
+  private updateAlert(): void {
+    const a = this.env.fx.alert;
+    if (this.phase !== 'bite' || !finiteVec(this.bob)) {
+      a.visible = false;
+      return;
+    }
+    const pop = alertPop(this.t);
+    const left = Math.max(0, Math.min(1, this.windowLeft / BITE_WINDOW));
+    const s = ALERT_SIZE * pop * (0.75 + 0.25 * left) * (1 + 0.06 * Math.sin(this.t * 24));
+    a.visible = s > 0.01;
+    a.scale.set(s, s, 1);
+    a.position.set(this.bob.x, this.bob.y + 0.6 + s * 0.5, this.bob.z);
+    a.material.rotation = Math.sin(this.t * 17) * 0.12;
   }
 
   /** ¿Se ha alejado el jugador de la borda? (se recoge el sedal). La regla ya tiene 0,5 m de margen. */

@@ -328,6 +328,53 @@ function solid(build: (b: GeoBuilder) => void, mat: THREE.Material, name: string
 }
 
 /** Contenedor de todos los efectos de herramientas (vive en la escena). */
+/**
+ * Bocadillo «!» de cartoon (círculo amarillo con borde oscuro) para avisos en el mundo, como la
+ * picada de la caña. En Node (pruebas) no hay lienzo: el sprite queda sin textura, igual de visible
+ * para la lógica.
+ */
+function alertTexture(): THREE.Texture | null {
+  if (typeof document === 'undefined') return null;
+  const c = document.createElement('canvas');
+  c.width = 128;
+  c.height = 128;
+  const g = c.getContext('2d');
+  if (!g) return null;
+  // Sombra caída, globo con piquito, borde grueso oscuro y brillo arriba a la izquierda.
+  const bubble = (dx: number, dy: number): void => {
+    g.beginPath();
+    g.arc(64 + dx, 56 + dy, 44, 0, Math.PI * 2);
+    g.moveTo(50 + dx, 94 + dy);
+    g.lineTo(64 + dx, 122 + dy);
+    g.lineTo(78 + dx, 94 + dy);
+    g.closePath();
+  };
+  g.fillStyle = 'rgba(38,22,10,0.35)';
+  bubble(0, 5);
+  g.fill();
+  g.fillStyle = '#ffd84d';
+  g.strokeStyle = '#3b2414';
+  g.lineWidth = 9;
+  g.lineJoin = 'round';
+  bubble(0, 0);
+  g.stroke();
+  g.fill();
+  g.fillStyle = 'rgba(255,255,255,0.55)';
+  g.beginPath();
+  g.ellipse(46, 36, 13, 8, -0.6, 0, Math.PI * 2);
+  g.fill();
+  g.fillStyle = '#3b2414';
+  g.beginPath();
+  g.roundRect(55, 24, 18, 42, 9);
+  g.fill();
+  g.beginPath();
+  g.arc(64, 80, 10, 0, Math.PI * 2);
+  g.fill();
+  const t = new THREE.CanvasTexture(c);
+  t.colorSpace = THREE.SRGBColorSpace;
+  return t;
+}
+
 export class ToolEffects {
   readonly root = new THREE.Group();
   readonly particles: Particles;
@@ -340,6 +387,8 @@ export class ToolEffects {
   readonly bobber: THREE.Mesh;
   /** Pez saliendo del agua. */
   readonly fish: THREE.Mesh;
+  /** Bocadillo «!» sobre el corcho cuando pica (ver FishingTool.late). */
+  readonly alert: THREE.Sprite;
   private readonly mat = new THREE.MeshLambertMaterial({ vertexColors: true });
 
   constructor(scene: THREE.Object3D) {
@@ -352,7 +401,12 @@ export class ToolEffects {
     this.grapnel = solid((b) => buildGrapnel(b, 2.2), this.mat, 'garfio-lanzado');
     this.bobber = solid((b) => buildBobber(b, 2.4), this.mat, 'corcho');
     this.fish = solid((b) => buildFish(b, '#8ecae6', '#e8f4f2', 2.2), this.mat, 'pez-capturado');
-    this.root.add(this.grapnel, this.bobber, this.fish);
+    const tex = alertTexture();
+    this.alert = new THREE.Sprite(new THREE.SpriteMaterial({ map: tex, color: tex ? 0xffffff : 0xffd84d, transparent: true, depthWrite: false, fog: false }));
+    this.alert.name = 'aviso-picada';
+    this.alert.visible = false;
+    this.alert.renderOrder = 5;
+    this.root.add(this.grapnel, this.bobber, this.fish, this.alert);
   }
 
   update(dt: number): void {
@@ -367,6 +421,7 @@ export class ToolEffects {
     this.grapnel.visible = false;
     this.bobber.visible = false;
     this.fish.visible = false;
+    this.alert.visible = false;
   }
 
   dispose(): void {
@@ -379,6 +434,9 @@ export class ToolEffects {
       m.geometry.dispose();
     }
     this.mat.dispose();
+    this.alert.material.map?.dispose();
+    this.alert.material.dispose();
+    this.alert.removeFromParent();
     this.root.removeFromParent();
   }
 }

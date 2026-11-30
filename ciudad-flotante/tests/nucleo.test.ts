@@ -202,6 +202,7 @@ function fakeGame(opts: { storage?: MemoryStorage; mode?: GameMode } = {}): Fake
     audio: stub({}),
     avatar: { object: { visible: true } },
     overlay: stub({}),
+    popups: stub({}),
   });
   // newGame/restoreSnapshot crean otra Simulation con el mismo bus: los avisos siguen llegando.
   sim.bus.on('notify', (e) => notes.push(e.text));

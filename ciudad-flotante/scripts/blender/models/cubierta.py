@@ -43,6 +43,9 @@ POSTE_BRAZO = 0.42   # vuelo del brazo del poste
 
 HULL = 'hull'
 RUST = 'rust'
+# Chorreones: pardo oscuro (sobre el casco azul se ven como regueros de suciedad; con el óxido
+# anaranjado la mezcla salía malva)
+STAIN = '#5a3a2a'
 BRASS = '#c9a35a'
 IRON = 'metalDark'
 WHITE = '#f3ead6'
@@ -131,7 +134,7 @@ def drip_decal(columns, top, name, seed, k_top=0.5, k_tip=0.14, steps=4, shrink=
         t = max(0.0, min(1.0, (top - poly.center.z) / top))
         # escalones de tono (no degradado): estilo de calcomanía pintada
         t = round(t * steps) / steps
-        return mixc(HULL, RUST, k_top + (k_tip - k_top) * t)
+        return mixc(HULL, STAIN, k_top + (k_tip - k_top) * t)
 
     return paint_fn(ob, band)
 
@@ -155,7 +158,7 @@ def imbornal(v):
     # el chorreón nace dentro de la boca (0,13 por debajo de `top`) y su gota más larga acaba
     # justo en z = 0: el modelo se apoya en su base como todos (nada por debajo del origen)
     top = max(c[2] for c in cols) + 0.13
-    streak = drip_decal(cols, top - 0.13, f'chorreon_{v}', seed, k_top=0.44, k_tip=0.12)
+    streak = drip_decal(cols, top - 0.13, f'chorreon_{v}', seed, k_top=0.34, k_tip=0.08)
     parts = [streak]
     for p in scupper():
         p.location.z += top

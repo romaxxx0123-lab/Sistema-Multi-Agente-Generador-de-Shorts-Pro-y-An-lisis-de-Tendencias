@@ -1,5 +1,6 @@
 /**
- * PERSONAJE CON ESQUELETO (modelo `persona` de Blender: scripts/blender/models/personas.py).
+ * PERSONAJE CON ESQUELETO: GATITO CARTOON (modelo `persona` de Blender:
+ * scripts/blender/models/personas.py).
  *
  * Lo usa `CharacterRig` cuando el modelo está cargado; si falta (o no trae los clips), el rig
  * procedimental de siempre sigue funcionando igual.
@@ -9,7 +10,15 @@
  *   compartida (posición, huesos y pesos son los mismos búferes para todos) y cada personaje solo
  *   tiene su color por vértice (el color de su CharacterLook × el multiplicador pintado en Blender)
  *   y su índice (las piezas que lleva: peinado, gorro, abrigo). Todos comparten un único material
- *   (y otro para el resaltado), así que no se multiplican los programas de sombreado.
+ *   (y otro para el resaltado), así que no se multiplican los programas de sombreado. Es un
+ *   MeshToonMaterial (sombreado liso por bandas suaves, con las normales del modelo).
+ * - Pelaje: el material `skin` es el pelo. Cada habitante es un tipo de gato según su aspecto
+ *   (`furFor`: atigrado naranja, gris atigrado, negro con pechera, blanco, carey, siamés, pardo) y
+ *   las rayas, manchas, hocico y calcetines blancos o las puntas oscuras se pintan por vértice a
+ *   partir de la posición de reposo y del hueso de cada vértice (`furColor`). Los mechones (`hair`) y
+ *   los párpados siguen el mismo pelaje; el iris (`eyes`) tiene el color de ojos de su tipo.
+ * - Párpados: pieza aparte (material `parpado`) que se añade al índice al parpadear (cada pocos
+ *   segundos, distinto en cada gato) y al dormir.
  * - Las piezas se reconocen por su hueso (los peinados y gorros van pesados al 100 % a un hueso
  *   hijo de la cabeza: `pelo_corto`, `gorro_lana`…) o por su material (el abrigo y sus botones).
  * - Animación: un AnimationMixer con un clip por pose (acciones de Blender) y fundidos lineales de
@@ -35,8 +44,113 @@ const ACCESSORIES = new Set<string>([...HAIR_PIECES, 'pelo_bollo', 'gorro_lana',
 const ABSOLUTE = new Set(['detalle', 'botones']);
 /** Materiales que forman el abrigo. */
 const COAT = new Set(['coat', 'botones']);
+/** Material de los párpados cerrados (pieza 'parpados'). */
+const LID = 'parpado';
 const SHOES = '#3b2a1e';
-const EYES = '#1d1d1d';
+/** Pelo pintado con el pelaje (cuerpo, mechones y párpados). */
+const FURRY = new Set(['skin', 'hair', LID]);
+
+/** Tipos de pelaje: color base, rayas o manchas, blanco del hocico y de los calcetines, puntas. */
+export interface Fur {
+  name: string;
+  base: string;
+  /** Rayas de atigrado (frente, mofletes, brazos y anillos de la cola). */
+  stripes?: string;
+  /** Hocico, barbilla y bigoteras blancos. */
+  muzzle?: string;
+  /** Zarpas blancas. */
+  socks?: string;
+  /** Manchas de carey (dos colores). */
+  patches?: [string, string];
+  /** Puntas oscuras del siamés (cara, orejas, zarpas y cola). */
+  points?: string;
+  eyes: string;
+}
+
+export const FURS: readonly Fur[] = [
+  { name: 'atigrado naranja', base: '#f39a45', stripes: '#c45a22', muzzle: '#fff3df', eyes: '#7cc142' },
+  { name: 'gris atigrado', base: '#a7aeb9', stripes: '#5d6573', muzzle: '#f3f1ec', eyes: '#f2b632' },
+  { name: 'negro con pechera', base: '#2f2d35', muzzle: '#f7f4ee', socks: '#f7f4ee', eyes: '#c8d93a' },
+  { name: 'blanco', base: '#f8f4ec', eyes: '#58b4f2' },
+  { name: 'carey', base: '#f7f0e4', patches: ['#e5893a', '#3d3532'], eyes: '#e8a33a' },
+  { name: 'siamés', base: '#f0e4cf', points: '#5a4033', eyes: '#3f9ff0' },
+  { name: 'pardo', base: '#a06d42', stripes: '#5b3a22', muzzle: '#f4e6d0', eyes: '#8fcf4a' },
+];
+
+/** Tipo de gato de un aspecto: depende de su tono de «piel» y de su pelo (estable). */
+export function furFor(look: CharacterLook): Fur {
+  let h = 7;
+  for (const c of look.skin + '|' + look.hair) h = (h * 31 + c.charCodeAt(0)) >>> 0;
+  return FURS[h % FURS.length]!;
+}
+
+/** Zona del cuerpo de cada vértice (según su hueso dominante), para pintar el pelaje. */
+const enum Zone {
+  Body = 0,
+  Head = 1,
+  Ear = 2,
+  Tail = 3,
+  Hand = 4,
+  Foot = 5,
+  Arm = 6,
+}
+
+const _fa = new THREE.Color();
+const _fb = new THREE.Color();
+
+/**
+ * Color del pelo en un punto de reposo (coordenadas del modelo: x a la derecha, y arriba, frente
+ * hacia −z) de una zona. Rayas y manchas son funciones suaves de la posición: quedan iguales en
+ * todos los gatos del mismo tipo y siguen la forma del cuerpo.
+ */
+export function furColor(fur: Fur, zone: Zone, x: number, y: number, z: number, out: THREE.Color): THREE.Color {
+  const f = -z; // hacia delante
+  out.set(fur.base);
+  const smooth = (a: number, b: number, v: number): number => {
+    const t = THREE.MathUtils.clamp((v - a) / (b - a), 0, 1);
+    return t * t * (3 - 2 * t);
+  };
+  if (fur.stripes) {
+    let k = 0;
+    if (zone === Zone.Head || zone === Zone.Ear) {
+      // frente y coronilla: rayas que van de delante atrás; mofletes: dos bigoteras horizontales
+      if (y > 1.56) k = smooth(0.35, 0.75, Math.cos((x / 0.105) * Math.PI * 2)) * smooth(1.56, 1.62, y) * (zone === Zone.Ear ? 0.4 : 1);
+      const ax = Math.abs(x);
+      if (ax > 0.2 && y > 1.36 && y < 1.54) k = Math.max(k, smooth(0.45, 0.8, Math.cos(((y - 1.38) / 0.065) * Math.PI * 2)) * smooth(0.2, 0.26, ax));
+    } else if (zone === Zone.Arm || zone === Zone.Hand) {
+      k = smooth(0.4, 0.75, Math.cos((y / 0.075) * Math.PI * 2)) * smooth(0.7, 0.86, y);
+    } else if (zone === Zone.Tail) {
+      const s = Math.hypot(y - 0.86, z - 0.13);
+      k = Math.max(smooth(0.25, 0.65, Math.cos((s / 0.11) * Math.PI * 2)), smooth(0.4, 0.48, s));
+    } else if (zone === Zone.Body) {
+      k = smooth(0.4, 0.8, Math.cos((y / 0.09) * Math.PI * 2)) * 0.8;
+    }
+    if (k > 0) out.lerp(_fa.set(fur.stripes), k);
+  }
+  if (fur.patches) {
+    const n = Math.sin(x * 9.1 + 1.3) * Math.sin(f * 7.7 + 0.6) * Math.sin(y * 6.3 + 2.1) + 0.45 * Math.sin(x * 15.0 + y * 11.0 + f * 5.0);
+    if (n > 0.18) out.lerp(_fa.set(fur.patches[0]), smooth(0.18, 0.32, n));
+    else if (n < -0.22) out.lerp(_fa.set(fur.patches[1]), smooth(-0.22, -0.36, n));
+  }
+  if (fur.points) {
+    let k = 0;
+    if (zone === Zone.Ear) k = 0.95;
+    else if (zone === Zone.Hand || zone === Zone.Foot) k = 0.9;
+    else if (zone === Zone.Tail) k = smooth(0.12, 0.38, Math.hypot(y - 0.86, z - 0.13));
+    else if (zone === Zone.Head) k = 0.9 * (1 - smooth(0.07, 0.17, Math.hypot(x * 0.9, (y - 1.39) * 1.1, Math.max(0, 0.26 - f) * 1.4)));
+    if (k > 0) out.lerp(_fa.set(fur.points), k);
+  }
+  if (fur.muzzle && zone === Zone.Head) {
+    // hocico y barbilla (delante y abajo), un poco de blanco en la frente del negro con pechera
+    const d = Math.hypot(x * 1.05, (y - 1.35) * 1.25, Math.max(0, 0.27 - f) * 1.6);
+    const k = 1 - smooth(0.085, 0.13, d);
+    const chin = smooth(1.26, 1.2, y) * smooth(0.05, 0.15, f);
+    const w = Math.max(k, chin);
+    if (w > 0) out.lerp(_fb.set(fur.muzzle), w);
+  }
+  if (fur.socks && (zone === Zone.Hand || zone === Zone.Foot)) out.lerp(_fb.set(fur.socks), zone === Zone.Foot ? 1 : smooth(0.8, 0.76, y));
+  return out;
+}
 
 /** Clip de cada pose quieta (las de andar se deciden aparte, según velocidad, carga y cojera). */
 export const POSE_CLIP: Record<Exclude<RigPose, 'walk' | 'stand' | 'wave'>, string> = {
@@ -62,8 +176,11 @@ export const POSE_CLIP: Record<Exclude<RigPose, 'walk' | 'stand' | 'wave'>, stri
   read: 'leer',
 };
 
-/** Clips de desplazamiento y su zancada: metros por ciclo del clip. */
-const STRIDE: Record<string, number> = { andar: 1.35, correr: 2.4, andar_carga: 1.2, cojear: 1.0 };
+/**
+ * Clips de desplazamiento y su zancada: metros por ciclo del clip, medidos al hornearlos (lo que
+ * retrocede el pie apoyado por ciclo; personas.py los imprime). Con ellos el pie no patina.
+ */
+export const STRIDE: Record<string, number> = { andar: 0.97, correr: 1.85, andar_carga: 0.81, cojear: 0.72 };
 
 /** Todos los clips que el modelo tiene que traer para usarse. */
 export const REQUIRED_CLIPS: readonly string[] = [
@@ -74,8 +191,8 @@ export const REQUIRED_CLIPS: readonly string[] = [
 const SOCKETS = {
   /** Empuñadura de la herramienta (el `toolMesh` del procedimental, bajo el puño). */
   tool: { bone: 'mano_d', at: new THREE.Vector3(0.235, 0.715, -0.006) },
-  /** Caja que carga delante del pecho. */
-  carry: { bone: 'pecho', at: new THREE.Vector3(0, 1.1, -0.36) },
+  /** Caja que carga delante de la barriga (bajo la cabezota). */
+  carry: { bone: 'pecho', at: new THREE.Vector3(0, 1.0, -0.38) },
   /** Manta: se tumba con el cuerpo (el `body` del procedimental). */
   blanket: { bone: 'raiz', at: new THREE.Vector3(0, 0, 0) },
 } as const;
@@ -83,6 +200,15 @@ export type SocketName = keyof typeof SOCKETS;
 
 interface Template {
   position: THREE.BufferAttribute;
+  /** Normales lisas del modelo (sombreado suave). */
+  normal: THREE.BufferAttribute;
+  /** Zona del cuerpo de cada vértice (para pintar el pelaje). */
+  zone: Uint8Array;
+  /**
+   * Posición de reposo de cada vértice en metros (marco del personaje: origen en los pies, frente
+   * −z). La de `position` va cuantizada (la escala está en las matrices de enlace).
+   */
+  rest: Float32Array;
   skinIndex: THREE.BufferAttribute;
   skinWeight: THREE.BufferAttribute;
   /** Multiplicador (o color absoluto) RGB por vértice. */
@@ -99,13 +225,29 @@ interface Template {
 }
 
 let template: Template | null | undefined;
-let sharedMaterial: THREE.MeshLambertMaterial | null = null;
-let highlightMaterial: THREE.MeshLambertMaterial | null = null;
+let sharedMaterial: THREE.MeshToonMaterial | null = null;
+let highlightMaterial: THREE.MeshToonMaterial | null = null;
+let toonRamp: THREE.DataTexture | null = null;
+
+/** Rampa del sombreado toon: cuatro bandas suaves (sombra cálida, media luz, luz y brillo). */
+function toonGradient(): THREE.DataTexture {
+  if (!toonRamp) {
+    const tones = [118, 168, 222, 255];
+    const data = new Uint8Array(tones.length * 4);
+    tones.forEach((v, i) => data.set([v, v, v, 255], i * 4));
+    toonRamp = new THREE.DataTexture(data, tones.length, 1, THREE.RGBAFormat);
+    toonRamp.minFilter = THREE.NearestFilter;
+    toonRamp.magFilter = THREE.NearestFilter;
+    toonRamp.generateMipmaps = false;
+    toonRamp.needsUpdate = true;
+  }
+  return toonRamp;
+}
 
 /** Materiales compartidos por todos los personajes (normal y resaltado). */
-function materials(): [THREE.MeshLambertMaterial, THREE.MeshLambertMaterial] {
-  sharedMaterial ??= new THREE.MeshLambertMaterial({ vertexColors: true, flatShading: true });
-  highlightMaterial ??= new THREE.MeshLambertMaterial({ vertexColors: true, flatShading: true, emissive: new THREE.Color('#5a4520') });
+function materials(): [THREE.MeshToonMaterial, THREE.MeshToonMaterial] {
+  sharedMaterial ??= new THREE.MeshToonMaterial({ vertexColors: true, gradientMap: toonGradient() });
+  highlightMaterial ??= new THREE.MeshToonMaterial({ vertexColors: true, gradientMap: toonGradient(), emissive: new THREE.Color('#5a4520') });
   sharedMaterial.name = 'personaje';
   highlightMaterial.name = 'personaje-resaltado';
   return [sharedMaterial, highlightMaterial];
@@ -141,6 +283,11 @@ function buildTemplate(): Template | null {
   }
   if (vertexCount > 65535) return null;
   const pos = new Float32Array(vertexCount * 3);
+  const rest = new Float32Array(vertexCount * 3);
+  const nor = new Float32Array(vertexCount * 3);
+  obj.updateMatrixWorld(true);
+  const toModel = obj.matrixWorld.clone().invert();
+  const _rv = new THREE.Vector3();
   const si = new Uint16Array(vertexCount * 4);
   const sw = new Float32Array(vertexCount * 4);
   const base = new Float32Array(vertexCount * 3);
@@ -152,6 +299,7 @@ function buildTemplate(): Template | null {
     const g = m.geometry;
     const p = g.getAttribute('position');
     const c = g.getAttribute('color');
+    const nn = g.getAttribute('normal');
     const ji = g.getAttribute('skinIndex');
     const jw = g.getAttribute('skinWeight');
     const name = materialName(m.material);
@@ -162,6 +310,15 @@ function buildTemplate(): Template | null {
       pos[v * 3] = p.getX(i);
       pos[v * 3 + 1] = p.getY(i);
       pos[v * 3 + 2] = p.getZ(i);
+      m.getVertexPosition(i, _rv).applyMatrix4(m.matrixWorld).applyMatrix4(toModel);
+      rest[v * 3] = _rv.x;
+      rest[v * 3 + 1] = _rv.y;
+      rest[v * 3 + 2] = _rv.z;
+      if (nn) {
+        nor[v * 3] = nn.getX(i);
+        nor[v * 3 + 1] = nn.getY(i);
+        nor[v * 3 + 2] = nn.getZ(i);
+      } else nor[v * 3 + 1] = 1;
       base[v * 3] = c ? c.getX(i) : 1;
       base[v * 3 + 1] = c ? c.getY(i) : 1;
       base[v * 3 + 2] = c ? c.getZ(i) : 1;
@@ -189,8 +346,35 @@ function buildTemplate(): Template | null {
     }
     const bone = bones[best]?.name ?? '';
     if (ACCESSORIES.has(bone)) return bone;
-    return COAT.has(slots[slotOf[v]!]!) ? 'abrigo' : 'cuerpo';
+    const slot = slots[slotOf[v]!]!;
+    if (slot === LID) return 'parpados';
+    return COAT.has(slot) ? 'abrigo' : 'cuerpo';
   };
+  const zone = new Uint8Array(vertexCount);
+  for (let v = 0; v < vertexCount; v++) {
+    let best = -1;
+    let bw = 0;
+    for (let k = 0; k < 4; k++) {
+      if (sw[v * 4 + k]! > bw) {
+        bw = sw[v * 4 + k]!;
+        best = si[v * 4 + k]!;
+      }
+    }
+    const b = bones[best]?.name ?? '';
+    zone[v] = b.startsWith('oreja')
+      ? Zone.Ear
+      : b.startsWith('cola')
+        ? Zone.Tail
+        : b.startsWith('mano')
+          ? Zone.Hand
+          : b.startsWith('pie') || b.startsWith('pierna')
+            ? Zone.Foot
+            : b.startsWith('antebrazo') || b.startsWith('brazo')
+              ? Zone.Arm
+              : b === 'cabeza' || b.startsWith('pelo') || b.startsWith('gorr')
+                ? Zone.Head
+                : Zone.Body;
+  }
   const lists = new Map<string, number[]>();
   for (let t = 0; t < indexCount; t += 3) {
     const piece = pieceOfVertex(index[t]!);
@@ -211,6 +395,9 @@ function buildTemplate(): Template | null {
   }
   return {
     position: new THREE.Float32BufferAttribute(pos, 3),
+    normal: new THREE.Float32BufferAttribute(nor, 3),
+    zone,
+    rest,
     skinIndex: new THREE.Uint16BufferAttribute(si, 4),
     skinWeight: new THREE.Float32BufferAttribute(sw, 4),
     base,
@@ -247,9 +434,14 @@ export function resetCharacterTemplate(): void {
   template = undefined;
 }
 
-/** Piezas visibles con un aspecto: peinado, moño (sin gorro), gorro y abrigo. */
+/**
+ * Piezas visibles con un aspecto: mechones, pompón (sin gorro), gorro y abrigo. Bajo un gorro solo
+ * asoman los mofletes lanudos (los mechones de la coronilla quedan tapados).
+ */
 export function piecesFor(look: CharacterLook): string[] {
-  const out = ['cuerpo', HAIR_PIECES[((look.hairStyle % 4) + 4) % 4]!];
+  const style = HAIR_PIECES[((look.hairStyle % 4) + 4) % 4]!;
+  const out = ['cuerpo'];
+  if (look.hat === 'none' || style === 'pelo_melena') out.push(style);
   if (look.hairStyle === 3 && look.hat === 'none') out.push('pelo_bollo');
   if (look.hat === 'beanie') out.push('gorro_lana');
   if (look.hat === 'cap') out.push('gorra');
@@ -280,9 +472,15 @@ export class CharacterModel {
   private mixer: THREE.AnimationMixer;
   private layers = new Map<string, Layer>();
   private phase = 0;
-  private skinColor = new THREE.Color();
   private eyesClosed = false;
+  /** Segundos hasta el próximo parpadeo (o, con `blinking`, hasta abrir los ojos). */
+  private blinkIn: number;
+  private blinking = false;
+  private blinks = 0;
+  private look: CharacterLook;
   private highlighted = false;
+  /** Tipo de gato del aspecto actual. */
+  fur: Fur;
   /** Clip principal que se está mostrando (para pruebas y depuración). */
   clip = '';
 
@@ -314,6 +512,7 @@ export class CharacterModel {
     this.index = new THREE.BufferAttribute(new Uint16Array(cap), 1);
     this.geometry.setIndex(this.index);
     this.geometry.setAttribute('position', tpl.position);
+    this.geometry.setAttribute('normal', tpl.normal);
     this.geometry.setAttribute('skinIndex', tpl.skinIndex);
     this.geometry.setAttribute('skinWeight', tpl.skinWeight);
     this.geometry.setAttribute('color', this.color);
@@ -326,39 +525,49 @@ export class CharacterModel {
     // three.js se calcularía una sola vez con la primera pose.
     this.mesh.boundingSphere = new THREE.Sphere(new THREE.Vector3(0, 0.8, 0.45), 1.6);
     this.mixer = new THREE.AnimationMixer(obj);
+    this.look = look;
+    this.fur = furFor(look);
+    this.blinkIn = 1 + (((seed * 0.731) % 1) + 1) % 1 * 3;
     this.applyLook(look);
   }
 
   /** Colores e índice del aspecto (piezas visibles). */
   applyLook(look: CharacterLook): void {
     const t = this.tpl;
+    this.look = look;
+    const fur = (this.fur = furFor(look));
     const colors: Record<string, string> = {
-      skin: look.skin,
       shirt: look.shirt,
       pants: look.pants,
       shoes: SHOES,
-      hair: look.hair,
       hat: look.hatColor,
       coat: look.coat ?? look.shirt,
-      eyes: EYES,
+      eyes: fur.eyes,
     };
-    this.skinColor.set(look.skin);
-    const slotColor = t.slots.map((s) => (ABSOLUTE.has(s) ? null : _c.set(colors[s] ?? '#ffffff').clone()));
+    const slotColor = t.slots.map((s) => (ABSOLUTE.has(s) || FURRY.has(s) ? null : _c.set(colors[s] ?? '#ffffff').clone()));
+    const furry = t.slots.map((s) => FURRY.has(s));
     const arr = this.color.array as Float32Array;
+    const pos = t.rest;
     for (let v = 0; v < t.vertexCount; v++) {
-      const c = slotColor[t.slotOf[v]!];
+      const slot = t.slotOf[v]!;
       const k = v * 3;
+      const c = furry[slot] ? furColor(fur, t.zone[v]! as Zone, pos[k]!, pos[k + 1]!, pos[k + 2]!, _c) : slotColor[slot];
       arr[k] = c ? c.r * t.base[k]! : t.base[k]!;
       arr[k + 1] = c ? c.g * t.base[k + 1]! : t.base[k + 1]!;
       arr[k + 2] = c ? c.b * t.base[k + 2]! : t.base[k + 2]!;
     }
     this.color.needsUpdate = true;
-    const eyes = this.eyesClosed;
-    this.eyesClosed = false;
-    this.setEyesClosed(eyes);
+    this.rebuildIndex();
+  }
+
+  /** Índice con las piezas del aspecto (y los párpados si tiene los ojos cerrados). */
+  private rebuildIndex(): void {
+    const t = this.tpl;
     const index = this.index.array as Uint16Array;
     let o = 0;
-    for (const name of piecesFor(look)) {
+    const names = piecesFor(this.look);
+    if (this.eyesClosed) names.push('parpados');
+    for (const name of names) {
       const p = t.pieces.get(name);
       if (!p) continue;
       index.set(p, o);
@@ -373,25 +582,33 @@ export class CharacterModel {
     return this.geometry.drawRange.count;
   }
 
-  /** Ojos cerrados (durmiendo): los pinta del color de la piel algo más oscuro. */
+  /** ¿Tiene los ojos cerrados (dormido o a mitad de un parpadeo)? */
+  get eyesShut(): boolean {
+    return this.eyesClosed;
+  }
+
+  /** Parpadeos hechos (pruebas). */
+  get blinkCount(): number {
+    return this.blinks;
+  }
+
+  /** Ojos cerrados (dormido o parpadeando): muestra los párpados encima de los ojos. */
   private setEyesClosed(closed: boolean): void {
     if (closed === this.eyesClosed) return;
     this.eyesClosed = closed;
-    const t = this.tpl;
-    const slot = t.slots.indexOf('eyes');
-    if (slot < 0) return;
-    _c.set(EYES);
-    const r = closed ? this.skinColor.r * 0.62 : _c.r;
-    const g = closed ? this.skinColor.g * 0.62 : _c.g;
-    const b = closed ? this.skinColor.b * 0.62 : _c.b;
-    const arr = this.color.array as Float32Array;
-    for (let v = 0; v < t.vertexCount; v++) {
-      if (t.slotOf[v] !== slot) continue;
-      arr[v * 3] = r * t.base[v * 3]!;
-      arr[v * 3 + 1] = g * t.base[v * 3 + 1]!;
-      arr[v * 3 + 2] = b * t.base[v * 3 + 2]!;
+    this.rebuildIndex();
+  }
+
+  /** Parpadeo: cada 2–5,5 s (distinto en cada gato), 0,12 s con los ojos cerrados. */
+  private blink(dt: number): boolean {
+    this.blinkIn -= dt;
+    if (this.blinkIn <= 0) {
+      this.blinking = !this.blinking;
+      if (this.blinking) this.blinks++;
+      const r = Math.abs(Math.sin((this.seed + 1) * 12.9898 + this.blinks * 78.233)) % 1;
+      this.blinkIn = this.blinking ? 0.12 : 2 + r * 3.5;
     }
-    this.color.needsUpdate = true;
+    return this.blinking;
   }
 
   setHighlight(on: boolean): void {
@@ -482,7 +699,8 @@ export class CharacterModel {
     }
     this.clip = main;
     this.mixer.update(dt);
-    this.setEyesClosed(st.pose === 'lie');
+    const blink = this.blink(dt);
+    this.setEyesClosed(st.pose === 'lie' || blink);
   }
 
   /**

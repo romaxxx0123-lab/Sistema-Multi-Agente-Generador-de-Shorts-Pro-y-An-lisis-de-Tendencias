@@ -30,7 +30,7 @@ VM_LIFT = 1.0
 FUR = '#f29a45'
 FUR_LIGHT = '#ffc685'     # crema: nudillos y lo que da al sol
 FUR_SHADE = '#d97a32'     # pliegues y cara interior de los deditos
-STRIPE = '#b9561f'        # rayas del atigrado
+STRIPE = '#a2441a'        # rayas del atigrado
 PAD = '#ff9cb8'           # almohadillas rosas
 PAD_SHADE = '#ec7f9f'
 CLAW = '#fff7ec'          # uñitas
@@ -158,6 +158,7 @@ def finger(z, r, k, i):
     cf.paint(ob, FUR_LIGHT, lambda p: (p.center - mcp).length < r * 1.4 and (p.normal.x > 0.3 or p.normal.y > 0.5))
     # Raya oscura en lo alto de cada dedito (se ve desde la cámara, que mira desde arriba).
     cf.paint(ob, STRIPE, lambda p: p.normal.z > 0.55 and 0.004 < p.center.x < 0.03)
+    cf.paint(ob, STRIPE, lambda p: 0.014 < p.center.y < 0.024 and p.center.x < -0.02 and p.normal.x < -0.3)
     # Almohadilla rosa: la yema (cara interior de la última falange y la punta).
     cf.paint(ob, PAD, lambda p: (p.center - tip).length < r * 1.7 and p.normal.dot(radial(p.center)) < 0.35)
     cf.paint(ob, PAD_SHADE, lambda p: (p.center - tip).length < r * 1.7 and p.normal.dot(radial(p.center)) < -0.6)
@@ -172,8 +173,8 @@ def claw(z, r, k, i):
     out = radial(dip)
     base = dip + out * (r * 0.85) + (tip - dip).normalized() * 0.003
     along = (out * 0.7 + (tip - dip).normalized() * 0.7).normalized()
-    pts = [base - out * 0.002, base + along * 0.0035, base + along * 0.0065 + (tip - dip).normalized() * 0.002]
-    return limb(pts, [0.0034, 0.0024, 0.0011], seg=4, color=CLAW, name=f'una{i}', phase=math.pi / 4)
+    pts = [base - out * 0.002, base + along * 0.0045, base + along * 0.0085 + (tip - dip).normalized() * 0.003]
+    return limb(pts, [0.0042, 0.0029, 0.0012], seg=4, color=CLAW, name=f'una{i}', phase=math.pi / 4)
 
 
 def thumb():
@@ -184,7 +185,7 @@ def thumb():
     ob = limb(pts, radii, seg=8, color=FUR, name='pulgar', phase=math.pi / 8)
     tip = Vector(pts[4])
     cf.paint(ob, FUR_LIGHT, lambda p: p.normal.z > 0.75 and p.center.y < -0.01)
-    stripes(ob, (1, -0.5, 0), (0, 0, 0), [(-0.006, 0.002), (0.018, 0.026)], lambda p: p.normal.z > 0.2)
+    stripes(ob, (1, -0.5, 0), (0, 0, 0), [(-0.03, -0.022), (-0.008, 0.002), (0.016, 0.026)], lambda p: p.normal.z > 0.1 or p.normal.x < -0.5)
     cf.paint(ob, PAD, lambda p: (p.center - tip).length < 0.02 and p.normal.z < -0.2)
     return ob
 

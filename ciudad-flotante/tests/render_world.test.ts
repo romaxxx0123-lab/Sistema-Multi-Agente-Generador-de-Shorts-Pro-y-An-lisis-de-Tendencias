@@ -9,6 +9,8 @@ import { BOW_LENGTH, bowStartX, hullHalfWidth, insideHull, sternX } from '../src
 import { antialiasFor, reloadNeededFor } from '../src/render/Renderer';
 import { computeAtmosphere, createAtmosphere, moonPhase, regionColors, sunDirection, type Atmosphere } from '../src/render/world/atmosphere';
 import { arrivalJustHappened, Celebration, fiestaLevel } from '../src/render/world/celebration';
+import { puffGeometry } from '../src/render/world/clouds';
+import { installToonShading, TOON, toonMaterial, toonShadingActive } from '../src/render/toon';
 import { createGlowShared, GlowPoints, glowGeometry, lightsLevel } from '../src/render/world/glow';
 import {
   APPROACH_MILES,
@@ -1117,5 +1119,82 @@ describe('mercado del muelle', () => {
     const ref = marketBargeModel(7);
     expect(solid.geometry.getAttribute('position').count).toBe(ref.solid.getAttribute('position').count);
     v.dispose();
+  });
+});
+
+/* ------------------------------------------------------------------ */
+/* Ronda de estilo: cartoon (sombreado, gradación de color, nubes)     */
+/* ------------------------------------------------------------------ */
+
+describe('estilo cartoon', () => {
+  it('el sombreado cartoon sustituye la luz directa de Lambert (rampa, borde y brillo) una sola vez', () => {
+    expect(installToonShading()).toBe(true);
+    expect(installToonShading()).toBe(true);
+    expect(toonShadingActive()).toBe(true);
+    const src = THREE.ShaderChunk.lights_lambert_pars_fragment;
+    expect(src).toContain('toonRamp');
+    expect(src).toContain('toonRim');
+    expect(src).toContain('toonSpec');
+    // la luz ambiente (sombras de color) sigue siendo la de three.js
+    expect(src).toContain('RE_IndirectDiffuse_Lambert');
+    expect(src.match(/toonRamp =/g)?.length).toBe(1);
+    expect(src).not.toMatch(/float dotNL = saturate\( dot\( geometryNormal, directLight\.direction \) \);/);
+    expect(TOON.mid).toBeGreaterThan(0.3);
+    expect(TOON.mid).toBeLessThan(0.7);
+    expect(toonMaterial({ vertexColors: true })).toBeInstanceOf(THREE.MeshLambertMaterial);
+  });
+
+  it('la gradación da un mar más turquesa y saturado sin volver de color las regiones grises', () => {
+    const hslOf = (hex: string) => new THREE.Color(hex).getHSL({ h: 0, s: 0, l: 0 }, THREE.SRGBColorSpace);
+    for (const r of Object.values(REGIONS)) {
+      const c = regionColors(r.palette);
+      const sw = c.water.getHSL({ h: 0, s: 0, l: 0 }, THREE.SRGBColorSpace);
+      const raw = hslOf(r.palette.water);
+      expect(sw.s).toBeGreaterThanOrEqual(raw.s - 1e-6);
+      expect(sw.s).toBeLessThanOrEqual(Math.min(1, raw.s * 1.3) + 1e-3);
+      const sky = c.sky.getHSL({ h: 0, s: 0, l: 0 }, THREE.SRGBColorSpace);
+      expect(sky.s).toBeGreaterThanOrEqual(hslOf(r.palette.sky).s - 1e-6);
+    }
+    // la región de tormentas sigue mucho más apagada que la de inicio
+    const sat = (id: string) => regionColors(REGIONS[id]!.palette).water.getHSL({ h: 0, s: 0, l: 0 }, THREE.SRGBColorSpace).s;
+    const grey = Object.values(REGIONS).reduce((a, r) => Math.min(a, sat(r.id)), 1);
+    expect(sat('templadas')).toBeGreaterThan(grey * 1.3);
+  });
+
+  it('las sombras de día son de color (azul lavanda) y el ocaso rellena la cara en sombra', () => {
+    const region = regionColors(REGIONS.templadas!.palette);
+    const clear = { cloudiness: 0.1, rain: 0, fog: 0, wind: 0.3, flash: 0 };
+    const noon = computeAtmosphere(1440 + 12 * 60, region, clear, createAtmosphere());
+    expect(noon.hemiSky.b).toBeGreaterThan(noon.hemiSky.r);
+    expect(noon.hemiGround.b).toBeGreaterThan(noon.hemiGround.r);
+    // el rebote del mar no es negro
+    expect(noon.hemiGround.r + noon.hemiGround.g + noon.hemiGround.b).toBeGreaterThan(0.12);
+    const dusk = computeAtmosphere(1440 + 18.6 * 60, region, clear, createAtmosphere());
+    expect(dusk.golden).toBeGreaterThan(0.3);
+    expect(dusk.hemiIntensity).toBeGreaterThan(noon.hemiIntensity * 0.9);
+  });
+
+  it('las bolas de nube tienen normales suaves (redondas) y la panza aplanada', () => {
+    for (const detail of [1, 2]) {
+      const g = puffGeometry(detail);
+      const pos = g.getAttribute('position');
+      const nor = g.getAttribute('normal');
+      let minY = Infinity;
+      for (let i = 0; i < pos.count; i++) {
+        minY = Math.min(minY, pos.getY(i));
+        expect(Math.hypot(nor.getX(i), nor.getY(i), nor.getZ(i))).toBeCloseTo(1, 4);
+      }
+      expect(minY).toBeGreaterThan(-0.55);
+      // normales de esfera: dos vértices de la misma posición comparten normal (no hay facetas)
+      const seen = new Map<string, string>();
+      for (let i = 0; i < pos.count; i++) {
+        const k = `${pos.getX(i).toFixed(4)},${pos.getY(i).toFixed(4)},${pos.getZ(i).toFixed(4)}`;
+        const n = `${nor.getX(i).toFixed(3)},${nor.getY(i).toFixed(3)},${nor.getZ(i).toFixed(3)}`;
+        if (seen.has(k)) expect(seen.get(k)).toBe(n);
+        else seen.set(k, n);
+      }
+    }
+    expect(tris(puffGeometry(1))).toBe(80);
+    expect(tris(puffGeometry(2))).toBe(180);
   });
 });

@@ -20,13 +20,26 @@ export interface RegionColors {
   fog: THREE.Color;
 }
 
+const hsl = { h: 0, s: 0, l: 0 };
+
+/**
+ * Gradación cartoon de un color de la región (en sRGB, perceptual): multiplica la saturación,
+ * desplaza el tono (`dh`, vueltas) y la luminosidad. Las regiones grises siguen siendo grises (la
+ * saturación se multiplica), pero el mar y el cielo buenos quedan limpios y vivos.
+ */
+function vivid(c: THREE.Color, sat: number, dl = 0, dh = 0): THREE.Color {
+  c.getHSL(hsl, THREE.SRGBColorSpace);
+  return c.setHSL((hsl.h + dh + 1) % 1, clamp(hsl.s * sat, 0, 1), clamp(hsl.l + dl, 0, 1), THREE.SRGBColorSpace);
+}
+
 export function regionColors(p: { water: string; waterDeep: string; sky: string; horizon: string; fog: string }): RegionColors {
   return {
-    water: new THREE.Color(p.water),
-    waterDeep: new THREE.Color(p.waterDeep),
-    sky: new THREE.Color(p.sky),
-    horizon: new THREE.Color(p.horizon),
-    fog: new THREE.Color(p.fog),
+    // Agua más turquesa y saturada (cresta clara, seno profundo pero con color, nunca negro).
+    water: vivid(new THREE.Color(p.water), 1.3, 0.02, -0.012),
+    waterDeep: vivid(new THREE.Color(p.waterDeep), 1.25, 0.015, -0.01),
+    sky: vivid(new THREE.Color(p.sky), 1.2, -0.01),
+    horizon: vivid(new THREE.Color(p.horizon), 1.1, 0.01),
+    fog: vivid(new THREE.Color(p.fog), 1.1),
   };
 }
 
@@ -139,14 +152,14 @@ export function createAtmosphere(): Atmosphere {
 
 /* Colores fijos de la dirección artística (sRGB → lineal al construirlos). */
 const C = {
-  zenithDeep: new THREE.Color('#2f7fc4'),
-  nightZenith: new THREE.Color('#06111f'),
-  nightHorizon: new THREE.Color('#1d3557'),
-  nightFog: new THREE.Color('#122238'),
-  goldZenith: new THREE.Color('#4d63a0'),
+  zenithDeep: new THREE.Color('#2a86e0'),
+  nightZenith: new THREE.Color('#081633'),
+  nightHorizon: new THREE.Color('#223f75'),
+  nightFog: new THREE.Color('#152a52'),
+  goldZenith: new THREE.Color('#5a5cb4'),
   goldHorizonSun: new THREE.Color('#ff9348'),
-  goldHorizon: new THREE.Color('#d58e95'),
-  goldFog: new THREE.Color('#d9a385'),
+  goldHorizon: new THREE.Color('#ec8fa0'),
+  goldFog: new THREE.Color('#eba48f'),
   greySky: new THREE.Color('#7b8791'),
   greyHorizon: new THREE.Color('#b4bcc0'),
   stormSky: new THREE.Color('#3f4a54'),
@@ -162,10 +175,12 @@ const C = {
   cloudGrey: new THREE.Color('#c3c9cd'),
   cloudStorm: new THREE.Color('#59636b'),
   white: new THREE.Color('#ffffff'),
-  nightAmbient: new THREE.Color('#3d5f93'),
+  nightAmbient: new THREE.Color('#4862ad'),
   /** Tinte de la luz ambiente de día: las sombras cartoon son azul lavanda, nunca grises. */
   shadowSky: new THREE.Color('#a9bbff'),
   shadowGround: new THREE.Color('#8f7cc4'),
+  /** Relleno rosado del ocaso: la cara en sombra se ve malva, no negra, a contraluz. */
+  goldAmbient: new THREE.Color('#d6a3c8'),
 };
 
 /** Elevación máxima del sol a mediodía (rad). */
@@ -288,7 +303,7 @@ export function computeAtmosphere(time: number, region: RegionColors, w: Weather
   const moonUp = smoothstep(-0.05, 0.08, out.moonDir.y);
   out.moonDisk = moonUp * (1 - day) * (1 - overcast * 0.9) * (1 - fog * 0.85);
   out.glint = clamp((1 - 0.94 * overcast) * (1 - 0.85 * fog), 0, 1);
-  const sunInt = 3.1 * sunVis * (1 - 0.72 * overcast) * (1 - 0.35 * storm) * (1 - 0.55 * fog);
+  const sunInt = 2.8 * sunVis * (1 - 0.72 * overcast) * (1 - 0.35 * storm) * (1 - 0.55 * fog);
   const moonInt = 1.05 * (1 - smoothstep(-0.36, -0.2, e)) * (0.45 + 0.55 * illum) * moonUp * (1 - 0.75 * overcast);
   if (e > -0.2) {
     out.lightDir.copy(out.sunDir);
@@ -307,12 +322,17 @@ export function computeAtmosphere(time: number, region: RegionColors, w: Weather
 
   // --- Luz ambiente de cielo y mar ---
   out.hemiSky.copy(out.zenith).lerp(C.white, 0.3 * day).lerp(out.horizon, 0.3).lerp(C.nightAmbient, (1 - day) * 0.55);
-  out.hemiGround.copy(region.waterDeep).lerp(out.fogColor, 0.3).multiplyScalar(0.55 + 0.45 * day);
+  // Rebote del mar: turquesa con color (en cartoon la cara en sombra nunca se va a negro).
+  out.hemiGround.copy(region.waterDeep).lerp(region.water, 0.35 * day).lerp(out.fogColor, 0.3).multiplyScalar(0.6 + 0.45 * day);
   // Sombras de color (estilo cartoon): de día el ambiente tira a azul lavanda (menos con mal tiempo).
   const tint = day * (1 - 0.7 * overcast);
   out.hemiSky.lerp(C.shadowSky, 0.3 * tint);
   out.hemiGround.lerp(C.shadowGround, 0.5 * tint);
-  out.hemiIntensity = (0.95 + 0.4 * day) * (1 - 0.2 * storm) + out.flash * 1.4;
+  const dusk = golden * (1 - 0.7 * overcast);
+  out.hemiSky.lerp(C.goldAmbient, 0.4 * dusk);
+  out.hemiGround.lerp(C.goldAmbient, 0.3 * dusk);
+  // Relleno ambiente alto: en cartoon la cara en sombra queda a medio camino, no a oscuras.
+  out.hemiIntensity = (1.15 + 0.95 * day + 0.9 * dusk) * (1 - 0.2 * storm) + out.flash * 1.4;
 
   // --- Agua ---
   out.waterShallow.copy(region.water);

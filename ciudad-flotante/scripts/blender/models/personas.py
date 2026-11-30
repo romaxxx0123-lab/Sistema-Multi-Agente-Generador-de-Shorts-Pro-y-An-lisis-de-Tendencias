@@ -1,32 +1,42 @@
 """
-PERSONA CON ESQUELETO (habitantes, jugador y náufragos): una sola malla low-poly estilizada
-(proporciones algo chatas, manos en manopla, cara sencilla con nariz y ojos pintados) con su
-esqueleto y una acción por pose del juego (clips glTF que `src/render/ship/characterModel.ts` mezcla
-con un AnimationMixer).
+GATITO CARTOON CON ESQUELETO (habitantes, jugador y náufragos): una sola malla de formas
+redondeadas y sombreado liso (estilo de plataformas cartoon: cabezota, ojos enormes con brillos,
+naricita rosa, boca en «w», bigotes, orejas con el interior rosa, mofletes, manoplas-zarpa con
+almohadilla, patas redondas y cola larga) con su esqueleto y una acción por pose del juego (clips
+glTF que `src/render/ship/characterModel.ts` mezcla con un AnimationMixer).
 
-MEDIDAS: las del rig procedimental de `character.ts` (el respaldo), para que sillas, camas, sofá,
-taburetes y puestos encajen igual: pies en z = 0, cadera a 0,9 m, articulación de la cadera a
-0,82 m (±0,09), rodilla a 0,40 m, hombros a 1,35 m (±0,235), codo a 1,06 m, muñeca a 0,80 m y
-coronilla a ~1,77 m. Frente = +Y de Blender (−z en el juego).
+MEDIDAS: las del rig procedimental de `character.ts` (el respaldo) en lo que toca a los muebles,
+para que sillas, camas, literas, sofá, taburetes y puestos encajen igual: pies en z = 0, cadera a
+0,9 m, articulación de la cadera a 0,82 m (±0,09), rodilla a 0,40 m, muñeca a 0,80 m (±0,235: la
+herramienta va donde siempre). Lo de arriba es de gatito: tronco corto (hombros a 1,19 m), cabeza
+de 1,17 a 1,77 m (un tercio de la altura; con las orejas, 1,9 m). Frente = +Y de Blender (−z en el
+juego).
 
-MATERIALES (nombre estable; el juego los recolorea con el CharacterLook): skin, shirt, pants, shoes,
-hair, hat, coat, eyes, `detalle` (colores fijos: cinturón, hebilla, visera, brillo de los ojos) y
-`botones` (los del abrigo: colores fijos, van y vienen con él). El color por vértice 'Col' es un
-MULTIPLICADOR lineal del color del material (1 = el color tal cual; 0,8 = bolsillo; 0,5 = boca),
-salvo en `detalle` y `botones`, donde es el color absoluto.
+MATERIALES (nombre estable; el juego los recolorea con el CharacterLook): skin (el PELAJE: el juego
+pinta encima rayas, manchas, pechera y puntas según el tipo de gato), shirt, pants, shoes (sin uso:
+van descalzos), hair (los mechones), hat, coat, eyes (el iris), `parpado` (párpados cerrados: pieza
+aparte que el juego muestra al parpadear y al dormir), `detalle` (colores fijos: pupilas, brillos,
+nariz, interior de las orejas, almohadillas, bigotes, boca, cinturón, hebilla, cinta y visera) y
+`botones` (los del abrigo). El color por vértice 'Col' es un MULTIPLICADOR lineal del color del
+material, salvo en `detalle` y `botones`, donde es el color absoluto.
 
 PIEZAS que el juego muestra u oculta (cada una pesada al 100 % a su hueso, hijo de la cabeza): los
-cuatro peinados `pelo_corto`, `pelo_melena`, `pelo_rapado`, `pelo_recogido` (+ `pelo_bollo`, el moño),
-los gorros `gorro_lana` y `gorra`. El abrigo es el material `coat` (pesado como la ropa de debajo).
+mechones `pelo_corto` (tupé), `pelo_melena` (mofletes lanudos), `pelo_rapado` (pincel en la
+coronilla), `pelo_recogido` (cresta peinada hacia atrás, + `pelo_bollo`, el pompón), los gorros
+`gorro_lana` (las orejas salen por encima) y `gorra` (de marinero, encajada entre las orejas y más
+estrecha que la cabeza). El abrigo es el material `coat`; los párpados, el material `parpado`.
 
 HUESOS (giros de las acciones escritos en ejes del ARMAZÓN en reposo, relativos al padre, como los
 grupos del rig procedimental): x = flexión (miembros hacia delante; tronco y cabeza hacia atrás),
 y = inclinación lateral (la punta de un hueso que sube va hacia +X), z = giro (positivo a la
 izquierda, visto desde arriba). `raiz` (en los pies) lleva los desplazamientos del cuerpo entero:
-sentarse, tumbarse, arrodillarse. En los clips de pie la altura de la raíz se ajusta en cada
-fotograma para que el pie más bajo apoye en el suelo (PLANTED). Los ciclos cierran: la última clave
-es la primera. Andar y correr tienen la misma fase (pierna izquierda delante en t = 0,25) para
-mezclarse según la velocidad.
+sentarse, tumbarse, arrodillarse. Además de los de siempre: `cola_1..3` (hijos de la cadera) y
+`oreja_i`/`oreja_d` (de la cabeza), que todas las acciones animan (cola viva, orejas que se mueven).
+En los clips de pie la altura de la raíz se ajusta en cada fotograma para que el pie más bajo
+apoye en el suelo (PLANTED). Los ciclos cierran: la última clave es la primera. Andar y correr
+tienen la misma fase (pierna izquierda delante en t = 0,25) para mezclarse según la velocidad; al
+hornearlos se mide la zancada (lo que retrocede el pie apoyado por ciclo) y se imprime: es la
+`STRIDE` de characterModel.ts, con la que el pie no patina.
 
 El modelo raíz es la malla `persona`; el esqueleto `persona_esqueleto` es su hijo (así el
 manifiesto tiene caja envolvente y triángulos de la malla).
@@ -36,11 +46,13 @@ import math
 
 import bmesh
 import bpy
-from mathutils import Euler, Vector
+from mathutils import Euler, Matrix, Vector
 
 import cf
 
 ANIMATIONS = True
+# Formas lisas (más vértices que el low-poly del resto del barco), una sola malla con piel.
+MAX_TRIS = 5000
 # Opciones del exportador glTF para este archivo: sin los canales quietos de los huesos (ver
 # export_without_still_channels). Si cf.export_glb acepta opciones extra, build.py se las pasa.
 EXPORT_OPTIONS = {'export_optimize_animation_keep_anim_armature': False}
@@ -48,14 +60,21 @@ EXPORT_OPTIONS = {'export_optimize_animation_keep_anim_armature': False}
 # entre ellas; 10 por segundo bastan para estos ciclos y dejan el archivo en la mitad.
 FPS = 10
 
-SLOTS = ('skin', 'shirt', 'pants', 'shoes', 'hair', 'hat', 'coat', 'eyes', 'detalle', 'botones')
+SLOTS = ('skin', 'shirt', 'pants', 'shoes', 'hair', 'hat', 'coat', 'eyes', 'parpado', 'detalle', 'botones')
 # Colores de muestra (solo para ver el modelo en Blender; el juego pone los suyos).
-PREVIEW = {'skin': '#e0ac69', 'shirt': '#e76f51', 'pants': '#3d405b', 'shoes': '#3b2a1e', 'hair': '#5a3825',
-           'hat': '#bc4749', 'coat': '#3a5a40', 'eyes': '#1d1d1d', 'detalle': '#ffffff', 'botones': '#c9a35a'}
+PREVIEW = {'skin': '#f0a04b', 'shirt': '#e76f51', 'pants': '#3d405b', 'shoes': '#3b2a1e', 'hair': '#e8913f',
+           'hat': '#bc4749', 'coat': '#3a5a40', 'eyes': '#7cc142', 'parpado': '#e8963f', 'detalle': '#ffffff',
+           'botones': '#c9a35a'}
 
 DARK = '#22262a'
 BRASS = '#c9a35a'
 BELT = '#2b2118'
+PINK = '#f29aaa'
+PINK_EAR = '#f7b3bf'
+PUPIL = '#141018'
+SHINE = '#ffffff'
+WHISKER = '#f6f1e6'
+MOUTH = '#5a2a30'
 
 # Esqueleto: nombre, cabeza, cola, padre, eje Z del hueso (orienta su giro).
 SIDES = (('i', -1), ('d', 1))
@@ -63,30 +82,54 @@ UP_Z = (0, -1, 0)      # huesos que suben: Z local hacia atrás (X local = +X de
 DOWN_Z = (0, 1, 0)     # huesos que bajan: Z local hacia delante (X local = +X del armazón)
 FWD_Z = (0, 0, 1)      # huesos hacia delante (raíz, pies): Z local arriba
 
+SHOULDER_Z = 1.19
+ELBOW_Z = 1.0
+WRIST_Z = 0.8
+ARM_X = 0.235
+# Cola: polilínea de reposo (sale de la rabadilla, baja un poco y sube en S).
+TAIL = [(0, -0.13, 0.86), (0, -0.3, 0.8), (0, -0.44, 0.9), (0, -0.5, 1.08), (0, -0.47, 1.22)]
+TAIL_BONES = (('cola_1', 0, 1), ('cola_2', 1, 2), ('cola_3', 2, 4))
+
+
+def ear_frame(sx):
+    """Base, eje (hacia la punta) y lado de la oreja `sx`: arriba a los lados, algo abiertas."""
+    base = Vector((sx * 0.185, -0.015, 1.64))
+    axis = Vector((sx * 0.4, 0.04, 0.92)).normalized()
+    side = Vector((0, 1, 0)).cross(axis).normalized() * sx
+    return base, axis, side
+
+
+EAR_LEN = 0.23
+
 
 def bone_specs():
     b = [
         ('raiz', (0, 0, 0), (0, 0.2, 0), None, FWD_Z),
         ('cadera', (0, 0, 0.9), (0, 0, 1.0), 'raiz', UP_Z),
-        ('columna', (0, 0, 1.0), (0, 0, 1.18), 'cadera', UP_Z),
-        ('pecho', (0, 0, 1.18), (0, 0, 1.4), 'columna', UP_Z),
-        ('cuello', (0, 0, 1.4), (0, 0, 1.49), 'pecho', UP_Z),
-        ('cabeza', (0, 0, 1.49), (0, 0, 1.75), 'cuello', UP_Z),
+        ('columna', (0, 0, 1.0), (0, 0, 1.1), 'cadera', UP_Z),
+        ('pecho', (0, 0, 1.1), (0, 0, 1.2), 'columna', UP_Z),
+        ('cuello', (0, 0, 1.2), (0, 0, 1.26), 'pecho', UP_Z),
+        ('cabeza', (0, 0, 1.26), (0, 0, 1.7), 'cuello', UP_Z),
     ]
     for s, sx in SIDES:
+        base, axis, _ = ear_frame(sx)
         b += [
-            (f'hombro_{s}', (sx * 0.05, 0, 1.36), (sx * 0.2, 0, 1.36), 'pecho', FWD_Z),
-            (f'brazo_{s}', (sx * 0.235, 0, 1.35), (sx * 0.235, 0, 1.06), f'hombro_{s}', DOWN_Z),
-            (f'antebrazo_{s}', (sx * 0.235, 0, 1.06), (sx * 0.235, 0, 0.8), f'brazo_{s}', DOWN_Z),
-            (f'mano_{s}', (sx * 0.235, 0, 0.8), (sx * 0.235, 0, 0.7), f'antebrazo_{s}', DOWN_Z),
+            (f'hombro_{s}', (sx * 0.05, 0, SHOULDER_Z + 0.01), (sx * 0.19, 0, SHOULDER_Z + 0.01), 'pecho', FWD_Z),
+            (f'brazo_{s}', (sx * ARM_X, 0, SHOULDER_Z), (sx * ARM_X, 0, ELBOW_Z), f'hombro_{s}', DOWN_Z),
+            (f'antebrazo_{s}', (sx * ARM_X, 0, ELBOW_Z), (sx * ARM_X, 0, WRIST_Z), f'brazo_{s}', DOWN_Z),
+            (f'mano_{s}', (sx * ARM_X, 0, WRIST_Z), (sx * ARM_X, 0, 0.7), f'antebrazo_{s}', DOWN_Z),
             (f'muslo_{s}', (sx * 0.09, 0, 0.82), (sx * 0.09, 0, 0.4), 'cadera', DOWN_Z),
             (f'pierna_{s}', (sx * 0.09, 0, 0.4), (sx * 0.09, 0, 0.08), f'muslo_{s}', DOWN_Z),
             (f'pie_{s}', (sx * 0.09, 0, 0.08), (sx * 0.09, 0.14, 0.08), f'pierna_{s}', FWD_Z),
+            (f'oreja_{s}', tuple(base), tuple(base + axis * EAR_LEN), 'cabeza', UP_Z),
         ]
+    prev = 'cadera'
+    for name, a, z in TAIL_BONES:
+        b.append((name, TAIL[a], TAIL[z], prev, UP_Z if name == 'cola_3' else FWD_Z))
+        prev = name
     for name in ('pelo_corto', 'pelo_melena', 'pelo_rapado', 'pelo_recogido', 'pelo_bollo', 'gorro_lana', 'gorra'):
         b.append((name, (0, 0, 1.62), (0, 0, 1.7), 'cabeza', UP_Z))
     return b
-
 
 # ---------------------------------------------------------------- utilidades de malla
 
@@ -254,75 +297,194 @@ def one(bone):
     return lambda co: {bone: 1.0}
 
 
+# ---------------------------------------------------------------- primitivas lisas
+
+def ellipsoid(name, c, radii, seg=10, rings=6, frame=None):
+    """Elipsoide (esfera UV) de centro `c` y semiejes `radii` en el marco `frame` = (u, v, w)
+    (por defecto x, y, z del armazón; w es el eje de los polos)."""
+    u, v, w = frame or (Vector((1, 0, 0)), Vector((0, 1, 0)), Vector((0, 0, 1)))
+    c = Vector(c)
+    rx, ry, rz = radii
+    bm = bmesh.new()
+    south = bm.verts.new(c - w * rz)
+    north = bm.verts.new(c + w * rz)
+    ringv = []
+    for i in range(1, rings):
+        ph = math.pi * i / rings
+        z = -math.cos(ph)
+        r = math.sin(ph)
+        ring = []
+        for k in range(seg):
+            a = 2 * math.pi * k / seg
+            ring.append(bm.verts.new(c + u * (rx * r * math.cos(a)) + v * (ry * r * math.sin(a)) + w * (rz * z)))
+        ringv.append(ring)
+    for k in range(seg):
+        k2 = (k + 1) % seg
+        bm.faces.new((south, ringv[0][k2], ringv[0][k]))
+        bm.faces.new((north, ringv[-1][k], ringv[-1][k2]))
+    for a, b in zip(ringv, ringv[1:]):
+        for k in range(seg):
+            k2 = (k + 1) % seg
+            bm.faces.new((a[k], a[k2], b[k2], b[k]))
+    bmesh.ops.recalc_face_normals(bm, faces=bm.faces)
+    return cf._link(name, bm)
+
+
+def path_tube(name, pts, radii, seg=8, caps=(True, True)):
+    """Tubo liso a lo largo de la polilínea `pts` con un radio por punto (cola, bigotes, boca)."""
+    pts = [Vector(p) for p in pts]
+    bm = bmesh.new()
+    rings = []
+    ref = Vector((0, 0, 1))
+    for i, p in enumerate(pts):
+        t = (pts[min(i + 1, len(pts) - 1)] - pts[max(i - 1, 0)]).normalized()
+        r_ = ref if abs(t.dot(ref)) < 0.9 else Vector((1, 0, 0))
+        side = t.cross(r_).normalized()
+        up = side.cross(t).normalized()
+        ring = []
+        for k in range(seg):
+            a = 2 * math.pi * k / seg
+            ring.append(bm.verts.new(p + side * (radii[i] * math.cos(a)) + up * (radii[i] * math.sin(a))))
+        rings.append(ring)
+    for a, b in zip(rings, rings[1:]):
+        for k in range(seg):
+            k2 = (k + 1) % seg
+            bm.faces.new((a[k], a[k2], b[k2], b[k]))
+    if caps[0]:
+        bm.faces.new(list(reversed(rings[0])))
+    if caps[1]:
+        bm.faces.new(rings[-1])
+    bmesh.ops.recalc_face_normals(bm, faces=bm.faces)
+    return cf._link(name, bm)
+
+
+def cone(name, base, tip, r, seg=8, flat=1.0, bend=None):
+    """Mechón: cono redondeado de la base a la punta (con `bend`, curvado hacia ese punto medio).
+    `flat` aplana la sección en la dirección de la vista frontal (orejas, crestas)."""
+    base, tip = Vector(base), Vector(tip)
+    mid = Vector(bend) if bend is not None else (base + tip) / 2
+    pts = [base, base * 0.4 + mid * 0.6, mid * 0.6 + tip * 0.4, tip]
+    radii = [r, r * 0.82, r * 0.46, r * 0.05]
+    return path_tube(name, pts, radii, seg=seg, caps=(True, True))
+
+
+def smooth_shade(ob):
+    for p in ob.data.polygons:
+        p.use_smooth = True
+    return ob
+
+
 # ---------------------------------------------------------------- cuerpo
 
-HEAD_Z0 = 1.462
-HEAD_Z1 = 1.75
-HEAD_HX = 0.134
-HEAD_HY = 0.138
+# Cabeza: perfil de secciones (z, semiancho, semifondo), de la barbilla a la coronilla. Ancha en
+# los mofletes, frente redonda.
+HEAD_CY = 0.01
+HEAD_PROFILE = [
+    (1.17, 0.0, 0.0),
+    (1.18, 0.11, 0.09),
+    (1.215, 0.21, 0.165),
+    (1.275, 0.285, 0.215),
+    (1.345, 0.322, 0.243),
+    (1.42, 0.33, 0.252),
+    (1.5, 0.318, 0.252),
+    (1.575, 0.292, 0.242),
+    (1.645, 0.25, 0.218),
+    (1.705, 0.185, 0.175),
+    (1.748, 0.1, 0.1),
+    (1.768, 0.0, 0.0),
+]
+HEAD_TOP = HEAD_PROFILE[-1][0]
+
+
+def head_section(z):
+    """Semiancho y semifondo de la cabeza a la altura `z`."""
+    pr = HEAD_PROFILE
+    if z <= pr[0][0]:
+        return 0.0, 0.0
+    for (z0, a0, b0), (z1, a1, b1) in zip(pr, pr[1:]):
+        if z <= z1:
+            t = (z - z0) / (z1 - z0)
+            return a0 + (a1 - a0) * t, b0 + (b1 - b0) * t
+    return 0.0, 0.0
+
+
+def face_point(x, z):
+    """Punto de la cara (superficie delantera de la cabeza) en (x, z) y su normal."""
+    a, b = head_section(z)
+    q = max(0.0, 1 - (x / a) ** 2) if a > 0 else 0.0
+    y = HEAD_CY + b * math.sqrt(q)
+    # normal aproximada de la superficie (elipse de la sección + pendiente del perfil)
+    a2, b2 = head_section(z + 0.01)
+    dy = (HEAD_CY + b2 * math.sqrt(max(0.0, 1 - (x / a2) ** 2)) if a2 > 0 else y) - y
+    n = Vector((x / max(a, 1e-3) ** 2, (y - HEAD_CY) / max(b, 1e-3) ** 2, 0)).normalized()
+    n = (n + Vector((0, 0, -dy / 0.01 * 0.5))).normalized()
+    return Vector((x, y, z)), n
+
+
+def face_frame(n):
+    """Marco (u, v = normal, w) de una pieza pegada a la cara."""
+    w = Vector((0, 0, 1))
+    u = w.cross(n).normalized() * -1
+    w = n.cross(u).normalized() * -1
+    return (u, n, w)
 
 
 def torso_weights(co):
     return zweights([
         (0.9, {'cadera': 1.0}),
-        (0.98, {'cadera': 0.5, 'columna': 0.5}),
-        (1.06, {'columna': 1.0}),
-        (1.16, {'columna': 0.55, 'pecho': 0.45}),
-        (1.26, {'pecho': 1.0}),
-        (1.4, {'pecho': 1.0}),
-        (1.46, {'pecho': 0.5, 'cuello': 0.5}),
+        (0.97, {'cadera': 0.5, 'columna': 0.5}),
+        (1.03, {'columna': 1.0}),
+        (1.09, {'columna': 0.5, 'pecho': 0.5}),
+        (1.15, {'pecho': 1.0}),
+        (1.2, {'pecho': 0.7, 'cuello': 0.3}),
     ])(co)
 
 
 def torso():
-    """Camisa: tronco ancho de pecho, cintura algo más estrecha, hombros redondeados."""
+    """Camisa: tronco de pera (barriguita), hombros caídos y cuello marinero."""
     rings = [
-        (0, 0.0, 0.93, 0.172, 0.112),
-        (0, 0.0, 1.04, 0.178, 0.116),
-        (0, 0.004, 1.17, 0.204, 0.128),
-        (0, 0.006, 1.28, 0.214, 0.132),
-        (0, 0.0, 1.36, 0.202, 0.124),
-        (0, -0.005, 1.415, 0.13, 0.092),
+        (0, 0.0, 0.84, 0.165, 0.13),
+        (0, 0.006, 0.93, 0.183, 0.15),
+        (0, 0.01, 1.01, 0.184, 0.152),
+        (0, 0.006, 1.09, 0.168, 0.14),
+        (0, 0.0, 1.155, 0.142, 0.12),
+        (0, -0.004, 1.205, 0.1, 0.088),
+        (0, -0.006, 1.235, 0.05, 0.045),
     ]
-    ob = finish_part(loft('torso', rings, seg=8, phase=math.pi / 8), 'shirt', torso_weights)
-    # Cuello de la camisa y bolsillo (a la izquierda del pecho: −X).
-    collar = finish_part(loft('cuello_camisa', [(0, -0.004, 1.385, 0.112, 0.088), (0, -0.002, 1.43, 0.09, 0.075)], seg=8, phase=math.pi / 8, caps=(False, False)),
-                         'shirt', torso_weights)
-    mult(collar, 0.86)
-    def front(x, z):
-        # superficie delantera del tronco (elipse de la sección a esa altura)
-        rx, ry = (0.198, 0.126) if z < 1.22 else (0.21, 0.13)
-        return ry * math.sqrt(max(0.0, 1 - (x / rx) ** 2)) * math.cos(math.pi / 8) + 0.004
-    pocket = finish_part(hull('bolsillo', [(x, front(x, z) + d, z) for x in (-0.14, -0.06) for d in (-0.006, 0.004) for z in (1.19, 1.27)]), 'shirt', torso_weights)
-    mult(pocket, 0.8)
-    mult(ob, 0.93, lambda p: p.normal.z < -0.5)
-    jitter(ob, 0.03, 21)
-    return [ob, collar, pocket]
+    ob = finish_part(loft('torso', rings, seg=12, phase=math.pi / 12), 'shirt', torso_weights)
+    mult(ob, 0.92, lambda p: p.normal.z < -0.5)
+    # cuello marinero: banda algo más oscura que asoma bajo la barbilla
+    collar = finish_part(loft('cuello_camisa', [(0, 0.004, 1.13, 0.157, 0.133), (0, 0.0, 1.185, 0.13, 0.112)], seg=12, phase=math.pi / 12,
+                              caps=(False, False)), 'shirt', torso_weights)
+    mult(collar, 0.78)
+    return [ob, collar]
 
 
 def pelvis():
     """Pantalón (cadera) con cinturón y hebilla."""
-    w = zweights([(0.8, {'cadera': 0.8, 'muslo_i': 0.1, 'muslo_d': 0.1}), (0.88, {'cadera': 1.0}), (0.98, {'cadera': 1.0})])
-    ob = finish_part(loft('cadera', [(0, 0, 0.78, 0.165, 0.105), (0, 0, 0.86, 0.176, 0.112), (0, 0, 0.965, 0.175, 0.114)], seg=8, phase=math.pi / 8), 'pants', w)
-    belt = finish_part(loft('cinturon', [(0, 0, 0.935, 0.18, 0.118), (0, 0, 0.98, 0.18, 0.118)], seg=8, phase=math.pi / 8, caps=(False, False)),
-                       'detalle', lambda co: {'cadera': 0.6, 'columna': 0.4})
+    w = zweights([(0.74, {'cadera': 0.8, 'muslo_i': 0.1, 'muslo_d': 0.1}), (0.84, {'cadera': 1.0}), (0.98, {'cadera': 1.0})])
+    ob = finish_part(loft('cadera', [(0, 0, 0.72, 0.17, 0.13), (0, 0, 0.82, 0.19, 0.148), (0, 0.004, 0.94, 0.194, 0.158)],
+                          seg=12, phase=math.pi / 12), 'pants', w)
+    belt = finish_part(loft('cinturon', [(0, 0.004, 0.905, 0.198, 0.162), (0, 0.004, 0.948, 0.198, 0.162)], seg=12, phase=math.pi / 12,
+                            caps=(False, False)), 'detalle', lambda co: {'cadera': 0.6, 'columna': 0.4})
     absolute(belt, BELT)
-    buckle = finish_part(hull('hebilla', [(x, y, z) for x in (-0.03, 0.03) for y in (0.112, 0.128) for z in (0.94, 0.976)]), 'detalle', lambda co: {'cadera': 0.6, 'columna': 0.4})
+    buckle = finish_part(ellipsoid('hebilla', (0, 0.166, 0.927), (0.034, 0.012, 0.026), seg=6, rings=3), 'detalle',
+                         lambda co: {'cadera': 0.6, 'columna': 0.4})
     absolute(buckle, BRASS)
     return [ob, belt, buckle]
 
 
 def leg(s, sx):
-    """Pierna (pantalón) de la cadera al tobillo, con la rodilla marcada y bajo con vuelta."""
+    """Pierna (pantalón) de la cadera al tobillo: rechoncha, con el bajo vuelto."""
     x = sx * 0.09
     rings = [
-        (x, 0.0, 0.1, 0.066, 0.07),
-        (x, 0.0, 0.16, 0.062, 0.066),
-        (x, 0.004, 0.33, 0.066, 0.07),
-        (x, 0.012, 0.4, 0.072, 0.074),
-        (x, 0.004, 0.47, 0.076, 0.078),
-        (x, 0.0, 0.66, 0.084, 0.086),
-        (x + sx * 0.004, 0.0, 0.88, 0.086, 0.094),
+        (x, 0.0, 0.1, 0.072, 0.074),
+        (x, 0.0, 0.15, 0.08, 0.082),
+        (x, 0.004, 0.32, 0.078, 0.08),
+        (x, 0.008, 0.4, 0.08, 0.082),
+        (x, 0.004, 0.5, 0.084, 0.086),
+        (x + sx * 0.008, 0.0, 0.66, 0.092, 0.096),
+        (x + sx * 0.012, 0.0, 0.82, 0.1, 0.11),
     ]
     w = zweights([
         (0.1, {f'pierna_{s}': 0.85, f'pie_{s}': 0.15}),
@@ -331,196 +493,290 @@ def leg(s, sx):
         (0.4, {f'pierna_{s}': 0.5, f'muslo_{s}': 0.5}),
         (0.47, {f'muslo_{s}': 0.85, f'pierna_{s}': 0.15}),
         (0.6, {f'muslo_{s}': 1.0}),
-        (0.78, {f'muslo_{s}': 0.85, 'cadera': 0.15}),
-        (0.88, {f'muslo_{s}': 0.5, 'cadera': 0.5}),
+        (0.76, {f'muslo_{s}': 0.85, 'cadera': 0.15}),
+        (0.86, {f'muslo_{s}': 0.5, 'cadera': 0.5}),
     ])
-    ob = finish_part(loft(f'pierna_{s}', rings, seg=7, phase=math.pi / 2), 'pants', w)
-    # vuelta del bajo algo más oscura
-    mult(ob, 0.86, lambda p: p.center.z < 0.15)
-    jitter(ob, 0.03, 31 + sx)
+    ob = finish_part(loft(f'pierna_{s}', rings, seg=8, phase=math.pi / 2), 'pants', w)
+    mult(ob, 0.84, lambda p: p.center.z < 0.155)
     return ob
 
 
-def shoe(s, sx):
-    """Zapato de puntera redondeada y suela oscura."""
+def foot(s, sx):
+    """Pata trasera: bollo redondo de pelo con tres deditos y almohadillas rosas debajo."""
     x = sx * 0.09
-    pts = chamfer_box(x, 0.04, 0.0, 0.085, 0.066, 0.125, 0.022, top_scale=0.92, bot_scale=0.98)
-    # empeine y caña: más alto detrás
-    pts += [(x + dx, y, z) for dx in (-0.05, 0.05) for y, z in ((-0.06, 0.12), (0.03, 0.115), (0.09, 0.075))]
-    ob = hull(f'zapato_{s}', pts)
-    w = zweights([(0.0, {f'pie_{s}': 1.0}), (0.07, {f'pie_{s}': 1.0}), (0.12, {f'pie_{s}': 0.5, f'pierna_{s}': 0.5})])
-    finish_part(ob, 'shoes', w)
-    mult(ob, 0.55, lambda p: p.normal.z < -0.7)
-    mult(ob, 1.18, lambda p: p.normal.z > 0.5 and p.center.y > 0.06)
-    return ob
+    w = zweights([(0.0, {f'pie_{s}': 1.0}), (0.08, {f'pie_{s}': 1.0}), (0.13, {f'pie_{s}': 0.5, f'pierna_{s}': 0.5})])
+    paw = finish_part(ellipsoid(f'pata_{s}', (x, 0.04, 0.058), (0.078, 0.118, 0.06), seg=10, rings=6), 'skin', w)
+    toes = []
+    for k, dx in enumerate((-0.042, 0.0, 0.042)):
+        t = finish_part(ellipsoid(f'dedo_{s}_{k}', (x + dx, 0.128 - abs(dx) * 0.4, 0.04), (0.026, 0.03, 0.032), seg=6, rings=3), 'skin', w)
+        toes.append(t)
+    pad = finish_part(ellipsoid(f'almohadilla_{s}', (x, 0.03, 0.006), (0.045, 0.055, 0.008), seg=6, rings=3), 'detalle', w)
+    absolute(pad, PINK)
+    return [paw, *toes, pad]
 
 
 def arm(s, sx):
-    """Manga corta de la camisa, antebrazo desnudo y manopla con pulgar."""
-    x = sx * 0.235
+    """Manga corta de la camisa, antebrazo de pelo y zarpa-manopla con pulgar y almohadilla."""
+    x = sx * ARM_X
     sleeve_w = zweights([
-        (1.06, {f'brazo_{s}': 0.7, f'antebrazo_{s}': 0.3}),
-        (1.14, {f'brazo_{s}': 0.95, f'antebrazo_{s}': 0.05}),
-        (1.3, {f'brazo_{s}': 1.0}),
-        (1.42, {f'brazo_{s}': 0.6, 'pecho': 0.25, f'hombro_{s}': 0.15}),
+        (ELBOW_Z, {f'brazo_{s}': 0.7, f'antebrazo_{s}': 0.3}),
+        (ELBOW_Z + 0.05, {f'brazo_{s}': 1.0}),
+        (SHOULDER_Z - 0.02, {f'brazo_{s}': 0.85, f'hombro_{s}': 0.15}),
+        (SHOULDER_Z + 0.04, {f'brazo_{s}': 0.45, 'pecho': 0.35, f'hombro_{s}': 0.2}),
     ])
     sleeve = loft(f'manga_{s}', [
-        (x, 0, 1.075, 0.066, 0.068),
-        (x, 0, 1.11, 0.068, 0.07),
-        (x + sx * 0.002, 0, 1.25, 0.066, 0.068),
-        (x - sx * 0.012, 0, 1.34, 0.062, 0.064),
-        (x - sx * 0.05, 0, 1.4, 0.046, 0.05),
-    ], seg=7, phase=math.pi / 2)
+        (x, 0, ELBOW_Z + 0.02, 0.068, 0.07),
+        (x, 0, ELBOW_Z + 0.05, 0.07, 0.072),
+        (x + sx * 0.002, 0, 1.12, 0.068, 0.07),
+        (x - sx * 0.02, 0, 1.18, 0.062, 0.064),
+        (x - sx * 0.07, 0, 1.215, 0.046, 0.05),
+    ], seg=8, phase=math.pi / 2)
     finish_part(sleeve, 'shirt', sleeve_w)
-    mult(sleeve, 0.88, lambda p: p.center.z < 1.1)
-    jitter(sleeve, 0.03, 41 + sx)
+    mult(sleeve, 0.85, lambda p: p.center.z < ELBOW_Z + 0.035)
     fore_w = zweights([
-        (0.8, {f'antebrazo_{s}': 0.7, f'mano_{s}': 0.3}),
-        (0.86, {f'antebrazo_{s}': 1.0}),
-        (1.0, {f'antebrazo_{s}': 0.85, f'brazo_{s}': 0.15}),
-        (1.06, {f'antebrazo_{s}': 0.5, f'brazo_{s}': 0.5}),
-        (1.14, {f'brazo_{s}': 0.85, f'antebrazo_{s}': 0.15}),
+        (WRIST_Z, {f'antebrazo_{s}': 0.7, f'mano_{s}': 0.3}),
+        (WRIST_Z + 0.06, {f'antebrazo_{s}': 1.0}),
+        (ELBOW_Z - 0.04, {f'antebrazo_{s}': 0.85, f'brazo_{s}': 0.15}),
+        (ELBOW_Z, {f'antebrazo_{s}': 0.5, f'brazo_{s}': 0.5}),
+        (ELBOW_Z + 0.06, {f'brazo_{s}': 0.85, f'antebrazo_{s}': 0.15}),
     ])
     fore = loft(f'antebrazo_{s}', [
-        (x, 0, 0.79, 0.036, 0.04),
-        (x, 0, 0.86, 0.038, 0.043),
-        (x, 0, 0.98, 0.046, 0.05),
-        (x, 0, 1.08, 0.048, 0.052),
-        (x, 0, 1.13, 0.046, 0.05),
-    ], seg=6, phase=math.pi / 2)
+        (x, 0, WRIST_Z - 0.01, 0.044, 0.046),
+        (x, 0, WRIST_Z + 0.08, 0.048, 0.05),
+        (x, 0, ELBOW_Z - 0.03, 0.054, 0.056),
+        (x, 0, ELBOW_Z + 0.06, 0.054, 0.056),
+    ], seg=8, phase=math.pi / 2)
     finish_part(fore, 'skin', fore_w)
-    hand = hand_part(s, sx)
-    return [sleeve, fore, hand]
-
-
-def hand_part(s, sx):
-    """Manopla: palma hacia el muslo (−X en la derecha), pulgar delante."""
-    x = sx * 0.235
-    pts = chamfer_box(x - sx * 0.004, 0.006, 0.685, 0.8, 0.03, 0.047, 0.014, top_scale=0.8, bot_scale=0.85)
-    hand = hull(f'mano_{s}', pts)
-    thumb = hull(f'pulgar_{s}', [
-        (x - sx * 0.022 + dx, y, z) for dx in (-0.016, 0.016) for y, z in ((0.03, 0.775), (0.06, 0.765), (0.055, 0.735), (0.035, 0.75))
-    ])
-    w = zweights([(0.68, {f'mano_{s}': 1.0}), (0.78, {f'mano_{s}': 1.0}), (0.81, {f'mano_{s}': 0.6, f'antebrazo_{s}': 0.4})])
-    finish_part(hand, 'skin', w)
-    finish_part(thumb, 'skin', w)
-    mult(hand, 0.9, lambda p: sx * p.normal.x < -0.5)
-    mult(thumb, 0.95)
-    return cf.join([hand, thumb], f'mano_{s}')
-
-
-def neck():
-    ob = loft('cuello', [(0, -0.004, 1.38, 0.056, 0.054), (0, -0.004, 1.5, 0.054, 0.052)], seg=6, phase=math.pi / 6)
-    finish_part(ob, 'skin', zweights([(1.38, {'pecho': 0.6, 'cuello': 0.4}), (1.44, {'cuello': 1.0}), (1.5, {'cuello': 0.5, 'cabeza': 0.5})]))
-    mult(ob, 0.86)
-    return ob
+    hw = zweights([(0.66, {f'mano_{s}': 1.0}), (0.78, {f'mano_{s}': 1.0}), (0.82, {f'mano_{s}': 0.6, f'antebrazo_{s}': 0.4})])
+    paw = finish_part(ellipsoid(f'mano_{s}', (x - sx * 0.002, 0.008, 0.735), (0.058, 0.064, 0.07), seg=10, rings=6), 'skin', hw)
+    thumb = finish_part(ellipsoid(f'pulgar_{s}', (x - sx * 0.03, 0.05, 0.758), (0.026, 0.026, 0.032), seg=6, rings=4), 'skin', hw)
+    pad = finish_part(ellipsoid(f'almohadilla_mano_{s}', (x - sx * 0.052, 0.01, 0.728), (0.01, 0.032, 0.036), seg=6, rings=3), 'detalle', hw)
+    absolute(pad, PINK)
+    return [sleeve, fore, paw, thumb, pad]
 
 
 def head():
-    """Cabeza de bloque achaflanado (la mandíbula algo más estrecha), orejas, nariz, ojos pintados,
-    cejas y boca."""
-    hd = hull('cabeza', chamfer_box(0, 0, HEAD_Z0, HEAD_Z1, HEAD_HX, HEAD_HY, 0.04, top_scale=0.94, bot_scale=0.84))
-    finish_part(hd, 'skin', one('cabeza'))
-    mult(hd, 0.94, lambda p: p.normal.z < -0.5)
+    """Cabezota redonda con mofletes, orejas, ojos enormes con brillos, párpados (pieza aparte),
+    nariz rosa, hocico mullido, boca en «w» y bigotes."""
+    head_w = one('cabeza')
+    rings = [(0, HEAD_CY, z, a, b) for z, a, b in HEAD_PROFILE[1:-1]]
+    hd = loft('cabeza', rings, seg=18, phase=math.pi / 18, caps=(False, False))
+    # cierra los polos con un vértice (cúpula lisa, sin tapa plana)
+    bm = bmesh.new()
+    bm.from_mesh(hd.data)
+    bm.verts.ensure_lookup_table()
+    n = 18
+    bot = bm.verts.new((0, HEAD_CY, HEAD_PROFILE[0][0]))
+    top = bm.verts.new((0, HEAD_CY, HEAD_PROFILE[-1][0]))
+    low = sorted(bm.verts[:-2], key=lambda v: v.co.z)[:n]
+    high = sorted(bm.verts[:-2], key=lambda v: -v.co.z)[:n]
+    ang = lambda v: math.atan2(v.co.y - HEAD_CY, v.co.x)
+    low.sort(key=ang)
+    high.sort(key=ang)
+    for k in range(n):
+        bm.faces.new((bot, low[(k + 1) % n], low[k]))
+        bm.faces.new((top, high[k], high[(k + 1) % n]))
+    bmesh.ops.recalc_face_normals(bm, faces=bm.faces)
+    bm.to_mesh(hd.data)
+    bm.free()
+    finish_part(hd, 'skin', head_w)
+    mult(hd, 0.92, lambda p: p.normal.z < -0.6)
     parts = [hd]
-    fy = HEAD_HY  # plano de la cara
-    nose = hull('nariz', [(0, fy + 0.036, 1.567), (-0.019, fy, 1.555), (0.019, fy, 1.555), (-0.013, fy, 1.618), (0.013, fy, 1.618), (0, fy + 0.012, 1.62), (0, fy + 0.03, 1.552)], dissolve=0)
-    finish_part(nose, 'skin', one('cabeza'))
-    mult(nose, 1.04, lambda p: p.normal.y > 0.5)
-    mult(nose, 0.9, lambda p: p.normal.z < -0.3)
-    parts.append(nose)
+    # hocico: dos bollitos bajo la nariz
     for sx in (-1, 1):
-        ex = sx * 0.054
-        eye = hull(f'ojo_{sx}', [(ex + math.cos(a) * 0.016, fy + d, 1.607 + math.sin(a) * 0.022)
-                                 for a in [k * math.pi / 3 + math.pi / 6 for k in range(6)] for d in (-0.004, 0.003)])
-        finish_part(eye, 'eyes', one('cabeza'))
-        shine = hull(f'brillo_{sx}', [(ex + sx * 0.002 + dx, fy + d, 1.616 + dz) for dx in (0.0, 0.007) for dz in (0.0, 0.008) for d in (0.0, 0.0045)])
-        finish_part(shine, 'detalle', one('cabeza'))
-        absolute(shine, '#f8f4ea')
-        brow = hull(f'ceja_{sx}', [(sx * x, fy + d, z) for x, z in ((0.03, 1.651), (0.078, 1.656), (0.078, 1.668), (0.03, 1.664)) for d in (-0.004, 0.006)])
-        finish_part(brow, 'hair', one('cabeza'))
-        mult(brow, 0.82)
-        ear = hull(f'oreja_{sx}', [(sx * (HEAD_HX + dx), y, z) for dx in (-0.01, 0.018) for y, z in ((-0.02, 1.58), (0.02, 1.585), (0.02, 1.64), (-0.025, 1.65), (-0.03, 1.61))])
-        finish_part(ear, 'skin', one('cabeza'))
-        mult(ear, 0.92)
-        parts += [eye, shine, brow, ear]
-    mouth = hull('boca', [(x, fy + d, z) for x in (-0.026, 0.026) for z in (1.527, 1.536) for d in (-0.004, 0.003)] + [(0, fy + 0.003, 1.523)])
-    finish_part(mouth, 'skin', one('cabeza'))
-    mult(mouth, 0.5)
+        p, nrm = face_point(sx * 0.042, 1.365)
+        m = finish_part(ellipsoid(f'hocico_{sx}', p - nrm * 0.01, (0.054, 0.04, 0.042), seg=8, rings=5, frame=face_frame(nrm)), 'skin', head_w)
+        parts.append(m)
+    p, nrm = face_point(0, 1.405)
+    nose = finish_part(ellipsoid('nariz', p + nrm * 0.022, (0.032, 0.02, 0.021), seg=8, rings=4, frame=face_frame(nrm)), 'detalle', head_w)
+    absolute(nose, PINK)
+    parts.append(nose)
+    # boca en «w» bajo el hocico
+    def muzzle_depth(x, z):
+        d = 0.0
+        for sx in (-1, 1):
+            q = 1 - ((x - sx * 0.042) / 0.054) ** 2 - ((z - 1.365) / 0.042) ** 2
+            if q > 0:
+                d = max(d, -0.01 + 0.04 * math.sqrt(q))
+        return d
+
+    mouth_pts = []
+    for x, z in ((-0.062, 1.35), (-0.032, 1.327), (0.0, 1.344), (0.032, 1.327), (0.062, 1.35)):
+        q, nn = face_point(x, z)
+        mouth_pts.append(q + nn * (muzzle_depth(x, z) + 0.004))
+    mouth = finish_part(path_tube('boca', mouth_pts, [0.004, 0.0065, 0.006, 0.0065, 0.004], seg=5), 'detalle', head_w)
+    absolute(mouth, MOUTH)
     parts.append(mouth)
+    for sx in (-1, 1):
+        # ojos: iris de color, pupila grande, dos brillos; párpado (cerrado) encima, oculto
+        p, nrm = face_point(sx * 0.122, 1.485)
+        fr = face_frame(nrm)
+        u, v, w = fr
+        iris = finish_part(ellipsoid(f'ojo_{sx}', p - nrm * 0.014, (0.066, 0.03, 0.088), seg=12, rings=6, frame=fr), 'eyes', head_w)
+        # el borde de arriba algo más oscuro (sombra del párpado), el de abajo más claro
+        mult(iris, 0.62, lambda pp, p=p, w=w: (pp.center - p).dot(w) > 0.05)
+        mult(iris, 1.25, lambda pp, p=p, w=w: (pp.center - p).dot(w) < -0.045)
+        pupil = finish_part(ellipsoid(f'pupila_{sx}', p + nrm * 0.0 - w * 0.006 - u * sx * 0.004, (0.036, 0.024, 0.058), seg=10, rings=4, frame=fr),
+                            'detalle', head_w)
+        absolute(pupil, PUPIL)
+        s1 = finish_part(ellipsoid(f'brillo_{sx}', p + nrm * 0.014 + w * 0.03 + u * sx * 0.02, (0.019, 0.012, 0.021), seg=6, rings=3, frame=fr),
+                         'detalle', head_w)
+        s2 = finish_part(ellipsoid(f'brillo2_{sx}', p + nrm * 0.016 - w * 0.032 - u * sx * 0.018, (0.009, 0.008, 0.009), seg=5, rings=3, frame=fr),
+                         'detalle', head_w)
+        absolute(s1, SHINE)
+        absolute(s2, SHINE)
+        lid = finish_part(ellipsoid(f'parpado_{sx}', p - nrm * 0.006, (0.074, 0.044, 0.096), seg=10, rings=5, frame=fr), 'parpado', head_w)
+        # pestañas: arco oscuro hacia abajo (ojo cerrado y feliz)
+        lash = []
+        for k in range(7):
+            t = -1 + 2 * k / 6
+            lu, lw = 0.058 * t, -0.008 - 0.024 * (1 - t * t)
+            d = -0.006 + 0.044 * math.sqrt(max(0.0, 1 - (lu / 0.074) ** 2 - (lw / 0.096) ** 2)) + 0.002
+            lash.append(p + nrm * d + u * lu + w * lw)
+        lash_ob = finish_part(path_tube(f'pestanas_{sx}', lash, [0.004, 0.006, 0.007, 0.007, 0.007, 0.006, 0.004], seg=4), 'parpado', head_w)
+        mult(lash_ob, 0.22)
+        parts += [iris, pupil, s1, s2, lid, lash_ob]
+        # bigotes: tres por lado, del hocico hacia fuera
+        for k, (dz, ang_) in enumerate(((0.016, 8), (0.0, 0), (-0.016, -9))):
+            q, nn = face_point(sx * 0.075, 1.37 + dz)
+            a = q + nn * 0.025
+            tip = a + Vector((sx * 0.21, -0.03, math.sin(math.radians(ang_)) * 0.21))
+            midp = (a + tip) / 2 + Vector((0, 0.01, 0.012))
+            wsk = finish_part(path_tube(f'bigote_{sx}_{k}', [a, midp, tip], [0.0045, 0.0032, 0.0015], seg=3), 'detalle', head_w)
+            absolute(wsk, WHISKER)
+            parts.append(wsk)
+        # orejas: cono aplanado de pelo con el interior rosa
+        base, axis, side = ear_frame(sx)
+        fwd = side.cross(axis).normalized() * sx
+        if fwd.y < 0:
+            fwd = -fwd
+        ew = one(f'oreja_{sx > 0 and "d" or "i"}')
+        bm = bmesh.new()
+        rings_ = []
+        for h, rw, rd in ((-0.04, 0.1, 0.05), (0.0, 0.095, 0.047), (0.07, 0.072, 0.036), (0.14, 0.042, 0.022), (0.2, 0.012, 0.008)):
+            ring = []
+            for k in range(8):
+                a = 2 * math.pi * k / 8
+                ring.append(bm.verts.new(base + axis * h + side * (rw * math.cos(a)) + fwd * (rd * math.sin(a))))
+            rings_.append(ring)
+        tipv = bm.verts.new(base + axis * EAR_LEN)
+        for a_, b_ in zip(rings_, rings_[1:]):
+            for k in range(8):
+                k2 = (k + 1) % 8
+                bm.faces.new((a_[k], a_[k2], b_[k2], b_[k]))
+        for k in range(8):
+            bm.faces.new((rings_[-1][k], rings_[-1][(k + 1) % 8], tipv))
+        bm.faces.new(list(reversed(rings_[0])))
+        bmesh.ops.recalc_face_normals(bm, faces=bm.faces)
+        ear = finish_part(cf._link(f'oreja_{sx}', bm), 'skin', ew)
+        inner = finish_part(ellipsoid(f'oreja_dentro_{sx}', base + axis * 0.075 + fwd * 0.03, (0.055, 0.016, 0.085), seg=8, rings=5,
+                                      frame=(side, fwd, axis)), 'detalle', ew)
+        absolute(inner, PINK_EAR)
+        parts += [ear, inner]
     return parts
 
 
-# ---------------------------------------------------------------- pelo y gorros
-
-def hair_cap(name, bone, top=1.783, front=1.69, side=1.615, back=1.56, ex=0.147, ey=0.155, fringe=True):
-    """Casquete de pelo: coronilla redondeada (chaflán ancho: así cabe bajo los gorros sin
-    asomar por las esquinas), nacimiento en la frente, patillas y nuca."""
-    bev = 0.07
+def tail():
+    """Cola larga y lisa a lo largo de la polilínea de reposo, más fina hacia la punta."""
     pts = []
-    for sx in (-1, 1):
-        for sy in (-1, 1):
-            pts += [(sx * ex, sy * (ey - bev), top - 0.03), (sx * (ex - bev), sy * ey, top - 0.03), (sx * (ex - bev * 0.8), sy * (ey - bev * 0.8), top)]
-    # frente (nacimiento del pelo), sienes, patillas y nuca
-    pts += [(x, ey, front) for x in (-0.085, 0.085)]
-    pts += [(sx * ex, y, z) for sx in (-1, 1) for y, z in ((0.1, front - 0.01), (0.06, side), (-0.02, side - 0.01))]
-    pts += [(sx * (ex - 0.02), -ey, back) for sx in (-1, 1)] + [(0, -ey - 0.006, back - 0.012)]
-    pts += [(sx * ex, -0.08, back + 0.02) for sx in (-1, 1)]
-    if fringe:
-        pts += [(-0.035, ey + 0.012, front - 0.03), (0.04, ey + 0.008, front - 0.012)]
-    ob = hull(name, pts, dissolve=1.0)
-    finish_part(ob, 'hair', one(bone))
-    jitter(ob, 0.07, sum(ord(c) for c in name))
-    mult(ob, 0.85, lambda p: p.normal.z < -0.3)
-    return ob
+    for a, b in zip(TAIL, TAIL[1:]):
+        for k in range(2):
+            pts.append(Vector(a).lerp(Vector(b), k / 2))
+    pts.append(Vector(TAIL[-1]))
+    n = len(pts)
+    radii = [0.046 - 0.016 * (i / (n - 1)) for i in range(n)]
+    radii[-1] = 0.018
+    ob = path_tube('cola', pts, radii, seg=8)
+    # punta redondeada
+    tip = ellipsoid('cola_punta', TAIL[-1], (0.03, 0.03, 0.03), seg=8, rings=4)
+    # pesos: posición a lo largo de los huesos (fundido suave en las articulaciones)
+    segs = [(name, Vector(TAIL[a]), Vector(TAIL[z])) for name, a, z in TAIL_BONES]
+
+    def wfn(co):
+        best = []
+        for name, a, b in segs:
+            ab = b - a
+            t = max(0.0, min(1.0, (co - a).dot(ab) / ab.length_squared))
+            d = (a + ab * t - co).length
+            best.append((d, name))
+        best.sort()
+        d0, n0 = best[0]
+        d1, n1 = best[1]
+        if d1 - d0 < 0.04:
+            k = 0.5 + (d1 - d0) / 0.08
+            return {n0: k, n1: 1 - k}
+        if co.y > -0.16:
+            return {'cola_1': 0.6, 'cadera': 0.4}
+        return {n0: 1.0}
+    finish_part(ob, 'skin', wfn)
+    finish_part(tip, 'skin', one('cola_3'))
+    return [ob, tip]
+
+
+# ---------------------------------------------------------------- mechones y gorros
+
+def tuft(name, bone, spikes):
+    parts = []
+    for k, (b, t, r, bend) in enumerate(spikes):
+        c = finish_part(cone(f'{name}_{k}', b, t, r, seg=6, bend=bend), 'hair', one(bone))
+        mult(c, 0.92 + 0.08 * (k % 2))
+        parts.append(c)
+    return cf.join(parts, name)
 
 
 def hairstyles():
     out = []
-    # 0 corto: casquete con flequillo y nuca a media altura
-    out.append(hair_cap('pelo_corto', 'pelo_corto'))
-    # 1 media melena: casquete y una cortina por detrás y a los lados hasta la mandíbula
-    cap = hair_cap('pelo_melena_casquete', 'pelo_melena', front=1.685, side=1.6, back=1.5, ex=0.151, ey=0.158)
-    curtain = hull('pelo_melena_cortina', [
-        (sx * 0.158, y, z) for sx in (-1, 1) for y, z in ((0.07, 1.47), (0.075, 1.64), (-0.1, 1.665), (-0.166, 1.45), (0.02, 1.44))
-    ] + [(0, -0.178, 1.44), (0, -0.178, 1.66)], dissolve=1.0)
-    finish_part(curtain, 'hair', one('pelo_melena'))
-    jitter(curtain, 0.06, 77)
-    mult(curtain, 0.88, lambda p: p.normal.z < -0.3)
-    out.append(cf.join([cap, curtain], 'pelo_melena'))
-    # 2 rapado: capa fina pegada al cráneo
-    out.append(hair_cap('pelo_rapado', 'pelo_rapado', top=1.76, front=1.7, side=1.63, back=1.59, ex=0.139, ey=0.145, fringe=False))
-    # 3 recogido: casquete ceñido (el moño va aparte para poder quitarlo bajo un gorro)
-    out.append(hair_cap('pelo_recogido', 'pelo_recogido', top=1.77, front=1.7, side=1.62, back=1.57, ex=0.143, ey=0.15, fringe=False))
-    bun = lathe_z('pelo_bollo', [(0.0, 1.655), (0.042, 1.665), (0.058, 1.7), (0.05, 1.74), (0.0, 1.755)], seg=7, at=(0, -0.174, 0))
-    finish_part(bun, 'hair', one('pelo_bollo'))
-    jitter(bun, 0.08, 99)
+    top = HEAD_TOP
+    # 0 tupé: tres mechones en la frente, el del centro más alto y curvado hacia delante
+    out.append(tuft('pelo_corto', 'pelo_corto', [
+        ((0.0, 0.07, top - 0.03), (0.0, 0.2, top + 0.07), 0.05, (0.0, 0.1, top + 0.07)),
+        ((-0.05, 0.08, top - 0.04), (-0.085, 0.17, top + 0.03), 0.04, (-0.06, 0.12, top + 0.03)),
+        ((0.05, 0.08, top - 0.04), (0.085, 0.17, top + 0.03), 0.04, (0.06, 0.12, top + 0.03)),
+    ]))
+    # 1 melena: mofletes lanudos (tres puntas por lado) y flequillo corto
+    spikes = []
+    for sx in (-1, 1):
+        for dz, dy, ln in ((0.035, 0.01, 0.11), (-0.04, -0.04, 0.12)):
+            b = (sx * 0.27, dy, 1.36 + dz)
+            t = (sx * (0.33 + ln), dy - 0.04, 1.33 + dz * 1.4)
+            spikes.append((b, t, 0.055, ((b[0] + t[0]) / 2, dy - 0.01, (b[2] + t[2]) / 2 + 0.01)))
+    out.append(tuft('pelo_melena', 'pelo_melena', spikes))
+    # 2 rapado: un pincelito en la coronilla
+    out.append(tuft('pelo_rapado', 'pelo_rapado', [((0.0, 0.0, top - 0.02), (0.01, 0.03, top + 0.06), 0.03, None)]))
+    # 3 recogido: cresta peinada hacia atrás (el pompón va aparte para poder quitarlo bajo un gorro)
+    out.append(tuft('pelo_recogido', 'pelo_recogido', [
+        ((0.0, 0.12, top - 0.05), (0.0, -0.12, top + 0.06), 0.06, (0.0, 0.02, top + 0.06)),
+        ((0.0, 0.16, top - 0.09), (0.0, 0.02, top + 0.03), 0.045, (0.0, 0.12, top + 0.02)),
+    ]))
+    bun = finish_part(ellipsoid('pelo_bollo', (0, -0.16, top + 0.04), (0.06, 0.06, 0.055), seg=8, rings=5), 'hair', one('pelo_bollo'))
+    mult(bun, 1.05)
     out.append(bun)
     return out
 
 
 def hats():
-    # Gorro de lana: cúpula octogonal (encierra cualquier peinado), vuelta doblada y borla.
-    band_top = 1.705
-    beanie = lathe_z('gorro_lana', [(0.19, 1.63), (0.197, 1.66), (0.197, band_top), (0.189, band_top + 0.008), (0.188, 1.79),
-                                    (0.158, 1.848), (0.1, 1.881), (0.0, 1.893)], seg=8, phase=math.pi / 8)
+    # Gorro de lana: cúpula que cubre la coronilla (las orejas salen por encima), vuelta doblada y borla.
+    band_top = 1.665
+    sc = (1.0, 0.82, 1.0)
+    beanie = lathe_z('gorro_lana', [(0.302, 1.585), (0.31, 1.62), (0.31, band_top), (0.296, band_top + 0.01), (0.282, 1.71),
+                                    (0.24, 1.765), (0.17, 1.805), (0.08, 1.826), (0.0, 1.83)], seg=16, phase=math.pi / 16,
+                     at=(0, HEAD_CY - 0.004, 0), scale=sc)
     finish_part(beanie, 'hat', one('gorro_lana'))
-    mult(beanie, 0.78, lambda p: p.center.z < band_top + 0.002)
-    jitter(beanie, 0.05, 55)
-    pom = hull('borla', [(math.cos(a) * r, math.sin(a) * r, z) for z, r in ((1.865, 0.03), (1.9, 0.048), (1.935, 0.03)) for a in [k * math.pi / 3 + z * 9 for k in range(6)]])
-    finish_part(pom, 'hat', one('gorro_lana'))
-    mult(pom, 1.18)
+    mult(beanie, 0.8, lambda p: p.center.z < band_top + 0.002)
+    smooth_shade(beanie)
+    pom = finish_part(ellipsoid('borla', (0, HEAD_CY, 1.875), (0.06, 0.06, 0.055), seg=8, rings=5), 'hat', one('gorro_lana'))
+    mult(pom, 1.15)
     beanie = cf.join([beanie, pom], 'gorro_lana')
-    # Gorra de marinero: copa clara, cinta y visera oscuras.
-    crown = lathe_z('gorra', [(0.18, 1.705), (0.188, 1.78), (0.194, 1.805), (0.0, 1.811)], seg=8, phase=math.pi / 8)
+    # Gorra de marinero: copa blanca pequeña encajada en la coronilla, entre las orejas (más
+    # estrecha que la cabeza), cinta oscura y visera corta.
+    crown = lathe_z('gorra', [(0.158, 1.7), (0.164, 1.76), (0.18, 1.79), (0.176, 1.81), (0.12, 1.822), (0.0, 1.826)], seg=16,
+                    phase=math.pi / 16, at=(0, 0.02, 0))
     finish_part(crown, 'hat', one('gorra'))
-    mult(crown, 0.9, lambda p: p.normal.z < 0.7)
-    band = lathe_z('gorra_cinta', [(0.183, 1.67), (0.184, 1.71)], seg=8, phase=math.pi / 8)
+    mult(crown, 0.9, lambda p: p.normal.z < 0.5)
+    band = lathe_z('gorra_cinta', [(0.162, 1.705), (0.166, 1.745)], seg=16, phase=math.pi / 16, at=(0, 0.02, 0))
     finish_part(band, 'detalle', one('gorra'))
     absolute(band, DARK)
-    visor = hull('visera', [(x * s, y, z) for s in (1,) for x, y, z in (
-        (-0.12, 0.12, 1.68), (0.12, 0.12, 1.68), (-0.1, 0.245, 1.655), (0.1, 0.245, 1.655), (0.0, 0.26, 1.652),
-        (-0.12, 0.12, 1.69), (0.12, 0.12, 1.69), (-0.1, 0.245, 1.664), (0.1, 0.245, 1.664), (0.0, 0.26, 1.661))], dissolve=0)
+    visor = ellipsoid('visera', (0, 0.17, 1.708), (0.12, 0.085, 0.014), seg=10, rings=3)
     finish_part(visor, 'detalle', one('gorra'))
     absolute(visor, '#1d1d1d')
     cap = cf.join([crown, band, visor], 'gorra')
@@ -530,65 +786,62 @@ def hats():
 # ---------------------------------------------------------------- abrigo
 
 def coat():
-    """Abrigo largo de lona (material `coat`): tronco hasta medio muslo, cuello subido, mangas
-    hasta la muñeca, botones de latón y bolsillos."""
+    """Abrigo de lona (material `coat`): hasta medio muslo, cuello subido, mangas hasta la
+    muñeca, botones de latón y bolsillos."""
     w = zweights([
         (0.5, {'cadera': 1.0}),
-        (0.98, {'cadera': 0.6, 'columna': 0.4}),
-        (1.06, {'columna': 1.0}),
-        (1.16, {'columna': 0.55, 'pecho': 0.45}),
-        (1.26, {'pecho': 1.0}),
-        (1.42, {'pecho': 0.8, 'cuello': 0.2}),
+        (0.97, {'cadera': 0.6, 'columna': 0.4}),
+        (1.03, {'columna': 1.0}),
+        (1.09, {'columna': 0.5, 'pecho': 0.5}),
+        (1.15, {'pecho': 1.0}),
+        (1.22, {'pecho': 0.8, 'cuello': 0.2}),
     ])
     body = loft('abrigo', [
-        (0, -0.004, 0.53, 0.205, 0.142),
-        (0, -0.002, 0.78, 0.198, 0.135),
-        (0, 0.0, 0.95, 0.19, 0.13),
-        (0, 0.004, 1.06, 0.192, 0.133),
-        (0, 0.006, 1.18, 0.212, 0.142),
-        (0, 0.008, 1.29, 0.224, 0.146),
-        (0, 0.0, 1.37, 0.213, 0.136),
-        (0, -0.006, 1.425, 0.135, 0.1),
-    ], seg=8, phase=math.pi / 8, caps=(False, True))
+        (0, -0.004, 0.55, 0.21, 0.17),
+        (0, -0.002, 0.76, 0.212, 0.17),
+        (0, 0.004, 0.93, 0.208, 0.172),
+        (0, 0.01, 1.01, 0.204, 0.17),
+        (0, 0.006, 1.09, 0.186, 0.156),
+        (0, 0.0, 1.155, 0.158, 0.134),
+        (0, -0.004, 1.21, 0.11, 0.098),
+        (0, -0.006, 1.24, 0.055, 0.05),
+    ], seg=12, phase=math.pi / 12, caps=(False, True))
     finish_part(body, 'coat', w)
-    # costura delantera y bajo algo más oscuros
-    mult(body, 0.9, lambda p: p.center.z < 0.6)
-    jitter(body, 0.035, 61)
-    collar = loft('abrigo_cuello', [(0, -0.012, 1.39, 0.13, 0.104), (0, -0.016, 1.47, 0.112, 0.094)], seg=8, phase=math.pi / 8, caps=(False, False))
+    mult(body, 0.88, lambda p: p.center.z < 0.6)
+    collar = loft('abrigo_cuello', [(0, 0.0, 1.12, 0.175, 0.15), (0, -0.006, 1.2, 0.15, 0.13)], seg=12, phase=math.pi / 12, caps=(False, False))
     finish_part(collar, 'coat', w)
     mult(collar, 0.8)
     parts = [body, collar]
-    for k, z in enumerate((0.98, 1.1, 1.22)):
-        btn = hull(f'boton_{k}', [(x, y, zz) for x in (-0.014, 0.014) for y in (0.128, 0.146) for zz in (z - 0.014, z + 0.014)])
-        finish_part(btn, 'botones', w)
+    for k, (z, y) in enumerate(((0.86, 0.175), (0.96, 0.182), (1.06, 0.172))):
+        btn = finish_part(ellipsoid(f'boton_{k}', (0, y, z), (0.017, 0.008, 0.017), seg=6, rings=3), 'botones', w)
         absolute(btn, BRASS)
         parts.append(btn)
     for sx in (-1, 1):
-        pk = hull(f'abrigo_bolsillo_{sx}', [(sx * x, y, z) for x in (0.06, 0.16) for y in (0.128, 0.142) for z in (0.7, 0.8)])
+        pk = hull(f'abrigo_bolsillo_{sx}', [(sx * x, 0.168 * math.sqrt(1 - (x / 0.212) ** 2) + d, z)
+                                            for x in (0.06, 0.11, 0.15) for d in (-0.012, 0.008) for z in (0.66, 0.76)])
         finish_part(pk, 'coat', w)
         mult(pk, 0.82)
         parts.append(pk)
     for s, sx in SIDES:
-        x = sx * 0.235
+        x = sx * ARM_X
         sw = zweights([
-            (0.87, {f'antebrazo_{s}': 1.0}),
-            (1.0, {f'antebrazo_{s}': 0.85, f'brazo_{s}': 0.15}),
-            (1.06, {f'antebrazo_{s}': 0.5, f'brazo_{s}': 0.5}),
-            (1.14, {f'brazo_{s}': 0.9, f'antebrazo_{s}': 0.1}),
-            (1.3, {f'brazo_{s}': 1.0}),
-            (1.43, {f'brazo_{s}': 0.6, 'pecho': 0.25, f'hombro_{s}': 0.15}),
+            (WRIST_Z + 0.07, {f'antebrazo_{s}': 1.0}),
+            (ELBOW_Z - 0.04, {f'antebrazo_{s}': 0.85, f'brazo_{s}': 0.15}),
+            (ELBOW_Z, {f'antebrazo_{s}': 0.5, f'brazo_{s}': 0.5}),
+            (ELBOW_Z + 0.06, {f'brazo_{s}': 0.9, f'antebrazo_{s}': 0.1}),
+            (SHOULDER_Z - 0.02, {f'brazo_{s}': 0.85, f'hombro_{s}': 0.15}),
+            (SHOULDER_Z + 0.04, {f'brazo_{s}': 0.45, 'pecho': 0.35, f'hombro_{s}': 0.2}),
         ])
         sl = loft(f'abrigo_manga_{s}', [
-            (x, 0, 0.865, 0.06, 0.064),
-            (x, 0, 0.9, 0.058, 0.062),
-            (x, 0, 1.06, 0.074, 0.076),
-            (x + sx * 0.004, 0, 1.25, 0.08, 0.082),
-            (x - sx * 0.012, 0, 1.37, 0.077, 0.079),
-            (x - sx * 0.045, 0, 1.43, 0.058, 0.064),
-        ], seg=7, phase=math.pi / 2, caps=(False, True))
+            (x, 0, WRIST_Z + 0.06, 0.064, 0.066),
+            (x, 0, WRIST_Z + 0.1, 0.064, 0.066),
+            (x, 0, ELBOW_Z, 0.076, 0.078),
+            (x + sx * 0.002, 0, 1.12, 0.079, 0.081),
+            (x - sx * 0.024, 0, 1.18, 0.072, 0.074),
+            (x - sx * 0.075, 0, 1.22, 0.052, 0.056),
+        ], seg=8, phase=math.pi / 2, caps=(False, True))
         finish_part(sl, 'coat', sw)
-        mult(sl, 0.84, lambda p: p.center.z < 0.91)
-        jitter(sl, 0.03, 71 + sx)
+        mult(sl, 0.84, lambda p: p.center.z < WRIST_Z + 0.08)
         parts.append(sl)
     return parts
 
@@ -839,7 +1092,8 @@ def a_suelo(t):
 def a_dormir(t):
     p = base()
     b = S(t, 2)
-    root(p, loc=(0, 0, 0.13), rot=(90, 0, 0))
+    # boca arriba: la barriga redonda y la cabezota apoyan en el colchón y en la almohada
+    root(p, loc=(0, 0, 0.2), rot=(90, 0, 0))
     leg_pose(p, 'i', flex=10, abd=4, knee=14, ankle=-20)
     leg_pose(p, 'd', flex=2, abd=3, knee=3, ankle=-24)
     spine(p, chest=(-1.5 * b, 0, 0), neck=(-6, 0, 6), head=(-4, 4, 16))
@@ -1089,6 +1343,58 @@ def a_leer(t):
     return p
 
 
+# --- gatito: cola y orejas (se suman a todas las acciones)
+
+def tail_pose(p, sway=0.0, tilt=0.0, curl=0.0):
+    """Cola: `sway` a los lados (grados, la punta se mueve más que la base), `tilt` baja la cola
+    (negativo: la levanta) y `curl` riza la punta hacia arriba."""
+    p['cola_1'] = (tilt, 0.0, sway * 0.45)
+    p['cola_2'] = (tilt * 0.4 - curl * 0.5, 0.0, sway * 0.8)
+    p['cola_3'] = (-curl, 0.0, sway * 1.15)
+
+
+def ear_pose(p, back=0.0, out=0.0, flick_i=0.0, flick_d=0.0):
+    """Orejas: `back` las echa atrás (cansado, asustado), `out` las abre y `flick_*` da un
+    respingo a una (giro rápido y vuelta)."""
+    for s, sx, fl in (('i', -1, flick_i), ('d', 1, flick_d)):
+        p[f'oreja_{s}'] = (back + 10 * fl, sx * (out + 14 * fl), -sx * 22 * fl)
+
+
+def flick(t, at, width=0.06):
+    """Respingo breve (0 → 1 → 0) centrado en `at` (fracción del ciclo)."""
+    d = abs(((t - at + 0.5) % 1.0) - 0.5)
+    return max(0.0, 1 - d / width) ** 2
+
+
+# Actitud de cada clip: (balanceo de la cola en grados, vueltas por ciclo, inclinación, rizo,
+# orejas atrás, orejas abiertas). Los de andar balancean con el paso; dormir, rizada y quieta;
+# herido, cojeando y a cubierto, cola baja y orejas gachas.
+CAT_MOOD = {
+    'idle': (14, 2, -8, 22, 0, 0), 'idle_carga': (10, 1, 0, 16, 4, 0), 'idle_cojo': (6, 2, 26, 4, 24, 10),
+    'andar': (16, 1, -16, 26, 0, 0), 'correr': (12, 1, -4, 8, 14, 0), 'andar_carga': (12, 1, -10, 20, 4, 0),
+    'cojear': (8, 1, 26, 2, 22, 10), 'sentado': (10, 1, 34, 34, 0, 2), 'comer': (8, 1, 34, 34, 0, 0),
+    'suelo': (10, 1, -12, 14, 0, 2), 'dormir': (4, 1, 30, 50, 18, 12), 'trabajar': (10, 1, -6, 20, 0, 0),
+    'remover': (12, 1, -6, 22, 0, 0), 'arrodillado': (10, 1, 10, 26, 0, 0), 'martillear': (10, 1, -10, 18, 0, 0),
+    'lanzar': (12, 1, -8, 18, 0, 0), 'lanzar_gancho': (12, 1, -8, 18, 0, 0), 'recoger': (10, 1, -4, 22, 0, 0),
+    'usar': (10, 1, 6, 24, 0, 0), 'hablar': (16, 2, -14, 28, 0, 0), 'cubierto': (4, 4, 40, 0, 34, 16),
+    'herido': (5, 1, 34, 2, 26, 12), 'saludar': (20, 2, -18, 30, 0, 4), 'saludar_suelo': (18, 2, -12, 16, 0, 4),
+    'beber': (10, 1, -6, 22, 0, 0), 'saltar': (8, 1, -24, 10, 10, 0), 'cartas': (12, 1, 34, 34, 0, 0),
+    'cartas_pie': (14, 2, -10, 26, 0, 0), 'leer': (8, 1, 34, 34, 0, 0),
+}
+
+
+def with_cat(name, fn):
+    """La acción `fn` con la cola y las orejas del gatito encima."""
+    sway, k, tilt, curl, back, out = CAT_MOOD[name]
+
+    def pose(t):
+        p = fn(t)
+        tail_pose(p, sway=sway * S(t, k, 0.1), tilt=tilt + 3 * S(t, k, 0.35), curl=curl + 6 * S(t, k, 0.6))
+        ear_pose(p, back=back, out=out, flick_i=flick(t, 0.31), flick_d=flick(t, 0.77, 0.05) if name != 'dormir' else 0.0)
+        return p
+    return pose
+
+
 # nombre del clip, duración (s), función de pose
 CLIPS = [
     ('idle', 4.0, a_idle),
@@ -1121,6 +1427,7 @@ CLIPS = [
     ('cartas_pie', 3.0, a_cartas_pie),
     ('leer', 4.0, a_leer),
 ]
+CLIPS = [(name, dur, with_cat(name, fn)) for name, dur, fn in CLIPS]
 
 
 def apply_pose(arm, pose, rest):
@@ -1170,6 +1477,30 @@ def plant(arm, pose, rest):
     return pose
 
 
+# Clips de desplazamiento: al hornearlos se mide la zancada (characterModel.ts: STRIDE).
+STRIDE_CLIPS = ('andar', 'correr', 'andar_carga', 'cojear')
+
+
+def measure_stride(arm, poses, rest):
+    """Metros por ciclo con los que el pie apoyado no patina: lo que retrocede (−Y) el pie mientras
+    está en el suelo, por unidad de fase."""
+    n = len(poses) - 1
+    feet = []
+    for pose in poses:
+        apply_pose(arm, pose, rest)
+        bpy.context.view_layer.update()
+        feet.append({s: (arm.pose.bones[f'pie_{s}'].head.y, min(arm.pose.bones[f'pie_{s}'].head.z, arm.pose.bones[f'pie_{s}'].tail.z)) for s in 'id'})
+    rates = []
+    for i in range(n):
+        lo0 = min(feet[i][s][1] for s in 'id')
+        lo1 = min(feet[i + 1][s][1] for s in 'id')
+        for s in 'id':
+            (y0, z0), (y1, z1) = feet[i][s], feet[i + 1][s]
+            if z0 < lo0 + 0.01 and z1 < lo1 + 0.01:
+                rates.append((y0 - y1) * n)
+    return sum(rates) / len(rates) if rates else 0.0
+
+
 def bake_actions(arm):
     rest = {b.name: b.matrix_local.to_3x3() for b in arm.data.bones}
     arm.animation_data_create()
@@ -1181,6 +1512,10 @@ def bake_actions(arm):
         if name in PLANTED:
             arm.animation_data.action = None
             poses = [plant(arm, pp, rest) for pp in poses]
+            arm.animation_data.action = act
+        if name in STRIDE_CLIPS:
+            arm.animation_data.action = None
+            print(f'zancada {name}: {measure_stride(arm, poses, rest):.3f} m por ciclo')
             arm.animation_data.action = act
         bones, loc = moving_bones(poses)
         for i, pose in enumerate(poses):
@@ -1263,15 +1598,15 @@ def build():
     parts += pelvis()
     for s, sx in SIDES:
         parts.append(leg(s, sx))
-        parts.append(shoe(s, sx))
+        parts += foot(s, sx)
         parts += arm(s, sx)
-    parts.append(neck())
     parts += head()
+    parts += tail()
     parts += hairstyles()
     parts += hats()
     parts += coat()
     body = cf.join(parts, 'persona')
-    cf.flat(body)
+    smooth_shade(body)
     skel = make_armature()
     skel.parent = body
     mod = body.modifiers.new('esqueleto', 'ARMATURE')

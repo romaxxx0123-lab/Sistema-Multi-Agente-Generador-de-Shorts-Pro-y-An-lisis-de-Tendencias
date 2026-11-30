@@ -275,7 +275,7 @@ export class Menus {
           this.menuButton('Ajustes', 'gear', () => this.openSub('settings'), { key: 'set' }),
           this.menuButton('Controles', 'keyboard', () => this.openSub('controls'), { key: 'ctl' }),
         ),
-        h('div', { class: 'credits' }, 'Un survival low-poly en el navegador. Hecho con Three.js, TypeScript y la tipografía Nunito. Sonido procedural.'),
+        h('div', { class: 'credits' }, 'Un survival low-poly en el navegador. Hecho con Three.js, TypeScript y las tipografías Fredoka y Nunito. Sonido procedural.'),
       ),
       card ? h('div', { class: 'menu-card-wrap' }, card) : null,
     );

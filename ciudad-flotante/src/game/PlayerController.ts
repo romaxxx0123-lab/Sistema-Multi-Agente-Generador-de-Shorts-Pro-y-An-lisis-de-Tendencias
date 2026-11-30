@@ -46,8 +46,10 @@ const JUMP_BUFFER = 0.14;
 const LAND_K = 240;
 const LAND_C = 14;
 const LAND_IMPULSE = 11;
+/** Golpe del despegue al saltar (anticipación: un cuarto de un aterrizaje fuerte). */
+const JUMP_SQUASH = 0.22;
 /** Sacudida de cámara: giro máximo (rad) con trauma 1 y cuánto trauma se apaga por segundo. */
-const SHAKE_MAX = { x: 0.02, y: 0.014, z: 0.022 };
+export const SHAKE_MAX = { x: 0.02, y: 0.014, z: 0.022 };
 const SHAKE_DECAY = 2.4;
 const ZERO_SHAKE = { x: 0, y: 0, z: 0 };
 /** Largo de zancada (m por paso) caminando y corriendo. */
@@ -322,6 +324,8 @@ export class PlayerController {
     const jump = this.jumpBuffer > 0 && body.onGround;
     if (jump) {
       this.jumpBuffer = 0;
+      // Impulso cartoon: la cámara se agacha un pelín al despegar (anticipación) y la zarpa se queda atrás.
+      this.land(JUMP_SQUASH);
       ctx.bus.emit('sfx', { name: 'salto', x: body.pos.x, y: body.pos.y, z: body.pos.z });
     }
     this.jumpBuffer = Math.max(0, this.jumpBuffer - dt);
@@ -375,7 +379,7 @@ export class PlayerController {
       if (v > 2.2) {
         this.landVel = Math.min(1, v / 9);
         // Rebote cartoon: el muelle recibe el golpe hacia abajo (ver más abajo).
-        this.landSpring += LAND_IMPULSE * this.landVel;
+        this.land(this.landVel);
         if (v > 6) this.shake(0.25 + 0.35 * this.landVel);
         ctx.bus.emit('sfx', { name: v > 6 ? 'aterrizar_fuerte' : 'aterrizar', x: p.x, y: p.y, z: p.z });
       }
@@ -393,12 +397,7 @@ export class PlayerController {
     }
     const bobTarget = body.onGround ? Math.min(1.4, this.speed / WALK_SPEED) : 0;
     this.bobAmount += (bobTarget - this.bobAmount) * damp(10, dt);
-    // Golpe de aterrizaje: muelle poco amortiguado (se hunde, rebota un pelín hacia arriba y se
-    // asienta en ~0,4 s), con pasos fijos para que no dependa de los FPS.
-    this.stepLandSpring(dt);
-    this.landVel *= Math.exp(-dt * 9);
-    this.trauma = Math.max(0, this.trauma - dt * SHAKE_DECAY);
-    this.shakeT += dt;
+    this.tickFeel(dt);
 
     st.pos.x = p.x;
     st.pos.y = p.y;
@@ -550,6 +549,23 @@ export class PlayerController {
   /* Cámara                                                              */
   /* ------------------------------------------------------------------ */
 
+  /**
+   * Sensaciones de cámara de un frame: el muelle del aterrizaje (se hunde, rebota un pelín hacia
+   * arriba y se asienta en ~0,4 s) y la sacudida que se apaga sola.
+   */
+  tickFeel(dt: number): void {
+    this.stepLandSpring(dt);
+    this.landVel *= Math.exp(-dt * 9);
+    this.trauma = Math.max(0, this.trauma - Math.max(0, dt) * SHAKE_DECAY);
+    this.shakeT += Math.max(0, dt);
+  }
+
+  /** Golpe de aterrizaje 0..1 (lo que da `fallSpeed / 9`): empuja el muelle hacia abajo. */
+  land(strength: number): void {
+    if (!Number.isFinite(strength) || strength <= 0) return;
+    this.landSpring += LAND_IMPULSE * Math.min(1, strength);
+  }
+
   /** Integra el muelle del aterrizaje (landKick > 0 hundido, < 0 el rebote hacia arriba). */
   private stepLandSpring(dt: number): void {
     let left = Math.min(0.1, Math.max(0, dt));
@@ -567,7 +583,7 @@ export class PlayerController {
   }
 
   /** Giro de la sacudida (rad): ruido suave con senos de frecuencias que no se repiten. */
-  private shakeAngles(): { x: number; y: number; z: number } {
+  shakeAngles(): { x: number; y: number; z: number } {
     const k = this.trauma * this.trauma * Math.max(0, Math.min(1, this.ctx.settings.cameraMotion ?? 1));
     if (k <= 0) return ZERO_SHAKE;
     const t = this.shakeT;

@@ -5,8 +5,10 @@
 import * as THREE from 'three';
 import { beforeEach, describe, expect, it } from 'vitest';
 import type { GameContext } from '../src/game/context';
-import { HOLD_PANEL, Interaction } from '../src/game/Interaction';
-import { LOOK_GRACE_FRAMES, LOOK_GRACE_TIME, PlayerController } from '../src/game/PlayerController';
+import { HOLD_PANEL, Interaction, TOOL_SHAKE } from '../src/game/Interaction';
+import { LOOK_GRACE_FRAMES, LOOK_GRACE_TIME, PlayerController, SHAKE_MAX } from '../src/game/PlayerController';
+import { POPUP_LIFE, popScale, popupLook } from '../src/game/tools/popups';
+import { ALERT_SIZE, alertPop } from '../src/game/tools/fishing';
 import type { PanelRequest, PromptInfo } from '../src/game/types';
 import type { PlayerAvatar } from '../src/render/PlayerAvatar';
 import { CELL, HOOK_RANGE, INTERACT_RANGE, LEVEL_H } from '../src/sim/constants';
@@ -1163,5 +1165,143 @@ describe('[fix3] martillo en las mejoras, aviso de la caña en interiores y hoja
       // Encuadre: no sube por encima de la mitad de la pantalla ni tapa la mira.
       expect(model.pose.y + geo.boundingBox!.max.y * model.scale).toBeLessThan(0);
     }
+  });
+});
+
+describe('[jugosidad] cámara, aterrizaje, carteles y picada con carácter', () => {
+  function controller(motion = 1): PlayerController {
+    const ctx = { settings: { fov: 72, perspective: 'first', sensitivity: 2.2, invertY: false, cameraMotion: motion }, input: new FakeInput() } as unknown as GameContext;
+    return new PlayerController(ctx, {} as PlayerAvatar);
+  }
+
+  it('la sacudida sube con los impactos, satura en 1, se apaga sola en menos de medio segundo y no marea', () => {
+    const pc = controller();
+    expect(pc.shakeLevel).toBe(0);
+    expect(pc.shakeAngles()).toEqual({ x: 0, y: 0, z: 0 });
+    pc.shake(0.3);
+    expect(pc.shakeLevel).toBeCloseTo(0.3, 5);
+    pc.shake(5);
+    expect(pc.shakeLevel).toBe(1);
+    pc.shake(Number.NaN);
+    pc.shake(-1);
+    expect(pc.shakeLevel).toBe(1);
+    // Nunca más de SHAKE_MAX (≈1°) y se mueve de verdad (no es un giro fijo).
+    let maxAbs = 0;
+    const seen = new Set<string>();
+    for (let i = 0; i < 30; i++) {
+      const a = pc.shakeAngles();
+      expect(Math.abs(a.x)).toBeLessThanOrEqual(SHAKE_MAX.x + 1e-9);
+      expect(Math.abs(a.y)).toBeLessThanOrEqual(SHAKE_MAX.y + 1e-9);
+      expect(Math.abs(a.z)).toBeLessThanOrEqual(SHAKE_MAX.z + 1e-9);
+      maxAbs = Math.max(maxAbs, Math.abs(a.x), Math.abs(a.z));
+      seen.add(a.x.toFixed(4));
+      pc.tickFeel(1 / 60);
+    }
+    expect(maxAbs).toBeGreaterThan(0.005);
+    expect(seen.size).toBeGreaterThan(10);
+    for (let i = 0; i < 30; i++) pc.tickFeel(1 / 60);
+    expect(pc.shakeLevel).toBe(0);
+    expect(pc.shakeAngles()).toEqual({ x: 0, y: 0, z: 0 });
+  });
+
+  it('con «movimiento de cámara» a 0 no hay sacudida (ajuste para quien se marea)', () => {
+    const pc = controller(0);
+    pc.shake(1);
+    pc.tickFeel(1 / 60);
+    const a = pc.shakeAngles();
+    expect(a.x === 0 && a.y === 0 && a.z === 0).toBe(true);
+  });
+
+  it('el aterrizaje rebota como un muelle: se hunde, sube un pelín por encima y se asienta, igual a 30 y a 144 fps', () => {
+    const run = (fps: number): { min: number; max: number; end: number; tPeak: number } => {
+      const pc = controller();
+      pc.land(1);
+      let min = 0;
+      let max = 0;
+      let tPeak = 0;
+      for (let t = 0; t < 1.2; t += 1 / fps) {
+        pc.tickFeel(1 / fps);
+        if (pc.landKick > max) {
+          max = pc.landKick;
+          tPeak = t;
+        }
+        min = Math.min(min, pc.landKick);
+      }
+      return { min, max, end: pc.landKick, tPeak };
+    };
+    const a = run(60);
+    // Hundimiento claro pero corto (pico antes de 0,15 s) y rebote visible sin marear.
+    expect(a.max).toBeGreaterThan(0.3);
+    expect(a.max).toBeLessThan(0.6);
+    expect(a.tPeak).toBeLessThan(0.15);
+    expect(a.min).toBeLessThan(-0.03);
+    expect(a.min).toBeGreaterThan(-0.2);
+    expect(Math.abs(a.end)).toBeLessThan(0.01);
+    for (const fps of [30, 144]) {
+      const b = run(fps);
+      expect(Math.abs(b.max - a.max), `${fps} fps`).toBeLessThan(0.03);
+      expect(Math.abs(b.min - a.min), `${fps} fps`).toBeLessThan(0.03);
+    }
+    // Golpes absurdos no rompen nada.
+    const pc = controller();
+    pc.land(Number.NaN);
+    pc.land(50);
+    for (let i = 0; i < 120; i++) pc.tickFeel(1 / 60);
+    expect(Number.isFinite(pc.landKick)).toBe(true);
+    expect(Math.abs(pc.landKick)).toBeLessThan(0.01);
+  });
+
+  it('los impactos de las herramientas sacuden la cámara; empezar o fallar, no', () => {
+    const h = harness();
+    const shakes: number[] = [];
+    (h.ctx.player as unknown as { shake: (k: number) => void }).shake = (k) => shakes.push(k);
+    h.ia.toolUsed('martillo', 'start');
+    h.ia.toolUsed('gancho', 'fail');
+    expect(shakes).toEqual([]);
+    h.ia.toolUsed('martillo', 'hit');
+    h.ia.toolUsed('gancho', 'hit');
+    h.ia.toolUsed('cana', 'hit');
+    expect(shakes).toEqual([TOOL_SHAKE['martillo']!.hit, TOOL_SHAKE['gancho']!.hit, TOOL_SHAKE['cana']!.hit]);
+    for (const k of shakes) {
+      expect(k).toBeGreaterThan(0.1);
+      expect(k).toBeLessThan(0.5);
+    }
+  });
+
+  it('«+3 Madera»: el cartel entra con rebote, sube siempre y se desvanece del todo al final de su vida', () => {
+    expect(popScale(0)).toBeCloseTo(0, 5);
+    expect(popScale(1)).toBeCloseTo(1, 5);
+    let peak = 0;
+    for (let t = 0; t <= 1; t += 0.02) peak = Math.max(peak, popScale(t));
+    expect(peak).toBeGreaterThan(1.1);
+    expect(peak).toBeLessThan(1.35);
+    let lastRise = -1;
+    for (let age = 0; age < POPUP_LIFE; age += 0.05) {
+      const l = popupLook(age);
+      expect(l.rise).toBeGreaterThanOrEqual(lastRise);
+      lastRise = l.rise;
+      expect(l.opacity).toBeGreaterThanOrEqual(0);
+      expect(l.opacity).toBeLessThanOrEqual(1);
+    }
+    expect(popupLook(0.5).opacity).toBe(1);
+    expect(popupLook(POPUP_LIFE).opacity).toBeCloseTo(0, 5);
+    expect(popupLook(-0.1).opacity).toBe(0);
+    // Al sumarse otra unidad da un saltito.
+    expect(popupLook(0.6, 0.12).scale).toBeGreaterThan(popupLook(0.6).scale * 1.1);
+  });
+
+  it('picada: el bocadillo «!» entra con rebote, existe en los efectos y se oculta con todo lo demás', () => {
+    expect(alertPop(0)).toBeCloseTo(0, 5);
+    expect(alertPop(0.22)).toBeCloseTo(1, 5);
+    let peak = 0;
+    for (let t = 0; t < 0.22; t += 0.01) peak = Math.max(peak, alertPop(t));
+    expect(peak).toBeGreaterThan(1.1);
+    expect(ALERT_SIZE).toBeGreaterThan(0.3);
+    const fx = new ToolEffects(new THREE.Scene());
+    expect(fx.alert.visible).toBe(false);
+    fx.alert.visible = true;
+    fx.hideAll();
+    expect(fx.alert.visible).toBe(false);
+    fx.dispose();
   });
 });

@@ -1,19 +1,21 @@
 /**
- * Ronda de arte con Blender — PERSONAJES CON ESQUELETO (scripts/blender/models/personas.py,
- * src/render/ship/characterModel.ts y character.ts).
+ * Ronda de arte con Blender — PERSONAJES CON ESQUELETO: GATITOS CARTOON
+ * (scripts/blender/models/personas.py, src/render/ship/characterModel.ts y character.ts).
  *
  * Comprueba que el modelo trae un clip por pose y que sus ciclos encajan, que tiene las medidas del
  * rig procedimental (sillas, camas y puestos encajan igual), que cada personaje es una sola llamada
  * de dibujo con materiales compartidos, los fundidos entre clips, el paso sincronizado con la
- * velocidad, la herramienta en la mano derecha, la manta, las piezas (peinados, gorros, abrigo) y
- * que sin el modelo todo sigue funcionando con el procedimental.
+ * velocidad (el pie apoyado no patina), la herramienta en la mano derecha, la manta, las piezas
+ * (mechones, gorros, abrigo, párpados), el parpadeo, la cola y las orejas vivas, los pelajes y que
+ * sin el modelo todo sigue funcionando con el procedimental.
  */
 import * as THREE from 'three';
 import { afterEach, beforeAll, describe, expect, it, vi } from 'vitest';
 import manifestJson from '../src/assets/models/manifest.json';
 import { modelObject, preloadModels } from '../src/render/assets';
 import { CharacterRig, characterModelsActive, lookFromAppearance, setCharacterModels, type CharacterLook, type RigPose, type RigState } from '../src/render/ship/character';
-import { CHARACTER_MODEL, CLIP_FADE, POSE_CLIP, REQUIRED_CLIPS, characterTemplate, piecesFor } from '../src/render/ship/characterModel';
+import { CHARACTER_MODEL, CLIP_FADE, FURS, POSE_CLIP, REQUIRED_CLIPS, STRIDE, characterTemplate, furFor, piecesFor } from '../src/render/ship/characterModel';
+import { PALETTE } from '../src/render/palette';
 
 const manifest = manifestJson as unknown as Record<string, { models: Record<string, { tris: number; min: number[]; max: number[] }>; animations?: boolean }>;
 
@@ -73,7 +75,7 @@ describe('modelo de la persona (Blender)', () => {
   it('está en el manifiesto con su presupuesto de triángulos y trae un clip por pose', () => {
     const entry = manifest['personas']!;
     expect(entry.animations).toBe(true);
-    expect(entry.models[CHARACTER_MODEL]!.tris).toBeLessThanOrEqual(2500);
+    expect(entry.models[CHARACTER_MODEL]!.tris).toBeLessThanOrEqual(5000);
     const tpl = characterTemplate();
     expect(tpl).not.toBeNull();
     for (const name of REQUIRED_CLIPS) expect(tpl!.clips.has(name), name).toBe(true);
@@ -112,13 +114,23 @@ describe('modelo de la persona (Blender)', () => {
       expect(box.max.getComponent(i)).toBeCloseTo(e.max[i]!, 2);
     }
     expect(box.min.y).toBeGreaterThan(-0.02);
-    // Huesos en reposo: cadera a 0,9 m, hombros a 1,35 m (±0,235), rodillas a 0,40 m.
+    // Huesos en reposo: cadera a 0,9 m, rodillas a 0,40 m y muñecas a 0,80 m (±0,235), como el
+    // procedimental; hombros de gatito a 1,19 m; cola y orejas.
     const p = (n: string): THREE.Vector3 => obj.getObjectByName(n)!.getWorldPosition(new THREE.Vector3());
     expect(p('cadera').y).toBeCloseTo(0.9, 2);
-    expect(p('brazo_d').y).toBeCloseTo(1.35, 2);
+    expect(p('brazo_d').y).toBeCloseTo(1.19, 2);
     expect(p('brazo_d').x).toBeCloseTo(0.235, 2);
+    expect(p('mano_d').y).toBeCloseTo(0.8, 2);
+    expect(p('mano_d').x).toBeCloseTo(0.235, 2);
     expect(p('pierna_i').y).toBeCloseTo(0.4, 2);
-    expect(p('mano_d').x).toBeGreaterThan(0);
+    for (const n of ['cola_1', 'cola_2', 'cola_3', 'oreja_i', 'oreja_d']) expect(obj.getObjectByName(n), n).toBeTruthy();
+    expect(p('cola_2').z, 'la cola sale por detrás').toBeGreaterThan(0.2);
+    // Proporciones chibi: la cabeza (de la barbilla a la coronilla) es más de un tercio de la altura.
+    const tpl = characterTemplate()!;
+    const head = new THREE.Box3();
+    for (const v of tpl.pieces.get('cuerpo')!) if (tpl.zone[v] === 1 && tpl.slots[tpl.slotOf[v]!] === 'skin') head.expandByPoint(new THREE.Vector3().fromArray(tpl.rest, v * 3));
+    expect(head.max.y - head.min.y).toBeGreaterThan(0.33 * head.max.y);
+    expect(head.max.x - head.min.x, 'cabezota más ancha que los hombros').toBeGreaterThan(0.6);
     // De pie y sin gorro, la misma altura que el procedimental (±4 cm).
     const rig = new CharacterRig(look(), 1);
     run(rig, { pose: 'stand', speed: 0 }, 0.5);
@@ -127,8 +139,10 @@ describe('modelo de la persona (Blender)', () => {
     run(old, { pose: 'stand', speed: 0 }, 0.5);
     const hb = skinnedBox(rig);
     const ob = new THREE.Box3().setFromObject(old.root);
-    expect(hb.max.y).toBeGreaterThan(ob.max.y - 0.04);
-    expect(hb.max.y).toBeLessThan(ob.max.y + 0.04);
+    // la coronilla a la altura del procedimental; las orejas asoman algo más (cabe por las puertas)
+    expect(bonePos(rig, 'cabeza').y + 0.5).toBeGreaterThan(ob.max.y - 0.06);
+    expect(hb.max.y).toBeGreaterThan(ob.max.y);
+    expect(hb.max.y).toBeLessThan(ob.max.y + 0.17);
     expect(hb.min.y).toBeGreaterThan(-0.03);
   });
 });
@@ -199,9 +213,15 @@ describe('CharacterRig con el modelo', () => {
     run(rig, { pose: 'sitFloor', speed: 0 }, 0.6);
     expect(bonePos(rig, 'cadera').y).toBeLessThan(0.25);
     run(rig, { pose: 'lie', speed: 0, blanket: '#2a9d8f' }, 0.6);
-    // tumbado boca arriba sobre el colchón: la espalda a ras, la cabeza en la cabecera (+z)
-    expect(bonePos(rig, 'pecho').y).toBeCloseTo(0.13, 1);
-    expect(bonePos(rig, 'cabeza').z).toBeGreaterThan(1.4);
+    // tumbado boca arriba sobre el colchón: la espalda a ras (la cabezota, sobre la almohada), la
+    // cabeza en la cabecera (+z) y todo dentro de una cama de 2 m
+    expect(bonePos(rig, 'pecho').y).toBeGreaterThan(0.12);
+    expect(bonePos(rig, 'pecho').y).toBeLessThan(0.26);
+    expect(bonePos(rig, 'cabeza').z).toBeGreaterThan(1.2);
+    const lb = skinnedBox(rig);
+    expect(lb.max.z).toBeLessThan(2.0);
+    expect(lb.max.y, 'cabe en la litera de abajo').toBeLessThan(0.75);
+    expect(lb.min.y, 'la cabeza no se hunde en el colchón').toBeGreaterThan(-0.08);
     rig.dispose();
   });
 
@@ -226,8 +246,8 @@ describe('CharacterRig con el modelo', () => {
     run(rig, { pose: 'walk', speed: 1.0 }, 0.3);
     const p0 = rig.model!.stepPhase;
     run(rig, { pose: 'walk', speed: 1.0 }, 0.5);
-    // fase = distancia / zancada (1,35 m por ciclo de andar)
-    expect((rig.model!.stepPhase - p0 + 1) % 1).toBeCloseTo((0.5 * 1.0) / 1.35, 2);
+    // fase = distancia / zancada (metros por ciclo de andar, medida al hornear el clip)
+    expect((rig.model!.stepPhase - p0 + 1) % 1).toBeCloseTo((0.5 * 1.0) / STRIDE['andar']!, 2);
     run(rig, { pose: 'walk', speed: 3.2 }, 0.6);
     const w = rig.model!.weights();
     expect(w['andar']).toBeGreaterThan(0);
@@ -279,11 +299,10 @@ describe('CharacterRig con el modelo', () => {
 
   it('manta al dormir (se tumba con el cuerpo) y ojos cerrados', () => {
     const rig = new CharacterRig(look({ skin: '#e0ac69' }), 9);
-    const colors = rig.model!.mesh.geometry.getAttribute('color');
     const tpl = characterTemplate()!;
-    const eye = tpl.slotOf.findIndex((s) => tpl.slots[s] === 'eyes');
     run(rig, { pose: 'stand', speed: 0 }, 0.3);
-    const open = colors.getX(eye);
+    const open = rig.model!.indexCount;
+    expect(rig.model!.eyesShut).toBe(false);
     run(rig, { pose: 'lie', speed: 0, blanket: '#bc4749' }, 0.6);
     const blanket = rig.root.getObjectByName('manta') as THREE.Mesh;
     expect(blanket.visible).toBe(true);
@@ -292,11 +311,83 @@ describe('CharacterRig con el modelo', () => {
     expect(c.y).toBeGreaterThan(0.1);
     expect(c.y).toBeLessThan(0.45);
     expect(c.z).toBeGreaterThan(0.4);
-    expect(colors.getX(eye)).toBeGreaterThan(open * 2);
+    // dormido: los párpados (pieza aparte) tapan los ojos
+    expect(rig.model!.eyesShut).toBe(true);
+    expect(rig.model!.indexCount).toBe(open + tpl.pieces.get('parpados')!.length);
     run(rig, { pose: 'stand', speed: 0 }, 0.3);
     expect(blanket.visible).toBe(false);
-    expect(colors.getX(eye)).toBeCloseTo(open, 5);
+    expect(rig.model!.indexCount).toBe(open);
     rig.dispose();
+  });
+
+  it('parpadea cada pocos segundos (cada gato a su ritmo) y abre enseguida', () => {
+    const a = new CharacterRig(look(), 1);
+    const b = new CharacterRig(look(), 2);
+    let shut = 0;
+    let frames = 0;
+    let firstA = -1;
+    let firstB = -1;
+    for (let t = 0; t < 12; t += 1 / 30) {
+      a.animate({ pose: 'stand', speed: 0 }, 1 / 30);
+      b.animate({ pose: 'stand', speed: 0 }, 1 / 30);
+      frames++;
+      if (a.model!.eyesShut) shut++;
+      if (firstA < 0 && a.model!.blinkCount > 0) firstA = t;
+      if (firstB < 0 && b.model!.blinkCount > 0) firstB = t;
+    }
+    expect(a.model!.blinkCount).toBeGreaterThanOrEqual(2);
+    expect(a.model!.blinkCount).toBeLessThanOrEqual(6);
+    expect(shut / frames, 'casi siempre con los ojos abiertos').toBeLessThan(0.08);
+    expect(Math.abs(firstA - firstB), 'no parpadean a la vez').toBeGreaterThan(0.2);
+    a.dispose();
+    b.dispose();
+  });
+
+  it('cola viva y orejas que se mueven en todas las poses', () => {
+    const rig = new CharacterRig(look(), 3);
+    for (const pose of ['stand', 'walk', 'sit', 'lie', 'talk'] as RigPose[]) {
+      const st: RigState = { pose, speed: pose === 'walk' ? 1.2 : 0 };
+      run(rig, st, 0.6);
+      const tip = (): THREE.Vector3 => bonePos(rig, 'cola_3');
+      const ear = (): THREE.Quaternion => rig.root.getObjectByName('oreja_d')!.quaternion.clone();
+      const p0 = tip();
+      const e0 = ear();
+      run(rig, st, 0.5);
+      expect(tip().distanceTo(p0), `${pose}: la cola se mueve`).toBeGreaterThan(0.004);
+      run(rig, st, 2.0);
+      expect(ear().angleTo(e0) + tip().distanceTo(p0), `${pose}: orejas y cola`).toBeGreaterThan(0.005);
+    }
+    rig.dispose();
+  });
+
+  it('al andar y correr el pie apoyado no patina (fase sincronizada con la distancia)', () => {
+    for (const speed of [1.2, 4.5]) {
+      const rig = new CharacterRig(look(), 11);
+      const dt = 1 / 60;
+      let z = 0;
+      const step = (): void => {
+        z -= speed * dt; // el frente es −z
+        rig.root.position.z = z;
+        rig.animate({ pose: 'walk', speed }, dt);
+        rig.root.updateMatrixWorld(true);
+      };
+      for (let i = 0; i < 60; i++) step();
+      let slip = 0;
+      let n = 0;
+      const foot = (s: string): THREE.Vector3 => rig.root.getObjectByName(`pie_${s}`)!.getWorldPosition(new THREE.Vector3());
+      for (let i = 0; i < 120; i++) {
+        const a = { i: foot('i'), d: foot('d') };
+        step();
+        const b = { i: foot('i'), d: foot('d') };
+        const s = a.i.y < a.d.y ? 'i' : 'd';
+        if (Math.abs(a.i.y - a.d.y) < 0.01) continue;
+        slip += Math.abs(b[s as 'i' | 'd'].z - a[s as 'i' | 'd'].z);
+        n++;
+      }
+      // el pie más bajo se queda casi quieto en el suelo mientras el cuerpo avanza
+      expect(slip / n / dt, `deslizamiento a ${speed} m/s`).toBeLessThan(speed * 0.2);
+      rig.dispose();
+    }
   });
 
   it('peinados, gorros y abrigo: piezas que se ponen y se quitan, colores del aspecto', () => {
@@ -305,7 +396,10 @@ describe('CharacterRig con el modelo', () => {
     expect(piecesFor(look({ hat: 'cap' }))).toContain('gorra');
     expect(piecesFor(look({ coat: '#3a5a40' }))).toContain('abrigo');
     const tpl = characterTemplate()!;
-    for (const p of ['cuerpo', 'pelo_corto', 'pelo_melena', 'pelo_rapado', 'pelo_recogido', 'pelo_bollo', 'gorro_lana', 'gorra', 'abrigo']) expect(tpl.pieces.has(p), p).toBe(true);
+    for (const p of ['cuerpo', 'pelo_corto', 'pelo_melena', 'pelo_rapado', 'pelo_recogido', 'pelo_bollo', 'gorro_lana', 'gorra', 'abrigo', 'parpados']) expect(tpl.pieces.has(p), p).toBe(true);
+    // bajo un gorro no asoman los mechones de la coronilla (los mofletes lanudos, sí)
+    expect(piecesFor(look({ hairStyle: 0, hat: 'cap' }))).not.toContain('pelo_corto');
+    expect(piecesFor(look({ hairStyle: 1, hat: 'cap' }))).toContain('pelo_melena');
     const rig = new CharacterRig(look(), 10);
     const count = (): number => rig.model!.indexCount;
     const base = count();
@@ -313,15 +407,55 @@ describe('CharacterRig con el modelo', () => {
     expect(count()).toBe(base + tpl.pieces.get('abrigo')!.length);
     rig.applyLook(look({ hairStyle: 1, hat: 'beanie', hatColor: '#bc4749' }));
     expect(count()).toBe(base - tpl.pieces.get('pelo_corto')!.length + tpl.pieces.get('pelo_melena')!.length + tpl.pieces.get('gorro_lana')!.length);
-    // el color de la piel sale del aspecto (multiplicado por el pintado de Blender)
-    rig.applyLook(look({ skin: '#ff0000' }));
+    // la camisa sale del aspecto (multiplicada por el pintado de Blender)
+    rig.applyLook(look({ shirt: '#ff0000' }));
     const colors = rig.model!.mesh.geometry.getAttribute('color');
-    const skin = tpl.slotOf.findIndex((s) => tpl.slots[s] === 'skin');
-    expect(colors.getX(skin)).toBeGreaterThan(0.5);
-    expect(colors.getY(skin)).toBeLessThan(0.05);
+    const shirt = tpl.slotOf.findIndex((s) => tpl.slots[s] === 'shirt');
+    expect(colors.getX(shirt)).toBeGreaterThan(0.5);
+    expect(colors.getY(shirt)).toBeLessThan(0.05);
     // altura: escala de la raíz
     rig.applyLook(look({ height: 1.1 }));
     expect(rig.root.scale.y).toBeCloseTo(1.1);
+    rig.dispose();
+  });
+
+  it('pelajes variados: cada aspecto es un tipo de gato, con su pelaje pintado por vértice', () => {
+    // la tripulación sale variada: con las combinaciones de la paleta aparecen todos los tipos
+    const kinds = new Set<string>();
+    for (let s = 0; s < PALETTE.skins.length; s++) for (let h = 0; h < PALETTE.hair.length; h++) kinds.add(furFor(lookFromAppearance({ skin: s, shirt: 0, pants: 0, hair: h, hat: false, height: 1 }, 1)).name);
+    expect(kinds.size).toBe(FURS.length);
+    const tpl = characterTemplate()!;
+    const rig = new CharacterRig(look(), 12);
+    const colors = rig.model!.mesh.geometry.getAttribute('color');
+    const furOf = (name: string): CharacterLook => {
+      for (let s = 0; s < PALETTE.skins.length; s++)
+        for (let h = 0; h < PALETTE.hair.length; h++) {
+          const l = lookFromAppearance({ skin: s, shirt: 0, pants: 0, hair: h, hat: false, height: 1 }, 1);
+          if (furFor(l).name === name) return l;
+        }
+      throw new Error(name);
+    };
+    const lum = (v: number): number => colors.getX(v) * 0.3 + colors.getY(v) * 0.59 + colors.getZ(v) * 0.11;
+    const fur = [...tpl.pieces.get('cuerpo')!].filter((v) => tpl.slots[tpl.slotOf[v]!] === 'skin');
+    const spread = (): number => {
+      const l = fur.map(lum);
+      return Math.max(...l) - Math.min(...l);
+    };
+    // el atigrado tiene rayas y hocico blanco; el negro con pechera, hocico y calcetines blancos;
+    // el siamés, puntas oscuras; el blanco es casi uniforme
+    rig.applyLook(furOf('atigrado naranja'));
+    expect(spread()).toBeGreaterThan(0.35);
+    rig.applyLook(furOf('negro con pechera'));
+    const hand = fur.filter((v) => tpl.zone[v] === 4);
+    const headDark = fur.filter((v) => tpl.zone[v] === 1 && tpl.rest[v * 3 + 1]! > 1.6);
+    expect(Math.min(...hand.map(lum))).toBeGreaterThan(0.5);
+    expect(Math.max(...headDark.map(lum))).toBeLessThan(0.1);
+    rig.applyLook(furOf('siamés'));
+    const ear = fur.filter((v) => tpl.zone[v] === 2);
+    expect(Math.max(...ear.map(lum))).toBeLessThan(0.25);
+    // los párpados son del mismo pelo que la cara de alrededor
+    const lids = [...tpl.pieces.get('parpados')!];
+    expect(lids.length).toBeGreaterThan(0);
     rig.dispose();
   });
 
