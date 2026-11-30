@@ -21,7 +21,7 @@ export class UI {
   selected = 0;
   onSpeed: (n: number) => void = () => {};
   onFollow: () => void = () => {};
-  speed = 2; paused = false; followOn = false;
+  speed = 1; paused = false; followOn = false;
 
   constructor(private sim: Sim) {
     this.top.id = 'top'; this.dossier.id = 'dossier'; this.chron.id = 'chron'; this.town.id = 'town'; this.foot.id = 'foot';
@@ -32,7 +32,9 @@ export class UI {
     this.foot.innerHTML = `<div class="bd">
       <span><b>arrastrar</b> girar</span><span><b>rueda</b> acercar</span><span><b>clic</b> elegir alma</span>
       <span><b>WASD</b> mover</span><span><b>F</b> seguir</span><span><b>espacio</b> pausa</span><span><b>1-5</b> tiempo</span></div>`;
-    for (const p of [this.top, this.dossier, this.chron, this.town, this.foot, this.tag]) this.root.appendChild(p);
+    const right = el('div'); right.id = 'right';
+    right.append(this.chron, this.town);
+    for (const p of [this.top, this.dossier, right, this.foot, this.tag]) this.root.appendChild(p);
     this.buildTop();
     this.root.addEventListener('click', e => {
       const t = (e.target as HTMLElement).closest('[data-aid]') as HTMLElement | null;
@@ -54,7 +56,7 @@ export class UI {
       b.addEventListener('click', fn); spd.appendChild(b); return b;
     };
     mk('❙❙', () => { this.paused = !this.paused; this.onSpeed(this.paused ? 0 : this.speed); }, 'b-pause');
-    for (const [lab, v] of [['I', 1], ['II', 2], ['IV', 4], ['VIII', 8], ['XXXII', 32]] as [string, number][]) {
+    for (const [lab, v] of [['I', 1], ['II', 3], ['III', 10], ['IV', 30], ['V', 120]] as [string, number][]) {
       mk(lab, () => { this.speed = v; this.paused = false; this.onSpeed(v); }, `b-s${v}`);
     }
     mk('⌖', () => this.onFollow(), 'b-fol');
@@ -67,7 +69,7 @@ export class UI {
     (document.getElementById('t-date') as HTMLElement).textContent = d.label.replace('AÑO ', 'Año ').replace(' · DÍA', ' · Día');
     (document.getElementById('t-pop') as HTMLElement).textContent = String(s.living());
     (document.getElementById('t-bld') as HTMLElement).textContent = String(s.structs.filter(x => x.built).length);
-    for (const v of [1, 2, 4, 8, 32]) document.getElementById(`b-s${v}`)?.classList.toggle('on', !this.paused && this.speed === v);
+    for (const v of [1, 3, 10, 30, 120]) document.getElementById(`b-s${v}`)?.classList.toggle('on', !this.paused && this.speed === v);
     document.getElementById('b-pause')?.classList.toggle('on', this.paused);
     document.getElementById('b-fol')?.classList.toggle('on', this.followOn);
 
@@ -110,6 +112,8 @@ export class UI {
       <div class="kv"><span>Conjuras activas</span><b>${s.plots.filter(p => !p.done).length}</b></div>
       <div class="sub">Edificado${sites ? ` · ${sites} en obra` : ''}</div>
       <div class="grid">${counts.map(([k, n]) => `<div class="kv"><span>${BUILD[k].label}</span><b>${n}</b></div>`).join('') || '<div class="kv"><span>nada todavía</span><b>—</b></div>'}</div>
+      <div class="sub">Arquitectura · ${s.designs.length} diseños</div>
+      ${[...s.designs].sort((x, y) => y.uses - x.uses).slice(0, 5).map(d => `<div class="kv"><span>${esc(d.name)}</span><b>${d.uses}</b></div>`).join('')}
       <div class="sub">Saberes difundidos</div>
       <div>${techs.map(k => `<span class="pill ${know(k) > s.living() / 2 ? 'y' : ''}">${KNOW[k].label} ${know(k)}</span>`).join('') || '<span class="pill">—</span>'}</div>
       <div class="sub">Registro de la especie</div>
@@ -142,7 +146,8 @@ export class UI {
     const inv = (Object.keys(a.inv) as Item[]).filter(i => (a.inv[i] ?? 0) > 0);
     const skills = SKILL_LIST.map(k => [k, a.skills[k]] as [Skill, number]).sort((p, q) => q[1] - p[1]).slice(0, 4);
     const job = a.job ? s.structById(a.job.at) : null;
-    const owns = a.owns.map(id => s.structById(id)).filter(Boolean) as { kind: SKind; built: boolean }[];
+    const owns = a.owns.map(id => s.structById(id)).filter(Boolean) as { kind: SKind; built: boolean; name: string }[];
+    const home = a.home ? s.structById(a.home) : undefined;
 
     const bar = (label: string, v: number, bad = true) => {
       const col = bad ? (v > 0.75 ? 'var(--blood)' : v > 0.45 ? '#c99a4e' : 'var(--moss)')
@@ -164,7 +169,8 @@ export class UI {
               ${a.partner ? `<span class="pill g">Pareja: ${esc(s.byId(a.partner)?.name ?? '?')}</span>` : ''}
               ${a.children.length ? `<span class="pill">${a.children.length} hijos</span>` : ''}
               ${job ? `<span class="pill">Empleo: ${BUILD[job.kind].label}</span>` : ''}
-              ${owns.length ? `<span class="pill y">Dueño: ${owns.map(o => BUILD[o.kind].label).join(', ')}</span>` : ''}
+              ${home ? `<span class="pill">Vive en: ${esc(home.name)}</span>` : '<span class="pill r">Sin techo</span>'}
+              ${owns.length ? `<span class="pill y">Dueño: ${owns.map(o => esc(o.name) + (o.built ? '' : ' (en obra)')).join(', ')}</span>` : ''}
               <span class="pill">Prestigio ${Math.round(a.status)}</span><span class="pill">⦿ ${a.coins}</span>
             </div>
           </div>

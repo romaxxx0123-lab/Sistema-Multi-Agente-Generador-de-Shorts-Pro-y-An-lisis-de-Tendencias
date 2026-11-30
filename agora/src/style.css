@@ -100,7 +100,9 @@ body{font-family:'Spectral','Iowan Old Style',Georgia,serif;color:var(--ink);
 .mem.secret{color:var(--violet)}
 
 /* ---------- crónica y pueblo ---------- */
-#chron{right:14px;top:92px;width:320px;max-height:46vh;display:flex;flex-direction:column}
+#right{position:absolute;right:14px;top:92px;bottom:52px;width:320px;display:flex;flex-direction:column;gap:10px;pointer-events:none}
+#right .panel{position:relative}
+#chron{flex:1 1 45%;min-height:120px;display:flex;flex-direction:column}
 #chron .bd{overflow-y:auto}
 #chron .bd::-webkit-scrollbar{width:6px}
 #chron .bd::-webkit-scrollbar-thumb{background:rgba(176,141,79,.4)}
@@ -114,7 +116,9 @@ body{font-family:'Spectral','Iowan Old Style',Georgia,serif;color:var(--ink);
 .ev.tech .x{color:#a9c6d8}
 .ev.gov .x{color:#d6c08f}
 .ev.social .x{color:#c0abcf}
-#town{right:14px;bottom:52px;width:320px}
+#town{flex:0 1 auto;max-height:55%;overflow-y:auto}
+#town::-webkit-scrollbar{width:6px}
+#town::-webkit-scrollbar-thumb{background:rgba(176,141,79,.4)}
 .kv{display:flex;justify-content:space-between;font-family:'JetBrains Mono',monospace;font-size:10px;line-height:1.8;color:var(--ink-dim)}
 .kv b{color:var(--ink);font-weight:400}
 .grid{display:grid;grid-template-columns:repeat(2,1fr);gap:0 12px}

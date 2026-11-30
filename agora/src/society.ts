@@ -41,14 +41,14 @@ export function converse(s: Sim, a: Agent, b: Agent, conspiring: boolean) {
     const third = s.byId(m.other);
     if (third) {
       const mine = opinion(a, third.id);
-      const lying = mine.aff < -0.3 && s.rng.chance(0.3 + a.traits.codicia * 0.3);
+      const lying = mine.aff < -0.3 && s.rng.chance(0.06 + (1 - a.traits.empatia) * 0.22 + a.traits.codicia * 0.12);
       const claim = lying ? -0.5 - a.traits.agresion * 0.3 : clamp(mine.aff, -1, 1);
       const credit = clamp(0.25 + opinion(b, a.id).trust * 0.9, 0, 1);
       nudge(b, third.id, { aff: claim * credit * 0.3, trust: claim < 0 ? -0.08 * credit : 0.04 * credit });
       remember(b, s.tick, lying
         ? `${a.name} me contó algo turbio de ${third.name}`
         : `${a.name} me habló de ${third.name}: ${m.text.toLowerCase()}`, 0.45, third.id);
-      if (lying) { s.counters.lies++; if (s.rng.chance(0.12)) s.log(`${a.name} difunde una calumnia sobre ${third.name}`, 'social'); }
+      if (lying) { s.counters.lies++; if (third.status > 15 && s.rng.chance(0.02)) s.log(`${a.name} difunde una calumnia sobre ${third.name}`, 'social'); }
       // la calumnia puede volver a oídos del calumniado (si el oyente le aprecia)
       if (lying && opinion(b, third.id).aff > 0.25 && s.rng.chance(0.35)) {
         third.suspects.set(a.id, Math.min(1, (third.suspects.get(a.id) ?? 0) + 0.45));
@@ -72,6 +72,7 @@ export function converse(s: Sim, a: Agent, b: Agent, conspiring: boolean) {
     if (oa.aff > 0.4 && ob.aff > 0.35 && s.rng.chance(0.3)) {
       a.partner = b.id; b.partner = a.id;
       if (a.sex === 'f') a.house = b.house; else b.house = a.house;
+      if (!a.home && b.home) a.home = b.home; else if (!b.home && a.home) b.home = a.home;
       s.log(`${a.name} y ${b.name} se juran compañía`, 'social');
     }
   }
@@ -139,19 +140,19 @@ export function rob(s: Sim, thief: Agent, target: Structure) {
   const it = s.rng.pick(items);
   const n = Math.min(target.stock[it] ?? 0, s.rng.int(1, 4));
   add(target.stock, it, -n); add(thief.inv, it, n);
-  thief.crimes++;
+  thief.crimes++; thief.lastCrime = s.tick;
   s.counters.thefts++;
-  remember(thief, s.tick, `Robé ${ITEMS[it].label.toLowerCase()} en ${BUILD[target.kind].label.toLowerCase()}`, 0.6, target.owner, true);
+  remember(thief, s.tick, `Robé ${ITEMS[it].label.toLowerCase()} en ${target.name.toLowerCase()}`, 0.6, target.owner, true);
   const seen = s.agentsNear(target.x, target.z, 18, thief.id);
   if (seen.length) {
     for (const w of seen) {
       nudge(w, thief.id, { aff: -0.3, trust: -0.35 });
-      remember(w, s.tick, `Pillé a ${thief.name} robando en ${BUILD[target.kind].label.toLowerCase()}`, 0.85, thief.id);
+      remember(w, s.tick, `Pillé a ${thief.name} robando en ${target.name.toLowerCase()}`, 0.85, thief.id);
     }
-    s.log(`${thief.name} es visto robando en ${BUILD[target.kind].label.toLowerCase()} de ${owner ? owner.name : '?'}`, 'bad');
+    s.log(`${thief.name} es visto robando en ${target.name.toLowerCase()} de ${owner ? owner.name : '?'}`, 'bad');
     if (owner) { nudge(owner, thief.id, { aff: -0.6, trust: -0.5 }); owner.grudge = thief.id; }
   } else {
-    s.log(`Desaparece mercancía de ${BUILD[target.kind].label.toLowerCase()}`, 'bad');
+    s.log(`Desaparece mercancía de ${target.name.toLowerCase()}`, 'bad');
     if (owner && s.rng.chance(0.4)) owner.suspects.set(thief.id, (owner.suspects.get(thief.id) ?? 0) + 0.25);
   }
 }
@@ -385,15 +386,12 @@ export function governAct(s: Sim, pres: Agent) {
   const want: SKind[] = ['pozo', 'mercado', 'panaderia', 'botica', 'almacen', 'monumento'];
   const missing = want.find(k => !s.structs.some(st => st.kind === k));
   if (missing && g.treasury >= 40 && !s.structs.some(st => !st.built && BUILD[st.kind].public)) {
-    const spot = s.findSpot(s.town.x, s.town.z, 9);
-    if (spot) {
-      const site = s.addStruct(missing, spot.x, spot.z, pres.id);
-      const cost = BUILD[missing].cost;
-      for (const k of Object.keys(cost) as Item[]) add(site.delivered, k, Math.ceil((cost[k] ?? 0) * 0.5));
+    const site = s.foundSite(pres, s.pickDesign(pres, missing));
+    if (site) {
+      for (const k of Object.keys(site.cost) as Item[]) add(site.delivered, k, Math.ceil((site.cost[k] ?? 0) * 0.5));
       g.treasury -= 40;
-      pres.owns.push(site.id);
-      s.log(`${pres.name} ordena una obra pública: ${BUILD[missing].label}`, 'gov');
-      g.laws.push(`Obra pública: ${BUILD[missing].label}`);
+      s.log(`${pres.name} ordena una obra pública: ${site.name}`, 'gov');
+      g.laws.push(`Obra pública: ${site.name}`);
     }
   }
   // guardia

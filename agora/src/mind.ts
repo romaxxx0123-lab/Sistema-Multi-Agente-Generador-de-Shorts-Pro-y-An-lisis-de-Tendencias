@@ -4,8 +4,10 @@ import {
   Agent, Step, Plan, OpId, isAdult, ageYears, opinion, nudge, remember, speedOf,
   injure, learnChance, eat, worstInjury, Part, CARRY, armStrength, worstArm,
 } from './agent';
-import { Item, ITEMS, ITEM_LIST, Know, KNOW, SKind, BUILD, add, has, askPrice, canPay, payFrom, count } from './economy';
-import { Structure, needsOf, materialsReady } from './structures';
+import { art } from './design';
+import { Item, ITEMS, ITEM_LIST, Know, KNOW, SKind, BUILD, RECIPES, NATURAL, Inv, add, has, askPrice, canPay, payFrom, count, invValue } from './economy';
+import { Structure, needsOf, materialsReady, deliveredFrac } from './structures';
+import type { ResKind } from './world';
 import { clamp, dist, isNight, TICKS_PER_DAY, DAYS_PER_YEAR } from './core';
 import * as soc from './society';
 
@@ -57,7 +59,7 @@ function bestShop(a: Agent, s: Sim, it: Item): Structure | null {
     const o = s.byId(st.owner); if (!o) continue;
     const op = opinion(a, o.id);
     const price = askPrice(o, it, st.stock[it] ?? 0);
-    if (price > a.coins) continue;
+    if (price > a.coins + invValue(a.inv, [it, 'pan', 'baya', 'remedio']) * 0.8) continue;
     const sc = op.aff * 3.2 + op.trust * 1.4 - op.fear * 2 - price * 0.22 - dist(a.x, a.z, st.x, st.z) * 0.022;
     if (sc > bs) { bs = sc; best = st; }
   }
@@ -98,7 +100,7 @@ function planMoney(a: Agent, s: Sim, need: number, depth: number): Step[] | null
     const sells = BUILD[mine.kind].sells.filter(i => (a.inv[i] ?? 0) > 0);
     if (sells.length) return [goS(mine, `abastecer su ${BUILD[mine.kind].label.toLowerCase()}`), S('abastecer', 'poner precio', mine.id)];
   }
-  const market = s.nearestStruct(['mercado'], a.x, a.z, st => st.built && st.owner !== a.id && knows(a, st));
+  const market = s.nearestStruct(['mercado'], a.x, a.z, st => st.built && st.owner !== a.id && knows(a, st) && (s.byId(st.owner)?.coins ?? 0) >= 3);
   if (market) {
     const surplus = (['tabla', 'madera', 'piedra', 'baya', 'hierba', 'pan', 'remedio', 'hacha'] as Item[])
       .find(i => (a.inv[i] ?? 0) >= 3 && ITEMS[i].value >= 1);
@@ -121,7 +123,11 @@ function planMoney(a: Agent, s: Sim, need: number, depth: number): Step[] | null
   return null;
 }
 
-/** Conseguir un bien: del zurrón, de la naturaleza, del taller o del mercado. Encadena hacia atrás. */
+const NAT_OP: Record<ResKind, OpId> = { arbol: 'talar', roca: 'minar', arbusto: 'forrajear', hierba: 'hierba', barro: 'cavar', arena: 'cavar', cueva: 'excavar' };
+const la = (st: Structure) => `${st.kind === 'choza' || BUILD[st.kind].fem ? 'la' : 'el'} ${st.name.toLowerCase()}`;
+const alla = (st: Structure) => `${st.kind === 'choza' || BUILD[st.kind].fem ? 'a la' : 'al'} ${st.name.toLowerCase()}`;
+
+/** Conseguir un bien: zurrón, depósito, naturaleza, taller, tienda (o trueque) o un amigo. Encadena hacia atrás. */
 function acquire(a: Agent, s: Sim, it: Item, qty: number, depth = 0): Step[] | null {
   if ((a.inv[it] ?? 0) >= qty) return [];
   if (depth > 3) return null;
@@ -135,54 +141,46 @@ function acquire(a: Agent, s: Sim, it: Item, qty: number, depth = 0): Step[] | n
   const stored = withdrawFrom(a, s, it, want);
   if (stored) return stored;
 
-  // 1) de la naturaleza
-  const natural: Partial<Record<Item, { res: 'arbol' | 'roca' | 'arbusto' | 'hierba'; op: OpId; verb: string }>> = {
-    madera: { res: 'arbol', op: 'talar', verb: 'talar un árbol' },
-    piedra: { res: 'roca', op: 'minar', verb: 'picar piedra' },
-    baya: { res: 'arbusto', op: 'forrajear', verb: 'recoger bayas' },
-    hierba: { res: 'hierba', op: 'hierba', verb: 'recoger hierbas' },
-  };
-  const nat = natural[it];
-  const heavy = nat && (nat.res === 'arbol' || nat.res === 'roca');
-  if (nat && (it !== 'hierba' || a.know.has('herboristeria')) && (!heavy || armStrength(a) >= 0.35)) {
-    const far = it === 'baya' || it === 'hierba' ? 400 : 140;
-    const r = s.world.nearestRes(nat.res, a.x, a.z, far);
-    if (r) return [S('irRec', nat.verb, r.id, 0, '', r.x, r.z), S(nat.op, nat.verb, r.id, want)];
-  }
-
-  // 2) fabricarlo donde se pueda
-  const recipe: Partial<Record<Item, { kind: SKind; need: Partial<Record<Item, number>>; know: Know }>> = {
-    tabla:   { kind: 'taller',    need: { madera: 2 }, know: 'carpinteria' },
-    hacha:   { kind: 'taller',    need: { tabla: 1, piedra: 1 }, know: 'carpinteria' },
-    pico:    { kind: 'taller',    need: { tabla: 1, piedra: 2 }, know: 'carpinteria' },
-    pan:     { kind: 'panaderia', need: { grano: 2 }, know: 'panaderia' },
-    remedio: { kind: 'botica',    need: { hierba: 2 }, know: 'medicina' },
-    grano:   { kind: 'granja',    need: {}, know: 'agricultura' },
-  };
-  const rc = recipe[it];
-  if (rc && a.know.has(rc.know)) {
-    const shop = s.nearestStruct([rc.kind], a.x, a.z, st => st.built && (st.owner === a.id || st.workers.includes(a.id) || BUILD[st.kind].public === true || opinion(a, st.owner).aff > 0.1) && knows(a, st));
-    if (shop) {
-      const pre: Step[] = [];
-      let ok = true;
-      for (const k of Object.keys(rc.need) as Item[]) {
-        const sub = acquire(a, s, k, (rc.need[k] ?? 0) * want, depth + 1);
-        if (!sub) { ok = false; break; }
-        pre.push(...sub);
-      }
-      if (ok) return [...pre, goS(shop, `ir al ${BUILD[shop.kind].label.toLowerCase()}`), S('fabricar', `elaborar ${ITEMS[it].label.toLowerCase()}`, shop.id, want, it)];
+  // 1) de la naturaleza, si sabe aprovecharla (y si el mundo aún no lo tiene, aparece donde tendría sentido)
+  const nat = NATURAL[it];
+  if (nat && (!nat.know || a.know.has(nat.know))) {
+    const heavy = nat.res === 'arbol' || nat.res === 'roca' || nat.res === 'cueva';
+    if (!heavy || armStrength(a) >= 0.35) {
+      let r = s.world.nearestRes(nat.res, a.x, a.z, nat.res === 'arbol' || nat.res === 'roca' ? 140 : 400);
+      if (!r && s.ensureResource(nat.res, a)) r = s.world.nearestRes(nat.res, a.x, a.z, 400);
+      if (r) return [S('irRec', nat.verb, r.id, 0, '', r.x, r.z), S(NAT_OP[nat.res], nat.verb, r.id, qty)];
     }
   }
 
-  // 3) comprarlo
+  // 2) fabricarlo: a mano o en el taller que corresponda
+  const rc = RECIPES[it];
+  if (rc && a.know.has(rc.know)) {
+    const where = rc.at ? s.nearestStruct([rc.at], a.x, a.z, st => st.built && s.canUse(a, st) && knows(a, st)) : null;
+    if (!rc.at || where) {
+      const batches = Math.ceil(want / rc.qty);
+      const pre: Step[] = [];
+      let ok = true;
+      for (const k of Object.keys(rc.in) as Item[]) {
+        const sub = acquire(a, s, k, (rc.in[k] ?? 0) * batches, depth + 1);
+        if (!sub) { ok = false; break; }
+        pre.push(...sub);
+      }
+      if (ok) {
+        const craft = S('fabricar', `elaborar ${ITEMS[it].label.toLowerCase()}`, where ? where.id : 0, qty, it);
+        return where ? [...pre, goS(where, `ir ${alla(where)}`), craft] : [...pre, craft];
+      }
+    }
+  }
+
+  // 3) comprarlo (con monedas o en trueque)
   const shop = bestShop(a, s, it);
   if (shop) {
     const own = s.byId(shop.owner);
     const friend = own && opinion(a, own.id).aff > 0.3;
-    return [goS(shop, `ir a ${BUILD[shop.kind].label.toLowerCase()} de ${own ? own.name : '?'}${friend ? ' (amistad)' : ''}`),
+    return [goS(shop, `ir ${alla(shop)} de ${own ? own.name : '?'}${friend ? ' (amistad)' : ''}`),
             S('comprar', `comprar ${ITEMS[it].label.toLowerCase()}`, shop.id, want, it)];
   }
-  // 3b) hay tienda pero no hay monedas: primero el dinero
+  // 3b) hay tienda pero no le alcanza: primero conseguir con qué pagar
   const anyShop = shopsWith(a, s, it)[0];
   if (anyShop && depth < 2) {
     const own = s.byId(anyShop.owner);
@@ -197,6 +195,47 @@ function acquire(a: Agent, s: Sim, it: Item, qty: number, depth = 0): Step[] | n
   }
   if (friend) return [S('irAg', `buscar a ${friend.name}`, friend.id), S('favor', `pedirle ${ITEMS[it].label.toLowerCase()}`, friend.id, want, it)];
   return null;
+}
+
+/** Su propia obra sin terminar, si la tiene. */
+function ownSite(a: Agent, s: Sim): Structure | null {
+  for (const id of a.owns) { const st = s.structById(id); if (st && !st.built) return st; }
+  return null;
+}
+/** A qué obra arrimar el hombro: la propia, la de la familia, la pública, la de los amigos. */
+function bestSite(a: Agent, s: Sim): Structure | null {
+  let best: Structure | null = null, bs = 0.25;
+  for (const st of s.sites()) {
+    if (st.owner !== a.id && !knows(a, st)) continue;
+    const fam = st.owner === a.partner || a.parents.includes(st.owner) || a.children.includes(st.owner);
+    const o = st.owner === a.id ? null : opinion(a, st.owner);
+    let sc = st.owner === a.id ? 3 : fam ? 2 : BUILD[st.kind].public ? 1.5 : o && o.aff > 0.3 ? 0.9 : 0.25 * a.traits.empatia;
+    if (o) sc -= o.fear;
+    sc -= dist(a.x, a.z, st.x, st.z) * 0.01;
+    if (sc > bs) { bs = sc; best = st; }
+  }
+  return best;
+}
+/** Trabajo en obra: entregar lo que lleva, poner el lomo si hay material apilado, o ir a buscar lo que falta. */
+function workSite(a: Agent, s: Sim, site: Structure): Step[] | null {
+  const need = needsOf(site);
+  const items = Object.keys(need) as Item[];
+  const carried = items.find(i => (a.inv[i] ?? 0) > 0);
+  if (carried) return [goS(site, `llevar ${ITEMS[carried].label.toLowerCase()} a la obra`), S('entregar', 'entregar materiales', site.id)];
+  if (site.progress < site.work * deliveredFrac(site) - 0.001) return [goS(site, `trabajar en la obra: ${site.name.toLowerCase()}`), S('obrar', 'construir', site.id)];
+  for (const it of items) {
+    const get = acquire(a, s, it, Math.min(need[it] ?? 1, 12));
+    if (get && get.length) return [...get, goS(site, `llevar ${ITEMS[it].label.toLowerCase()} a la obra`), S('entregar', 'entregar materiales', site.id)];
+  }
+  return null;
+}
+/** Lo que no se suelta: algo de comida, el remedio, las herramientas y lo que pide su propia obra. */
+function keepList(a: Agent, s: Sim, dropping: boolean): Inv {
+  const k: Inv = dropping ? { baya: 6, pan: 3, remedio: 2, hierba: 4, hacha: 1, pico: 1 } : { baya: 4, pan: 2, remedio: 1, hacha: 1, pico: 1 };
+  const own = ownSite(a, s);
+  if (own) { const n = needsOf(own); for (const it of Object.keys(n) as Item[]) k[it] = Math.max(k[it] ?? 0, n[it] ?? 0); }
+  if (dropping && !a.home) k.madera = Math.max(k.madera ?? 0, 12);
+  return k;
 }
 
 /** Dejar la carga: almacén propio o del pueblo, si no la casa. */
@@ -232,6 +271,8 @@ export const GOALS: GoalDef[] = [
       const f = bestFood(a);
       if (f) return [S('comer', `comer ${ITEMS[f].label.toLowerCase()}`, 0, 0, f)];
       if (a.coins >= 5) { const pan = acquire(a, s, 'pan', 2); if (pan) return [...pan, S('comer', 'comer pan', 0, 0, 'pan')]; }
+      const near = s.nearestStruct(['granja', 'mercado'], a.x, a.z, st => st.built && (st.stock.grano ?? 0) >= 3, 50);
+      if (near) { const gr = acquire(a, s, 'grano', 4); if (gr) return [...gr, S('comer', 'comer grano', 0, 0, 'grano')]; }
       const b = acquire(a, s, 'baya', 3);
       if (b) return [...b, S('comer', 'comer lo recogido', 0, 0, 'baya')];
       const pan = acquire(a, s, 'pan', 1);
@@ -279,84 +320,83 @@ export const GOALS: GoalDef[] = [
     },
   },
   {
-    id: 'cobijo', urg: a => (a.home ? 0 : isAdult(a) ? 0.82 : 0),
+    id: 'cobijo',
+    urg: (a, s) => (a.home || !isAdult(a) || ownSite(a, s)?.kind === 'choza' ? 0 : 1.15 + (isNight(s.tick) ? 0.2 : 0)),
     plan: (a, s) => {
-      const mats = acquire(a, s, 'madera', BUILD.choza.cost.madera ?? 10);
-      if (!mats) return null;
-      return [...mats, S('fundar', 'levantar una choza', 0, 0, 'choza')];
+      const free = s.vacantHome(a);
+      if (free) return [goS(free, `ocupar ${la(free)}`), S('ocupar', 'instalarse', free.id)];
+      const d = s.pickDesign(a, 'choza');
+      return [S('fundar', `marcar el solar de ${art(d)} ${d.name.toLowerCase()}`, d.id, 0, 'choza')];
     },
   },
   {
-    id: 'guardar', urg: (a, s) => (load(a) > CARRY * 0.8 ? 0.95 : 0),
+    id: 'guardar', urg: (a, s) => {
+      if (load(a) <= CARRY * 0.8) return 0;
+      const own = ownSite(a, s);
+      if (own && (Object.keys(needsOf(own)) as Item[]).some(i => (a.inv[i] ?? 0) > 0)) return 0;   // lo lleva para su obra
+      return 0.95;
+    },
     plan: (a, s) => dropoff(a, s) ?? [S('soltar', 'dejar la carga en el suelo')],
   },
   {
-    id: 'oficio', urg: a => ageYears(a) < 10 ? 0 : 0.5 + a.traits.industria * 0.55 + (a.coins < 6 ? 0.22 : 0) + (a.job ? 0.12 : 0) - a.needs.sueno * 0.3,
+    id: 'oficio', urg: (a, s) => {
+      if (ageYears(a) < 10) return 0;
+      const own = ownSite(a, s);
+      return 0.5 + a.traits.industria * 0.55 + (a.coins < 6 ? 0.22 : 0) + (a.job ? 0.12 : 0) - a.needs.sueno * 0.3
+        + (own ? (own.kind === 'choza' && !a.home ? 0.8 : 0.45) : 0);
+    },
     plan: (a, s) => {
-      // 1) obra pública o privada a medio hacer: entregar materiales o poner el lomo
-      const site = s.sites().filter(st => knows(a, st) || st.owner === a.id)
-        .sort((p, q) => (p.owner === a.id ? -1 : 0) - (q.owner === a.id ? -1 : 0) + dist(a.x, a.z, p.x, p.z) * 0.01 - dist(a.x, a.z, q.x, q.z) * 0.01)[0];
-      if (site) {
-        const need = needsOf(site);
-        const items = Object.keys(need) as Item[];
-        if (items.length) {
-          const it = items[0];
-          const have = a.inv[it] ?? 0;
-          if (have > 0) return [goS(site, `llevar ${ITEMS[it].label.toLowerCase()} a la obra`), S('entregar', 'entregar materiales', site.id)];
-          const get = acquire(a, s, it, Math.min(need[it] ?? 1, 6));
-          if (get) return [...get, goS(site, `llevar ${ITEMS[it].label.toLowerCase()} a la obra`), S('entregar', 'entregar materiales', site.id)];
-        } else {
-          return [goS(site, `trabajar en la obra del ${BUILD[site.kind].label.toLowerCase()}`), S('obrar', 'construir', site.id)];
-        }
-      }
-      // 2) producir en su taller/empleo (y antes, poner a la venta lo que lleva)
+      // 1) obras: la propia, la de la familia, la pública, la de los amigos
+      const site = bestSite(a, s);
+      if (site) { const st = workSite(a, s, site); if (st) return st; }
+      // 2) poner a la venta lo que lleva; producir en su negocio o empleo
       const shop = myShop(a, s);
       if (shop && BUILD[shop.kind].sells.some(i => (a.inv[i] ?? 0) >= 2))
-        return [goS(shop, `abastecer su ${BUILD[shop.kind].label.toLowerCase()}`), S('abastecer', 'poner precio', shop.id)];
+        return [goS(shop, `abastecer ${la(shop)}`), S('abastecer', 'poner precio', shop.id)];
       const w = workplace(a, s);
-      if (w) {
+      if (w && (w.stock[BUILD[w.kind].produce!.out] ?? 0) < 30) {     // con el mostrador lleno, no se produce para nadie
         const spec = BUILD[w.kind].produce!;
         const pre: Step[] = [];
+        let ok = true;
         for (const k of Object.keys(spec.in) as Item[]) {
+          if (canPay(w.stock, { [k]: spec.in[k] })) continue;                  // la materia prima ya está en el taller
           const sub = acquire(a, s, k, (spec.in[k] ?? 0) * 2);
-          if (sub) pre.push(...sub); else return [goS(w, 'ir al trabajo'), S('turno', 'la jornada', w.id)];
+          if (!sub) { ok = false; break; }
+          pre.push(...sub);
         }
-        return [...pre, goS(w, `ir a ${BUILD[w.kind].label.toLowerCase()}`), S('turno', 'producir', w.id)];
+        if (ok) return [...pre, goS(w, `ir ${alla(w)}`), S('turno', 'producir', w.id)];
       }
-      // 3) oficio libre: acopiar lo que falte, con tope, para no acumular sin sentido
-      const scarce = s.scarcest();
-      const caps: [Item, number][] = [[scarce, 20], ['madera', 14], ['piedra', 10], ['baya', 6], ['hierba', 5]];
-      for (const [it, cap] of caps) {
-        if ((a.inv[it] ?? 0) >= cap) continue;
-        if (it === 'hierba' && !a.know.has('herboristeria')) continue;
-        const g = acquire(a, s, it, Math.min(cap, (a.inv[it] ?? 0) + 6));
-        if (g && g.length) return g;
+      // 3) acopio, sólo si va liviano: cargar sin destino no tiene sentido
+      if (load(a) < CARRY * 0.6) {
+        const scarce = s.scarcest();
+        const caps: [Item, number][] = [[scarce, 20], ['madera', 14], ['piedra', 10], ['baya', 6], ['hierba', 5]];
+        for (const [it, cap] of caps) {
+          if ((a.inv[it] ?? 0) >= cap) continue;
+          if (it === 'hierba' && !a.know.has('herboristeria')) continue;
+          const g = acquire(a, s, it, Math.min(cap, (a.inv[it] ?? 0) + 6));
+          if (g && g.length) return g;
+        }
       }
       const m = planMoney(a, s, 99, 0);
       if (m && m.length) return m;
-      // con el zurrón lleno y nada que levantar: practicar el oficio igualmente
-      const r = s.world.nearestRes(a.skills.cantera > a.skills.tala ? 'roca' : 'arbol', a.x, a.z, 140);
-      if (r) return [S('irRec', 'practicar el oficio', r.id, 0, '', r.x, r.z), S(r.kind === 'roca' ? 'minar' : 'talar', 'practicar el oficio', r.id, 1)];
+      if (load(a) < CARRY * 0.5) {
+        const r = s.world.nearestRes(a.skills.cantera > a.skills.tala ? 'roca' : 'arbol', a.x, a.z, 140);
+        if (r && armStrength(a) >= 0.35) return [S('irRec', 'practicar el oficio', r.id, 0, '', r.x, r.z), S(r.kind === 'roca' ? 'minar' : 'talar', 'practicar el oficio', r.id, (a.inv[r.kind === 'roca' ? 'piedra' : 'madera'] ?? 0) + 4)];
+      }
       return null;
     },
   },
   {
     id: 'fundar', urg: (a, s) => {
-      if (!isAdult(a)) return 0;
+      if (!isAdult(a) || !a.home || ownSite(a, s) || !s.canFoundMore() || s.landFull) return 0;
       const n = a.owns.filter(id => { const st = s.structById(id); return st && BUILD[st.kind].sells.length > 0; }).length;
-      return (0.35 + a.traits.ambicion * 1.15) * (n ? 0.35 : 1) - (a.home ? 0 : 0.5);
+      return (0.35 + a.traits.ambicion * 1.15) * (n ? 0.35 : 1) + 0.35 * clamp(load(a) / CARRY, 0, 1);
     },
     plan: (a, s) => {
       const kind = s.whatToBuild(a);
       if (!kind) return null;
-      const cost = BUILD[kind].cost;
-      const pre: Step[] = [];
-      for (const k of Object.keys(cost) as Item[]) {
-        const sub = acquire(a, s, k, cost[k] ?? 0);
-        if (!sub) return null;
-        pre.push(...sub);
-      }
-      return [...pre, S('fundar', `fundar ${BUILD[kind].label.toLowerCase()}`, 0, 0, kind)];
+      const d = s.pickDesign(a, kind);
+      return [S('fundar', `marcar el solar de ${art(d)} ${d.name.toLowerCase()}`, d.id, 0, kind)];
     },
   },
   {
@@ -472,10 +512,11 @@ export const GOALS: GoalDef[] = [
   {
     id: 'robar', urg: (a, s) => {
       if (!isAdult(a) || a.role === 'guardia' || a.role === 'presidente') return 0;
-      const u = a.traits.codicia * 0.9 + (1 - a.traits.empatia) * 0.7 - 1.05
-        + (a.coins < 3 ? 0.35 : 0) + (a.needs.hambre > 0.55 ? 0.45 : 0) - a.needs.miedo * 0.6
-        - (s.gov.outlaws.size && s.gov.guards.length ? 0.25 : 0);
-      return clamp(u, 0, 1.4);
+      const poor = a.coins < 3 && invValue(a.inv) < 10 ? 0.25 : 0;
+      const u = a.traits.codicia * 0.9 + (1 - a.traits.empatia) * 0.7 - 1.1 + poor + (a.needs.hambre > 0.55 ? 0.4 : 0)
+        - a.needs.miedo * 0.6 - (a.crimes > 2 ? 0.3 : 0) - (s.gov.outlaws.size && s.gov.guards.length ? 0.25 : 0);
+      const calm = clamp((s.tick - a.lastCrime) / (TICKS_PER_DAY * 14), 0, 1);   // después de robar, un tiempo quieto
+      return clamp(u, 0, 1.4) * calm;
     },
     plan: (a, s) => {
       let best: Structure | null = null, bs = 0;
@@ -500,29 +541,36 @@ export const GOALS: GoalDef[] = [
 // ------------------------------------------------------------------- decisión
 export function think(a: Agent, s: Sim) {
   const cur = a.plan && a.plan.i < a.plan.steps.length && !a.replan ? a.plan : null;
-  let bestGoal: GoalDef | null = null, bu = -1, curU = -1;
+  const scored: [GoalDef, number][] = [];
+  let curU = -1;
   for (const g of GOALS) {
     if (!VITAL.has(g.id) && (a.blocked.get(g.id) ?? 0) > s.tick) continue;
     let u = g.urg(a, s);
-    if (cur && cur.goal === g.id) { curU = u; u += 0.26; }   // compromiso: no cambiar de idea sin motivo
-    if (u > bu) { bu = u; bestGoal = g; }
+    if (u <= 0) continue;
+    if (cur && cur.goal === g.id) { curU = u; u += 0.26; }       // compromiso: no cambiar de idea sin motivo
+    scored.push([g, u]);
   }
-  if (!bestGoal) return;
+  if (!scored.length) return;
+  scored.sort((x, y) => y[1] - x[1]);
   if (cur) {
     cur.urg = curU;
-    if (bestGoal.id === cur.goal || bu < curU + 0.35) return;
+    if (scored[0][0].id === cur.goal || scored[0][1] < curU + 0.35) return;
   }
-  const steps = bestGoal.plan(a, s);
   a.replan = 0;
-  if (!steps || !steps.length) {
-    a.fails++;
-    if (a.fails > 3 && !VITAL.has(bestGoal.id)) { a.blocked.set(bestGoal.id, s.tick + 60 + a.fails * 20); a.fails = 0; }
-    if (!cur && bestGoal.id !== 'vagar') a.plan = { goal: 'vagar', steps: [S('vagar', 'no halla cómo', 0, 8)], i: 0, urg: 0.08 };
-    return;
+  // si la mejor idea es imposible ahora, se aparca un rato y se piensa en la siguiente: nada de quedarse en blanco
+  for (let k = 0; k < Math.min(5, scored.length); k++) {
+    const [g, u] = scored[k];
+    if (cur && g.id === cur.goal) return;
+    const steps = g.plan(a, s);
+    if (steps && steps.length) {
+      a.plan = { goal: g.id, steps, i: 0, urg: u };
+      a.opTimer = 0; a.path = null; a.stuck = 0; a.lastGoal = g.id;
+      return;
+    }
+    a.failWhy = `${g.id}: sin plan`;
+    if (!VITAL.has(g.id)) a.blocked.set(g.id, s.tick + 24 + s.rng.int(0, 24));
   }
-  a.plan = { goal: bestGoal.id, steps, i: 0, urg: bu };
-  a.opTimer = 0; a.path = null; a.stuck = 0;
-  a.lastGoal = bestGoal.id;
+  if (!cur) a.plan = { goal: 'vagar', steps: [S('vagar', 'no halla cómo', 0, 8)], i: 0, urg: 0.08 };
 }
 
 export function act(a: Agent, s: Sim) {
@@ -536,6 +584,7 @@ export function act(a: Agent, s: Sim) {
     p.i++; a.opTimer = 0; a.fails = 0;
     if (p.i >= p.steps.length) a.plan = null;
   } else if (r === 'fail') {
+    a.failWhy = `${p.goal}: falló ${st.op}`;
     a.plan = null; a.replan = 1; a.path = null; a.stuck = 0;
     if (++a.fails > 4 && !VITAL.has(p.goal)) { a.blocked.set(p.goal, s.tick + 50 + a.fails * 15); a.fails = 0; }
   }
@@ -578,33 +627,29 @@ const OPS: Record<OpId, (a: Agent, st: Step, s: Sim) => Res> = {
       if (!it || !eat(a, it)) break;
       ate++;
     }
-    return ate ? 'ok' : 'fail';
+    return ate || a.needs.hambre < 0.3 ? 'ok' : 'fail';
   },
   forrajear: (a, st, s) => work(a, s, st, 'arbusto', 'baya', 'agricultura', 8),
   talar: (a, st, s) => work(a, s, st, 'arbol', 'madera', 'tala', 8),
   minar: (a, st, s) => work(a, s, st, 'roca', 'piedra', 'cantera', 8),
   hierba: (a, st, s) => work(a, s, st, 'hierba', 'hierba', 'herboristeria', 5),
   fabricar: (a, st, s) => {
-    const sh = nearStruct(a, s, st.a1); if (!sh || !sh.built) return 'fail';
     const want = st.s1 as Item;
-    const rec: Partial<Record<Item, Partial<Record<Item, number>>>> = {
-      tabla: { madera: 2 }, hacha: { tabla: 1, piedra: 1 }, pico: { tabla: 1, piedra: 2 },
-      pan: { grano: 2 }, remedio: { hierba: 2 }, grano: {},
-    };
-    const need = rec[want]; if (!need) return 'fail';
-    if (!canPay(a.inv, need)) return 'fail';
+    const rc = RECIPES[want]; if (!rc) return 'fail';
+    if (rc.at) { const sh = nearStruct(a, s, st.a1); if (!sh || !sh.built) return 'fail'; }
+    if (!canPay(a.inv, rc.in)) return (a.inv[want] ?? 0) > 0 ? 'ok' : 'fail';
     if (a.opTimer <= 0) a.opTimer = 4;
+    a.moving = 0;
     if (--a.opTimer > 0) return 'run';
-    payFrom(a.inv, need);
-    add(a.inv, want, 1);
-    const sk = BUILD[sh.kind].produce?.skill ?? 'carpinteria';
-    learnChance(a, sk);
-    s.tryDiscover(a, sk);
-    if (want === 'remedio' || want === 'pan') s.counters.crafted++;
-    return (a.inv[want] ?? 0) >= st.a2 ? 'ok' : 'run';
+    payFrom(a.inv, rc.in);
+    add(a.inv, want, Math.max(1, Math.round(rc.qty * (0.7 + a.skills[rc.skill] * 0.6) * (0.4 + 0.6 * armStrength(a)))));
+    learnChance(a, rc.skill);
+    s.tryDiscover(a, rc.skill);
+    s.counters.crafted++;
+    return (a.inv[want] ?? 0) >= (st.a2 || 1) ? 'ok' : 'run';
   },
   soltar: (a, st, s) => {
-    const keep: Partial<Record<Item, number>> = { baya: 6, pan: 3, remedio: 2, hierba: 4, hacha: 1, pico: 1 };
+    const keep = keepList(a, s, true);
     let dropped = 0;
     for (const it of ITEM_LIST) {
       const n = (a.inv[it] ?? 0) - (keep[it] ?? 0);
@@ -614,8 +659,8 @@ const OPS: Record<OpId, (a: Agent, st: Step, s: Sim) => Res> = {
   },
   guardar: (a, st, s) => {
     const d = nearStruct(a, s, st.a1); if (!d || !d.built) return 'fail';
+    const keep = keepList(a, s, false);
     let moved = 0;
-    const keep: Partial<Record<Item, number>> = { baya: 4, pan: 2, remedio: 1, hacha: 1, pico: 1 };
     for (const it of ITEM_LIST) {
       const n = (a.inv[it] ?? 0) - (keep[it] ?? 0);
       if (n > 0) { add(a.inv, it, -n); add(d.stock, it, n); moved += n; }
@@ -649,9 +694,10 @@ const OPS: Record<OpId, (a: Agent, st: Step, s: Sim) => Res> = {
   obrar: (a, st, s) => {
     const site = nearStruct(a, s, st.a1); if (!site) return 'fail';
     if (site.built) return 'ok';
-    if (!materialsReady(site)) return 'fail';
+    const cap = site.work * deliveredFrac(site);
+    if (site.progress >= cap - 0.001 && cap < site.work - 0.001) return 'fail';   // falta material: a acarrear
     const labor = (0.6 + a.skills.construccion * 1.6 + (has(a.inv, 'hacha') ? 0.5 : 0)) * (0.35 + 0.65 * armStrength(a));
-    site.progress += labor;
+    site.progress = Math.min(cap, site.progress + labor);
     learnChance(a, 'construccion');
     if (!site.workers.includes(a.id)) site.workers.push(a.id);
     if (s.rng.chance(0.0016 * (1 - a.skills.construccion))) {
@@ -660,39 +706,49 @@ const OPS: Record<OpId, (a: Agent, st: Step, s: Sim) => Res> = {
       remember(a, s.tick, `Me lastimé el ${part} en la obra del ${BUILD[site.kind].label.toLowerCase()}`, 0.5);
       s.log(`${a.name} se lastimó el ${part} levantando el ${BUILD[site.kind].label.toLowerCase()}`, 'bad');
     }
-    if (site.progress >= site.work) { s.finishStructure(site, a); return 'ok'; }
+    if (site.progress >= site.work - 0.001) { s.finishStructure(site, a); return 'ok'; }
     return 'run';
   },
   fundar: (a, st, s) => {
     const kind = st.s1 as SKind;
-    const cost = BUILD[kind].cost;
-    if (!canPay(a.inv, cost)) return 'fail';
-    const spot = s.findSpot(a.x, a.z, kind === 'choza' ? 7 : 9);
-    if (!spot) return 'fail';
-    const site = s.addStruct(kind, spot.x, spot.z, a.id);
-    payFrom(a.inv, cost);
-    for (const k of Object.keys(cost) as Item[]) add(site.delivered, k, cost[k] ?? 0);
-    a.owns.push(site.id); a.seen.add(site.id);
-    s.log(`${a.name} ${a.house} inicia la construcción de ${BUILD[kind].label.toLowerCase()}`, kind === 'choza' ? 'neutral' : 'good');
-    remember(a, s.tick, `Empecé a construir ${BUILD[kind].label.toLowerCase()}`, 0.8);
-    a.plan = { goal: 'oficio', steps: [goS(site, 'construir lo propio'), S('obrar', 'construir', site.id)], i: 0, urg: 1 };
-    return 'run';
+    const d = (st.a1 ? s.designById(st.a1) : undefined) ?? (a.draft && a.draft.kind === kind ? a.draft : s.pickDesign(a, kind));
+    if (!s.foundSite(a, d)) return 'fail';
+    a.replan = 1;
+    return 'ok';
   },
   comprar: (a, st, s) => {
     const sh = nearStruct(a, s, st.a1); if (!sh || !sh.built) return 'fail';
     const own = s.byId(sh.owner); const it = st.s1 as Item;
     if (!own || (sh.stock[it] ?? 0) <= 0) return 'fail';
     const price = askPrice(own, it, sh.stock[it] ?? 0);
-    let bought = 0;
-    while (bought < Math.max(1, st.a2) && a.coins >= price && (sh.stock[it] ?? 0) > 0) {
-      a.coins -= price; own.coins += price;
+    const keep: Item[] = ['pan', 'baya', 'remedio', it];
+    let bought = 0, swapped = '';
+    while (bought < Math.max(1, st.a2) && (sh.stock[it] ?? 0) > 0) {
+      if (a.coins >= price) { a.coins -= price; own.coins += price; }
+      else {
+        // trueque: paga con lo que lleva, de lo más valioso a lo menos
+        let owed = price;
+        const pay: Inv = {};
+        for (const g of ITEM_LIST.filter(i => !keep.includes(i) && (a.inv[i] ?? 0) > 0).sort((x, y) => ITEMS[y].value - ITEMS[x].value)) {
+          while (owed > 0 && (a.inv[g] ?? 0) - (pay[g] ?? 0) > 0) { pay[g] = (pay[g] ?? 0) + 1; owed -= ITEMS[g].value * 0.8; }
+          if (owed <= 0) break;
+        }
+        if (owed > 0) break;
+        for (const g of Object.keys(pay) as Item[]) {
+          add(a.inv, g, -(pay[g] ?? 0));
+          if (BUILD[sh.kind].sells.includes(g)) add(sh.stock, g, pay[g] ?? 0); else add(own.inv, g, pay[g] ?? 0);
+        }
+        swapped = Object.keys(pay).map(g => ITEMS[g as Item].label.toLowerCase()).join(' y ');
+      }
       add(sh.stock, it, -1); add(a.inv, it, 1); bought++;
     }
     if (!bought) return 'fail';
     nudge(a, own.id, { aff: 0.04, trust: 0.04 });
     nudge(own, a.id, { aff: 0.05, trust: 0.04 });
     learnChance(a, 'comercio'); learnChance(own, 'comercio');
-    remember(a, s.tick, `Compré ${ITEMS[it].label.toLowerCase()} a ${own.name} por ${price * bought} monedas`, 0.35, own.id);
+    s.tryDiscover(a, 'comercio'); s.tryDiscover(own, 'comercio');
+    remember(a, s.tick, swapped ? `Le cambié ${swapped} por ${ITEMS[it].label.toLowerCase()} a ${own.name}`
+      : `Compré ${ITEMS[it].label.toLowerCase()} a ${own.name} por ${price * bought} monedas`, 0.35, own.id);
     s.counters.trades++;
     return 'ok';
   },
@@ -710,6 +766,7 @@ const OPS: Record<OpId, (a: Agent, st: Step, s: Sim) => Res> = {
     a.coins += unit * sold; own.coins -= unit * sold;
     nudge(a, own.id, { aff: 0.03, trust: 0.03 });
     learnChance(a, 'comercio');
+    s.tryDiscover(a, 'comercio');
     s.counters.trades++;
     return 'ok';
   },
@@ -728,7 +785,7 @@ const OPS: Record<OpId, (a: Agent, st: Step, s: Sim) => Res> = {
     if (!spec) return 'fail';
     if (a.opTimer <= 0) a.opTimer = 6;
     const mine = sh.owner === a.id;
-    const src = mine ? a.inv : (canPay(sh.stock, spec.in) ? sh.stock : (canPay(a.inv, spec.in) ? a.inv : null));
+    const src = canPay(a.inv, spec.in) ? a.inv : canPay(sh.stock, spec.in) ? sh.stock : null;
     if (!src) return 'fail';
     if (--a.opTimer > 0) return 'run';
     payFrom(src, spec.in);
@@ -764,6 +821,7 @@ const OPS: Record<OpId, (a: Agent, st: Step, s: Sim) => Res> = {
     if (oa.aff > 0.34 && ob.aff > 0.3) {
       a.partner = b.id; b.partner = a.id;
       if (a.sex === 'f') a.house = b.house; else b.house = a.house;
+      if (!a.home && b.home) a.home = b.home; else if (!b.home && a.home) b.home = a.home;
       s.log(`${a.name} y ${b.name} forman pareja — casa ${a.sex === 'f' ? b.house : a.house}`, 'social');
       remember(a, s.tick, `Me uní a ${b.name}`, 1, b.id); remember(b, s.tick, `Me uní a ${a.name}`, 1, a.id);
       return 'ok';
@@ -866,6 +924,24 @@ const OPS: Record<OpId, (a: Agent, st: Step, s: Sim) => Res> = {
     if (goto(a, s, st.x, st.z, 2) || --a.opTimer <= 0) return 'ok';
     return 'run';
   },
+  ocupar: (a, st, s) => {
+    const h = nearStruct(a, s, st.a1);
+    if (!h || !h.built || h.kind !== 'choza') return 'fail';
+    const kin = (x: Agent) => x.id === a.id || x.id === a.partner || a.parents.includes(x.id) || a.children.includes(x.id) || x.parents.some(p => a.parents.includes(p));
+    if (s.agents.some(x => x.alive && x.home === h.id && !kin(x))) return 'fail';
+    const o = s.byId(h.owner);
+    if (!o || !o.alive) { h.owner = a.id; a.owns.push(h.id); }
+    a.home = h.id;
+    const p = s.byId(a.partner); if (p && p.alive && !p.home) p.home = h.id;
+    remember(a, s.tick, `Me instalé en ${la(h)}${o && o.alive && o.id !== a.id ? ` de ${o.name}` : ''}`, 0.7, o && o.alive ? o.id : 0);
+    if (o && o.alive && o.id !== a.id) nudge(a, o.id, { aff: 0.1, debt: 6 });
+    return 'ok';
+  },
+  cavar: (a, st, s) => {
+    const r = s.resById(st.a1);
+    return r && (r.kind === 'barro' || r.kind === 'arena') ? work(a, s, st, r.kind, r.kind, 'cantera', 7) : 'fail';
+  },
+  excavar: (a, st, s) => work(a, s, st, 'cueva', 'mineral', 'cantera', 4),
   esperar: (a, st, s) => {
     a.moving = 0;
     if (a.opTimer <= 0) a.opTimer = st.a2 || 8;
@@ -874,21 +950,21 @@ const OPS: Record<OpId, (a: Agent, st: Step, s: Sim) => Res> = {
 };
 
 /** Trabajo sobre un recurso natural: rinde, enseña y a veces lastima. */
-function work(a: Agent, s: Sim, st: Step, kind: 'arbol' | 'roca' | 'arbusto' | 'hierba', out: Item, skill: any, per: number): Res {
+function work(a: Agent, s: Sim, st: Step, kind: ResKind, out: Item, skill: any, per: number): Res {
   const r = s.resById(st.a1);
   if (!r || r.amount <= 0) return 'fail';
   if (dist(a.x, a.z, r.x, r.z) > 4) return 'fail';
   if (load(a) >= CARRY) return 'fail';
   const arm = armStrength(a);
-  if ((kind === 'arbol' || kind === 'roca') && arm < 0.35) {
+  if ((kind === 'arbol' || kind === 'roca' || kind === 'cueva') && arm < 0.35) {
     const last = a.mem[a.mem.length - 1];
-    if (!last || !last.text.startsWith('No pude')) remember(a, s.tick, `No pude ${kind === 'arbol' ? 'talar' : 'picar piedra'}: me duele el ${worstArm(a)}`, 0.6);
+    if (!last || !last.text.startsWith('No pude')) remember(a, s.tick, `No pude ${kind === 'arbol' ? 'talar' : kind === 'cueva' ? 'picar en la mina' : 'picar piedra'}: me duele el ${worstArm(a)}`, 0.6);
     return 'fail';
   }
-  if (a.opTimer <= 0) a.opTimer = kind === 'arbol' ? 3 : kind === 'roca' ? 4 : 2;
+  if (a.opTimer <= 0) a.opTimer = kind === 'arbol' ? 3 : kind === 'roca' ? 4 : kind === 'cueva' ? 5 : 2;
   a.moving = 0;
   if (--a.opTimer > 0) return 'run';
-  const tool = kind === 'arbol' ? 'hacha' : kind === 'roca' ? 'pico' : null;
+  const tool = kind === 'arbol' ? 'hacha' : kind === 'roca' || kind === 'cueva' ? 'pico' : null;
   const bonus = tool && has(a.inv, tool as Item) ? 1.8 : 1;
   const got = Math.max(1, Math.round(per * bonus * (0.5 + a.skills[skill as keyof typeof a.skills] * 1.2) * (1 - a.needs.dolor * 0.4) * (0.35 + 0.65 * arm)));
   const take = Math.min(got, Math.ceil(r.amount));
@@ -898,11 +974,15 @@ function work(a: Agent, s: Sim, st: Step, kind: 'arbol' | 'roca' | 'arbusto' | '
   learnChance(a, skill);
   s.tryDiscover(a, skill);
   s.counters.gathered += take;
-  if (s.rng.chance(0.0022 * (1 - a.skills[skill as keyof typeof a.skills]) * (1 + a.needs.sueno))) {
-    const part: Part = s.rng.pick(kind === 'arbol' ? ['mano der', 'codo der', 'pierna der'] : ['mano der', 'espalda', 'codo izq']);
-    injure(a, kind === 'arbol' ? 'corte' : 'golpe', part, s.rng.range(0.14, 0.34), s.day, 0);
-    remember(a, s.tick, `Me hice daño en el ${part} ${kind === 'arbol' ? 'talando' : 'trabajando'}`, 0.55);
-    s.log(`${a.name} se hirió el ${part} ${kind === 'arbol' ? 'talando' : 'en la cantera'}`, 'bad');
+  const risk = kind === 'cueva' ? 0.005 : kind === 'arbol' || kind === 'roca' ? 0.0022 : 0.0008;
+  if (s.rng.chance(risk * (1 - a.skills[skill as keyof typeof a.skills]) * (1 + a.needs.sueno))) {
+    const part: Part = s.rng.pick(kind === 'arbol' ? ['mano der', 'codo der', 'pierna der'] as Part[]
+      : kind === 'cueva' ? ['cabeza', 'espalda', 'pierna izq'] as Part[] : ['mano der', 'espalda', 'codo izq'] as Part[]);
+    const where = kind === 'arbol' ? 'talando' : kind === 'cueva' ? 'en un derrumbe de la mina' : kind === 'roca' ? 'en la cantera' : 'cavando';
+    injure(a, kind === 'arbol' ? 'corte' : kind === 'cueva' && s.rng.chance(0.3) ? 'fractura' : 'golpe', part,
+      s.rng.range(0.14, kind === 'cueva' ? 0.5 : 0.34), s.day, 0);
+    remember(a, s.tick, `Me hice daño en el ${part} ${where}`, 0.6);
+    s.log(`${a.name} se hirió el ${part} ${where}`, 'bad');
   }
   return (a.inv[out] ?? 0) >= (st.a2 || 1) ? 'ok' : 'run';
 }

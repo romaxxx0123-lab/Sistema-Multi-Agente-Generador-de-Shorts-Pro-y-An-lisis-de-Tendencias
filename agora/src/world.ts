@@ -1,10 +1,11 @@
 // El mundo: isla, relieve, agua y recursos naturales.
 import { MAP, TILE, WORLD, RNG, clamp, lerp, fbm, dist } from './core';
 
-export type ResKind = 'arbol' | 'roca' | 'arbusto' | 'hierba';
+export type ResKind = 'arbol' | 'roca' | 'arbusto' | 'hierba' | 'barro' | 'arena' | 'cueva';
 export interface Res {
   id: number; kind: ResKind; x: number; z: number; y: number;
-  amount: number; max: number; scale: number; variant: number; dead: boolean;
+  amount: number; max: number; scale: number; variant: number; dead: boolean; rot?: number;
+  cleared?: boolean;            // talado para hacer sitio: no vuelve a crecer
 }
 
 export const WATER_LEVEL = 0;
@@ -17,6 +18,7 @@ export class World {
   private grid: Map<number, Res[]> = new Map();
   private cell = 8;
   nextId = 1;
+  noGrow: { x: number; z: number; r: number }[] = [];   // claros del pueblo: el bosque no vuelve
   nav!: Uint8Array;            // 1 = transitable
   comp!: Int32Array;           // componente conexa por casilla
   mainComp = 0;
@@ -292,7 +294,7 @@ export class World {
     let best: Res | null = null, bd = maxR * maxR;
     const myComp = this.compAt(x, z);
     for (const r of this.res) {
-      if (r.kind !== kind) continue;
+      if (r.kind !== kind || r.cleared) continue;
       if (!includeEmpty && (r.dead || r.amount <= 0)) continue;
       if (myComp >= 0 && this.compAt(r.x, r.z) !== myComp) continue;
       const d = (r.x - x) * (r.x - x) + (r.z - z) * (r.z - z);
@@ -334,17 +336,76 @@ export class World {
       }
       const wd = this.waterDist(x, z) * TILE;
       if (!isFinite(wd) || wd > 13) continue;
-      const s = trees * 0.9 + rocks * 0.25 + food * 3.2 - slope * 60 - wd * 1.1 - Math.abs(y - 6) * 1.2;
+      let flat = 0;
+      for (let gx = -44; gx <= 44; gx += 4) for (let gz = -44; gz <= 44; gz += 4) {
+        if (gx * gx + gz * gz > 44 * 44) continue;
+        const qx = x + gx, qz = z + gz;
+        if (this.walkable(qx, qz) && this.slopeAt(qx, qz) < 0.3) flat++;
+      }
+      const s = trees * 0.9 + rocks * 0.25 + food * 3.2 - slope * 60 - wd * 1.1 - Math.abs(y - 6) * 1.2 + flat * 0.35;
       if (s > score) { score = s; best = { x, z }; }
     }
     return best;
   }
 
+  /** Desmontar un claro: árboles, matorrales y hierbas fuera; devuelve la madera aprovechable. */
+  clearArea(x: number, z: number, r: number): number {
+    let wood = 0;
+    for (const res of this.res) {
+      if (res.cleared || (res.kind !== 'arbol' && res.kind !== 'arbusto' && res.kind !== 'hierba')) continue;
+      if (dist(res.x, res.z, x, z) > r) continue;
+      if (res.kind === 'arbol') wood += Math.floor(res.amount * 0.5);
+      res.cleared = true; res.dead = true; res.amount = 0;
+    }
+    this.noGrow.push({ x, z, r: r + 1.5 });
+    return wood;
+  }
+
+  /** El mundo crece cuando la gente lo necesita: vetas, arenales y cuevas donde tendría sentido que estén. */
+  ensure(kind: ResKind): number {
+    const place = (loose: boolean) => {
+      const cands: { x: number; z: number; rot: number }[] = [];
+      for (let t = 0; t < MAP * MAP; t++) {
+        if (this.nav[t] !== 1 || this.comp[t] !== this.mainComp) continue;
+        const c = this.tileCenter(t);
+        const h = this.heightAt(c.x, c.z), sl = this.slopeAt(c.x, c.z);
+        if (kind === 'barro' && this.drinkDist[t] <= (loose ? 3 : 1) && h < 5 && sl < 0.4) cands.push({ ...c, rot: 0 });
+        else if (kind === 'arena' && this.drinkDist[t] <= (loose ? 4 : 2) && h < (loose ? 3 : 1.6) && sl < 0.3) cands.push({ ...c, rot: 0 });
+        else if (kind === 'cueva' && h > (loose ? 4 : 8)) {
+          let best = 0, ang = 0;
+          for (let k = 0; k < 8; k++) {
+            const a = (k / 8) * Math.PI * 2;
+            const dh = this.heightAt(c.x + Math.cos(a) * 4, c.z + Math.sin(a) * 4) - h;
+            if (dh > best) { best = dh; ang = a; }
+          }
+          if (best > (loose ? 1.8 : 3.2)) cands.push({ ...c, rot: ang });
+        }
+      }
+      return this.rng.shuffle(cands);
+    };
+    let cands = place(false);
+    if (!cands.length) cands = place(true);
+    const want = kind === 'barro' ? 14 : kind === 'arena' ? 10 : 4;
+    const minD = kind === 'cueva' ? 26 : 12;
+    const placed: { x: number; z: number }[] = [];
+    for (const c of cands) {
+      if (placed.length >= want) break;
+      if (placed.some(p => dist(p.x, p.z, c.x, c.z) < minD) || this.near(c.x, c.z, 2)) continue;
+      placed.push(c);
+      const max = kind === 'barro' ? 40 : kind === 'arena' ? 60 : 420;
+      const r: Res = { id: this.nextId++, kind, x: c.x, z: c.z, y: this.heightAt(c.x, c.z), amount: max, max,
+        scale: this.rng.range(0.85, 1.2), variant: this.rng.int(0, 2), dead: false, rot: c.rot };
+      this.res.push(r); this.put(r);
+    }
+    return placed.length;
+  }
+
   /** Crecimiento natural: lo talado vuelve, despacio. */
   regrow(rng: RNG) {
     for (const r of this.res) {
-      if (r.amount >= r.max) continue;
-      const rate = r.kind === 'arbusto' ? 1.9 : r.kind === 'hierba' ? 0.9 : r.kind === 'arbol' ? 0.35 : 0.05;
+      if (r.amount >= r.max || r.cleared) continue;
+      const rate = r.kind === 'arbusto' ? 1.9 : r.kind === 'hierba' ? 0.9 : r.kind === 'arbol' ? 0.35
+        : r.kind === 'barro' ? 0.3 : r.kind === 'arena' ? 0.15 : r.kind === 'cueva' ? 0 : 0.05;
       r.amount = Math.min(r.max, r.amount + rate);
       if (r.dead && r.amount > r.max * 0.3) r.dead = false;
     }
@@ -354,7 +415,7 @@ export class World {
       if (parent) {
         const ang = rng.range(0, Math.PI * 2), d = rng.range(4, 11);
         const x = parent.x + Math.cos(ang) * d, z = parent.z + Math.sin(ang) * d;
-        if (this.walkable(x, z) && !this.near(x, z, 2.6) && this.res.length < 7000) {
+        if (this.walkable(x, z) && !this.near(x, z, 2.6) && this.res.length < 7000 && !this.noGrow.some(c => dist(c.x, c.z, x, z) < c.r)) {
           const res: Res = { id: this.nextId++, kind: 'arbol', x, z, y: this.heightAt(x, z), amount: 6, max: 34, scale: rng.range(0.8, 1.2), variant: rng.int(0, 2), dead: false };
           this.res.push(res); this.put(res);
         }

@@ -23,6 +23,11 @@ node /tmp/h.cjs 150 7     # años, semilla
 
 Controles: arrastrar gira · rueda acerca · clic elige un alma · WASD mueve · F sigue · espacio pausa · 1–5 velocidad.
 
+**Tiempo:** cada paso son 15 minutos de la isla. Velocidad I = 2 pasos por segundo (un día ≈ 48 s, se ve
+caminar a cada uno); II = 3×, III = 10×, IV = 30×, V = 120× para dejar pasar años. La velocidad nunca recorta
+detalle: cada paso se simula completo para cada habitante; si la compu no da abasto, el reloj va más lento.
+`?warp=N` en la URL simula N años completos (mismo detalle, sin dibujar) antes de mostrar el pueblo.
+
 ## Cómo piensa un NPC (`src/mind.ts`)
 
 - **Metas en competencia** (sed, hambre, dolor, sueño, miedo, cobijo, oficio, fundar, compañía,
@@ -35,6 +40,28 @@ Controles: arrastrar gira · rueda acerca · clic elige un alma · WASD mueve ·
 - **Teoría de la mente**: sospechas sobre otros; las calumnias pueden volver al calumniado.
 - **Cuerpo**: lesiones por parte (codo, mano, espalda…), dolor que frena, fiebre, curación.
 
+## Arquitectura emergente (`src/design.ts`)
+
+No hay un catálogo fijo de casas. Un edificio es un **diseño** armado con piezas: muro (troncos, tablas, adobe,
+piedra, ladrillo), techo (ramas, paja, tablas, teja, losa), forma (cónico, dos aguas, cuatro aguas, terraza,
+cúpula), plantas, tamaño, columnas, porche, chimenea, vidrieras y adornos (tallas, rejas). Lo que alguien sabe
+limita lo que puede imaginar.
+
+- Al construir, el agente elige entre los diseños que **vio** (o los de su familia), pesando prestigio, costo y gusto.
+- Los curiosos y ambiciosos **inventan**: varían un diseño conocido, sobre todo cuando dominan algo que nadie usó
+  todavía (vidrio, rejas, cúpula). La crónica lo registra: *"Dara Ocaña diseña una CASA DE PIEDRA CON COLUMNAS"*.
+- Los vecinos copian lo que ven: aparecen estilos de familia y de barrio.
+- `render.ts` convierte cada diseño en un modelo 3D **la primera vez** que alguien lo construye (texturas por
+  facetas según el material) y todas las casas de ese diseño lo comparten.
+- Las obras se ven subir: solar, andamios, material apilado y muros que crecen con cada viaje.
+
+## El mundo crece cuando lo necesitan
+
+Al descubrir **alfarería** aparecen vetas de barro en las orillas; con **vidriería**, arenales; con **minería** se
+abren cuevas con mineral en la montaña (con su modelo). Si avanzan y algo que necesitan no existe, aparece donde
+tendría sentido que estuviera. Cuando el pueblo se queda sin tierra, ocupan casas vacías, la familia acoge, se
+construye en ladera sobre terrazas, y para lo esencial se derriba una casa abandonada.
+
 ## Mapa del código
 
 | Archivo | Qué hace |
@@ -42,7 +69,9 @@ Controles: arrastrar gira · rueda acerca · clic elige un alma · WASD mueve ·
 | `core.ts` | tiempo, azar determinista, ruido, crónica |
 | `world.ts` | isla, recursos, A* y campo de distancia al agua |
 | `agent.ts` | el NPC: rasgos, necesidades, cuerpo, memoria, opiniones |
-| `economy.ts` | bienes, saberes, edificios, precios |
+| `economy.ts` | bienes, saberes, recetas, edificios, precios |
+| `design.ts` | diseños: piezas, invención, costo, prestigio, nombres |
+| `structures.ts` | obras que se levantan viaje a viaje |
 | `mind.ts` | metas, planificador y primitivas de acción |
 | `society.ts` | charla, rumor, mentira, peleas, conjuras, elecciones, gobierno |
 | `sim.ts` | ciclo diario, nacimientos, muertes, herencias, eras |
@@ -50,5 +79,5 @@ Controles: arrastrar gira · rueda acerca · clic elige un alma · WASD mueve ·
 
 ## Estado
 
-- Simulación: núcleo completo; **en ajuste el balance de supervivencia** (comida/agua/natalidad).
-- Gráficos y HUD escritos, **sin verificar aún en navegador**.
+- Simulación completa y verificada sin gráficos: sobreviven, se multiplican, comercian, inventan arquitectura.
+- En ajuste: hambre en pueblos muy grandes, llegada al ayuntamiento y la presidencia en todos los mapas.

@@ -34,6 +34,8 @@ for (const a of hurt.slice(0, 4)) { const w = worstInjury(a); console.log(`  ${a
 const causes: Record<string, number> = {};
 for (const a of sim.agents) if (!a.alive) causes[a.cause] = (causes[a.cause] ?? 0) + 1;
 console.log('Causas de muerte:', JSON.stringify(causes));
+console.log(`\nArquitectura: ${sim.designs.length} diseños · recursos que el mundo creó a pedido: ${[...sim.ensured].join(', ') || '—'}`);
+for (const d of [...sim.designs].sort((x, y) => y.uses - x.uses).slice(0, 10)) console.log(`  ${String(d.uses).padStart(3)}× ${d.name} — de ${d.inventorName} (prestigio ${d.prestige.toFixed(1)})`);
 console.log('\nÚltimos hechos:');
 for (const e of sim.chron.entries.slice(-14)) console.log(`  [${e.tone}] ${e.text}`);
 const avg = (f: (a: any) => number) => (alive.reduce((s, a) => s + f(a), 0) / Math.max(1, alive.length)).toFixed(2);

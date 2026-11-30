@@ -1,12 +1,13 @@
 // La simulación: el pulso del mundo y el árbitro de todo lo que ocurre.
 import { RNG, Chronicle, Tone, clamp, dist, TICKS_PER_DAY, DAYS_PER_YEAR, isNight, WORLD } from './core';
-import { World } from './world';
+import { World, ResKind } from './world';
 import {
   Agent, makeAgent, resetIds, updateBody, isAdult, ageYears, opinion, nudge, remember,
-  injure, Part,
+  injure, Part, CARRY,
 } from './agent';
-import { Item, ITEMS, Know, KNOW, KNOW_LIST, Skill, SKind, SKIND_LIST, BUILD, add, count } from './economy';
+import { Item, ITEMS, Know, KNOW, KNOW_LIST, Skill, SKind, SKIND_LIST, BUILD, RECIPES, NATURAL, add, count } from './economy';
 import { Structure, makeStructure, resetSid, needsOf, materialsReady } from './structures';
+import { Design, allowed, feasible, hasNewTech, finalize, mutate, baseDesign, designValue, art, foundersDesign } from './design';
 import { think, act } from './mind';
 import * as soc from './society';
 import { Gov, newGov, Plot } from './society';
@@ -18,7 +19,7 @@ export interface Counters {
 
 const ERAS = ['Supervivencia', 'Asentamiento', 'Oficios', 'Labranza', 'Comercio', 'República', 'Imperio'];
 const MAX_STRUCT: Partial<Record<SKind, number>> = {
-  taller: 3, granja: 4, panaderia: 2, botica: 2, mercado: 2, almacen: 3, pozo: 2, ayuntamiento: 1, monumento: 1,
+  taller: 3, granja: 4, panaderia: 2, botica: 2, mercado: 2, almacen: 3, pozo: 2, ayuntamiento: 1, monumento: 1, horno: 2, fragua: 2,
 };
 
 export class Sim {
@@ -35,6 +36,13 @@ export class Sim {
   private idx = new Map<number, Agent>();
   private ridx: Map<number, import('./world').Res> | null = null;
   private sidx = new Map<number, Structure>();
+  designs: Design[] = [];
+  private didx = new Map<number, Design>();
+  private DID = 1;
+  knownEver = new Set<Know>();
+  stats = { hungry: 0, hurt: 0, homeless: 0, loadAvg: 0 };
+  landFull = false;                 // ya no queda solar libre al alcance del pueblo
+  ensured = new Set<string>();
   seed: number;
 
   constructor(seed = 7) {
@@ -43,7 +51,10 @@ export class Sim {
     resetIds(); resetSid(); soc.resetPid();
     this.world = new World(seed);
     this.town = this.world.findFoundingSite();
+    this.world.clearArea(this.town.x, this.town.z, 11);             // la plaza: el primer claro
+    this.register(foundersDesign(), null);
     this.spawnFounders(14);
+    for (const a of this.agents) for (const k of a.know) this.knownEver.add(k);
     this.log(`Catorce personas desembarcan en una isla sin nombre`, 'epic');
   }
 
@@ -52,6 +63,7 @@ export class Sim {
   resById(id: number) { if (!this.ridx) { this.ridx = new Map(); for (const r of this.world.res) this.ridx.set(r.id, r); } return this.ridx.get(id); }
   structById(id: number) { return this.sidx.get(id); }
   plotById(id: number) { return this.plots.find(p => p.id === id); }
+  takenNames() { return new Set(this.agents.filter(x => x.alive).map(x => x.name)); }
   living() { return this.agents.reduce((n, a) => n + (a.alive ? 1 : 0), 0); }
   log(text: string, tone: Tone = 'neutral') { this.chron.add(this.tick, text, tone); }
   allStructs(kind: SKind) { return this.structs.filter(s => s.kind === kind); }
@@ -81,11 +93,13 @@ export class Sim {
 
   // ------------------------------------------------------------- población
   private spawnFounders(n: number) {
+    const taken = new Set<string>();
     for (let i = 0; i < n; i++) {
       const ang = (i / n) * Math.PI * 2, r = this.rng.range(4, 14);
       let x = this.town.x + Math.cos(ang) * r, z = this.town.z + Math.sin(ang) * r;
       if (!this.world.walkable(x, z)) { x = this.town.x; z = this.town.z; }
-      const a = makeAgent(this.rng, 0, x, z, this.world.heightAt(x, z));
+      const a = makeAgent(this.rng, 0, x, z, this.world.heightAt(x, z), undefined, taken);
+      taken.add(a.name);
       a.coins = this.rng.int(4, 9);
       add(a.inv, 'madera', this.rng.int(2, 5));
       add(a.inv, 'baya', this.rng.int(1, 4));
@@ -105,7 +119,7 @@ export class Sim {
     const home = this.structById(mother.home);
     const x = home ? home.x + this.rng.range(-2, 2) : mother.x;
     const z = home ? home.z + this.rng.range(-2, 2) : mother.z;
-    const baby = makeAgent(this.rng, this.tick, x, z, this.world.heightAt(x, z), [father, mother]);
+    const baby = makeAgent(this.rng, this.tick, x, z, this.world.heightAt(x, z), [father, mother], this.takenNames());
     baby.home = mother.home;
     // transmisión cultural: el hijo hereda parte del saber de sus padres
     for (const k of KNOW_LIST) if ((mother.know.has(k) || father.know.has(k)) && this.rng.chance(0.55)) baby.know.add(k);
@@ -122,7 +136,7 @@ export class Sim {
 
   kill(a: Agent, cause: string) {
     if (!a.alive) return;
-    a.alive = false; a.deathTick = this.tick; a.cause = cause; a.plan = null;
+    a.alive = false; a.deathTick = this.tick; a.cause = cause; a.plan = null; a.draft = null;
     this.counters.deaths++;
     this.log(`Muere ${a.name} ${a.house} a los ${Math.floor(ageYears(a))} años — ${cause}`, 'bad');
     // herencia: pareja, hijos, o el vecino de más confianza
@@ -136,8 +150,9 @@ export class Sim {
     }
     if (heirs.length) {
       const share = Math.floor(a.coins / heirs.length);
+      let rest = a.coins - share * heirs.length;
       for (const h of heirs) {
-        h.coins += share;
+        h.coins += share + rest; rest = 0;
         for (const it of Object.keys(a.inv) as Item[]) add(h.inv, it, Math.floor((a.inv[it] ?? 0) / heirs.length));
         remember(h, this.tick, `Murió ${a.name}: ${cause}`, 0.95, a.id);
       }
@@ -162,69 +177,277 @@ export class Sim {
   }
 
   // ------------------------------------------------------------ estructuras
-  addStruct(kind: SKind, x: number, z: number, owner: number): Structure {
-    const st = makeStructure(kind, x, z, this.world.heightAt(x, z), owner, this.tick, this.rng.range(0, 6.283));
+  addStruct(d: Design, x: number, z: number, owner: number): Structure {
+    // la puerta mira a la plaza: el pueblo se ordena solo
+    const rot = Math.atan2(this.town.x - x, this.town.z - z) + this.rng.range(-0.25, 0.25);
+    const R = 1.4 + d.size * 0.9;
+    let y = this.world.heightAt(x, z);
+    for (const [dx, dz] of [[R, R], [R, -R], [-R, R], [-R, -R]]) y = Math.max(y, this.world.heightAt(x + dx, z + dz));
+    const st = makeStructure(d, x, z, y, owner, this.tick, rot);
     this.structs.push(st); this.sidx.set(st.id, st);
     return st;
   }
   findSpot(x: number, z: number, minD: number): { x: number; z: number } | null {
-    for (let k = 0; k < 160; k++) {
+    const comp = this.world.compAt(this.town.x, this.town.z);
+    for (let k = 0; k < 400; k++) {
       const ang = this.rng.range(0, 6.283);
-      const r = 5 + Math.sqrt(this.rng.next()) * (16 + this.structs.length * 0.45);
+      const reach = Math.min(120, 14 + this.structs.length * 0.4 + k * 0.25);     // centro lleno: nacen barrios más lejos
+      const r = 4 + Math.sqrt(this.rng.next()) * reach;
       const px = this.town.x + Math.cos(ang) * r, pz = this.town.z + Math.sin(ang) * r;
-      if (!this.world.walkable(px, pz) || this.world.slopeAt(px, pz) > 0.3) continue;
+      if (!this.world.walkable(px, pz) || this.world.slopeAt(px, pz) > 0.45) continue;   // en ladera, sobre terraza
+      if (this.world.compAt(px, pz) !== comp) continue;
+      const md = k > 250 ? minD * 0.8 : minD;
       let ok = true;
-      for (const s of this.structs) if (dist(s.x, s.z, px, pz) < minD) { ok = false; break; }
+      for (const s of this.structs) if (dist(s.x, s.z, px, pz) < Math.max(md, s.kind === 'granja' ? 11 : 0)) { ok = false; break; }
       if (!ok) continue;
-      for (const r2 of this.world.res) if (r2.amount > 0 && dist(r2.x, r2.z, px, pz) < 2.4) { ok = false; break; }
+      for (const r2 of this.world.res) {
+        if ((r2.kind === 'roca' || r2.kind === 'cueva') && r2.amount > 0 && dist(r2.x, r2.z, px, pz) < 3) { ok = false; break; }
+      }
       if (ok) return { x: px, z: pz };
+    }
+    return null;
+  }
+  /** Sin solares libres, se derriba la casa abandonada más céntrica para levantar algo que el pueblo necesita. */
+  private demolishFor(d: Design): { x: number; z: number } | null {
+    const occupied = new Set<number>();
+    for (const x of this.agents) if (x.alive && x.home) occupied.add(x.home);
+    let best: Structure | null = null, bs = Infinity;
+    for (const st of this.structs) {
+      if (!st.built || st.kind !== 'choza' || occupied.has(st.id)) continue;
+      const sc = dist(st.x, st.z, this.town.x, this.town.z) + (this.designById(st.design)?.prestige ?? 0) * 2;
+      if (sc < bs) { bs = sc; best = st; }
+    }
+    if (!best) return null;
+    const gone = best;
+    this.structs = this.structs.filter(x => x !== gone);
+    this.sidx.delete(gone.id);
+    const o = this.byId(gone.owner);
+    if (o) o.owns = o.owns.filter(i => i !== gone.id);
+    this.log(`Derriban la ${gone.name.toLowerCase()} abandonada para levantar ${art(d)} ${d.name.toLowerCase()}`, 'neutral');
+    return { x: gone.x, z: gone.z };
+  }
+  /** Una casa vacía que pueda ocupar: sin nadie dentro y sin dueño vivo, o de su familia. */
+  vacantHome(a: Agent): Structure | null {
+    const occupied = new Set<number>();
+    for (const x of this.agents) if (x.alive && x.home) occupied.add(x.home);
+    let best: Structure | null = null, bs = -Infinity;
+    for (const st of this.structs) {
+      if (!st.built || st.kind !== 'choza' || occupied.has(st.id)) continue;
+      const o = this.byId(st.owner);
+      const free = !o || !o.alive || o.id === a.id || o.house === a.house || a.parents.includes(o.id) || o.partner === a.id;
+      if (!free) continue;
+      const sc = (this.designById(st.design)?.prestige ?? 0) - dist(a.x, a.z, st.x, st.z) * 0.03;
+      if (sc > bs) { bs = sc; best = st; }
+    }
+    if (best || !this.landFull) return best;
+    for (const id of [...a.parents, ...a.children]) {
+      const f = this.byId(id);
+      const h = f && f.alive && f.home ? this.structById(f.home) : undefined;
+      if (h && h.built) return h;
     }
     return null;
   }
   finishStructure(st: Structure, by: Agent) {
     st.built = true; st.progress = st.work;
     const spec = BUILD[st.kind];
-    this.log(`Se termina ${spec.label.toUpperCase()}${st.owner ? ` — obra de ${this.byId(st.owner)?.name ?? '?'}` : ''}`, spec.public || spec.prestige > 5 ? 'epic' : 'good');
     const owner = this.byId(st.owner);
-    if (st.kind === 'choza' && owner && !owner.home) owner.home = st.id;
-    if (st.kind === 'choza' && owner) {
-      const p = this.byId(owner.partner);
-      if (p && !p.home) p.home = st.id;
-      for (const c of owner.children) { const ch = this.byId(c); if (ch && !ch.home && ageYears(ch) < 16) ch.home = st.id; }
-    }
-    for (const w of st.workers) { const a = this.byId(w); if (a) { a.fame += 0.4; remember(a, this.tick, `Ayudé a construir ${spec.label.toLowerCase()}`, 0.5); } }
+    const la = st.kind === 'choza' || spec.fem ? 'la' : 'el';
+    this.log(`Se termina ${la} ${st.name.toUpperCase()}${owner ? ` — obra de ${owner.name}` : ''}`, spec.public || spec.prestige > 5 ? 'epic' : 'good');
+    if (st.kind === 'choza' && owner) this.moveIn(owner, st);
+    for (const w of st.workers) { const a = this.byId(w); if (a) { a.fame += 0.4; remember(a, this.tick, `Ayudé a levantar ${la} ${st.name.toLowerCase()}`, 0.5, st.owner); } }
     if (owner) {
-      owner.fame += spec.prestige * 0.3; remember(owner, this.tick, `Levanté ${spec.label.toLowerCase()}`, 0.9);
+      owner.fame += spec.prestige * 0.3; remember(owner, this.tick, `Levanté ${la} ${st.name.toLowerCase()}`, 0.9);
       for (const w of st.workers) if (w !== owner.id) { nudge(owner, w, { aff: 0.08, trust: 0.06, debt: 3 }); const wa = this.byId(w); if (wa) nudge(wa, owner.id, { aff: 0.04 }); }
     }
     for (const a of this.agentsNear(st.x, st.z, 70)) a.seen.add(st.id);
   }
+  /** Mudanza: a la casa nueva si es mejor; la vieja queda para un hijo o pariente sin techo. */
+  private moveIn(owner: Agent, st: Structure) {
+    const prev = owner.home ? this.structById(owner.home) : undefined;
+    const pd = prev ? this.designById(prev.design) : undefined, nd = this.designById(st.design);
+    if (prev && prev.owner === owner.id && pd && nd && nd.prestige < pd.prestige) return;
+    const prevId = owner.home;
+    owner.home = st.id;
+    const p = this.byId(owner.partner);
+    if (p && p.alive && (!p.home || p.home === prevId)) p.home = st.id;
+    for (const c of owner.children) { const ch = this.byId(c); if (ch && ch.alive && ageYears(ch) < 16 && (!ch.home || ch.home === prevId)) ch.home = st.id; }
+    if (prev && prev.owner === owner.id) {
+      const heir = this.agents.find(x => x.alive && isAdult(x) && x.id !== owner.id && x.id !== owner.partner
+        && (!x.home || x.home === prevId) && (owner.children.includes(x.id) || x.house === owner.house));
+      if (heir) {
+        prev.owner = heir.id; heir.owns.push(prev.id); owner.owns = owner.owns.filter(i => i !== prev.id); heir.home = prev.id;
+        this.log(`${owner.name} se muda a su ${st.name.toLowerCase()}; ${heir.name} se queda con la casa vieja`, 'social');
+      } else this.log(`${owner.name} se muda a su ${st.name.toLowerCase()}`, 'social');
+    }
+  }
 
-  /** Qué conviene fundar: lo que el pueblo necesita y el agente sabe hacer. */
+  canFoundMore() { return this.structs.filter(st => !st.built && !BUILD[st.kind].public).length < 3 + Math.floor(this.living() / 12); }
+  private updateStats() {
+    const live = this.agents.filter(x => x.alive);
+    const pop = Math.max(1, live.length);
+    this.stats = {
+      hungry: live.filter(x => x.needs.hambre > 0.5).length / pop,
+      hurt: live.filter(x => x.needs.dolor > 0.2).length / pop,
+      homeless: live.filter(x => isAdult(x) && !x.home).length / pop,
+      loadAvg: live.reduce((s, x) => s + count(x.inv), 0) / pop / CARRY,
+    };
+  }
+  /** Qué conviene fundar: lo que el pueblo necesita, lo que el agente sabe hacer y una casa a su altura. */
   whatToBuild(a: Agent): SKind | null {
+    if (a.owns.some(id => { const st = this.structById(id); return st && !st.built; })) return null;
+    const open = this.structs.filter(st => !st.built && !BUILD[st.kind].public).length;
+    if (open >= 3 + Math.floor(this.living() / 12)) return null;
     let best: SKind | null = null, bs = 0.4;
     const pop = Math.max(1, this.living());
-    const hungry = this.agents.filter(x => x.alive && x.needs.hambre > 0.5).length / pop;
-    const hurt = this.agents.filter(x => x.alive && x.needs.dolor > 0.2).length / pop;
-    const homeless = this.agents.filter(x => x.alive && isAdult(x) && !x.home).length / pop;
+    const { hungry, hurt, homeless, loadAvg } = this.stats;
     for (const kind of SKIND_LIST) {
       if (kind === 'choza') continue;
       const spec = BUILD[kind];
       if (spec.know && !a.know.has(spec.know)) continue;
       const have = this.structs.filter(s => s.kind === kind).length;
       if (have >= (MAX_STRUCT[kind] ?? 2)) continue;
+      if (this.landFull && have > 0 && !spec.public) continue;
       let sc = spec.prestige * 0.1 + (have === 0 ? 1.2 : 0.2);
       if (kind === 'granja' || kind === 'panaderia') sc += hungry * 2.2;
-      if (kind === 'botica') sc += hurt * 2.6;
+      if (kind === 'botica') sc += hurt * 2.6 + 0.3;
       if (kind === 'taller') sc += homeless * 1.4 + 0.5;
       if (kind === 'mercado') sc += 0.5 + a.traits.codicia * 0.8;
       if (kind === 'pozo') sc += 0.4 + Math.min(2.5, this.world.waterDist(this.town.x, this.town.z) * 0.12);
+      if (kind === 'almacen') sc += 0.2 + loadAvg * 1.4;
+      if (kind === 'horno') sc += 0.6 + (a.know.has('vidrieria') ? 0.3 : 0);
+      if (kind === 'fragua') sc += 0.5;
       if (kind === 'ayuntamiento') sc += a.traits.ambicion * 2 + (pop > 24 ? 1.2 : -1);
       if (kind === 'monumento') sc += a.traits.ambicion * 1.5 + (this.gov.president === a.id ? 2 : 0) - 1;
       sc += this.rng.range(-0.2, 0.2);
       if (sc > bs) { bs = sc; best = kind; }
     }
+    // casa propia, o una mejor: quien prospera quiere vivir a su altura
+    const home = a.home ? this.structById(a.home) : undefined;
+    const hd = home ? this.designById(home.design) : undefined;
+    const known = this.designs.filter(d => d.kind === 'choza' && feasible(d, a.know));
+    const reach = Math.max(0, ...known.map(d => d.prestige)) + (hasNewTech(allowed(a.know), known) ? 3 : 0);
+    const gap = reach - (hd?.prestige ?? 0);
+    const grown = ageYears(a) >= 18 && (a.partner !== 0 || ageYears(a) >= 24);
+    const notMine = home && home.owner !== a.id && grown && !this.vacantHome(a) ? 0.7 : 0;
+    if (!this.landFull && ((gap > 3.5 && a.traits.ambicion > 0.5) || notMine)) {
+      const sc = 0.45 + a.traits.ambicion * 1.1 + Math.max(0, gap) * 0.1 + notMine + this.rng.range(-0.2, 0.2);
+      if (sc > bs) { bs = sc; best = 'choza'; }
+    }
     return best;
+  }
+
+  // ------------------------------------------------------------ arquitectura
+  designById(id: number) { return this.didx.get(id); }
+  /** Registra un diseño nuevo (o devuelve el idéntico que ya existía). */
+  register(d: Design, by: Agent | null): Design {
+    const ex = this.designs.find(x => x.sig === d.sig);
+    if (ex) return ex;
+    let name = d.name;
+    if (this.designs.some(x => x.name === name)) name = `${d.name} · estilo ${d.house}`;
+    let n = 2;
+    while (this.designs.some(x => x.name === name)) name = `${d.name} · ${n++}`;
+    d.name = name;
+    d.id = this.DID++;
+    this.designs.push(d); this.didx.set(d.id, d);
+    if (by) {
+      by.fame += 3;
+      remember(by, this.tick, `Diseñé ${art(d)} ${d.name.toLowerCase()}`, 0.95);
+      this.log(`${by.name} ${by.house} diseña ${art(d)} ${d.name.toUpperCase()}`, 'tech');
+    }
+    return d;
+  }
+  private knowsDesign(a: Agent, d: Design) {
+    if (d.inventor === a.id || d.house === a.house || d.inventor === 0) return true;
+    for (const st of this.structs) if (st.design === d.id && (a.seen.has(st.id) || dist(a.x, a.z, st.x, st.z) < 46)) return true;
+    return false;
+  }
+  /** Elegir (o inventar) cómo construir: prestigio, costo, gusto de familia e innovación. */
+  pickDesign(a: Agent, kind: SKind): Design {
+    if (a.draft && a.draft.kind === kind) return a.draft;
+    const o = allowed(a.know);
+    const known = this.designs.filter(d => d.kind === kind && feasible(d, a.know) && this.knowsDesign(a, d));
+    const score = (d: Design) => d.prestige * (0.2 + a.traits.ambicion * 0.5) - designValue(d) * (0.02 + a.traits.codicia * 0.04)
+      + (d.house === a.house ? 0.8 : 0) + Math.log1p(d.uses) * 0.25 + this.rng.range(-0.3, 0.3);
+    const ranked = known.map(d => [d, score(d)] as [Design, number]).sort((x, y) => y[1] - x[1]).map(x => x[0]);
+    const innov = clamp(0.04 + a.traits.curiosidad * 0.18 + a.traits.ambicion * 0.08 + (hasNewTech(o, known) ? 0.32 : 0), 0, 0.75)
+      * (this.designs.length > 90 ? 0.2 : 1);
+    const cands: Design[] = [];
+    if (!ranked.length || this.rng.chance(innov)) {
+      const draft = finalize(ranked.length ? mutate(ranked[0], a, this.rng, this.tick) : baseDesign(kind, a, this.tick));
+      cands.push(this.designs.find(x => x.sig === draft.sig) ?? draft);
+    }
+    cands.push(...ranked);
+    const plain = finalize(baseDesign(kind, a, this.tick));
+    cands.push(this.designs.find(x => x.sig === plain.sig) ?? plain);
+    for (const d of cands) if (this.designObtainable(a, d)) { a.draft = d; return d; }
+    const humble = finalize({ ...baseDesign(kind, a, this.tick), wall: 'madera', roof: 'ramas', shape: 'conico', size: 1, floors: 1,
+      columns: 0, chimney: false, porch: false, glass: false, orn: 'ninguno' });
+    a.draft = this.designs.find(x => x.sig === humble.sig) ?? humble;
+    return a.draft;
+  }
+  designObtainable(a: Agent, d: Design) { return (Object.keys(d.cost) as Item[]).every(it => this.obtainable(a, it, 2)); }
+  /** ¿Puede conseguir este bien? Zurrón, naturaleza (que sepa aprovechar), tiendas o receta con lo necesario. */
+  obtainable(a: Agent, it: Item, depth = 2): boolean {
+    if ((a.inv[it] ?? 0) > 0) return true;
+    const nat = NATURAL[it];
+    if (nat && (!nat.know || a.know.has(nat.know))) return true;
+    if (this.structs.some(st => st.built && (st.stock[it] ?? 0) > 0)) return true;
+    const r = RECIPES[it];
+    if (r && depth > 0 && a.know.has(r.know) && (r.at === null || this.structs.some(st => st.kind === r.at && st.built && this.canUse(a, st)))) {
+      return (Object.keys(r.in) as Item[]).every(k => this.obtainable(a, k, depth - 1));
+    }
+    return false;
+  }
+  /** ¿Puede usar este taller? El propio, el de su familia, donde trabaja o uno público. */
+  canUse(a: Agent, st: Structure) {
+    return st.owner === a.id || st.workers.includes(a.id) || BUILD[st.kind].public === true
+      || st.owner === a.partner || a.parents.includes(st.owner) || a.children.includes(st.owner);
+  }
+  /** Marca el terreno y empieza la obra; lo que ya lleva encima lo deja allí. */
+  foundSite(a: Agent, d0: Design): Structure | null {
+    let spot = this.findSpot(a.x, a.z, d0.kind === 'choza' ? 5 + d0.size * 0.5 : d0.kind === 'granja' ? 11 : 7.5 + d0.size);
+    if (!spot && d0.kind !== 'choza' && (BUILD[d0.kind].public || !this.structs.some(x => x.kind === d0.kind))) spot = this.demolishFor(d0);
+    if (!spot) return null;
+    const d = d0.id ? d0 : this.register(d0, a);
+    if (a.draft === d0) a.draft = null;
+    d.uses++;
+    const st = this.addStruct(d, spot.x, spot.z, a.id);
+    for (const k of Object.keys(st.cost) as Item[]) {
+      const n = Math.min(a.inv[k] ?? 0, st.cost[k] ?? 0);
+      if (n > 0) { add(a.inv, k, -n); add(st.delivered, k, n); }
+    }
+    // desmontar el solar: la madera de los árboles caídos va a la obra
+    const wood = this.world.clearArea(st.x, st.z, [0, 3.4, 4.4, 5.6][d.size] + (d.kind === 'granja' ? 5 : 0));
+    const needW = Math.max(0, (st.cost.madera ?? 0) - (st.delivered.madera ?? 0));
+    if (wood && needW) add(st.delivered, 'madera', Math.min(wood, needW));
+    a.owns.push(st.id); a.seen.add(st.id);
+    this.log(`${a.name} ${a.house} empieza ${art(d)} ${d.name.toLowerCase()}`, d.kind === 'choza' ? 'neutral' : 'good');
+    remember(a, this.tick, `Empecé a levantar ${art(d)} ${d.name.toLowerCase()}`, 0.8);
+    return st;
+  }
+
+  // ------------------------------------------------- el mundo se amplía solo
+  ensureResource(kind: ResKind, by?: Agent): boolean {
+    if (this.world.res.some(r => r.kind === kind)) return true;
+    if (this.ensured.has(kind)) return false;
+    this.ensured.add(kind);
+    const n = this.world.ensure(kind);
+    this.ridx = null;
+    const who = by ? `${by.name} encuentra` : 'Aparecen';
+    if (n) this.log(kind === 'barro' ? `${who} vetas de barro en las orillas (${n})`
+      : kind === 'arena' ? `${who} arenales finos en la costa (${n})`
+      : kind === 'cueva' ? `${who} ${n} cuevas con mineral en la montaña` : `Aparece ${kind}`, 'tech');
+    return n > 0;
+  }
+  private onFirstKnow(k: Know, a: Agent) {
+    if (k === 'alfareria') this.ensureResource('barro', a);
+    if (k === 'vidrieria') this.ensureResource('arena', a);
+    if (k === 'mineria') this.ensureResource('cueva', a);
+    if (k === 'moneda') {
+      const adults = this.agents.filter(x => x.alive && isAdult(x)).length;
+      a.coins += adults * 3; a.fame += 6;
+      this.log(`${a.name} acuña las primeras monedas de la isla (${adults * 3})`, 'epic');
+    }
   }
 
   /** El bien más escaso ahora mismo (lo que piden las obras, o madera). */
@@ -244,13 +467,15 @@ export class Sim {
     const map: Partial<Record<Skill, Know[]>> = {
       tala: ['tala', 'carpinteria'],
       carpinteria: ['carpinteria', 'comercio', 'arquitectura'],
-      cantera: ['mamposteria', 'arquitectura'],
-      construccion: ['mamposteria', 'arquitectura'],
-      agricultura: ['agricultura', 'panaderia'],
+      cantera: ['mamposteria', 'arquitectura', 'mineria', 'herreria'],
+      construccion: ['mamposteria', 'arquitectura', 'alfareria'],
+      agricultura: ['agricultura', 'panaderia', 'alfareria'],
       cocina: ['panaderia'],
       herboristeria: ['herboristeria', 'medicina'],
       comercio: ['comercio', 'moneda', 'gobierno'],
       retorica: ['gobierno'],
+      alfareria: ['alfareria', 'vidrieria'],
+      herreria: ['herreria'],
     };
     const cands = (map[skill] ?? []).filter(k => !a.know.has(k) && KNOW[k].req.every(r => a.know.has(r)));
     if (!cands.length) return;
@@ -259,6 +484,7 @@ export class Sim {
     const k = this.rng.pick(cands);
     a.know.add(k);
     a.fame += 2;
+    if (!this.knownEver.has(k)) { this.knownEver.add(k); this.onFirstKnow(k, a); }
     remember(a, this.tick, `Descubrí ${KNOW[k].label.toLowerCase()}`, 1);
     this.log(`${a.name} descubre ${KNOW[k].label.toUpperCase()}`, 'tech');
   }
@@ -369,9 +595,13 @@ export class Sim {
       if (!st.built) continue;
       const own = this.byId(st.owner);
       if (st.kind === 'mercado' && own && own.alive) own.coins += 6;
-      if (st.kind === 'granja' && st.built && this.rng.chance(0.5)) add(st.stock, 'grano', 1);
+      if (st.kind === 'granja' && st.built && this.rng.chance(0.5)) { add(st.stock, 'grano', 1); add(st.stock, 'paja', 1); }
     }
 
+    this.updateStats();
+    if (this.day % 3 === 0) this.landFull = !this.findSpot(this.town.x, this.town.z, 8.5);
+    // una obra con todo el material y el trabajo hecho se da por terminada
+    for (const st of this.structs) if (!st.built && st.progress >= st.work - 0.01) { const o = this.byId(st.owner); if (o) this.finishStructure(st, o); }
     soc.advancePlots(this);
     soc.maybeScheduleElection(this);
     if (this.day % 2 === 0) soc.recomputeStatus(this);
@@ -380,9 +610,10 @@ export class Sim {
     // forasteros: la noticia de la isla corre
     if (this.era >= 3 && this.living() < this.maxPop && this.rng.chance(0.05)) {
       const spot = this.findSpot(this.town.x, this.town.z, 4) ?? this.town;
-      const a = makeAgent(this.rng, this.tick, spot.x, spot.z, this.world.heightAt(spot.x, spot.z));
+      const a = makeAgent(this.rng, this.tick, spot.x, spot.z, this.world.heightAt(spot.x, spot.z), undefined, this.takenNames());
       a.coins = this.rng.int(2, 14);
-      for (const k of KNOW_LIST) if (this.rng.chance(0.25)) a.know.add(k);
+      for (const k of KNOW_LIST) if (this.rng.chance(0.25) && KNOW[k].req.every(r => a.know.has(r))) a.know.add(k);
+      for (const k of a.know) if (!this.knownEver.has(k)) { this.knownEver.add(k); this.onFirstKnow(k, a); }
       this.agents.push(a); this.idx.set(a.id, a);
       this.log(`Llega ${a.name} ${a.house} desde el mar`, 'social');
     }

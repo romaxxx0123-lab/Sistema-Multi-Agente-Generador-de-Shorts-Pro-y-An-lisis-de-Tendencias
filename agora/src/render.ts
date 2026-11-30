@@ -1,16 +1,262 @@
-// Presentación 3D: isla estilizada, ciclo día/noche y figuras instanciadas.
+// Presentación 3D: isla estilizada, ciclo día/noche, figuras instanciadas y arquitectura procedural.
+// Cada diseño que inventan los agentes se convierte en un modelo la primera vez que alguien lo construye.
 import * as THREE from 'three';
-import { MAP, TILE, WORLD, clamp, lerp, hourOf, TICKS_PER_DAY } from './core';
+import { mergeGeometries } from 'three/examples/jsm/utils/BufferGeometryUtils.js';
+import { MAP, WORLD, clamp, lerp, hourOf } from './core';
 import { Sim } from './sim';
-import { Agent, ageYears } from './agent';
-import { BUILD, SKind } from './economy';
-import { Structure } from './structures';
+import { ageYears } from './agent';
+import { Structure, deliveredFrac } from './structures';
+import { Design, Wall, Roof } from './design';
+import type { Res } from './world';
 
 const TINTS = [0x8d5a3b, 0x6b7f8f, 0x8a7f5c, 0x7a5b6e, 0x5f7a5e, 0x9a6b4a, 0x4f5f78, 0x7d7468];
-const ROOF: Record<SKind, number> = {
-  choza: 0x6b4a32, almacen: 0x5a4733, taller: 0x7a4b2e, granja: 0x8a7a3c, panaderia: 0x9b6a3a,
-  botica: 0x3f6f62, mercado: 0x8c4a44, pozo: 0x5c5c62, ayuntamiento: 0x7a6a48, monumento: 0xa39270,
+const STONE = 0x8d887d, WOOD = 0x6d5236, DOOR = 0x5a3d24, COLUMN = 0xe2d9c3, IRON = 0x2f2f33, GOLD = 0xe3c074;
+const WALL_COLOR: Record<Wall, number> = { madera: 0x7b5a3a, tabla: 0xb38b5d, adobe: 0xc9a173, piedra: 0xa8a397, ladrillo: 0xa9583c };
+const ROOF_COLOR: Record<Roof, number> = { ramas: 0x5d4a2e, paja: 0xc9b267, tablas: 0x7a5a38, teja: 0xb5532f, losa: 0x6d6e70 };
+type Pat = 'troncos' | 'tablas' | 'piedra' | 'ladrillo' | 'adobe' | 'liso' | 'paja' | 'teja' | 'losa' | 'ramas';
+const WALL_PAT: Record<Wall, Pat> = { madera: 'troncos', tabla: 'tablas', adobe: 'adobe', piedra: 'piedra', ladrillo: 'ladrillo' };
+const ROOF_PAT: Record<Roof, Pat> = { ramas: 'ramas', paja: 'paja', tablas: 'tablas', teja: 'teja', losa: 'losa' };
+const WALL_DEN: Record<Wall, number> = { madera: 1.4, tabla: 2.2, adobe: 1.2, piedra: 1.6, ladrillo: 2.6 };
+
+// ------------------------------------------------------- texturas por facetas
+const hash3 = (a: number, b: number, c: number) => {
+  let h = Math.imul(a | 0, 374761393) ^ Math.imul(b | 0, 668265263) ^ Math.imul(c | 0, 1013904223);
+  h = Math.imul(h ^ (h >>> 13), 1274126177);
+  return ((h ^ (h >>> 16)) >>> 0) / 4294967296;
 };
+/** Variación de tono por faceta: hileras de troncos, sillares de piedra, ladrillos, tejas, paja… */
+function shade(p: Pat, x: number, y: number, z: number): number {
+  const u = x + z;
+  switch (p) {
+    case 'troncos': { const r = Math.floor(y * 3.2); return 0.76 + (r % 2 ? 0.17 : 0) + hash3(r, Math.floor(u * 0.7), 1) * 0.07; }
+    case 'tablas': return 0.84 + hash3(Math.floor(u * 2.2), Math.floor(y * 0.8), 2) * 0.16;
+    case 'piedra': { const r = Math.floor(y * 2.2); return 0.76 + hash3(r, Math.floor(u * 1.3 + (r % 2) * 0.5), 3) * 0.24; }
+    case 'ladrillo': { const r = Math.floor(y * 5); return 0.8 + (r % 2 ? 0.07 : 0) + hash3(r, Math.floor(u * 2.6 + (r % 2) * 0.5), 4) * 0.13; }
+    case 'adobe': return 0.9 + Math.sin(x * 2.1 + y * 1.3) * Math.sin(z * 1.7 - y * 2.3) * 0.07;
+    case 'paja': return 0.8 + hash3(Math.floor(y * 6), Math.floor(u * 3), 5) * 0.2;
+    case 'teja': { const r = Math.floor(y * 4.5); return 0.78 + (r % 2 ? 0.13 : 0) + hash3(r, Math.floor(u * 3.5), 6) * 0.08; }
+    case 'losa': return 0.78 + hash3(Math.floor(y * 3), Math.floor(u * 2), 7) * 0.22;
+    case 'ramas': return 0.72 + hash3(Math.floor(y * 5), Math.floor(u * 4), 8) * 0.28;
+    default: return 1;
+  }
+}
+function tintHue(color: number, hue: number, amount: number): number {
+  const c = new THREE.Color(color);
+  const hsl = { h: 0, s: 0, l: 0 };
+  c.getHSL(hsl);
+  c.setHSL((hsl.h + (hue - 0.5) * amount + 1) % 1, hsl.s, hsl.l);
+  return c.getHex();
+}
+
+/** Juego de piezas: se colorea cada faceta según su material y todo se funde en una sola malla. */
+class Kit {
+  parts: THREE.BufferGeometry[] = [];
+  wins: THREE.BufferGeometry[] = [];
+  add(geo: THREE.BufferGeometry, color: number, pat: Pat, x = 0, y = 0, z = 0, rx = 0, ry = 0, rz = 0, win = false) {
+    const g = geo.index ? geo.toNonIndexed() : geo;
+    if (g !== geo) geo.dispose();
+    g.applyMatrix4(new THREE.Matrix4().makeRotationFromEuler(new THREE.Euler(rx, ry, rz)).setPosition(x, y, z));
+    for (const name of Object.keys(g.attributes)) if (name !== 'position' && name !== 'normal') g.deleteAttribute(name);
+    g.clearGroups();
+    const pos = g.getAttribute('position') as THREE.BufferAttribute;
+    const col = new Float32Array(pos.count * 3);
+    const c = new THREE.Color(color);
+    for (let i = 0; i + 2 < pos.count; i += 3) {
+      const cx = (pos.getX(i) + pos.getX(i + 1) + pos.getX(i + 2)) / 3;
+      const cy = (pos.getY(i) + pos.getY(i + 1) + pos.getY(i + 2)) / 3;
+      const cz = (pos.getZ(i) + pos.getZ(i + 1) + pos.getZ(i + 2)) / 3;
+      const k = shade(pat, cx, cy, cz);
+      for (let v = 0; v < 3; v++) { const o = (i + v) * 3; col[o] = c.r * k; col[o + 1] = c.g * k; col[o + 2] = c.b * k; }
+    }
+    g.setAttribute('color', new THREE.BufferAttribute(col, 3));
+    (win ? this.wins : this.parts).push(g);
+  }
+  build(): { body: THREE.BufferGeometry; wins: THREE.BufferGeometry | null } {
+    const body = mergeGeometries(this.parts, false)!;
+    const wins = this.wins.length ? mergeGeometries(this.wins, false)! : null;
+    for (const g of [...this.parts, ...this.wins]) g.dispose();
+    body.computeBoundingSphere();
+    return { body, wins };
+  }
+}
+
+const box = (w: number, h: number, d: number, den = 1.5) => new THREE.BoxGeometry(w, h, d,
+  Math.max(1, Math.round(w * den)), Math.max(1, Math.round(h * den * 1.3)), Math.max(1, Math.round(d * den)));
+/** Techo a dos aguas: prisma con la cumbrera a lo largo de x, subdividido para que se vean las hileras. */
+function prism(len: number, halfDepth: number, height: number, steps = 5): THREE.BufferGeometry {
+  const sh = new THREE.Shape();
+  sh.moveTo(-halfDepth, 0);
+  for (let i = 1; i <= steps; i++) sh.lineTo(-halfDepth + (halfDepth * i) / steps, (height * i) / steps);
+  for (let i = 1; i <= steps; i++) sh.lineTo((halfDepth * i) / steps, height - (height * i) / steps);
+  const g = new THREE.ExtrudeGeometry(sh, { depth: len, bevelEnabled: false, steps: Math.max(1, Math.round(len * 1.2)) });
+  g.translate(0, 0, -len / 2);
+  g.rotateY(Math.PI / 2);
+  return g;
+}
+/** Techo a cuatro aguas: pirámide de base rectangular. */
+function pyramid(w: number, d: number, h: number): THREE.BufferGeometry {
+  const g = new THREE.ConeGeometry(Math.SQRT2, h, 4, 4);
+  g.rotateY(Math.PI / 4);
+  g.scale(w / 2, 1, d / 2);
+  return g;
+}
+
+function roof(k: Kit, d: Design, W: number, D: number, top: number, c: number, pat: Pat) {
+  const ov = 0.35;
+  switch (d.shape) {
+    case 'conico': { const r = Math.max(W, D) * 0.78, h = 1.9; k.add(new THREE.ConeGeometry(r, h, 10, 4), c, pat, 0, top + h / 2, 0); break; }
+    case 'dosaguas': k.add(prism(W + ov * 2, D / 2 + ov, 0.55 * D + 0.4), c, pat, 0, top, 0); break;
+    case 'cuatroaguas': { const h = 0.5 * Math.min(W, D) + 0.5; k.add(pyramid(W + ov * 2, D + ov * 2, h), c, pat, 0, top + h / 2, 0); break; }
+    case 'plano': {
+      k.add(box(W + 0.3, 0.25, D + 0.3, 1.5), c, pat, 0, top + 0.12, 0);
+      const rims: [number, number, number, number][] = [[0, D / 2 + 0.1, W + 0.3, 0.2], [0, -D / 2 - 0.1, W + 0.3, 0.2], [W / 2 + 0.1, 0, 0.2, D + 0.3], [-W / 2 - 0.1, 0, 0.2, D + 0.3]];
+      for (const [px, pz, w, dd] of rims) k.add(box(w, 0.45, dd, 1.5), c, pat, px, top + 0.45, pz);
+      break;
+    }
+    case 'cupula': {
+      const r = Math.min(W, D) * 0.46;
+      k.add(box(W + 0.2, 0.3, D + 0.2, 1.5), c, pat, 0, top + 0.15, 0);
+      k.add(new THREE.CylinderGeometry(r * 0.95, r, 0.6, 16), WALL_COLOR[d.wall], WALL_PAT[d.wall], 0, top + 0.6, 0);
+      k.add(new THREE.SphereGeometry(r, 16, 8, 0, Math.PI * 2, 0, Math.PI / 2), c, pat, 0, top + 0.9, 0);
+      k.add(new THREE.ConeGeometry(0.12, 0.7, 6), GOLD, 'liso', 0, top + 0.9 + r + 0.3, 0);
+      break;
+    }
+  }
+}
+
+/** Lo que delata el oficio de un edificio: banco y yunque, surcos, horno de pan, toldos, bandera… */
+function functional(k: Kit, d: Design, W: number, D: number, top: number) {
+  const fx = W / 2, fz = D / 2;
+  switch (d.kind) {
+    case 'taller':
+      k.add(box(1.4, 0.8, 0.7, 1.5), WOOD, 'tablas', fx + 1.1, 0.4, fz - 0.3);
+      k.add(new THREE.CylinderGeometry(0.28, 0.32, 0.55, 8), WOOD, 'troncos', fx + 1.0, 0.28, fz + 0.9);
+      k.add(box(0.5, 0.22, 0.24, 1), IRON, 'liso', fx + 1.0, 0.66, fz + 0.9);
+      break;
+    case 'granja':
+      for (let i = 0; i < 14; i++) k.add(box(0.32, 0.55, 3.2, 1.5), i % 2 ? 0x9aa84a : 0xc8b45a, 'paja', -W / 2 + 0.3 + (i % 7) * 0.8, 0.27, -(D / 2 + 2.2 + Math.floor(i / 7) * 3.6));
+      for (let i = 0; i < 6; i++) k.add(box(0.1, 0.9, 0.1, 1), WOOD, 'liso', -W / 2 - 0.4 + (i * (W + 0.8)) / 5, 0.45, -(D / 2 + 0.5));
+      k.add(box(W + 0.9, 0.08, 0.08, 1), WOOD, 'liso', 0, 0.75, -(D / 2 + 0.5));
+      break;
+    case 'panaderia':
+      k.add(new THREE.SphereGeometry(1.0, 12, 6, 0, Math.PI * 2, 0, Math.PI / 2), 0xb59a7a, 'adobe', fx + 1.2, 0, 0);
+      k.add(box(0.5, 0.45, 0.2, 1), 0x1d1410, 'liso', fx + 1.2, 0.3, 0.95);
+      break;
+    case 'botica':
+      k.add(box(0.75, 0.75, 0.07, 1), 0x3f9e8a, 'liso', -W * 0.3, 1.75, fz + 0.06);
+      k.add(box(0.12, 0.5, 0.08, 1), 0xf0ead8, 'liso', -W * 0.3, 1.75, fz + 0.1);
+      k.add(box(0.5, 0.12, 0.08, 1), 0xf0ead8, 'liso', -W * 0.3, 1.75, fz + 0.1);
+      break;
+    case 'mercado':
+      for (const sx of [-1, 1]) {
+        k.add(box(1.8, 0.9, 1.0, 1.5), WOOD, 'tablas', sx * W * 0.3, 0.45, fz + 1.8);
+        k.add(box(2.1, 0.08, 1.5, 2), sx > 0 ? 0xa8514a : 0x4a6fa8, 'liso', sx * W * 0.3, 2.0, fz + 1.8, 0.15);
+        for (const px of [-0.9, 0.9]) k.add(box(0.1, 2.0, 0.1, 1), WOOD, 'liso', sx * W * 0.3 + px, 1.0, fz + 2.4);
+        for (let i = 0; i < 3; i++) k.add(box(0.35, 0.25, 0.35, 1), [0xc0392b, 0xd4a017, 0x6c8c3c][i], 'liso', sx * W * 0.3 - 0.5 + i * 0.5, 1.02, fz + 1.8);
+      }
+      break;
+    case 'almacen':
+      k.add(box(1.4, 1.7, 0.12, 2), DOOR, 'tablas', W * 0.22, 1.1, fz + 0.04);
+      for (let i = 0; i < 3; i++) k.add(new THREE.CylinderGeometry(0.3, 0.3, 0.75, 10), 0x7a5532, 'tablas', fx + 0.6, 0.38, -fz + 0.6 + i * 0.75);
+      break;
+    case 'ayuntamiento':
+      k.add(new THREE.CylinderGeometry(0.06, 0.06, 4.2, 6), IRON, 'liso', fx - 0.4, top + 2.1, fz - 0.4);
+      k.add(box(1.0, 0.6, 0.04, 1), 0xb03a2e, 'liso', fx + 0.1, top + 3.8, fz - 0.4);
+      break;
+    case 'horno':
+      k.add(new THREE.SphereGeometry(1.3, 14, 7, 0, Math.PI * 2, 0, Math.PI / 2), 0xa0664a, 'ladrillo', fx + 1.5, 0, 0);
+      k.add(box(0.6, 0.55, 0.2, 1), 0x1d1410, 'liso', fx + 1.5, 0.35, 1.25);
+      k.add(box(0.4, 1.0, 0.4, 2), 0x7a5a48, 'ladrillo', fx + 1.5, 1.5, -0.3);
+      break;
+    case 'fragua':
+      k.add(box(1.1, 0.8, 0.9, 1.5), 0x5d5a55, 'piedra', fx + 1.1, 0.4, 0.4);
+      k.add(box(0.7, 0.12, 0.5, 1), 0xff7a2a, 'liso', fx + 1.1, 0.86, 0.4);
+      k.add(new THREE.CylinderGeometry(0.28, 0.32, 0.5, 8), WOOD, 'troncos', fx + 1.1, 0.25, fz + 1.0);
+      k.add(box(0.55, 0.24, 0.26, 1), IRON, 'liso', fx + 1.1, 0.62, fz + 1.0);
+      break;
+    case 'choza':
+      if (d.size === 1) for (let i = 0; i < 4; i++) {
+        k.add(new THREE.CylinderGeometry(0.12, 0.12, 1.3, 6), WOOD, 'troncos', fx + 0.4, 0.14 + (i % 2) * 0.22, -fz + 0.4 + Math.floor(i / 2) * 0.26, 0, 0, Math.PI / 2);
+      }
+      break;
+    default: break;
+  }
+}
+
+/** El arquitecto del juego: de un diseño (datos) a una malla. Se hace una vez por diseño. */
+function designGeometry(d: Design) {
+  const k = new Kit();
+  const wallC = tintHue(WALL_COLOR[d.wall], d.hue, 0.04), roofC = tintHue(ROOF_COLOR[d.roof], d.hue, 0.08);
+  const wpat = WALL_PAT[d.wall], rpat = ROOF_PAT[d.roof];
+  if (d.kind === 'pozo') {
+    const r = 1.0 + d.size * 0.25;
+    k.add(new THREE.CylinderGeometry(r, r + 0.15, 0.95, 14, 2), wallC, wpat, 0, 0.47, 0);
+    k.add(new THREE.CylinderGeometry(r - 0.2, r - 0.2, 0.08, 14), 0x2d5f7d, 'liso', 0, 0.9, 0);
+    for (const sx of [-1, 1]) k.add(box(0.16, 2.1, 0.16, 1), WOOD, 'liso', sx * (r - 0.05), 1.05, 0);
+    k.add(box(2 * r + 0.3, 0.16, 0.16, 1), WOOD, 'liso', 0, 2.1, 0);
+    k.add(new THREE.CylinderGeometry(0.14, 0.12, 0.35, 8), 0x5a4030, 'tablas', 0, 1.7, 0);
+    return k.build();
+  }
+  if (d.kind === 'monumento') {
+    const s = 0.8 + d.size * 0.35, h = 7 * s;
+    k.add(box(4.2 * s, 0.6, 4.2 * s, 1.2), STONE, 'piedra', 0, 0.3, 0);
+    k.add(box(3.2 * s, 0.5, 3.2 * s, 1.2), wallC, wpat, 0, 0.85, 0);
+    const ob = new THREE.CylinderGeometry(0.22 * s, 0.85 * s, h, 4, 6); ob.rotateY(Math.PI / 4);
+    k.add(ob, wallC, wpat, 0, 1.1 + h / 2, 0);
+    k.add(new THREE.OctahedronGeometry(0.45 * s), GOLD, 'liso', 0, 1.1 + h + 0.35 * s, 0);
+    for (let i = 0; i < d.columns; i++) {
+      const a = Math.PI / 4 + (i / d.columns) * Math.PI * 2;
+      k.add(new THREE.CylinderGeometry(0.16, 0.2, 2.6, 8), COLUMN, 'piedra', Math.cos(a) * 2.6 * s, 2.4, Math.sin(a) * 2.6 * s);
+    }
+    return k.build();
+  }
+  const W = [0, 3.0, 4.4, 6.0][d.size], D = [0, 2.6, 3.6, 4.8][d.size], FH = 2.1, base = 0.25;
+  const H = FH * d.floors, top = base + H;
+  k.add(box(W + 0.4, base + 3.5, D + 0.4, 1.2), STONE, 'piedra', 0, (base - 3.5) / 2, 0);   // zócalo: en ladera, terraza
+  for (let f = 0; f < d.floors; f++) {
+    const y0 = base + FH * f;
+    k.add(box(W, FH, D, WALL_DEN[d.wall]), wallC, wpat, 0, y0 + FH / 2, 0);
+    if (f > 0) k.add(box(W + 0.16, 0.16, D + 0.16, 1), WOOD, 'tablas', 0, y0, 0);
+    const wy = y0 + FH * 0.6, nF = d.size + (f > 0 ? 1 : 0);
+    for (let i = 0; i < nF; i++) {
+      const wx = -W / 2 + (W * (i + 1)) / (nF + 1);
+      if (f === 0 && Math.abs(wx) < 0.6) continue;              // ahí va la puerta
+      k.add(box(0.5, 0.6, 0.08, 1), 0xffffff, 'liso', wx, wy, D / 2 + 0.02, 0, 0, 0, true);
+      k.add(box(0.62, 0.08, 0.14, 1), WOOD, 'liso', wx, wy - 0.34, D / 2 + 0.05);
+    }
+    const nS = Math.max(1, d.size - 1);
+    for (const sx of [-1, 1]) for (let i = 0; i < nS; i++) {
+      k.add(box(0.08, 0.55, 0.45, 1), 0xffffff, 'liso', sx * (W / 2 + 0.02), wy, -D / 2 + (D * (i + 1)) / (nS + 1), 0, 0, 0, true);
+    }
+  }
+  k.add(box(0.7, 1.25, 0.1, 2), DOOR, 'tablas', 0, base + 0.63, D / 2 + 0.03);
+  k.add(box(0.9, 0.1, 0.2, 1), WOOD, 'liso', 0, base + 1.3, D / 2 + 0.06);
+  roof(k, d, W, D, top, roofC, rpat);
+  if (d.columns) {
+    for (let i = 0; i < d.columns; i++) {
+      const cx = -W / 2 + 0.35 + ((W - 0.7) * i) / (d.columns - 1);
+      k.add(new THREE.CylinderGeometry(0.17, 0.21, H, 8), COLUMN, 'piedra', cx, base + H / 2, D / 2 + 0.9);
+    }
+    k.add(box(W + 0.4, 0.26, 1.2, 1.5), COLUMN, 'piedra', 0, top - 0.13, D / 2 + 0.55);
+    k.add(box(W + 0.4, 0.14, 1.3, 1), STONE, 'piedra', 0, base + 0.07, D / 2 + 0.6);
+  } else if (d.porch) {
+    k.add(box(W * 0.75, 0.12, 1.4, 1.5), WOOD, 'tablas', 0, base + 0.06, D / 2 + 0.7);
+    for (const sx of [-1, 1]) k.add(box(0.13, 2.0, 0.13, 1), WOOD, 'liso', sx * W * 0.35, base + 1.0, D / 2 + 1.3);
+    k.add(box(W * 0.82, 0.08, 1.6, 2), roofC, rpat, 0, base + 2.05, D / 2 + 0.68, 0.2);
+  }
+  if (d.chimney || d.kind === 'panaderia' || d.kind === 'horno' || d.kind === 'fragua') {
+    k.add(box(0.5, 1.9, 0.5, 2.2), 0x8a7f72, 'piedra', -W * 0.28, top + 0.75, -D * 0.2);
+  }
+  if (d.orn === 'tallas') k.add(box(W + 0.12, 0.18, D + 0.12, 2), 0x5a3f28, 'tablas', 0, top - 0.12, 0);
+  if (d.orn === 'rejas') {
+    const by = d.floors > 1 ? base + FH : base + 0.05;
+    k.add(box(W * 0.6, 0.1, 0.7, 1.5), STONE, 'piedra', 0, by, D / 2 + 0.35);
+    for (let i = 0; i <= 8; i++) k.add(box(0.04, 0.8, 0.04, 1), IRON, 'liso', -W * 0.3 + (W * 0.6 * i) / 8, by + 0.45, D / 2 + 0.68);
+    k.add(box(W * 0.6 + 0.04, 0.05, 0.05, 1), IRON, 'liso', 0, by + 0.85, D / 2 + 0.68);
+  }
+  functional(k, d, W, D, top);
+  return k.build();
+}
 
 export class Renderer {
   rr: THREE.WebGLRenderer;
@@ -25,16 +271,21 @@ export class Renderer {
   heads!: THREE.InstancedMesh;
   trees!: THREE.InstancedMesh; leaves!: THREE.InstancedMesh;
   rocks!: THREE.InstancedMesh; bushes!: THREE.InstancedMesh; herbs!: THREE.InstancedMesh;
+  clay!: THREE.InstancedMesh; sand!: THREE.InstancedMesh;
   ring: THREE.Mesh;
   structGroups = new Map<number, THREE.Group>();
-  windows: THREE.Mesh[] = [];
+  caves = new Map<number, THREE.Group>();
+  designCache = new Map<number, { body: THREE.BufferGeometry; wins: THREE.BufferGeometry | null }>();
+  bodyMat = new THREE.MeshLambertMaterial({ vertexColors: true, flatShading: true });
+  winOpen = new THREE.MeshBasicMaterial({ color: 0x241c14 });
+  winGlass = new THREE.MeshBasicMaterial({ color: 0x8fb4c8 });
   dummy = new THREE.Object3D();
   col = new THREE.Color();
   target = new THREE.Vector3();
   yaw = 0.7; pitch = 0.92; dolly = 62;
   follow = 0;
   time = 0;
-  private resDirty = true;
+  fastForward = false;
   private MAXA = 440;
 
   constructor(canvas: HTMLCanvasElement, private sim: Sim) {
@@ -77,7 +328,7 @@ export class Renderer {
   // ------------------------------------------------------------------- cielo
   private buildSky() {
     const mat = new THREE.ShaderMaterial({
-      uniforms: { top: { value: new THREE.Color(0x3d72b4) }, bot: { value: new THREE.Color(0xd8e4ea) }, hz: { value: 0.0 } },
+      uniforms: { top: { value: new THREE.Color(0x3d72b4) }, bot: { value: new THREE.Color(0xd8e4ea) } },
       vertexShader: 'varying vec3 vp; void main(){ vp = position; gl_Position = projectionMatrix * modelViewMatrix * vec4(position,1.0); }',
       fragmentShader: `uniform vec3 top; uniform vec3 bot; varying vec3 vp;
         void main(){ float h = clamp(normalize(vp).y*0.5+0.5, 0.0, 1.0);
@@ -86,7 +337,6 @@ export class Renderer {
     });
     this.sky = new THREE.Mesh(new THREE.SphereGeometry(600, 24, 16), mat);
     this.scene.add(this.sky);
-
     const N = 700, pos = new Float32Array(N * 3);
     for (let i = 0; i < N; i++) {
       const u = Math.random() * Math.PI * 2, v = Math.acos(Math.random() * 0.9 + 0.05), r = 520;
@@ -120,72 +370,103 @@ export class Renderer {
     }
     g.setAttribute('color', new THREE.BufferAttribute(colors, 3));
     g.computeVertexNormals();
-    const m = new THREE.MeshLambertMaterial({ vertexColors: true });
-    const mesh = new THREE.Mesh(g, m);
+    const mesh = new THREE.Mesh(g, new THREE.MeshLambertMaterial({ vertexColors: true }));
     mesh.receiveShadow = true;
     this.scene.add(mesh);
   }
   private buildWater() {
     const g = new THREE.PlaneGeometry(WORLD * 1.9, WORLD * 1.9, 1, 1);
     g.rotateX(-Math.PI / 2);
-    const m = new THREE.MeshPhongMaterial({ color: 0x27506b, transparent: true, opacity: 0.84, shininess: 90, specular: 0x9fd4ff });
-    this.water = new THREE.Mesh(g, m);
+    this.water = new THREE.Mesh(g, new THREE.MeshPhongMaterial({ color: 0x27506b, transparent: true, opacity: 0.84, shininess: 90, specular: 0x9fd4ff }));
     this.water.position.y = 0.08;
     this.scene.add(this.water);
   }
 
   // --------------------------------------------------------------- recursos
   private buildResources() {
-    const n = this.sim.world.res.length + 64;
     const mk = (geo: THREE.BufferGeometry, color: number, count: number, shadow = true) => {
-      const im = new THREE.InstancedMesh(geo, new THREE.MeshLambertMaterial({ color }), count);
+      const im = new THREE.InstancedMesh(geo, new THREE.MeshLambertMaterial({ color, flatShading: true }), count);
       im.instanceMatrix.setUsage(THREE.DynamicDrawUsage);
-      im.castShadow = shadow; im.receiveShadow = false; im.frustumCulled = false;
+      im.castShadow = shadow; im.frustumCulled = false; im.count = 0;
       this.scene.add(im);
       return im;
     };
-    this.trees = mk(new THREE.CylinderGeometry(0.17, 0.26, 2.4, 5), 0x5a3f2a, n);
-    this.leaves = mk(new THREE.ConeGeometry(1.25, 3.4, 7), 0x2f5c35, n);
-    this.rocks = mk(new THREE.IcosahedronGeometry(0.95, 0), 0x7d8086, n);
-    this.bushes = mk(new THREE.SphereGeometry(0.62, 7, 5), 0x4a6b3c, n, false);
-    this.herbs = mk(new THREE.ConeGeometry(0.3, 0.75, 5), 0x8fae5a, n, false);
+    this.trees = mk(new THREE.CylinderGeometry(0.17, 0.26, 2.4, 5), 0x5a3f2a, 7400);
+    this.leaves = mk(new THREE.ConeGeometry(1.25, 3.4, 7), 0x2f5c35, 7400);
+    this.rocks = mk(new THREE.IcosahedronGeometry(0.95, 0), 0x7d8086, 2500);
+    this.bushes = mk(new THREE.SphereGeometry(0.62, 7, 5), 0x4a6b3c, 2500, false);
+    this.herbs = mk(new THREE.ConeGeometry(0.3, 0.75, 5), 0x8fae5a, 2500, false);
+    this.clay = mk(new THREE.CylinderGeometry(1.0, 1.25, 0.3, 9), 0x6b4a30, 120, false);
+    this.sand = mk(new THREE.ConeGeometry(1.5, 0.45, 9), 0xd8c79a, 120, false);
     this.syncResources();
   }
   syncResources() {
     const d = this.dummy;
-    let ti = 0, ri = 0, bi = 0, hi = 0;
+    const n = { t: 0, r: 0, b: 0, h: 0, c: 0, s: 0 };
+    const put = (im: THREE.InstancedMesh, key: keyof typeof n) => {
+      if (n[key] >= im.instanceMatrix.count) return;
+      d.updateMatrix(); im.setMatrixAt(n[key]++, d.matrix);
+    };
     for (const r of this.sim.world.res) {
+      if (r.cleared) continue;
       const frac = clamp(r.amount / r.max, 0, 1);
       if (r.kind === 'arbol') {
+        if (n.t >= this.trees.instanceMatrix.count) continue;
         const s = r.scale * (0.35 + frac * 0.75);
         d.position.set(r.x, r.y, r.z); d.rotation.set(0, r.variant * 1.1, 0); d.scale.set(s, s, s);
-        d.updateMatrix(); this.trees.setMatrixAt(ti, d.matrix);
+        d.updateMatrix(); this.trees.setMatrixAt(n.t, d.matrix);
         d.position.y = r.y + 2.1 * s; d.scale.set(s * (0.3 + frac * 0.8), s, s * (0.3 + frac * 0.8));
-        d.updateMatrix(); this.leaves.setMatrixAt(ti, d.matrix); ti++;
+        d.updateMatrix(); this.leaves.setMatrixAt(n.t, d.matrix); n.t++;
       } else if (r.kind === 'roca') {
         const s = r.scale * (0.45 + frac * 0.7);
         d.position.set(r.x, r.y + s * 0.35, r.z); d.rotation.set(r.variant * 0.7, r.variant * 1.4, 0.3); d.scale.set(s, s * 0.75, s);
-        d.updateMatrix(); this.rocks.setMatrixAt(ri++, d.matrix);
+        put(this.rocks, 'r');
       } else if (r.kind === 'arbusto') {
         const s = r.scale * (0.5 + frac * 0.7);
         d.position.set(r.x, r.y + 0.35 * s, r.z); d.rotation.set(0, r.variant, 0); d.scale.set(s, s * 0.8, s);
-        d.updateMatrix(); this.bushes.setMatrixAt(bi++, d.matrix);
-      } else {
+        put(this.bushes, 'b');
+      } else if (r.kind === 'hierba') {
         const s = r.scale * (0.6 + frac * 0.5);
         d.position.set(r.x, r.y + 0.3 * s, r.z); d.rotation.set(0, r.variant, 0); d.scale.set(s, s, s);
-        d.updateMatrix(); this.herbs.setMatrixAt(hi++, d.matrix);
+        put(this.herbs, 'h');
+      } else if (r.kind === 'barro') {
+        const s = r.scale * (0.5 + frac * 0.6);
+        d.position.set(r.x, r.y + 0.08, r.z); d.rotation.set(0, r.variant, 0); d.scale.set(s, 0.6 + frac * 0.5, s);
+        put(this.clay, 'c');
+      } else if (r.kind === 'arena') {
+        const s = r.scale * (0.5 + frac * 0.6);
+        d.position.set(r.x, r.y + 0.15, r.z); d.rotation.set(0, r.variant, 0); d.scale.set(s, 0.5 + frac * 0.6, s);
+        put(this.sand, 's');
+      } else if (r.kind === 'cueva' && !this.caves.has(r.id)) {
+        this.caves.set(r.id, this.makeCave(r));
       }
     }
-    this.trees.count = ti; this.leaves.count = ti; this.rocks.count = ri; this.bushes.count = bi; this.herbs.count = hi;
-    for (const m of [this.trees, this.leaves, this.rocks, this.bushes, this.herbs]) m.instanceMatrix.needsUpdate = true;
+    this.trees.count = n.t; this.leaves.count = n.t; this.rocks.count = n.r; this.bushes.count = n.b;
+    this.herbs.count = n.h; this.clay.count = n.c; this.sand.count = n.s;
+    for (const m of [this.trees, this.leaves, this.rocks, this.bushes, this.herbs, this.clay, this.sand]) m.instanceMatrix.needsUpdate = true;
+  }
+  /** Una cueva: un peñasco en la ladera con la boca oscura mirando hacia abajo. */
+  private makeCave(r: Res): THREE.Group {
+    const g = new THREE.Group();
+    const rock = new THREE.MeshLambertMaterial({ color: 0x6f6a63, flatShading: true });
+    const mound = new THREE.Mesh(new THREE.DodecahedronGeometry(3.4, 0), rock);
+    mound.scale.set(1, 0.75, 1); mound.position.set(0, 1.2, -2.4);
+    const mouth = new THREE.Mesh(new THREE.BoxGeometry(1.7, 1.8, 0.8), new THREE.MeshBasicMaterial({ color: 0x0d0b0a }));
+    mouth.position.set(0, 0.9, 0.35);
+    const lintel = new THREE.Mesh(new THREE.BoxGeometry(2.3, 0.3, 0.5), new THREE.MeshLambertMaterial({ color: 0x5b4632 }));
+    lintel.position.set(0, 1.9, 0.55);
+    for (const m of [mound, mouth, lintel]) { m.castShadow = true; m.receiveShadow = true; g.add(m); }
+    const rot = r.rot ?? 0;
+    g.position.set(r.x, r.y, r.z);
+    g.rotation.y = Math.atan2(-Math.cos(rot), -Math.sin(rot));
+    this.scene.add(g);
+    return g;
   }
 
   // ----------------------------------------------------------------- figuras
   private buildAgents() {
-    const bg = new THREE.CapsuleGeometry(0.3, 0.62, 3, 7);
-    this.bodies = new THREE.InstancedMesh(bg, new THREE.MeshLambertMaterial(), this.MAXA);
-    const hg = new THREE.SphereGeometry(0.235, 8, 6);
-    this.heads = new THREE.InstancedMesh(hg, new THREE.MeshLambertMaterial(), this.MAXA);
+    this.bodies = new THREE.InstancedMesh(new THREE.CapsuleGeometry(0.3, 0.62, 3, 7), new THREE.MeshLambertMaterial(), this.MAXA);
+    this.heads = new THREE.InstancedMesh(new THREE.SphereGeometry(0.235, 8, 6), new THREE.MeshLambertMaterial(), this.MAXA);
     for (const m of [this.bodies, this.heads]) {
       m.instanceMatrix.setUsage(THREE.DynamicDrawUsage);
       m.castShadow = true; m.frustumCulled = false;
@@ -194,120 +475,72 @@ export class Renderer {
   }
 
   // --------------------------------------------------------------- edificios
-  private makeStructMesh(st: Structure): THREE.Group {
+  private buildingMesh(st: Structure): THREE.Group {
     const g = new THREE.Group();
-    const spec = BUILD[st.kind];
-    const wallC = st.kind === 'monumento' ? 0xb9ad92 : st.kind === 'ayuntamiento' ? 0xcfc3a6 : 0xb49b78;
-    const wall = new THREE.MeshLambertMaterial({ color: wallC });
-    const roof = new THREE.MeshLambertMaterial({ color: ROOF[st.kind] });
-    const wood = new THREE.MeshLambertMaterial({ color: 0x6d5236 });
-    const size = st.kind === 'ayuntamiento' ? 2.1 : st.kind === 'mercado' ? 1.8 : st.kind === 'choza' ? 1 : 1.35;
-
-    if (st.kind === 'pozo') {
-      const ring = new THREE.Mesh(new THREE.CylinderGeometry(1.1, 1.25, 0.9, 12), new THREE.MeshLambertMaterial({ color: 0x8b8b90 }));
-      ring.position.y = 0.45; g.add(ring);
-      const water = new THREE.Mesh(new THREE.CylinderGeometry(0.95, 0.95, 0.1, 12), new THREE.MeshPhongMaterial({ color: 0x2d5f7d, shininess: 80 }));
-      water.position.y = 0.8; g.add(water);
-      for (const sx of [-1, 1]) { const p = new THREE.Mesh(new THREE.BoxGeometry(0.16, 2, 0.16), wood); p.position.set(sx * 0.9, 1.3, 0); g.add(p); }
-      const bar = new THREE.Mesh(new THREE.BoxGeometry(2.2, 0.16, 0.16), wood); bar.position.y = 2.3; g.add(bar);
-    } else if (st.kind === 'monumento') {
-      const base = new THREE.Mesh(new THREE.BoxGeometry(4, 0.7, 4), wall); base.position.y = 0.35; g.add(base);
-      const ob = new THREE.Mesh(new THREE.CylinderGeometry(0.18, 0.9, 8.5, 4), new THREE.MeshLambertMaterial({ color: 0xd8cdb2 }));
-      ob.position.y = 4.9; ob.rotation.y = 0.78; g.add(ob);
-      const cap = new THREE.Mesh(new THREE.OctahedronGeometry(0.5), new THREE.MeshLambertMaterial({ color: 0xe3c074 }));
-      cap.position.y = 9.3; g.add(cap);
-    } else {
-      const h = st.kind === 'ayuntamiento' ? 3.4 : 2.1;
-      const body = new THREE.Mesh(new THREE.BoxGeometry(size * 2.2, h, size * 1.9), wall);
-      body.position.y = h / 2; g.add(body);
-      const rf = new THREE.Mesh(new THREE.ConeGeometry(size * 1.85, size * 1.5, 4), roof);
-      rf.position.y = h + size * 0.72; rf.rotation.y = Math.PI / 4; g.add(rf);
-      // puerta y ventana (la ventana se enciende de noche)
-      const door = new THREE.Mesh(new THREE.BoxGeometry(0.5, 1.05, 0.08), wood);
-      door.position.set(0, 0.52, size * 0.96); g.add(door);
-      const win = new THREE.Mesh(new THREE.BoxGeometry(0.42, 0.42, 0.06), new THREE.MeshBasicMaterial({ color: 0xffc766 }));
-      win.position.set(size * 0.75, h * 0.62, size * 0.97); win.visible = false;
-      g.add(win); this.windows.push(win);
-      if (st.kind === 'ayuntamiento') {
-        for (const sx of [-1.6, -0.55, 0.55, 1.6]) {
-          const col = new THREE.Mesh(new THREE.CylinderGeometry(0.17, 0.2, 3.2, 8), new THREE.MeshLambertMaterial({ color: 0xded3b8 }));
-          col.position.set(sx, 1.6, size * 1.2); g.add(col);
-        }
-      }
-      if (st.kind === 'mercado') {
-        const awn = new THREE.Mesh(new THREE.BoxGeometry(size * 3.2, 0.1, 1.6), new THREE.MeshLambertMaterial({ color: 0xa8514a }));
-        awn.position.set(0, 1.9, size * 1.8); awn.rotation.x = -0.18; g.add(awn);
-        for (const sx of [-1.4, 1.4]) { const p = new THREE.Mesh(new THREE.BoxGeometry(0.12, 1.9, 0.12), wood); p.position.set(sx, 0.95, size * 2.4); g.add(p); }
-      }
-      if (st.kind === 'taller' || st.kind === 'panaderia') {
-        const ch = new THREE.Mesh(new THREE.BoxGeometry(0.42, 1.3, 0.42), new THREE.MeshLambertMaterial({ color: 0x6a5a4a }));
-        ch.position.set(-size * 0.7, h + 0.8, -size * 0.5); g.add(ch);
-      }
-      if (st.kind === 'botica') {
-        const sign = new THREE.Mesh(new THREE.BoxGeometry(0.7, 0.7, 0.07), new THREE.MeshBasicMaterial({ color: 0x4fae9b }));
-        sign.position.set(-size * 0.8, 1.6, size * 0.99); sign.rotation.z = 0.78; g.add(sign);
-      }
-      if (st.kind === 'granja') {
-        for (let i = 0; i < 12; i++) {
-          const row = new THREE.Mesh(new THREE.BoxGeometry(0.28, 0.5, 2.6), new THREE.MeshLambertMaterial({ color: 0x8e9a44 }));
-          row.position.set(-2.2 + (i % 6) * 0.75, 0.25, (i < 6 ? -3.2 : -5.9)); g.add(row);
-        }
-      }
+    const d = this.sim.designById(st.design);
+    if (d) {
+      let geo = this.designCache.get(d.id);
+      if (!geo) { geo = designGeometry(d); this.designCache.set(d.id, geo); }
+      const body = new THREE.Mesh(geo.body, this.bodyMat);
+      body.castShadow = true; body.receiveShadow = true;
+      g.add(body);
+      if (geo.wins) g.add(new THREE.Mesh(geo.wins, d.glass ? this.winGlass : this.winOpen));
     }
-    g.traverse(o => { if ((o as THREE.Mesh).isMesh) { o.castShadow = true; o.receiveShadow = true; } });
-    g.position.set(st.x, st.y, st.z);
-    g.rotation.y = st.rot;
-    return g;
-  }
-
-  private scaffold(st: Structure): THREE.Group {
-    const g = new THREE.Group();
-    const wood = new THREE.MeshLambertMaterial({ color: 0x8a6f4a });
-    const frac = clamp(st.progress / st.work, 0, 1);
-    const h = 0.6 + frac * 2.4;
-    for (const [sx, sz] of [[-1, -1], [1, -1], [-1, 1], [1, 1]] as [number, number][]) {
-      const p = new THREE.Mesh(new THREE.BoxGeometry(0.14, h, 0.14), wood);
-      p.position.set(sx * 1.3, h / 2, sz * 1.2); p.castShadow = true; g.add(p);
-    }
-    const stack = new THREE.Mesh(new THREE.BoxGeometry(1.5, 0.45, 1.1), new THREE.MeshLambertMaterial({ color: 0x7b6240 }));
-    stack.position.y = 0.22; stack.castShadow = true; g.add(stack);
     g.position.set(st.x, st.y, st.z); g.rotation.y = st.rot;
     return g;
   }
-
+  /** La obra: solar marcado, materiales apilados, andamios y muros que suben con el trabajo. */
+  private scaffold(st: Structure): THREE.Group {
+    const g = new THREE.Group();
+    const d = this.sim.designById(st.design);
+    const k = new Kit();
+    const W = d ? [0, 3.0, 4.4, 6.0][d.size] : 3, D = d ? [0, 2.6, 3.6, 4.8][d.size] : 2.6;
+    const H = d ? 2.1 * d.floors : 2.1;
+    const p = clamp(st.progress / Math.max(1, st.work), 0, 1), del = deliveredFrac(st);
+    k.add(box(W + 0.6, 0.06, D + 0.6, 1), 0x8a7558, 'liso', 0, 0.03, 0);
+    if (p > 0.04) k.add(box(W, H * p, D, d ? WALL_DEN[d.wall] : 1.5), d ? WALL_COLOR[d.wall] : 0x9a8a6a, d ? WALL_PAT[d.wall] : 'liso', 0, (H * p) / 2 + 0.05, 0);
+    for (const [sx, sz] of [[-1, -1], [1, -1], [-1, 1], [1, 1]] as [number, number][]) {
+      k.add(box(0.12, H + 0.6, 0.12, 1), 0x9b7f55, 'liso', sx * (W / 2 + 0.3), (H + 0.6) / 2, sz * (D / 2 + 0.3));
+    }
+    if (p > 0.25) k.add(box(W + 0.8, 0.08, 0.3, 1), 0x9b7f55, 'tablas', 0, H * Math.min(p, 0.9), D / 2 + 0.3);
+    if (del > 0.02) k.add(box(1.4, 0.15 + del * 0.9, 1.0, 1.5), d ? WALL_COLOR[d.wall] : 0x7b6240, d ? WALL_PAT[d.wall] : 'liso', W / 2 + 1.3, (0.15 + del * 0.9) / 2, 0);
+    const geo = k.build();
+    const m = new THREE.Mesh(geo.body, this.bodyMat);
+    m.castShadow = true; m.receiveShadow = true;
+    g.add(m);
+    g.userData.own = true;
+    g.position.set(st.x, st.y, st.z); g.rotation.y = st.rot;
+    return g;
+  }
   syncStructures() {
+    const alive = new Set(this.sim.structs.map(st => st.id));
+    for (const [id, g] of this.structGroups) if (!alive.has(id)) {           // derribados
+      this.scene.remove(g);
+      if (g.userData.own) g.traverse(o => { const m = o as THREE.Mesh; if (m.isMesh) m.geometry.dispose(); });
+      this.structGroups.delete(id);
+    }
     for (const st of this.sim.structs) {
       const cur = this.structGroups.get(st.id);
-      const want = st.built ? 'built' : `site${Math.floor(clamp(st.progress / st.work, 0, 1) * 4)}`;
-      if (cur && (cur.userData.state === want)) continue;
-      if (cur) { this.scene.remove(cur); this.disposeGroup(cur); }
-      const g = st.built ? this.makeStructMesh(st) : this.scaffold(st);
-      g.userData.state = want; g.userData.sid = st.id;
+      const want = st.built ? `b${st.design}` : `s${Math.floor(clamp(st.progress / Math.max(1, st.work), 0, 1) * 6)}-${Math.floor(deliveredFrac(st) * 4)}`;
+      if (cur && cur.userData.state === want) continue;
+      if (cur) {
+        this.scene.remove(cur);
+        if (cur.userData.own) cur.traverse(o => { const m = o as THREE.Mesh; if (m.isMesh) m.geometry.dispose(); });
+      }
+      const g = st.built ? this.buildingMesh(st) : this.scaffold(st);
+      g.userData.state = want;
       this.scene.add(g); this.structGroups.set(st.id, g);
     }
-  }
-  private disposeGroup(g: THREE.Group) {
-    g.traverse(o => {
-      const m = o as THREE.Mesh;
-      if (m.isMesh) {
-        this.windows = this.windows.filter(w => w !== m);
-        m.geometry.dispose();
-        (Array.isArray(m.material) ? m.material : [m.material]).forEach(x => x.dispose());
-      }
-    });
   }
 
   // -------------------------------------------------------------------- loop
   frame(dt: number, selected: number) {
     this.time += dt;
     const s = this.sim;
-    const h = hourOf(s.tick);
-
-    // sol y luz
-    const t = (h - 6) / 12 * Math.PI;             // amanece a las 6, anochece a las 18
+    const h = this.fastForward ? 13 : hourOf(s.tick);
+    const t = ((h - 6) / 12) * Math.PI;
     const day = clamp(Math.sin(t), -0.25, 1);
-    const sx = Math.cos(t) * 170, sy = Math.sin(t) * 150, sz = 60;
-    this.sun.position.set(this.target.x + sx, Math.max(-20, sy), this.target.z + sz);
+    this.sun.position.set(this.target.x + Math.cos(t) * 170, Math.max(-20, Math.sin(t) * 150), this.target.z + 60);
     this.sun.target.position.copy(this.target);
     this.sun.intensity = clamp(day, 0, 1) * 2.3;
     const warm = clamp(1 - Math.abs(Math.sin(t)) * 1.4, 0, 1);
@@ -322,20 +555,19 @@ export class Renderer {
     (this.water.material as THREE.MeshPhongMaterial).color.setHSL(0.56, 0.45, lerp(0.07, 0.26, clamp(day, 0, 1)));
     this.water.position.y = 0.08 + Math.sin(this.time * 0.7) * 0.05;
     const night = day < 0.08;
-    for (const w of this.windows) w.visible = night;
+    this.winOpen.color.setHex(night ? 0xffb84d : 0x241c14);
+    this.winGlass.color.setHex(night ? 0xffd27a : 0x8fb4c8);
 
-    // cámara
     if (this.follow) {
       const a = s.byId(this.follow);
       if (a && a.alive) this.target.lerp(new THREE.Vector3(a.rx, a.ry + 1, a.rz), 0.12);
     }
-    const cx = this.target.x + Math.sin(this.yaw) * Math.cos(this.pitch) * this.dolly;
-    const cz = this.target.z + Math.cos(this.yaw) * Math.cos(this.pitch) * this.dolly;
-    const cy = this.target.y + Math.sin(this.pitch) * this.dolly;
-    this.cam.position.set(cx, cy, cz);
+    this.cam.position.set(
+      this.target.x + Math.sin(this.yaw) * Math.cos(this.pitch) * this.dolly,
+      this.target.y + Math.sin(this.pitch) * this.dolly,
+      this.target.z + Math.cos(this.yaw) * Math.cos(this.pitch) * this.dolly);
     this.cam.lookAt(this.target);
 
-    // figuras
     const d = this.dummy;
     let i = 0;
     for (const a of s.agents) {
@@ -344,16 +576,13 @@ export class Renderer {
       const y = ageYears(a);
       const sc = (y < 16 ? lerp(0.52, 1, clamp(y / 16, 0, 1)) : 1) * a.height;
       const bob = a.moving > 0.1 ? Math.abs(Math.sin(this.time * 7 + a.id)) * 0.09 : 0;
-      const slump = a.needs.dolor > 0.35 ? 0.1 : 0;
       d.position.set(a.rx, a.ry + 0.62 * sc + bob, a.rz);
-      d.rotation.set(slump, -a.facing + Math.PI / 2, Math.sin(this.time * 7 + a.id) * 0.06 * a.moving);
+      d.rotation.set(a.needs.dolor > 0.35 ? 0.1 : 0, -a.facing + Math.PI / 2, Math.sin(this.time * 7 + a.id) * 0.06 * a.moving);
       d.scale.set(sc, sc, sc); d.updateMatrix();
       this.bodies.setMatrixAt(i, d.matrix);
       d.position.y = a.ry + 1.22 * sc + bob; d.rotation.set(0, 0, 0); d.updateMatrix();
       this.heads.setMatrixAt(i, d.matrix);
-      const base = a.role === 'presidente' ? 0xd8b24c : a.role === 'guardia' ? 0x5b6f8c
-        : s.gov.outlaws.has(a.id) ? 0x7a2f2f : TINTS[a.tint];
-      this.col.setHex(base);
+      this.col.setHex(a.role === 'presidente' ? 0xd8b24c : a.role === 'guardia' ? 0x5b6f8c : s.gov.outlaws.has(a.id) ? 0x7a2f2f : TINTS[a.tint]);
       if (a.needs.dolor > 0.3) this.col.lerp(new THREE.Color(0x9c3b3b), 0.3);
       if (a.plot) this.col.lerp(new THREE.Color(0x4a3355), 0.25);
       this.bodies.setColorAt(i, this.col);
@@ -373,8 +602,7 @@ export class Renderer {
     this.rr.render(this.scene, this.cam);
   }
 
-  markResourcesDirty() { this.resDirty = true; }
-  maybeSyncResources(force = false) { if (this.resDirty || force) { this.syncResources(); this.resDirty = false; } }
+  maybeSyncResources(force = false) { if (force) this.syncResources(); }
 
   project(x: number, y: number, z: number): { x: number; y: number; vis: boolean } {
     const v = new THREE.Vector3(x, y, z).project(this.cam);
@@ -387,8 +615,8 @@ export class Renderer {
       if (!a.alive) continue;
       const p = this.project(a.rx, a.ry + 1, a.rz);
       if (!p.vis) continue;
-      const d = (p.x - mx) * (p.x - mx) + (p.y - my) * (p.y - my);
-      if (d < bd) { bd = d; best = a.id; }
+      const dd = (p.x - mx) * (p.x - mx) + (p.y - my) * (p.y - my);
+      if (dd < bd) { bd = dd; best = a.id; }
     }
     return best;
   }

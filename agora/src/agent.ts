@@ -1,6 +1,7 @@
 // El NPC: un mini-agente con cuerpo, necesidades, memoria, vínculos y planes.
 import { RNG, clamp, DAYS_PER_YEAR, TICKS_PER_DAY, lerp } from './core';
 import { Inv, Item, Know, Skill, SKILL_LIST, add, ITEMS } from './economy';
+import type { Design } from './design';
 
 export type Part = 'cabeza' | 'torso' | 'espalda' | 'brazo izq' | 'brazo der' | 'codo izq' | 'codo der' | 'mano der' | 'pierna izq' | 'pierna der';
 export const PARTS: Part[] = ['cabeza', 'torso', 'espalda', 'brazo izq', 'brazo der', 'codo izq', 'codo der', 'mano der', 'pierna izq', 'pierna der'];
@@ -30,7 +31,7 @@ export type OpId =
   | 'fabricar' | 'entregar' | 'obrar' | 'fundar' | 'comprar' | 'vender' | 'abastecer'
   | 'turno' | 'dormir' | 'hablar' | 'ensenar' | 'cortejar' | 'engendrar' | 'contratar'
   | 'empleo' | 'usar' | 'favor' | 'golpear' | 'robar' | 'votar' | 'campana' | 'gobernar'
-  | 'patrullar' | 'huir' | 'vagar' | 'esperar' | 'guardar' | 'retirar' | 'soltar';
+  | 'patrullar' | 'huir' | 'vagar' | 'esperar' | 'guardar' | 'retirar' | 'soltar' | 'cavar' | 'excavar' | 'ocupar';
 
 export interface Step { op: OpId; a1: number; a2: number; s1: string; x: number; z: number; label: string; }
 export interface Plan { goal: string; steps: Step[]; i: number; urg: number; }
@@ -55,6 +56,9 @@ export interface Agent {
   grudge: number; fame: number; replan: number;
   path: { x: number; z: number }[] | null; pi: number; ptx: number; ptz: number; stuck: number;
   blocked: Map<string, number>; fails: number; lastGoal: string;
+  draft: Design | null;          // el diseño que tiene en mente para su próxima obra
+  lastCrime: number;
+  failWhy: string;               // último tropiezo: qué meta o paso no salió (se ve en el alma)
   tint: number; hair: number; skin: number; height: number;
   votedFor: number; crimes: number; kills: number;
 }
@@ -66,7 +70,26 @@ const HOUSES = ['del Valle', 'Pedrahita', 'Ferro', 'Olmedo', 'Arriaga', 'Cienfue
 let AID = 1;
 export function resetIds() { AID = 1; }
 
-export function makeAgent(rng: RNG, tick: number, x: number, z: number, y: number, parents?: [Agent, Agent]): Agent {
+/** Nombres: primero los clásicos; si ya están en uso, se inventa uno con sílabas de la isla. */
+function genName(rng: RNG, sex: 'f' | 'm'): string {
+  const A = ['Al', 'Ber', 'Cal', 'Dor', 'El', 'Fer', 'Gal', 'Hel', 'Ir', 'Jul', 'Lor', 'Mar', 'Nor', 'Ol', 'Per', 'Ram', 'Sal',
+    'Tor', 'Ul', 'Val', 'Zor', 'Ar', 'Bel', 'Cor', 'Dul', 'Fal', 'Gim', 'Lis', 'Mir', 'Nel', 'Or', 'Pal', 'Ros', 'Sil', 'Tal', 'Ver'];
+  const B = ['', 'i', 'e', 'a', 'o', 'in', 'en', 'an', 'ar', 'el'];
+  const F = ['a', 'ia', 'ena', 'ina', 'isa', 'ora', 'una', 'eta', 'ala', 'iana'];
+  const M = ['o', 'io', 'en', 'an', 'el', 'ón', 'ir', 'us', 'ar', 'eo'];
+  let stem = rng.pick(A) + rng.pick(B);
+  const end = rng.pick(sex === 'f' ? F : M);
+  if (/[aeiou]$/.test(stem) && /^[aeiouó]/.test(end)) stem = stem.slice(0, -1);
+  return stem + end;
+}
+function uniqueName(rng: RNG, sex: 'f' | 'm', taken?: Set<string>): string {
+  const pool = sex === 'f' ? NAMES_F : NAMES_M;
+  for (let k = 0; k < 8; k++) { const n = rng.pick(pool); if (!taken || !taken.has(n)) return n; }
+  for (let k = 0; k < 60; k++) { const n = genName(rng, sex); if (!taken || !taken.has(n)) return n; }
+  return `${genName(rng, sex)} ${rng.pick(['II', 'III', 'IV'])}`;
+}
+
+export function makeAgent(rng: RNG, tick: number, x: number, z: number, y: number, parents?: [Agent, Agent], taken?: Set<string>): Agent {
   const sex: 'f' | 'm' = rng.chance(0.5) ? 'f' : 'm';
   const inherit = (k: keyof Traits) => parents
     ? clamp((parents[0].traits[k] + parents[1].traits[k]) / 2 + rng.gauss(0, 0.13), 0.02, 0.98)
@@ -76,7 +99,7 @@ export function makeAgent(rng: RNG, tick: number, x: number, z: number, y: numbe
   const parts = {} as Record<Part, number>;
   for (const p of PARTS) parts[p] = 1;
   const a: Agent = {
-    id: AID++, name: sex === 'f' ? rng.pick(NAMES_F) : rng.pick(NAMES_M),
+    id: AID++, name: uniqueName(rng, sex, taken),
     house: parents ? parents[1].house : rng.pick(HOUSES),
     sex, alive: true, bornTick: tick, ageDays: parents ? 0 : rng.range(17, 34) * DAYS_PER_YEAR,
     maxAge: clamp(rng.gauss(64, 9), 42, 94) * DAYS_PER_YEAR, deathTick: 0, cause: '',
@@ -97,7 +120,7 @@ export function makeAgent(rng: RNG, tick: number, x: number, z: number, y: numbe
     plan: null, opTimer: 0, thought: 'Mira alrededor', lastTalk: -999, lastBaby: tick,
     seen: new Set<number>(), suspects: new Map<number, number>(), grudge: 0, fame: 0, replan: 0,
     path: null, pi: 0, ptx: 0, ptz: 0, stuck: 0,
-    blocked: new Map<string, number>(), fails: 0, lastGoal: '',
+    blocked: new Map<string, number>(), fails: 0, lastGoal: '', draft: null, lastCrime: -1e9, failWhy: '',
     tint: rng.int(0, 7), hair: rng.int(0, 5), skin: rng.int(0, 4), height: rng.range(0.88, 1.12),
     votedFor: 0, crimes: 0, kills: 0,
   };
