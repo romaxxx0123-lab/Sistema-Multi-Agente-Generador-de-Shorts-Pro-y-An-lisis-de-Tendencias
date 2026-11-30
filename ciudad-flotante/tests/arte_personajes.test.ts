@@ -451,9 +451,16 @@ describe('CharacterRig con el modelo', () => {
     rig.applyLook(furOf('siamés'));
     const ear = fur.filter((v) => tpl.zone[v] === 2);
     expect(Math.max(...ear.map(lum))).toBeLessThan(0.25);
-    // los párpados son del mismo pelo que la cara de alrededor
+    // los párpados son pelo pintado igual que la cara
     const lids = [...tpl.pieces.get('parpados')!];
     expect(lids.length).toBeGreaterThan(0);
+    expect(tpl.slots[tpl.slotOf[lids[0]!]!]).toBe('parpado');
+    // enfermo: el mismo gato, con el pelo algo verdoso
+    const siam = furOf('siamés');
+    const healthy = colors.getX(fur[0]!);
+    rig.applyLook({ ...siam, sick: true });
+    expect(furFor({ ...siam, sick: true }).name).toBe('siamés');
+    expect(colors.getX(fur[0]!)).not.toBeCloseTo(healthy, 3);
     rig.dispose();
   });
 

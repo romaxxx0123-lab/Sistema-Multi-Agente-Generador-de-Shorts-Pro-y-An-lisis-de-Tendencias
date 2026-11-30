@@ -310,7 +310,7 @@ export function computeAtmosphere(time: number, region: RegionColors, w: Weather
   const moonUp = smoothstep(-0.05, 0.08, out.moonDir.y);
   out.moonDisk = moonUp * (1 - day) * (1 - overcast * 0.9) * (1 - fog * 0.85);
   out.glint = clamp((1 - 0.94 * overcast) * (1 - 0.85 * fog), 0, 1);
-  const sunInt = 2.8 * sunVis * (1 - 0.72 * overcast) * (1 - 0.35 * storm) * (1 - 0.55 * fog);
+  const sunInt = 2.9 * sunVis * (1 - 0.72 * overcast) * (1 - 0.35 * storm) * (1 - 0.55 * fog);
   const moonInt = 1.05 * (1 - smoothstep(-0.36, -0.2, e)) * (0.45 + 0.55 * illum) * moonUp * (1 - 0.75 * overcast);
   if (e > -0.2) {
     out.lightDir.copy(out.sunDir);
@@ -333,14 +333,14 @@ export function computeAtmosphere(time: number, region: RegionColors, w: Weather
   out.hemiGround.copy(region.waterDeep).lerp(region.water, 0.35 * day).lerp(out.fogColor, 0.3).multiplyScalar(0.6 + 0.45 * day);
   // Sombras de color (estilo cartoon): de día el ambiente tira a azul lavanda (menos con mal tiempo).
   const tint = day * (1 - 0.7 * overcast);
-  out.hemiSky.lerp(C.shadowSky, 0.3 * tint);
+  out.hemiSky.lerp(C.shadowSky, 0.42 * tint);
   out.hemiGround.lerp(C.shadowGround, 0.5 * tint);
   const dusk = golden * (1 - 0.7 * overcast);
   out.hemiSky.lerp(C.goldAmbient, 0.45 * dusk);
   // al ocaso el mar refleja el horizonte rosado: el rebote tiñe de malva las caras a contraluz
   out.hemiGround.lerp(out.horizon, 0.45 * dusk).lerp(C.goldAmbient, 0.25 * dusk);
   // Relleno ambiente alto: en cartoon la cara en sombra queda a medio camino, no a oscuras.
-  out.hemiIntensity = (1.15 + 0.95 * day + 1.3 * dusk) * (1 - 0.2 * storm) + out.flash * 1.4;
+  out.hemiIntensity = (1.1 + 0.75 * day + 1.3 * dusk) * (1 - 0.2 * storm) + out.flash * 1.4;
   out.hemiWater = (0.95 + 0.4 * day) * (1 - 0.2 * storm) + out.flash * 1.4;
 
   // --- Agua ---

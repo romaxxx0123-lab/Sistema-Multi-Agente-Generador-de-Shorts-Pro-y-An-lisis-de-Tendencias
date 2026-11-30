@@ -28,7 +28,7 @@ import { installDebug, registerDebug } from './debug';
 import { Input } from './Input';
 import { Interaction } from './Interaction';
 import { PlayerController } from './PlayerController';
-import { PickupPopups } from './tools/popups';
+import { needJumps, PickupPopups } from './tools/popups';
 import { DEFAULT_SETTINGS, type GameMode, type HighlightTarget, type Settings } from './types';
 import { addItem } from '../sim/inventory';
 import { BLUEPRINT_ORDER } from '../data/loot';
@@ -224,6 +224,8 @@ export class Game implements GameContext {
   readonly overlay: CoreOverlay;
   /** «+3 Madera» flotantes al conseguir algo jugando. */
   readonly popups: PickupPopups;
+  /** Necesidades del frame anterior (para que salte «+34 Sed» al beber). */
+  private lastNeeds: Record<string, number> | null = null;
   /** Aviso de dispositivo (pantalla táctil o estrecha); se recalcula al cambiar el tamaño. */
   private deviceKind: 'touch' | 'narrow' | null = null;
   private fpsAcc = 0;
@@ -348,6 +350,7 @@ export class Game implements GameContext {
     this.build.reset();
     this.ui.reset();
     this.popups.reset();
+    this.lastNeeds = null;
     this.paused = false;
     this.autosaveClock = 0;
     this.bus.emit('simReplaced', { reason });
@@ -612,6 +615,7 @@ export class Game implements GameContext {
         this.build.update(dt);
       }
       this.sim.tick(dt * TIME_SCALE * this.sim.timeScale);
+      this.popNeeds();
     }
     this.updateOverlay();
     const camera = this._mode === 'build' ? this.build.camera : this.player.camera;
@@ -630,6 +634,18 @@ export class Game implements GameContext {
     this.renderer.render(camera);
     ui.update(dt);
     this.audio.update(dt);
+  }
+
+  /**
+   * Comer, beber o curarse: la necesidad que sube de golpe salta delante de la cámara («+34 Sed»).
+   * Durmiendo (la energía sube sola) o con un panel o menú abierto, solo se toma nota.
+   */
+  private popNeeds(): void {
+    const pl = this.sim.state.player;
+    const now = { ...pl.needs };
+    const show = this._mode === 'play' && !pl.sleeping && pl.alive && !this.ui.panelOpen && !this.ui.menuOpen;
+    if (show) for (const j of needJumps(this.lastNeeds, now)) this.popups.needGained(j.need, j.amount, this.player.camera, this.renderer.shipRoot);
+    this.lastNeeds = now;
   }
 
   /** Avisos del menú principal y pista del giro por el borde (capa del núcleo). */

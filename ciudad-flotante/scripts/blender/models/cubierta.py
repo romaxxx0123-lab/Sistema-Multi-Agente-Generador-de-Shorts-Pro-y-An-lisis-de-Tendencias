@@ -43,9 +43,9 @@ POSTE_BRAZO = 0.42   # vuelo del brazo del poste
 
 HULL = 'hull'
 RUST = 'rust'
-# Chorreones: pardo oscuro (sobre el casco azul se ven como regueros de suciedad; con el óxido
-# anaranjado la mezcla salía malva)
-STAIN = '#5a3a2a'
+# Chorreones: verdín pardo oscuro (sobre el casco azul quedan como regueros de un azul más sucio;
+# con el óxido anaranjado, o con un pardo rojizo, la mezcla salía malva)
+STAIN = '#3a4636'
 BRASS = '#c9a35a'
 IRON = 'metalDark'
 WHITE = '#f3ead6'

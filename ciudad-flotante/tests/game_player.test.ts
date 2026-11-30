@@ -7,7 +7,7 @@ import { beforeEach, describe, expect, it } from 'vitest';
 import type { GameContext } from '../src/game/context';
 import { HIT_STOP, HOLD_PANEL, Interaction, TOOL_SHAKE } from '../src/game/Interaction';
 import { COYOTE_TIME, jumpDecision, LOOK_GRACE_FRAMES, LOOK_GRACE_TIME, PlayerController, SHAKE_MAX } from '../src/game/PlayerController';
-import { POPUP_LIFE, popScale, popupLook } from '../src/game/tools/popups';
+import { NEED_POPUP_MIN, needJumps, PickupPopups, POPUP_LIFE, POPUP_MAX, popScale, popupLook } from '../src/game/tools/popups';
 import { ALERT_SIZE, alertPop } from '../src/game/tools/fishing';
 import type { PanelRequest, PromptInfo } from '../src/game/types';
 import type { PlayerAvatar } from '../src/render/PlayerAvatar';
@@ -1352,6 +1352,103 @@ describe('[jugosidad] cámara, aterrizaje, carteles y picada con carácter', () 
     expect(popupLook(-0.1).opacity).toBe(0);
     // Al sumarse otra unidad da un saltito.
     expect(popupLook(0.6, 0.12).scale).toBeGreaterThan(popupLook(0.6).scale * 1.1);
+  });
+
+  it('carteles flotantes: se suman, se apilan en cascada, siguen al barco, se ocultan con los paneles y se van solos', () => {
+    // DOM mínimo (Node no tiene): elementos con estilo, hijos y texto.
+    class El {
+      style: Record<string, string> = {};
+      children: El[] = [];
+      parentElement: El | null = null;
+      textContent = '';
+      innerHTML = '';
+      className = '';
+      src = '';
+      alt = '';
+      clientWidth = 0;
+      clientHeight = 0;
+      setAttribute(): void {}
+      appendChild(c: El): El {
+        c.parentElement = this;
+        this.children.push(c);
+        return c;
+      }
+      append(...cs: El[]): void {
+        for (const c of cs) this.appendChild(c);
+      }
+      remove(): void {
+        if (this.parentElement) this.parentElement.children = this.parentElement.children.filter((c) => c !== this);
+        this.parentElement = null;
+      }
+    }
+    const g = globalThis as unknown as { document?: unknown };
+    const had = g.document;
+    g.document = { createElement: () => new El(), head: new El() };
+    try {
+      const container = new El();
+      container.clientWidth = 1280;
+      container.clientHeight = 720;
+      const pops = new PickupPopups(container as unknown as HTMLElement);
+      const root = pops.root as unknown as El;
+      const shipRoot = new THREE.Group();
+      const camera = new THREE.PerspectiveCamera(72, 16 / 9, 0.05, 100);
+      shipRoot.add(camera);
+      camera.position.set(0, 1.6, 0);
+      pops.gained('madera', 1, null, camera, shipRoot);
+      pops.gained('madera', 2, null, camera, shipRoot);
+      expect(pops.active.map((p) => `${p.id}+${p.qty}`)).toEqual(['madera+3']);
+      expect(root.children[0]!.children.map((c) => c.textContent)).toContain('+3');
+      // Varias cosas a la vez: en cascada (las siguientes esperan) y cada una en su carril.
+      pops.gained('chatarra', 3, { x: 0, y: 1, z: -2 }, camera, shipRoot);
+      pops.gained('tornillos', 3, null, camera, shipRoot);
+      expect(pops.active.length).toBe(3);
+      expect(pops.active[2]!.age).toBeLessThan(0);
+      // Desconocidos o cantidades no positivas: nada.
+      pops.gained('no_existe', 1, null, camera, shipRoot);
+      pops.gained('madera', 0, null, camera, shipRoot);
+      pops.needGained('thirst', 34, camera, shipRoot);
+      expect(pops.active.length).toBe(4);
+      pops.update(0.3, camera, shipRoot, true);
+      const el = root.children[0]!;
+      expect(el.style['transform']).toMatch(/^translate\(-?[\d.]+px, -?[\d.]+px\)/);
+      expect(Number(el.style['opacity'])).toBeGreaterThan(0.5);
+      // El barco se balancea (y la cámara con él): el cartel sigue en el mismo punto del barco,
+      // así que en pantalla no se mueve de lado.
+      const xOf = (e: El): number => Number(/translate\((-?[\d.]+)px/.exec(e.style['transform'] ?? '')?.[1]);
+      const x0 = xOf(el);
+      shipRoot.position.set(3, 0.5, -2);
+      shipRoot.rotation.z = 0.05;
+      pops.update(1 / 60, camera, shipRoot, true);
+      expect(Number.isFinite(x0)).toBe(true);
+      expect(Math.abs(xOf(el) - x0)).toBeLessThan(0.5);
+      // Con un panel abierto se oculta la capa entera.
+      pops.update(1 / 60, camera, shipRoot, false);
+      expect(root.style['display']).toBe('none');
+      pops.update(1 / 60, camera, shipRoot, true);
+      expect(root.style['display']).toBe('');
+      // Se van solos al acabar su vida; nunca más de POPUP_MAX a la vez.
+      for (let i = 0; i < 20; i++) pops.gained(i % 2 ? 'madera' : 'tela', 1, null, camera, shipRoot);
+      expect(pops.active.length).toBeLessThanOrEqual(POPUP_MAX);
+      for (let t = 0; t < POPUP_LIFE + 1; t += 0.1) pops.update(0.1, camera, shipRoot, true);
+      expect(pops.active.length).toBe(0);
+      expect(root.children.length).toBe(0);
+      pops.dispose();
+      expect(root.parentElement).toBeNull();
+    } finally {
+      g.document = had;
+    }
+  });
+
+  it('comer y beber hacen saltar la necesidad que sube de golpe («+34 Sed»); lo que sube despacio, no', () => {
+    const base = { health: 80, hunger: 50, thirst: 60, energy: 70, mood: 50 };
+    expect(needJumps(null, base)).toEqual([]);
+    // Beber del depósito: la sed sube 34 de golpe; la energía, una décima (natural).
+    expect(needJumps(base, { ...base, thirst: 94, energy: 70.1 })).toEqual([{ need: 'thirst', amount: 34 }]);
+    // Un guiso: hambre y salud a la vez.
+    expect(needJumps(base, { ...base, hunger: 80, health: 86 }).map((j) => j.need).sort()).toEqual(['health', 'hunger']);
+    // Por debajo del umbral, bajadas, el ánimo y valores rotos no saltan.
+    expect(needJumps(base, { ...base, thirst: 60 + NEED_POPUP_MIN - 0.5, hunger: 10, mood: 90 })).toEqual([]);
+    expect(needJumps(base, { ...base, thirst: Number.NaN })).toEqual([]);
   });
 
   it('picada: el bocadillo «!» entra con rebote, existe en los efectos y se oculta con todo lo demás', () => {

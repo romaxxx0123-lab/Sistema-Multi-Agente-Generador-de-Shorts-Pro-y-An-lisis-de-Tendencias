@@ -7,6 +7,9 @@
  * mismo varias veces seguidas se suma en el mismo cartel («+1» → «+3») con otro saltito; cosas
  * distintas a la vez se apilan en cascada.
  *
+ * Al comer, beber o curarse salta igual la necesidad que sube («+34 Sed» con su gota), con el
+ * color de su anillo del HUD.
+ *
  * Es una capa propia del núcleo sobre el lienzo (DOM, sin eventos de ratón): el punto vive en
  * coordenadas del barco y se proyecta cada frame con la cámara, así que sigue al barco cuando se
  * balancea y se queda en su sitio si el jugador se gira. Con un panel o menú abierto no se crea
@@ -14,7 +17,7 @@
  */
 import * as THREE from 'three';
 import { ITEMS } from '../../data/items';
-import { itemIcon } from '../../ui/icons';
+import { glyph, itemIcon } from '../../ui/icons';
 
 /** Vida de un cartel (s). */
 export const POPUP_LIFE = 1.7;
@@ -29,6 +32,32 @@ const RISE_PX = 70;
 const LANE_PX = 50;
 /** Distancia delante de la cámara cuando no hay punto de acción (m). */
 const AHEAD = 1.4;
+
+/** Necesidades que saltan al subir de golpe (comer, beber, curarse): texto, pictograma y color. */
+export const NEED_POPUP: Record<'health' | 'hunger' | 'thirst' | 'energy', { label: string; glyph: string; color: string }> = {
+  health: { label: 'Salud', glyph: 'health', color: '#ff6b5a' },
+  hunger: { label: 'Hambre', glyph: 'hunger', color: '#ffb066' },
+  thirst: { label: 'Sed', glyph: 'thirst', color: '#5fd4ff' },
+  energy: { label: 'Energía', glyph: 'energy', color: '#ffe066' },
+};
+/** Subida mínima en un frame para que salte (lo natural sube mucho más despacio). */
+export const NEED_POPUP_MIN = 4;
+
+/**
+ * Necesidades que han subido de golpe entre dos lecturas (comer, beber, curarse), redondeadas;
+ * vacío si no hubo lectura anterior o nada subió al menos NEED_POPUP_MIN.
+ */
+export function needJumps(prev: Readonly<Record<string, number>> | null, now: Readonly<Record<string, number>>): { need: keyof typeof NEED_POPUP; amount: number }[] {
+  if (!prev) return [];
+  const out: { need: keyof typeof NEED_POPUP; amount: number }[] = [];
+  for (const need of Object.keys(NEED_POPUP) as (keyof typeof NEED_POPUP)[]) {
+    const a = prev[need];
+    const b = now[need];
+    if (a === undefined || b === undefined || !Number.isFinite(a) || !Number.isFinite(b)) continue;
+    if (b - a >= NEED_POPUP_MIN) out.push({ need, amount: Math.round(b - a) });
+  }
+  return out;
+}
 
 /** Rebote de entrada: sobrepasa un poco y vuelve (easeOutBack). */
 export function popScale(t: number): number {
@@ -73,6 +102,8 @@ const STYLE = `
 .cf-popups{position:absolute;inset:0;pointer-events:none;overflow:hidden;z-index:45;font-family:var(--font,'Nunito',system-ui,sans-serif);}
 .cf-pop{position:absolute;left:0;top:0;display:flex;align-items:center;gap:6px;white-space:nowrap;will-change:transform,opacity;transform-origin:50% 60%;}
 .cf-pop img{width:46px;height:46px;filter:drop-shadow(0 3px 0 rgba(38,22,10,.38));}
+.cf-pop i{display:grid;place-items:center;width:40px;height:40px;border-radius:50%;background:#3b2414;border:3px solid #fff7e6;box-shadow:0 4px 0 rgba(38,22,10,.35);}
+.cf-pop i svg{width:24px;height:24px;}
 .cf-pop b{font-size:32px;font-weight:900;color:#ffd84d;letter-spacing:.5px;line-height:1;
   text-shadow:3px 0 #3b2414,-3px 0 #3b2414,0 3px #3b2414,0 -3px #3b2414,2px 2px #3b2414,-2px -2px #3b2414,2px -2px #3b2414,-2px 2px #3b2414,0 6px 0 rgba(38,22,10,.35);}
 .cf-pop span{font-size:19px;font-weight:900;color:#fff;line-height:1;
@@ -113,13 +144,42 @@ export class PickupPopups {
    */
   gained(id: string, qty: number, shipPoint: { x: number; y: number; z: number } | null, camera: THREE.Camera, shipRoot: THREE.Object3D): void {
     if (!(qty > 0) || !ITEMS[id]) return;
+    this.spawn(id, qty, ITEMS[id]!.name, () => {
+      const img = document.createElement('img');
+      img.alt = '';
+      img.src = 'data:image/svg+xml;charset=utf-8,' + encodeURIComponent(itemIcon(id));
+      return img;
+    }, null, shipPoint, camera, shipRoot);
+  }
+
+  /** Una necesidad ha subido de golpe `amount` puntos (comer, beber, curarse). */
+  needGained(need: keyof typeof NEED_POPUP, amount: number, camera: THREE.Camera, shipRoot: THREE.Object3D): void {
+    const def = NEED_POPUP[need];
+    if (!def || !(amount > 0)) return;
+    this.spawn(`necesidad:${need}`, Math.round(amount), def.label, () => {
+      const ico = document.createElement('i');
+      ico.style.color = def.color;
+      ico.innerHTML = glyph(def.glyph);
+      return ico;
+    }, def.color, null, camera, shipRoot);
+  }
+
+  private spawn(
+    id: string,
+    qty: number,
+    label: string,
+    icon: () => HTMLElement,
+    qtyColor: string | null,
+    shipPoint: { x: number; y: number; z: number } | null,
+    camera: THREE.Camera,
+    shipRoot: THREE.Object3D,
+  ): void {
     const same = this.items.find((p) => p.id === id && p.age < POPUP_MERGE);
     if (same) {
       same.qty += qty;
       same.qtyEl.textContent = `+${same.qty}`;
+      // Saltito al sumarse (sin reiniciar la subida, que daría un tirón hacia abajo).
       same.bump = 0;
-      // Que dure entero desde la última unidad.
-      same.age = Math.min(same.age, 0.3);
       return;
     }
     const at = new THREE.Vector3();
@@ -143,14 +203,12 @@ export class PickupPopups {
     const el = document.createElement('div');
     el.className = 'cf-pop';
     el.style.opacity = '0';
-    const img = document.createElement('img');
-    img.alt = '';
-    img.src = 'data:image/svg+xml;charset=utf-8,' + encodeURIComponent(itemIcon(id));
     const b = document.createElement('b');
     b.textContent = `+${qty}`;
+    if (qtyColor) b.style.color = qtyColor;
     const name = document.createElement('span');
-    name.textContent = ITEMS[id]!.name;
-    el.append(img, b, name);
+    name.textContent = label;
+    el.append(icon(), b, name);
     this.root.appendChild(el);
     this.items.push({ id, qty, age: -wait, bump: Infinity, lane: lane % 4, at, el, qtyEl: b });
     while (this.items.length > POPUP_MAX) this.remove(this.items[0]!);

@@ -391,9 +391,9 @@ export class Hud {
       return h(
         'div',
         // `--v` llena el anillo del medidor redondo (theme.css); la cifra, con clave propia, se monta
-        // de nuevo al cambiar y hace «pop». Si está baja, el nombre sale en una chapita encima.
-        { key: d.k, class: cx('need', `n-${d.k}`, low && 'low', crit && 'crit'), title: d.label, style: { '--v': val.toFixed(1) } },
-        low ? h('span', { key: 'name', class: 'need-name' }, d.label) : null,
+        // de nuevo al cambiar y hace «pop». Si está baja, la chapita se pinta de aviso y el medidor
+        // bota (el estado, «Hambriento», «Sediento»…, ya sale en las condiciones de encima).
+        { key: d.k, class: cx('need', `n-${d.k}`, low && 'low', crit && 'crit'), title: `${d.label}: ${Math.round(val)}`, style: { '--v': val.toFixed(1) } },
         gl(d.glyph, 'gl need-ico'),
         h('div', { class: 'need-bar' }, h('i', { style: { width: `${val.toFixed(1)}%` } })),
         h('span', { key: `v${Math.round(val)}`, class: 'need-val th-pop' }, String(Math.round(val))),

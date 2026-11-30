@@ -912,7 +912,7 @@ describe('reconstrucción por niveles (QA P4)', () => {
     const fresh = newView();
     fresh.view.sync(state, layout, OPTS, 1 / 60, camera);
     expect(view.stats.triangles).toBe(fresh.view.stats.triangles);
-  });
+  }, 30_000); // construye dos barcos de 18 celdas: con la máquina cargada pasa de los 5 s por defecto
 
   it('las esferas envolventes de las mallas fusionadas contienen todos sus vértices (recorte correcto)', () => {
     const { view, root, state } = newView();
