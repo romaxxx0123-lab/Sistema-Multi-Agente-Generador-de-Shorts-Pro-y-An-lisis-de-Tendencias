@@ -1,0 +1,364 @@
+// El mundo: isla, relieve, agua y recursos naturales.
+import { MAP, TILE, WORLD, RNG, clamp, lerp, fbm, dist } from './core';
+
+export type ResKind = 'arbol' | 'roca' | 'arbusto' | 'hierba';
+export interface Res {
+  id: number; kind: ResKind; x: number; z: number; y: number;
+  amount: number; max: number; scale: number; variant: number; dead: boolean;
+}
+
+export const WATER_LEVEL = 0;
+
+export class World {
+  rng: RNG;
+  seed: number;
+  heights: Float32Array;          // (MAP+1)^2
+  res: Res[] = [];
+  private grid: Map<number, Res[]> = new Map();
+  private cell = 8;
+  nextId = 1;
+  nav!: Uint8Array;            // 1 = transitable
+  comp!: Int32Array;           // componente conexa por casilla
+  mainComp = 0;
+  private g!: Float32Array; private came!: Int32Array; private stamp!: Int32Array; private gen = 0;
+  private heap!: Int32Array; private heapK!: Float32Array; private hn = 0;
+  drinkFrom!: Int32Array;      // casilla de orilla a la que ir desde aquí
+  drinkDist!: Float32Array;    // pasos hasta beber
+
+  constructor(seed: number) {
+    this.seed = seed;
+    this.rng = new RNG(seed ^ 0x9e3779b9);
+    this.heights = new Float32Array((MAP + 1) * (MAP + 1));
+    this.generate();
+    this.buildNav();
+  }
+
+  private generate() {
+    const n = MAP + 1;
+    for (let j = 0; j < n; j++) {
+      for (let i = 0; i < n; i++) {
+        const nx = (i / MAP) * 2 - 1, nz = (j / MAP) * 2 - 1;
+        const r = Math.hypot(nx, nz);
+        const mask = clamp(1.25 - r * r * 1.45, 0, 1);
+        let e = fbm(i / 13, j / 13, this.seed, 5);
+        const ridge = 1 - Math.abs(fbm(i / 26, j / 26, this.seed + 404, 3) * 2 - 1);
+        e = e * 0.78 + ridge * 0.34;
+        let h = (e * mask - 0.26) * 46;
+        if (h < 0) h *= 0.45;                      // fondos suaves
+        this.heights[j * n + i] = h;
+      }
+    }
+    this.scatter();
+  }
+
+  private scatter() {
+    const r = this.rng;
+    const tries = 11000;
+    for (let k = 0; k < tries; k++) {
+      const x = r.range(-WORLD / 2 + 6, WORLD / 2 - 6);
+      const z = r.range(-WORLD / 2 + 6, WORLD / 2 - 6);
+      const y = this.heightAt(x, z);
+      if (y < 0.7 || y > 28) continue;
+      const slope = this.slopeAt(x, z);
+      const wet = fbm(x / 40 + 10, z / 40 + 10, this.seed + 77, 3);
+      let kind: ResKind | null = null;
+      if (y > 21 || slope > 0.58) kind = r.chance(0.45) ? 'roca' : null;
+      else if (wet > 0.46) kind = r.chance(0.6) ? 'arbol' : (r.chance(0.6) ? 'arbusto' : 'hierba');
+      else if (wet > 0.33) kind = r.chance(0.4) ? 'arbol' : (r.chance(0.55) ? 'arbusto' : (r.chance(0.5) ? 'hierba' : 'roca'));
+      else kind = r.chance(0.42) ? 'arbusto' : (r.chance(0.35) ? 'hierba' : (r.chance(0.4) ? 'roca' : null));
+      if (!kind) continue;
+      const minD = kind === 'arbol' ? 2.4 : kind === 'roca' ? 5 : 1.8;
+      if (this.near(x, z, minD)) continue;
+      const max = kind === 'arbol' ? 34 : kind === 'roca' ? 48 : kind === 'arbusto' ? 18 : 10;
+      const res: Res = {
+        id: this.nextId++, kind, x, z, y, amount: max, max,
+        scale: r.range(0.75, 1.35), variant: r.int(0, 2), dead: false,
+      };
+      this.res.push(res);
+      this.put(res);
+    }
+  }
+
+  // ------------------------------------------------------------ navegación
+  tileOf(x: number, z: number): number {
+    const i = Math.floor((x + WORLD / 2) / TILE), j = Math.floor((z + WORLD / 2) / TILE);
+    if (i < 0 || j < 0 || i >= MAP || j >= MAP) return -1;
+    return j * MAP + i;
+  }
+  tileCenter(t: number): { x: number; z: number } {
+    const i = t % MAP, j = Math.floor(t / MAP);
+    return { x: (i + 0.5) * TILE - WORLD / 2, z: (j + 0.5) * TILE - WORLD / 2 };
+  }
+  compAt(x: number, z: number): number { const t = this.tileOf(x, z); return t < 0 ? -1 : this.comp[t]; }
+  navAt(x: number, z: number): boolean { const t = this.tileOf(x, z); return t >= 0 && this.nav[t] === 1; }
+
+  buildNav() {
+    const n = MAP * MAP;
+    this.nav = new Uint8Array(n);
+    this.comp = new Int32Array(n).fill(-1);
+    for (let t = 0; t < n; t++) {
+      const c = this.tileCenter(t);
+      const h = this.heightAt(c.x, c.z);
+      this.nav[t] = (h > WATER_LEVEL + 0.3 && this.slopeAt(c.x, c.z) < 0.8) ? 1 : 0;
+    }
+    // componentes conexas: nadie intenta ir a donde no se puede llegar
+    const q = new Int32Array(n);
+    let cid = 0, bestSize = 0;
+    for (let t0 = 0; t0 < n; t0++) {
+      if (this.nav[t0] !== 1 || this.comp[t0] >= 0) continue;
+      let head = 0, tail = 0, size = 0;
+      q[tail++] = t0; this.comp[t0] = cid;
+      while (head < tail) {
+        const t = q[head++]; size++;
+        const i = t % MAP, j = (t - (t % MAP)) / MAP;
+        for (let k = 0; k < 4; k++) {
+          const ni = i + (k === 0 ? 1 : k === 1 ? -1 : 0), nj = j + (k === 2 ? 1 : k === 3 ? -1 : 0);
+          if (ni < 0 || nj < 0 || ni >= MAP || nj >= MAP) continue;
+          const nt = nj * MAP + ni;
+          if (this.nav[nt] !== 1 || this.comp[nt] >= 0) continue;
+          this.comp[nt] = cid; q[tail++] = nt;
+        }
+      }
+      if (size > bestSize) { bestSize = size; this.mainComp = cid; }
+      cid++;
+    }
+    this.g = new Float32Array(n); this.came = new Int32Array(n); this.stamp = new Int32Array(n);
+    this.heap = new Int32Array(n + 1); this.heapK = new Float32Array(n + 1);
+    this.buildDrinkField();
+  }
+
+  /** Para cada casilla transitable, a qué orilla ir a beber (garantiza que hay camino). */
+  private buildDrinkField() {
+    const n = MAP * MAP;
+    this.drinkFrom = new Int32Array(n).fill(-1);
+    this.drinkDist = new Float32Array(n).fill(Infinity);
+    const q = new Int32Array(n * 2);
+    let head = 0, tail = 0;
+    for (let t = 0; t < n; t++) {
+      if (this.nav[t] !== 1) continue;
+      const i = t % MAP, j = (t - i) / MAP;
+      let shore = false;
+      for (let k = 0; k < 4 && !shore; k++) {
+        const ni = i + (k === 0 ? 1 : k === 1 ? -1 : 0), nj = j + (k === 2 ? 1 : k === 3 ? -1 : 0);
+        if (ni < 0 || nj < 0 || ni >= MAP || nj >= MAP) continue;
+        const c = this.tileCenter(nj * MAP + ni);
+        if (this.heightAt(c.x, c.z) < WATER_LEVEL + 0.1) shore = true;
+      }
+      if (shore) { this.drinkFrom[t] = t; this.drinkDist[t] = 0; q[tail++] = t; }
+    }
+    while (head < tail) {
+      const t = q[head++];
+      const i = t % MAP, j = (t - i) / MAP;
+      for (let k = 0; k < 4; k++) {
+        const ni = i + (k === 0 ? 1 : k === 1 ? -1 : 0), nj = j + (k === 2 ? 1 : k === 3 ? -1 : 0);
+        if (ni < 0 || nj < 0 || ni >= MAP || nj >= MAP) continue;
+        const nt = nj * MAP + ni;
+        if (this.nav[nt] !== 1 || this.drinkDist[nt] < Infinity) continue;
+        this.drinkDist[nt] = this.drinkDist[t] + 1;
+        this.drinkFrom[nt] = this.drinkFrom[t];
+        q[tail++] = nt;
+      }
+    }
+  }
+
+  private push(t: number, k: number) {
+    let i = ++this.hn;
+    this.heap[i] = t; this.heapK[i] = k;
+    while (i > 1) {
+      const p = i >> 1;
+      if (this.heapK[p] <= this.heapK[i]) break;
+      const tt = this.heap[p]; this.heap[p] = this.heap[i]; this.heap[i] = tt;
+      const kk = this.heapK[p]; this.heapK[p] = this.heapK[i]; this.heapK[i] = kk;
+      i = p;
+    }
+  }
+  private pop(): number {
+    const top = this.heap[1];
+    this.heap[1] = this.heap[this.hn]; this.heapK[1] = this.heapK[this.hn]; this.hn--;
+    let i = 1;
+    for (;;) {
+      const l = i << 1, r = l + 1;
+      let m = i;
+      if (l <= this.hn && this.heapK[l] < this.heapK[m]) m = l;
+      if (r <= this.hn && this.heapK[r] < this.heapK[m]) m = r;
+      if (m === i) break;
+      const tt = this.heap[m]; this.heap[m] = this.heap[i]; this.heap[i] = tt;
+      const kk = this.heapK[m]; this.heapK[m] = this.heapK[i]; this.heapK[i] = kk;
+      i = m;
+    }
+    return top;
+  }
+
+  /** A* por casillas. Devuelve puntos de paso, o null si no hay camino. */
+  path(ax: number, az: number, bx: number, bz: number): { x: number; z: number }[] | null {
+    let start = this.tileOf(ax, az), goal = this.tileOf(bx, bz);
+    if (start < 0) return null;
+    if (this.nav[start] !== 1) { const alt = this.nearestNav(ax, az, 6); if (alt < 0) return null; start = alt; }
+    if (goal < 0 || this.nav[goal] !== 1) { const alt = goal < 0 ? -1 : this.nearestNav(bx, bz, 7); if (alt < 0) return null; goal = alt; }
+    if (this.comp[start] !== this.comp[goal]) return null;
+    if (start === goal) return [{ x: bx, z: bz }];
+
+    this.gen++; this.hn = 0;
+    const gi = this.gen;
+    const gx = goal % MAP, gz = (goal - gx) / MAP;
+    const h = (t: number) => { const i = t % MAP, j = (t - i) / MAP; const dx = Math.abs(i - gx), dz = Math.abs(j - gz); return (dx + dz) * 0.42 + Math.min(dx, dz) * 0.17; };
+    this.stamp[start] = gi; this.g[start] = 0; this.came[start] = -1;
+    this.push(start, h(start));
+    let expansions = 0;
+    while (this.hn > 0) {
+      const t = this.pop();
+      if (t === goal) break;
+      if (++expansions > 9000) return null;
+      const i = t % MAP, j = (t - i) / MAP;
+      const hc = this.heights[j * (MAP + 1) + i];
+      for (let k = 0; k < 8; k++) {
+        const di = [1, -1, 0, 0, 1, 1, -1, -1][k], dj = [0, 0, 1, -1, 1, -1, 1, -1][k];
+        const ni = i + di, nj = j + dj;
+        if (ni < 0 || nj < 0 || ni >= MAP || nj >= MAP) continue;
+        const nt = nj * MAP + ni;
+        if (this.nav[nt] !== 1) continue;
+        if (di && dj && (this.nav[j * MAP + ni] !== 1 || this.nav[nj * MAP + i] !== 1)) continue;
+        const dh = Math.abs(this.heights[nj * (MAP + 1) + ni] - hc);
+        const cost = (di && dj ? 1.41 : 1) + dh * 0.22;
+        const ng = this.g[t] + cost;
+        if (this.stamp[nt] === gi && this.g[nt] <= ng) continue;
+        this.stamp[nt] = gi; this.g[nt] = ng; this.came[nt] = t;
+        this.push(nt, ng + h(nt) * 1.08);
+      }
+    }
+    if (this.stamp[goal] !== gi) return null;
+    const out: { x: number; z: number }[] = [];
+    let t = goal, guard = 0;
+    while (t >= 0 && guard++ < 4096) { out.push(this.tileCenter(t)); t = this.came[t]; }
+    out.reverse();
+    out.shift();
+    out.push({ x: bx, z: bz });
+    return out;
+  }
+  private nearestNav(x: number, z: number, radius: number): number {
+    const t0 = this.tileOf(x, z);
+    if (t0 >= 0 && this.nav[t0] === 1) return t0;
+    const i0 = Math.floor((x + WORLD / 2) / TILE), j0 = Math.floor((z + WORLD / 2) / TILE);
+    for (let r = 1; r <= radius; r++) {
+      for (let di = -r; di <= r; di++) for (let dj = -r; dj <= r; dj++) {
+        if (Math.max(Math.abs(di), Math.abs(dj)) !== r) continue;
+        const i = i0 + di, j = j0 + dj;
+        if (i < 0 || j < 0 || i >= MAP || j >= MAP) continue;
+        const t = j * MAP + i;
+        if (this.nav[t] === 1) return t;
+      }
+    }
+    return -1;
+  }
+
+  private key(x: number, z: number) {
+    return ((Math.floor(x / this.cell) + 512) << 11) | (Math.floor(z / this.cell) + 512);
+  }
+  private put(r: Res) {
+    const k = this.key(r.x, r.z);
+    const l = this.grid.get(k); if (l) l.push(r); else this.grid.set(k, [r]);
+  }
+  private near(x: number, z: number, d: number) {
+    const c = this.cell;
+    for (let dx = -c; dx <= c; dx += c) for (let dz = -c; dz <= c; dz += c) {
+      const l = this.grid.get(this.key(x + dx, z + dz));
+      if (!l) continue;
+      for (const r of l) if (dist(r.x, r.z, x, z) < d) return true;
+    }
+    return false;
+  }
+
+  heightAt(x: number, z: number): number {
+    const n = MAP + 1;
+    const fx = clamp((x + WORLD / 2) / TILE, 0, MAP - 0.001);
+    const fz = clamp((z + WORLD / 2) / TILE, 0, MAP - 0.001);
+    const i = Math.floor(fx), j = Math.floor(fz), tx = fx - i, tz = fz - j;
+    const h00 = this.heights[j * n + i], h10 = this.heights[j * n + i + 1];
+    const h01 = this.heights[(j + 1) * n + i], h11 = this.heights[(j + 1) * n + i + 1];
+    return lerp(lerp(h00, h10, tx), lerp(h01, h11, tx), tz);
+  }
+  slopeAt(x: number, z: number) {
+    const d = TILE;
+    const hx = this.heightAt(x + d, z) - this.heightAt(x - d, z);
+    const hz = this.heightAt(x, z + d) - this.heightAt(x, z - d);
+    return Math.hypot(hx, hz) / (2 * d);
+  }
+  isWater(x: number, z: number) { return this.heightAt(x, z) < WATER_LEVEL + 0.25; }
+  inBounds(x: number, z: number) { const m = WORLD / 2 - 3; return x > -m && x < m && z > -m && z < m; }
+  walkable(x: number, z: number) { return this.inBounds(x, z) && this.navAt(x, z); }
+
+  /** Recurso vivo más cercano de un tipo. */
+  nearestRes(kind: ResKind, x: number, z: number, maxR = 70, includeEmpty = false): Res | null {
+    let best: Res | null = null, bd = maxR * maxR;
+    const myComp = this.compAt(x, z);
+    for (const r of this.res) {
+      if (r.kind !== kind) continue;
+      if (!includeEmpty && (r.dead || r.amount <= 0)) continue;
+      if (myComp >= 0 && this.compAt(r.x, r.z) !== myComp) continue;
+      const d = (r.x - x) * (r.x - x) + (r.z - z) * (r.z - z);
+      if (d < bd) { bd = d; best = r; }
+    }
+    return best;
+  }
+  /** Orilla alcanzable más cercana (por el campo de distancia, nunca al otro lado de un risco). */
+  nearestWater(x: number, z: number): { x: number; z: number } | null {
+    let t = this.tileOf(x, z);
+    if (t < 0 || this.nav[t] !== 1) t = this.nearestNav(x, z, 8);
+    if (t < 0) return null;
+    const to = this.drinkFrom[t];
+    if (to < 0) return null;
+    return this.tileCenter(to);
+  }
+  /** Pasos hasta poder beber desde aquí. */
+  waterDist(x: number, z: number): number {
+    let t = this.tileOf(x, z);
+    if (t < 0 || this.nav[t] !== 1) t = this.nearestNav(x, z, 8);
+    return t < 0 ? Infinity : this.drinkDist[t];
+  }
+
+  /** Un claro llano y seco para fundar el pueblo. */
+  findFoundingSite(): { x: number; z: number } {
+    let best = { x: 0, z: 0 }, score = -Infinity;
+    for (let k = 0; k < 2400; k++) {
+      const x = this.rng.range(-WORLD / 2 + 20, WORLD / 2 - 20);
+      const z = this.rng.range(-WORLD / 2 + 20, WORLD / 2 - 20);
+      const y = this.heightAt(x, z);
+      if (y < 1.5 || y > 14) continue;
+      const slope = this.slopeAt(x, z);
+      if (slope > 0.18) continue;
+      if (this.compAt(x, z) !== this.mainComp) continue;
+      let trees = 0, rocks = 0, food = 0;
+      for (const r of this.res) {
+        const d = dist(r.x, r.z, x, z);
+        if (d < 40) { if (r.kind === 'arbol') trees++; else if (r.kind === 'roca') rocks++; else if (r.kind === 'arbusto') food++; }
+      }
+      const wd = this.waterDist(x, z) * TILE;
+      if (!isFinite(wd) || wd > 13) continue;
+      const s = trees * 0.9 + rocks * 0.25 + food * 3.2 - slope * 60 - wd * 1.1 - Math.abs(y - 6) * 1.2;
+      if (s > score) { score = s; best = { x, z }; }
+    }
+    return best;
+  }
+
+  /** Crecimiento natural: lo talado vuelve, despacio. */
+  regrow(rng: RNG) {
+    for (const r of this.res) {
+      if (r.amount >= r.max) continue;
+      const rate = r.kind === 'arbusto' ? 1.9 : r.kind === 'hierba' ? 0.9 : r.kind === 'arbol' ? 0.35 : 0.05;
+      r.amount = Math.min(r.max, r.amount + rate);
+      if (r.dead && r.amount > r.max * 0.3) r.dead = false;
+    }
+    // semillas nuevas en los claros
+    if (rng.chance(0.35)) {
+      const parent = rng.pick(this.res.filter(r => r.kind === 'arbol' && r.amount > r.max * 0.8));
+      if (parent) {
+        const ang = rng.range(0, Math.PI * 2), d = rng.range(4, 11);
+        const x = parent.x + Math.cos(ang) * d, z = parent.z + Math.sin(ang) * d;
+        if (this.walkable(x, z) && !this.near(x, z, 2.6) && this.res.length < 7000) {
+          const res: Res = { id: this.nextId++, kind: 'arbol', x, z, y: this.heightAt(x, z), amount: 6, max: 34, scale: rng.range(0.8, 1.2), variant: rng.int(0, 2), dead: false };
+          this.res.push(res); this.put(res);
+        }
+      }
+    }
+  }
+}

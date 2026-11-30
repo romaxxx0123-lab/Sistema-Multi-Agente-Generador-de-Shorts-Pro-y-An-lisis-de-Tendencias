@@ -1,0 +1,193 @@
+// El NPC: un mini-agente con cuerpo, necesidades, memoria, vínculos y planes.
+import { RNG, clamp, DAYS_PER_YEAR, TICKS_PER_DAY, lerp } from './core';
+import { Inv, Item, Know, Skill, SKILL_LIST, add, ITEMS } from './economy';
+
+export type Part = 'cabeza' | 'torso' | 'espalda' | 'brazo izq' | 'brazo der' | 'codo izq' | 'codo der' | 'mano der' | 'pierna izq' | 'pierna der';
+export const PARTS: Part[] = ['cabeza', 'torso', 'espalda', 'brazo izq', 'brazo der', 'codo izq', 'codo der', 'mano der', 'pierna izq', 'pierna der'];
+
+export type InjKind = 'golpe' | 'corte' | 'fractura' | 'fiebre' | 'quemadura';
+export interface Injury {
+  kind: InjKind; part: Part; severity: number; day: number; byId: number; treated: boolean;
+}
+export const INJ_LABEL: Record<InjKind, string> = {
+  golpe: 'Golpe', corte: 'Corte', fractura: 'Fractura', fiebre: 'Fiebre', quemadura: 'Quemadura',
+};
+
+export interface Traits {
+  industria: number; ambicion: number; empatia: number; agresion: number; curiosidad: number; codicia: number; valor: number;
+}
+export interface Needs {
+  hambre: number; sed: number; sueno: number; dolor: number; social: number; miedo: number; riqueza: number;
+}
+export interface Opinion { aff: number; trust: number; fear: number; debt: number; known: number; }
+export interface Memory { t: number; text: string; weight: number; other: number; secret: boolean; }
+
+export type Role = 'plebeyo' | 'leñador' | 'cantero' | 'artesano' | 'granjero' | 'panadero' | 'boticario' | 'mercader' | 'guardia' | 'presidente';
+
+// --- Plan deliberativo: metas, pasos primitivos y compromiso ---
+export type OpId =
+  | 'ir' | 'irAg' | 'irRec' | 'beber' | 'comer' | 'forrajear' | 'talar' | 'minar' | 'hierba'
+  | 'fabricar' | 'entregar' | 'obrar' | 'fundar' | 'comprar' | 'vender' | 'abastecer'
+  | 'turno' | 'dormir' | 'hablar' | 'ensenar' | 'cortejar' | 'engendrar' | 'contratar'
+  | 'empleo' | 'usar' | 'favor' | 'golpear' | 'robar' | 'votar' | 'campana' | 'gobernar'
+  | 'patrullar' | 'huir' | 'vagar' | 'esperar' | 'guardar' | 'retirar' | 'soltar';
+
+export interface Step { op: OpId; a1: number; a2: number; s1: string; x: number; z: number; label: string; }
+export interface Plan { goal: string; steps: Step[]; i: number; urg: number; }
+
+export interface Agent {
+  id: number; name: string; house: string; sex: 'f' | 'm'; alive: boolean;
+  bornTick: number; ageDays: number; maxAge: number; deathTick: number; cause: string;
+  x: number; z: number; y: number; rx: number; rz: number; ry: number; facing: number; moving: number;
+  traits: Traits; needs: Needs; health: number;
+  body: { parts: Record<Part, number>; injuries: Injury[] };
+  inv: Inv; coins: number;
+  skills: Record<Skill, number>;
+  know: Set<Know>;
+  op: Map<number, Opinion>;
+  mem: Memory[];
+  partner: number; parents: number[]; children: number[];
+  home: number; job: { at: number; wage: number } | null; owns: number[];
+  role: Role; status: number; plot: number;
+  plan: Plan | null; opTimer: number; thought: string; lastTalk: number; lastBaby: number;
+  seen: Set<number>;            // edificios que este agente conoce (creencias, no omnisciencia)
+  suspects: Map<number, number>;// a quién cree capaz de traicionarle (teoría de la mente)
+  grudge: number; fame: number; replan: number;
+  path: { x: number; z: number }[] | null; pi: number; ptx: number; ptz: number; stuck: number;
+  blocked: Map<string, number>; fails: number; lastGoal: string;
+  tint: number; hair: number; skin: number; height: number;
+  votedFor: number; crimes: number; kills: number;
+}
+
+const NAMES_F = ['Mireia', 'Alda', 'Noa', 'Tessa', 'Irune', 'Bela', 'Cora', 'Yara', 'Sela', 'Numa', 'Oria', 'Vera', 'Tilde', 'Zoa', 'Hesa', 'Marel', 'Quira', 'Ilsa', 'Dara', 'Enna'];
+const NAMES_M = ['Oren', 'Tobal', 'Iker', 'Brun', 'Caleb', 'Darn', 'Eneko', 'Falk', 'Gorka', 'Haro', 'Ibon', 'Jorel', 'Kael', 'Ladis', 'Mael', 'Nilo', 'Osmo', 'Pelayo', 'Rand', 'Sendo'];
+const HOUSES = ['del Valle', 'Pedrahita', 'Ferro', 'Olmedo', 'Arriaga', 'Cienfuegos', 'Barrena', 'Laguna', 'Mirabal', 'Ocaña', 'Tordesa', 'Zurbano', 'Herrán', 'Quiroga'];
+
+let AID = 1;
+export function resetIds() { AID = 1; }
+
+export function makeAgent(rng: RNG, tick: number, x: number, z: number, y: number, parents?: [Agent, Agent]): Agent {
+  const sex: 'f' | 'm' = rng.chance(0.5) ? 'f' : 'm';
+  const inherit = (k: keyof Traits) => parents
+    ? clamp((parents[0].traits[k] + parents[1].traits[k]) / 2 + rng.gauss(0, 0.13), 0.02, 0.98)
+    : clamp(rng.range(0.12, 0.9), 0.02, 0.98);
+  const skills = {} as Record<Skill, number>;
+  for (const s of SKILL_LIST) skills[s] = parents ? clamp(Math.max(parents[0].skills[s], parents[1].skills[s]) * 0.18 + rng.range(0, 0.06), 0, 1) : rng.range(0, 0.16);
+  const parts = {} as Record<Part, number>;
+  for (const p of PARTS) parts[p] = 1;
+  const a: Agent = {
+    id: AID++, name: sex === 'f' ? rng.pick(NAMES_F) : rng.pick(NAMES_M),
+    house: parents ? parents[1].house : rng.pick(HOUSES),
+    sex, alive: true, bornTick: tick, ageDays: parents ? 0 : rng.range(17, 34) * DAYS_PER_YEAR,
+    maxAge: clamp(rng.gauss(64, 9), 42, 94) * DAYS_PER_YEAR, deathTick: 0, cause: '',
+    x, z, y, rx: x, rz: z, ry: y, facing: rng.range(0, 6.28), moving: 0,
+    traits: {
+      industria: inherit('industria'), ambicion: inherit('ambicion'), empatia: inherit('empatia'),
+      agresion: inherit('agresion'), curiosidad: inherit('curiosidad'), codicia: inherit('codicia'), valor: inherit('valor'),
+    },
+    needs: { hambre: rng.range(0.1, 0.4), sed: rng.range(0.1, 0.4), sueno: rng.range(0, 0.3), dolor: 0, social: rng.range(0.1, 0.5), miedo: 0, riqueza: 0.3 },
+    health: 1,
+    body: { parts, injuries: [] },
+    inv: {}, coins: parents ? 0 : 0,
+    skills, know: new Set<Know>(),
+    op: new Map(), mem: [],
+    partner: 0, parents: parents ? [parents[0].id, parents[1].id] : [], children: [],
+    home: 0, job: null, owns: [],
+    role: 'plebeyo', status: 0, plot: 0,
+    plan: null, opTimer: 0, thought: 'Mira alrededor', lastTalk: -999, lastBaby: tick,
+    seen: new Set<number>(), suspects: new Map<number, number>(), grudge: 0, fame: 0, replan: 0,
+    path: null, pi: 0, ptx: 0, ptz: 0, stuck: 0,
+    blocked: new Map<string, number>(), fails: 0, lastGoal: '',
+    tint: rng.int(0, 7), hair: rng.int(0, 5), skin: rng.int(0, 4), height: rng.range(0.88, 1.12),
+    votedFor: 0, crimes: 0, kills: 0,
+  };
+  if (!parents) { a.know.add('tala'); if (rng.chance(0.4)) a.know.add('herboristeria'); }
+  return a;
+}
+
+export const CARRY = 30;
+export const isAdult = (a: Agent) => a.ageDays >= 15 * DAYS_PER_YEAR;
+export const ageYears = (a: Agent) => a.ageDays / DAYS_PER_YEAR;
+
+export function opinion(a: Agent, id: number): Opinion {
+  let o = a.op.get(id);
+  if (!o) { o = { aff: 0, trust: 0.05, fear: 0, debt: 0, known: 0 }; a.op.set(id, o); }
+  return o;
+}
+export function nudge(a: Agent, id: number, d: Partial<Opinion>) {
+  const o = opinion(a, id);
+  if (d.aff) o.aff = clamp(o.aff + d.aff, -1, 1);
+  if (d.trust) o.trust = clamp(o.trust + d.trust, -1, 1);
+  if (d.fear) o.fear = clamp(o.fear + d.fear, 0, 1);
+  if (d.debt) o.debt = clamp(o.debt + d.debt, -60, 60);
+  o.known = Math.min(1, o.known + 0.05);
+}
+export function remember(a: Agent, t: number, text: string, weight: number, other = 0, secret = false) {
+  a.mem.push({ t, text, weight, other, secret });
+  if (a.mem.length > 46) {
+    a.mem.sort((x, y) => (x.weight + x.t / 1e7) - (y.weight + y.t / 1e7));
+    a.mem.splice(0, 8);
+    a.mem.sort((x, y) => x.t - y.t);
+  }
+}
+
+/** Una lesión concreta, en una parte concreta: después duele. */
+export function injure(a: Agent, kind: InjKind, part: Part, severity: number, day: number, byId = 0) {
+  const ex = a.body.injuries.find(i => i.part === part && i.kind === kind);
+  if (ex) { ex.severity = clamp(ex.severity + severity * 0.6, 0, 1); ex.treated = false; ex.day = day; }
+  else a.body.injuries.push({ kind, part, severity: clamp(severity, 0.05, 1), day, byId, treated: false });
+  a.body.parts[part] = clamp(a.body.parts[part] - severity, 0, 1);
+  a.health = clamp(a.health - severity * 0.22, 0, 1);
+}
+
+export function worstInjury(a: Agent): Injury | null {
+  let w: Injury | null = null;
+  for (const i of a.body.injuries) if (!w || i.severity > w.severity) w = i;
+  return w;
+}
+
+export function eat(a: Agent, it: Item): boolean {
+  const f = ITEMS[it].food;
+  if (f <= 0 || (a.inv[it] ?? 0) <= 0) return false;
+  add(a.inv, it, -1);
+  a.needs.hambre = clamp(a.needs.hambre - f, 0, 1);
+  return true;
+}
+
+/** Ritmos del cuerpo: todo lo que pasa aunque el agente no decida nada. */
+export function updateBody(a: Agent, tick: number, night: boolean) {
+  const r = 1 / TICKS_PER_DAY;
+  const young = ageYears(a) < 15 ? 1.25 : 1;
+  a.needs.hambre = clamp(a.needs.hambre + r * 0.26 * young, 0, 1);
+  a.needs.sed = clamp(a.needs.sed + r * 0.3, 0, 1);
+  a.needs.sueno = clamp(a.needs.sueno + r * (night ? 0.55 : 0.3), 0, 1);
+  a.needs.social = clamp(a.needs.social + r * 0.28, 0, 1);
+  a.needs.miedo = clamp(a.needs.miedo - r * 0.5, 0, 1);
+
+  let dolor = 0;
+  for (const i of a.body.injuries) dolor += i.severity * (i.kind === 'fractura' ? 1.15 : i.kind === 'fiebre' ? 0.9 : 1);
+  a.needs.dolor = clamp(dolor, 0, 1);
+
+  // reflejo: si lleva comida y tiene hambre, come mientras camina
+  if (a.needs.hambre > 0.45) {
+    for (const it of ['pan', 'baya', 'grano'] as Item[]) {
+      while (a.needs.hambre > 0.2 && (a.inv[it] ?? 0) > 0) eat(a, it);
+    }
+  }
+  const starving = a.needs.hambre > 0.9 || a.needs.sed > 0.93;
+  if (starving) a.health = clamp(a.health - 0.004, 0, 1);
+  else if (a.needs.hambre < 0.6 && a.needs.sed < 0.6) a.health = clamp(a.health + 0.0024, 0, 1);
+  if (a.needs.dolor > 0.75) a.health = clamp(a.health - 0.0012, 0, 1);
+}
+
+/** Velocidad: la edad, el dolor y las piernas mandan. */
+export function speedOf(a: Agent): number {
+  const legs = (a.body.parts['pierna izq'] + a.body.parts['pierna der']) / 2;
+  const y = ageYears(a);
+  const ageF = y < 8 ? 0.6 : y < 16 ? 0.9 : y > 62 ? lerp(0.95, 0.5, clamp((y - 62) / 25, 0, 1)) : 1;
+  return 1.6 * ageF * (0.45 + 0.55 * legs) * (1 - a.needs.dolor * 0.35) * (1 - a.needs.sueno * 0.18) * (0.75 + 0.25 * a.health);
+}
+
+export function learnChance(a: Agent, s: Skill) {
+  a.skills[s] = clamp(a.skills[s] + 0.0045 * (1 - a.skills[s]) * (0.6 + a.traits.industria * 0.8), 0, 1);
+}
