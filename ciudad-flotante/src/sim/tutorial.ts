@@ -169,65 +169,65 @@ function listText(items: string[]): string {
   return items.length <= 1 ? (items[0] ?? '') : `${items.slice(0, -1).join(', ')} y ${items[items.length - 1]}`;
 }
 
-/** Qué mejoras se pueden pagar ya («Ahora puedes pagar: Camarote acogedor.»), para saber dónde usar U. */
+/** Qué mejoras se pueden pagar ya («Ya puedes: Camarote acogedor.»), para saber dónde usar U. */
 function payableUpgradesText(sim: Simulation): string | null {
   const names = [...new Set(affordableUpgrades(sim).map((m) => nextUpgrade(m)?.name).filter((n): n is string => !!n))];
-  return names.length ? `Ahora puedes pagar: ${listText(names)}.` : null;
+  return names.length ? `Ya puedes: ${listText(names)}.` : null;
 }
 
 const STEPS: readonly StepDef[] = [
-  { id: 'mover', title: 'Moverse', text: 'WASD para moverte, Mayús para correr y Espacio para saltar. Mira alrededor con el ratón.' },
+  { id: 'mover', title: 'Moverse', text: 'WASD moverte · Mayús correr · Espacio saltar.' },
   {
     id: 'gancho',
     title: 'Rescatar restos',
-    text: 'Con el gancho en la mano (1), apunta a los restos que flotan junto al barco y haz clic para lanzarlo.',
+    text: 'Clic en los restos con el gancho (1).',
     when: (sim) => sim.state.debris.length > 0,
   },
   {
     id: 'comer',
     title: 'Comer y beber',
-    text: 'Elige la comida o la botella de agua en la barra rápida (números o rueda) y pulsa F o clic derecho.',
+    text: 'Comida o agua en la barra · F.',
     now: (sim) => sim.state.player.needs.hunger < NEED_LOW || sim.state.player.needs.thirst < NEED_LOW,
   },
   {
     id: 'cuaderno',
-    title: 'El cuaderno del Albatros',
-    text: 'Llevas en la mochila una hoja del cuaderno del Albatros. Abre la mochila con Tab y haz clic derecho sobre la hoja para leerla, o ponla en la barra rápida y pulsa F.',
+    title: 'El cuaderno',
+    text: 'Tab mochila · clic derecho en la hoja.',
     when: hasUnreadPage,
   },
-  { id: 'almacen', title: 'Almacén', text: 'Guarda lo que no necesites en el almacén: pulsa E ante las estanterías.' },
-  { id: 'fabricar', title: 'Fabricar', text: 'Pulsa E en el banco de trabajo y fabrica una caña de pescar (2 de madera y 2 de cuerda).' },
+  { id: 'almacen', title: 'Almacén', text: 'E en las estanterías: guarda tus cosas.' },
+  { id: 'fabricar', title: 'Fabricar', text: 'E en el banco: fabrica una caña.' },
   {
     id: 'pescar',
     title: 'Pescar',
-    text: 'Con la caña en la mano, asómate a la borda: clic para lanzar y otro clic cuando pique.',
+    text: 'Caña en la borda: clic lanzar, clic recoger.',
     when: (sim) => countItem(sim.state.player.inventory, 'cana') > 0,
   },
   {
     id: 'cocinar',
     title: 'Cocinar',
-    text: 'Pulsa E en la cocina, echa 1 de madera al fogón (arde 40 min) y pon a asar el pescado: crudo puede sentarte mal.',
+    text: 'E en la cocina: leña y pescado.',
     when: hasRawFish,
   },
   {
     id: 'beber',
     title: 'Agua potable',
-    text: 'Baja a la bodega y pulsa E junto al depósito para beber; R llena una botella.',
+    text: 'E en el depósito (bodega) · R botella.',
     now: (sim) => sim.state.player.needs.thirst < NEED_LOW,
   },
   {
     id: 'dormir',
     title: 'Dormir',
-    text: 'Pulsa E sobre la cama de tu camarote para dormir y recuperar energía: de noche, hasta el amanecer; de día, hasta que estés descansado.',
+    text: 'E en tu cama para dormir.',
     when: canSleepNow,
     now: sleepIsTimely,
     defer: true,
   },
-  { id: 'construir', title: 'Construir', text: 'Pulsa B para construir: elige una pieza, colócala con clic y gírala con R.' },
+  { id: 'construir', title: 'Construir', text: 'B construir · clic colocar · R girar.' },
   {
     id: 'mejorar',
-    title: 'Mejorar instalaciones',
-    text: 'En el modo construcción (B), la herramienta Mejorar (U) mejora lo que ya tienes: almacenes más grandes, depósitos mayores, camas más cómodas, cocinas más rápidas.',
+    title: 'Mejorar',
+    text: 'B y luego U: mejora lo construido.',
     when: (sim) => sim.state.tutorial.done.includes('construir') && affordableUpgrades(sim).length > 0,
     now: storageFullAndUpgradable,
     detail: payableUpgradesText,
@@ -235,19 +235,19 @@ const STEPS: readonly StepDef[] = [
   {
     id: 'plantar',
     title: 'Cultivar',
-    text: 'Construye un huerto (B) y pulsa E sobre un bancal para plantar semillas: se riegan con el agua de los depósitos.',
+    text: 'B huerto · E en el bancal: plantar.',
     when: canPlant,
   },
   {
     id: 'timon',
     title: 'El timón',
-    text: 'Sube al puente y pulsa E en el timón: allí fijas el rumbo y decides qué hacer con los avistamientos.',
+    text: 'E en el timón: rumbo y avistamientos.',
     now: helmDecisionPending,
   },
   {
     id: 'reparar',
     title: 'Reparar',
-    text: 'Acércate a lo dañado y pulsa R: las estructuras se arreglan con martillo y kit de reparación; las máquinas, con llave inglesa y pieza mecánica.',
+    text: 'R junto a lo dañado: reparar.',
     when: somethingDamaged,
     now: somethingDamaged,
   },
@@ -326,7 +326,7 @@ export function markTutorial(sim: Simulation, id: string): void {
   if (memo.shownId === null || t.done.includes(memo.shownId)) memo.lastDoneAt = sim.state.time;
   sim.bus.emit('tutorialStep', { id });
   if (!wasComplete && !t.dismissed && allDone(sim)) {
-    sim.notify('Tutorial completado: ya conoces lo básico. ¡Buena travesía!', 'good');
+    sim.notify('¡Tutorial completado!', 'good');
   }
 }
 

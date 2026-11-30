@@ -253,26 +253,25 @@ export function renderHelm(env: UiEnv): PanelView {
     h(
       'div',
       { class: 'region-card' },
-      h('div', { class: 'rc-top' }, h('div', null, h('div', { class: 'faint small' }, 'Navegamos por'), h('div', { class: 'rc-region' }, region.name)), chip(dangerText(region.danger), region.danger >= 4 ? 'danger' : region.danger >= 3 ? 'warn' : 'good', 'alert')),
+      h('div', { class: 'rc-top', title: region.desc }, h('div', null, h('div', { class: 'rc-region' }, region.name)), chip(dangerText(region.danger), region.danger >= 4 ? 'danger' : region.danger >= 3 ? 'warn' : 'good', 'alert')),
       // Bocana o travesía del puerto: arriba, a la vista sin desplazar la columna.
       portNote ? noticeNode(portNote) : null,
-      h('p', { class: 'muted small' }, region.desc),
       h('div', { class: 'rc-prog' }, bar(prog, 'var(--sea)'), h('span', null, `${num(v.regionDistance, 0)} / ${v.regionLength} mi`)),
       h(
         'div',
         { class: 'helm-stats' },
         h('div', { class: 'hs' }, gl('speed'), h('b', null, anchored ? '0' : num(v.speed, 1)), h('span', null, 'nudos')),
-        h('div', { class: 'hs' }, gl('map'), h('b', null, num(milesToRegionEnd(sim), 0)), h('span', null, 'mi al final')),
-        h('div', { class: 'hs' }, gl('clock'), h('b', null, hrs === null ? '—' : duration(hrs * 60)), h('span', null, 'a este ritmo')),
-        h('div', { class: 'hs' }, gl('ship'), h('b', null, num(v.distance, 0)), h('span', null, 'mi en total')),
+        h('div', { class: 'hs', title: 'Millas hasta el final de la región' }, gl('map'), h('b', null, num(milesToRegionEnd(sim), 0)), h('span', null, 'mi')),
+        h('div', { class: 'hs', title: 'Tiempo hasta el final de la región a este ritmo' }, gl('clock'), h('b', null, hrs === null ? '—' : duration(hrs * 60))),
+        h('div', { class: 'hs', title: 'Millas navegadas en total' }, gl('ship'), h('b', null, num(v.distance, 0)), h('span', null, 'mi')),
       ),
       // En la bocana, el fondeo se renueva hasta el amanecer: su nota dice cuándo se entra, no una cuenta atrás que no baja.
-      anchored && portNote?.id !== 'bocana' ? h('div', { class: 'note' }, gl('anchor'), `Fondeados${v.anchorReason ? `: ${v.anchorReason}` : ''}. Levamos anclas en ${duration((v.anchoredUntil ?? st.time) - st.time)}.`) : null,
+      anchored && portNote?.id !== 'bocana' ? h('div', { class: 'note', title: v.anchorReason ?? false }, gl('anchor'), `Fondeados · ${duration((v.anchoredUntil ?? st.time) - st.time)}`) : null,
       h(
         'div',
         { class: cx('note', 'baro-note', baro.trend === 'baja' && baro.next === 'tormenta' && 'warn') },
         gl(WEATHER_GLYPH[st.weather.kind] ?? 'cloud'),
-        h('span', null, `${weatherName(st.weather.kind)} · ${Math.round(st.weather.temperature)} °C · Barómetro: ${baro.text}`),
+        h('span', { title: `${weatherName(st.weather.kind)} · Barómetro: ${baro.text}` }, `${Math.round(st.weather.temperature)} °C · ${baro.text}`),
         baro.radar ? chip('Radar', 'good', 'radar', 'El radar vigila el horizonte: avistamientos con más antelación y aviso de tormenta 3 h antes') : null,
       ),
     ),
@@ -290,25 +289,25 @@ export function renderHelm(env: UiEnv): PanelView {
           { key: r.id, class: cx('route', r.chosen && 'chosen', r.captain && 'captain') },
           r.captain ? h('div', { class: 'captain-badge' }, gl('quill'), CAPTAIN_COURSE_LABEL) : null,
           h('div', { class: 'route-head' }, h('b', null, r.name), h('span', { class: 'danger-pips', title: `Peligro: ${dangerText(r.danger)}` }, [1, 2, 3, 4, 5].map((i) => h('i', { key: i, class: i <= r.danger ? 'on' : '', style: i <= r.danger ? `background:${DANGER_COLOR[r.danger]}` : '' })))),
-          h('p', { class: 'small muted' }, r.desc),
-          h('div', { class: 'route-meta' }, chip(`${r.baseTemp} °C`, r.baseTemp < 12 ? 'info' : 'dim', 'thermo'), chip(dangerText(r.danger), r.danger >= 4 ? 'danger' : r.danger >= 3 ? 'warn' : 'dim')),
+          h('div', { class: 'route-meta', title: r.desc }, chip(`${r.baseTemp} °C`, r.baseTemp < 12 ? 'info' : 'dim', 'thermo'), chip(dangerText(r.danger), r.danger >= 4 ? 'danger' : r.danger >= 3 ? 'warn' : 'dim')),
           r.chosen ? h('div', { class: 'route-set good' }, gl('check'), 'Rumbo fijado') : btn('Fijar rumbo', () => env.act(sim.chooseRoute(r.id), 'good'), { small: true, primary: mustChoose, glyph: 'compass' }),
         ),
       ),
     ),
     gatedRoutes(sim).length
-      ? h('div', { class: 'routes gated' }, gatedRoutes(sim).map((g) => h('div', { key: `g-${g.id}`, class: 'route disabled', title: g.reason }, h('div', { class: 'route-head' }, h('b', null, g.name), chip('Aún no', 'dim', 'lock')), h('p', { class: 'small faint' }, g.reason))))
+      ? h('div', { class: 'routes gated' }, gatedRoutes(sim).map((g) => h('div', { key: `g-${g.id}`, class: 'route disabled', title: g.reason }, h('div', { class: 'route-head' }, h('b', null, g.name), chip('Aún no', 'dim', 'lock')))))
       : null,
-    h('div', { class: 'faint small' }, mustChoose ? `Nos acercamos al final de la región: si no eliges, pondremos rumbo hacia ${REGIONS[opts.find((o) => (o as { autopilot?: boolean }).autopilot)?.id ?? '']?.name ?? 'donde nos lleve la corriente'}.` : 'Puedes fijar el rumbo en cualquier momento antes de llegar al final de la región.'),
+    // Solo cuando urge: a dónde irá el piloto si no eliges.
+    mustChoose ? h('div', { class: 'faint small' }, gl('compass'), ` Piloto: ${REGIONS[opts.find((o) => (o as { autopilot?: boolean }).autopilot)?.id ?? '']?.name ?? 'a la deriva'}`) : null,
   );
 
   const sight = section(
     h('span', { class: 'sec-row' }, h('span', null, gl('eye'), 'Avistamientos y decisiones'), merchant ? btn('Comerciar', () => env.open({ kind: 'trade', eventId: merchant.id }), { small: true, primary: true, glyph: 'swap' }) : null),
-    decisions.length ? h('div', { class: 'ev-list' }, decisions.map((e) => decisionCard(env, e))) : empty('Nada a la vista. El vigía avisará si aparece algo en el horizonte.', 'eye'),
+    decisions.length ? h('div', { class: 'ev-list' }, decisions.map((e) => decisionCard(env, e))) : empty('Nada a la vista', 'eye'),
   );
 
   // Si hay que elegir rumbo ya, el rumbo va primero.
   const right = mustChoose ? [routes, sight] : [sight, routes];
   const body: VInput = h('div', { class: 'helm-layout' }, h('div', { class: 'helm-left scroll' }, h('div', { class: 'chart-wrap' }, chart(env)), regionCard), h('div', { class: 'helm-right scroll' }, right));
-  return { title: 'Timón', subtitle: 'Rumbo, carta del viaje y avistamientos', glyph: 'helm', body, cls: 'pn-wide' };
+  return { title: 'Timón', glyph: 'helm', body, cls: 'pn-wide' };
 }

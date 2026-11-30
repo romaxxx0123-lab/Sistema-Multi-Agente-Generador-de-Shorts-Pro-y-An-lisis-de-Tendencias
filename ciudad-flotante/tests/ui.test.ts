@@ -35,7 +35,7 @@ import {
 import { h, patch, type VNode } from '../src/ui/vdom';
 import { richKeys } from '../src/ui/widgets';
 import type { UiEnv } from '../src/ui/env';
-import { MAX_TOASTS, pushToast, toastShape, type ToastEntry } from '../src/ui/hud';
+import { EVENT_HEADLINE, firstClause, Hud, MAX_TOASTS, pushToast, toastHeadline, toastShape, type ToastEntry } from '../src/ui/hud';
 import { wieldFromSlot } from '../src/ui/panels/inventory';
 import { addFuel, demolishLossNote, FUEL_BATCH, stationTutorial } from '../src/ui/panels/station';
 import { clickMode, containerGrid, modeQty, playerSlotFor, quickMove, storeAll, takeAllFrom } from '../src/ui/panels/transfer';
@@ -494,12 +494,12 @@ describe('paneles: pilas, combustible, guardar y avisos', () => {
     expect(pinv.slots[9]?.id).toBe('madera');
   });
 
-  it('avisos: se agrupan por forma, como mucho 3 y un peligro no lo tapa una ráfaga', () => {
+  it('avisos: se agrupan por forma, como mucho 2 en pantalla y un peligro no lo tapa una ráfaga', () => {
     expect(toastShape('Bebes agua del depósito (quedan 56 L)')).toBe(toastShape('Bebes agua del depósito (quedan 55 L)'));
     let list: ToastEntry[] = [];
     let id = 1;
     const push = (text: string, kind: ToastEntry['kind'], born = 0): void => {
-      list = pushToast(list, { id: id++, text, kind, born, ttl: 5 });
+      list = pushToast(list, { id: id++, text, kind, born, ttl: 5 }, MAX_TOASTS);
     };
     push('Bebes agua del depósito (quedan 56 L)', 'good');
     push('Bebes agua del depósito (quedan 55 L)', 'good', 1);
@@ -515,9 +515,25 @@ describe('paneles: pilas, combustible, guardar y avisos', () => {
     push('¡Fuego en la cocina!', 'danger', 1);
     for (let i = 0; i < 6; i++) push(`Aviso ${String.fromCharCode(65 + i)}`, 'info', 2);
     expect(list.length).toBe(MAX_TOASTS);
-    expect(MAX_TOASTS).toBe(3);
+    expect(MAX_TOASTS).toBe(2);
     expect(list.some((t) => t.kind === 'danger')).toBe(true);
     expect(list.at(-1)!.text).toBe('Aviso F');
+  });
+
+  it('avisos: titular corto (2–6 palabras) por tabla o por la primera cláusula; el cambio de región no sale', () => {
+    const words = (t: string): number => t.split(/\s+/).length;
+    expect(toastHeadline('¡Fuego en la cocina! Llena un cubo de agua de mar en la borda y apágalo antes de que se extienda.')!.title).toBe('¡Fuego en la cocina!');
+    expect(toastHeadline('Obra terminada: Taller')!.title).toBe('Obra terminada');
+    expect(toastHeadline('Almacén mejorado a Almacén con altillo')!.title).toBe('Mejora terminada');
+    expect(toastHeadline('El radar detecta un frente de tormenta y el barómetro empieza a caer: llegará en unas dos horas. Prepara el barco y busca refugio')!.title).toBe('¡Tormenta en camino!');
+    expect(toastHeadline('Dejamos atrás las Aguas Templadas. Entramos en el Mar de Niebla. Bancos de bruma.')).toBeNull();
+    // Sin regla: primera cláusula, recortada si es larga (el texto entero va al tooltip y al Diario).
+    expect(firstClause('Consejos ocultos. F1 los vuelve a mostrar')).toBe('Consejos ocultos');
+    expect(firstClause('Guardas todo lo de la mochila (la hoja del cuaderno se queda contigo)')).toBe('Guardas todo lo de la mochila');
+    const long = toastHeadline('Caña de pescar en la barra rápida de abajo del todo para lanzar al agua')!.title;
+    expect(words(long)).toBeLessThanOrEqual(6);
+    expect(long.endsWith('…')).toBe(true);
+    for (const t of Object.values(EVENT_HEADLINE)) expect(words(t)).toBeLessThanOrEqual(5);
   });
 
   it('[21] el banco preselecciona la caña mientras el tutorial la pide (y la cocina, el pescado)', () => {
@@ -716,6 +732,17 @@ function vtext(v: unknown): string {
   return ['title', 'subtitle', 'head', 'tabs', 'body', 'foot'].map((k) => vtext(pv[k])).join(' | ');
 }
 
+/** Como `vtext`, pero también con los textos de ayuda al pasar el ratón (`title`). */
+function vtips(v: unknown): string {
+  if (v === null || v === undefined || v === false || v === true) return '';
+  if (typeof v === 'string' || typeof v === 'number') return String(v);
+  if (Array.isArray(v)) return v.map(vtips).join('');
+  const n = v as { tag?: string; children?: unknown[]; props?: { title?: unknown } };
+  if (n.tag !== undefined) return (typeof n.props?.title === 'string' ? `[${n.props.title}]` : '') + vtips(n.children ?? []);
+  const pv = v as Record<string, unknown>;
+  return ['title', 'subtitle', 'head', 'tabs', 'body', 'foot'].map((k) => vtips(pv[k])).join(' | ');
+}
+
 /** Busca nodos por clase en un árbol virtual. */
 function findByClass(v: unknown, cls: string, out: VNode[] = []): VNode[] {
   if (!v || typeof v !== 'object') return out;
@@ -863,17 +890,18 @@ describe('c2-ui: paneles de estación por nivel y módulos nuevos', () => {
     const { env } = fakeEnv(sim);
     const alm = mod(sim, 'almacen');
     let t = vtext(renderStation(env, alm.id));
-    expect(t).toContain('Nivel 1/3');
-    expect(t).toContain('Mejorable en el modo construcción (B, herramienta Mejorar): Almacén con altillo (32 huecos)');
+    // A la vista, solo la chapita; qué da la mejora y dónde se hace, al pasar el ratón.
+    expect(t).toContain('Nv 1/3 ↑');
+    expect(vtips(renderStation(env, alm.id))).toContain('Mejora: Almacén con altillo (32 huecos). En el modo construcción (B), herramienta Mejorar (U).');
     // Mejora en obras: se paga y el panel enseña el progreso (el módulo sigue en uso).
     // Lo que cueste la mejora (el equilibrio puede cambiar las cantidades).
     for (const [id, qty] of Object.entries(sim.checkUpgrade(alm.id).cost)) addItem(sim.state.player.inventory, id, qty);
     expect(sim.startUpgrade(alm.id).ok).toBe(true);
     alm.upgrade!.progress = 0.4;
     t = vtext(renderStation(env, alm.id));
-    expect(t).toContain('Mejorando a «Almacén con altillo»');
+    expect(t).toContain('Almacén con altillo');
     expect(t).toContain('40 %');
-    expect(t).not.toContain('Mejorable en el modo construcción');
+    expect(vtips(renderStation(env, alm.id))).not.toContain('Mejora: Almacén con altillo');
     expect(moduleIssues(sim).some((i) => i.module === alm && /Mejorando a nivel 2 · 40 %/.test(i.text))).toBe(true);
     // Terminada: el título es el del nivel y la siguiente mejora es la tercera.
     alm.tier = 2;
@@ -881,19 +909,19 @@ describe('c2-ui: paneles de estación por nivel y módulos nuevos', () => {
     const view = renderStation(env, alm.id)!;
     expect(view.title).toBe('Almacén con altillo');
     t = vtext(view);
-    expect(t).toContain('Nivel 2/3');
-    expect(t).toContain('Almacén reforzado (48 huecos)');
+    expect(t).toContain('Nv 2/3');
+    expect(vtips(view)).toContain('Almacén reforzado (48 huecos)');
     alm.tier = 3;
-    expect(vtext(renderStation(env, alm.id))).toContain('Nivel máximo');
+    expect(vtips(renderStation(env, alm.id))).toContain('Nivel máximo');
   });
 
   it('los paneles leen las capacidades del nivel actual (moduleStat), no las de la definición', () => {
     const sim = newSim();
     const { env } = fakeEnv(sim);
     const dep = mod(sim, 'deposito');
-    expect(vtext(renderStation(env, dep.id))).toMatch(/aporta 120 L de capacidad/);
+    expect(vtips(renderStation(env, dep.id))).toMatch(/aporta 120 L de capacidad/);
     dep.tier = 2;
-    expect(vtext(renderStation(env, dep.id))).toMatch(/aporta 220 L de capacidad/);
+    expect(vtips(renderStation(env, dep.id))).toMatch(/aporta 220 L de capacidad/);
     // Un módulo sin mejoras no enseña niveles.
     const esc = sim.state.ship.modules.find((m) => m.type === 'escalera');
     if (esc) expect(upgradeLine(env, esc)).toBeNull();
@@ -907,9 +935,9 @@ describe('c2-ui: paneles de estación por nivel y módulos nuevos', () => {
     const t = vtext(view);
     expect(view.title).toBe('Ahumadero');
     expect(t).toContain('Ahumar ×1');
-    expect(t).toContain('Bandeja de salida');
-    expect(t).toMatch(/La leña va en la receta/);
-    expect(t).toContain('Nivel 1/2');
+    expect(t).toContain('Bandeja');
+    expect(vtips(view)).toMatch(/La leña va en la receta/);
+    expect(t).toContain('Nv 1/2');
   });
 
   it('vivero: estado, avance hacia el siguiente pescado, consumo e interruptor; bandeja con «Tomar todo»', () => {
@@ -1075,6 +1103,72 @@ describe('c2-ui: relaciones, cuaderno y llegada', () => {
     expect(vtext(inv)).toContain('Llegaste a Puerto Esperanza');
     (findByClass(inv, 'btn').find((b) => vtext(b).includes('Volver a ver la llegada'))!.props['onclick'] as (e: unknown) => void)({ stopPropagation() {} });
     expect(shown).toBe(1);
+  });
+});
+
+describe('HUD mínimo (con un mini-DOM)', () => {
+  const g = globalThis as unknown as { document?: unknown };
+  let saved: unknown;
+  beforeEach(() => {
+    saved = g.document;
+    g.document = {
+      createElement: (t: string) => new FElement(t),
+      createElementNS: (ns: string, t: string) => new FElement(t, ns),
+      createTextNode: (t: string) => new FText(t),
+    };
+  });
+  afterEach(() => {
+    g.document = saved;
+  });
+
+  const hudFor = (sim: Simulation) => {
+    const ctx = { sim, bus: sim.bus, settings: { tutorial: true }, mode: 'play' };
+    const hud = new Hud(new FElement('div') as unknown as HTMLElement, ctx as never);
+    const toasts = (): ToastEntry[] => (hud as unknown as { toasts: ToastEntry[] }).toasts;
+    return { hud, toasts };
+  };
+
+  it('avisos: la charla y los de tipo info van al Diario; el arranque de un suceso es un titular con el texto en el tooltip', () => {
+    const sim = newSim();
+    const { hud, toasts } = hudFor(sim);
+    hud.notify('Radio: el «Gaviota» informa de mar en calma hacia el norte', 'info');
+    expect(toasts()).toHaveLength(0);
+    // El suceso empieza (bus) y, en el mismo instante, llega su texto del diario: un solo aviso.
+    hud.eventStarted(99, 'naufragio');
+    hud.notify('Naufragio a la vista: el «Brisa de Levante» flota a la deriva por babor. Decide en el timón si nos detenemos.', 'info');
+    expect(toasts()).toHaveLength(1);
+    expect(toasts()[0]).toMatchObject({ text: '¡Naufragio a la vista!', glyph: 'wreck' });
+    expect(toasts()[0]!.detail).toMatch(/Brisa de Levante/);
+    hud.update(0.1, { panelOpen: false, menuOpen: false });
+    hud.eventStarted(100, 'incendio');
+    hud.notify('¡Fuego en la cocina! Llena un cubo de agua de mar en la borda y apágalo antes de que se extienda.', 'danger');
+    expect(toasts().at(-1)).toMatchObject({ text: '¡Fuego en la cocina!', kind: 'danger' });
+    // Como mucho dos a la vez; repetidos, agrupados.
+    hud.notify('Cosecha lista en el huerto: Patata', 'good');
+    hud.notify('Cosecha lista en el huerto: Zanahoria', 'good');
+    expect(toasts().length).toBeLessThanOrEqual(MAX_TOASTS);
+    expect(toasts().at(-1)).toMatchObject({ text: '¡Cosecha lista!', count: 2 });
+    expect(toasts().some((t) => t.kind === 'danger')).toBe(true);
+  });
+
+  it('pantalla limpia: sin región ni millas ni frases fijas; ratón con pulso solo mientras falte el clic', () => {
+    const sim = newSim();
+    const { hud } = hudFor(sim);
+    hud.update(0.1, { panelOpen: false, menuOpen: false });
+    const el = hud.el as unknown as FElement;
+    const text = el.textContent;
+    expect(text).not.toMatch(/ mi\b|Aguas Templadas|°C|Haz clic/);
+    expect(text).toMatch(/\d\d:\d\d/);
+    hud.setAwaitingClick(true);
+    hud.update(0.1, { panelOpen: false, menuOpen: false });
+    expect(el.textContent).toMatch(/Clic/);
+    expect(el.textContent).not.toMatch(/Haz clic en la pantalla/);
+    hud.setAwaitingClick(false);
+    hud.update(0.1, { panelOpen: false, menuOpen: false });
+    expect(el.textContent).not.toMatch(/Clic/);
+    // El consejo del tutorial cabe en una línea corta con teclas, sin párrafos.
+    const tut = /Moverse\d+\/\d+(.*)/.exec(el.textContent)?.[1] ?? '';
+    expect(tut).toMatch(/^WASD moverte · Mayús correr/);
   });
 });
 
@@ -1267,13 +1361,14 @@ describe('fix-ui: mejora parada, confort, almacén grande, cuaderno, llegada y t
     for (const [id, qty] of Object.entries(sim.checkUpgrade(alm.id).cost)) addItem(sim.state.player.inventory, id, qty);
     expect(sim.startUpgrade(alm.id).ok).toBe(true);
     alm.upgrade!.progress = 0.08;
-    let line = vtext(upgradeLine(env, alm));
+    let line = vtips(upgradeLine(env, alm));
     expect(line).toMatch(/8 % · ≈ \d+ min/);
     expect(line).toContain('Sigue funcionando');
     alm.fire = 40;
-    line = vtext(upgradeLine(env, alm));
+    line = vtips(upgradeLine(env, alm));
     expect(line).toContain('8 % · parada');
-    expect(line).toContain('Obra parada mientras arde: apaga el fuego con el cubo');
+    expect(line).toContain('Parada por el fuego');
+    expect(line).toContain('Apaga el fuego con el cubo');
     expect(line).not.toMatch(/≈|Sigue funcionando|martillo/);
     const t = vtext(renderStation(env, alm.id));
     expect(t).toContain('Mejora parada · 8 %');
@@ -1282,7 +1377,7 @@ describe('fix-ui: mejora parada, confort, almacén grande, cuaderno, llegada y t
     // Averiado (sin fuego): la obra sigue, pero no «sigue funcionando».
     alm.fire = 0;
     alm.status = 'broken';
-    line = vtext(upgradeLine(env, alm));
+    line = vtips(upgradeLine(env, alm));
     expect(line).not.toContain('Sigue funcionando');
     expect(line).toContain('La obra sigue aunque no funcione hasta repararlo');
   });

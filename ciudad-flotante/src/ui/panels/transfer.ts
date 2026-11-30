@@ -22,8 +22,9 @@ import type { ActionResult, InvRef } from '../../sim/Simulation';
 import type { Inventory, ItemId } from '../../sim/types';
 import type { UiEnv } from '../env';
 import { itemName, qtyName } from '../fmt';
+import { helpTip } from './tip';
 import { cx, h, type VInput, type VNode } from '../vdom';
-import { btn, gl, grid, kbd } from '../widgets';
+import { btn, gl, grid } from '../widgets';
 
 /* ------------------------------------------------------------------ */
 /* Modos de movimiento                                                 */
@@ -320,14 +321,10 @@ export function transferView(env: UiEnv, o: TransferOpts): VNode {
 
 /** Línea de ayuda de controles de transferencia (una sola línea). */
 export function transferHelp(): VNode {
+  // Los controles, en la «?»: a la vista solo las rejillas y los botones.
   return h(
     'div',
     { class: 'help-line' },
-    h('span', null, kbd('Clic'), ' la pila'),
-    h('span', null, kbd('Clic der.'), ' la mitad'),
-    h('span', null, kbd('Ctrl'), '+', kbd('Clic'), ' una'),
-    h('span', null, kbd('Mayús'), '+', kbd('Clic'), ' todo lo de ese tipo'),
-    h('span', null, 'Arrastra para elegir la ranura'),
-    h('span', null, kbd('1'), '–', kbd('8'), ' encima: a la barra rápida'),
+    helpTip('Clic: la pila · Clic der.: la mitad · Ctrl+Clic: una · Mayús+Clic: todo lo de ese tipo · Arrastra para elegir la ranura · 1–8 encima: a la barra rápida'),
   );
 }

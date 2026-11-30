@@ -53,19 +53,111 @@ const NEEDS = [
   { k: 'warmth', label: 'Calor', glyph: 'warmth', low: 35, crit: 20 },
 ] as const;
 
-const TOAST_TTL: Record<NotifyKind, number> = { info: 4.5, good: 4.5, warn: 6.5, danger: 8 };
-/** Avisos visibles a la vez (los más viejos y menos graves ceden el sitio). */
-export const MAX_TOASTS = 3;
+const TOAST_TTL: Record<NotifyKind, number> = { info: 3, good: 3.5, warn: 5, danger: 6.5 };
+/** Avisos visibles a la vez en el HUD (los más viejos y menos graves ceden el sitio). */
+export const MAX_TOASTS = 2;
+/** Tamaño de cola por defecto de `pushToast` (el HUD pide `MAX_TOASTS`). */
+const TOAST_QUEUE = 3;
 const TOAST_RANK: Record<NotifyKind, number> = { info: 0, good: 0, warn: 1, danger: 2 };
+const KIND_GLYPH: Record<NotifyKind, string> = { info: 'info', good: 'check', warn: 'alert', danger: 'alert' };
 
 /** Forma de un aviso sin cifras: "Bebes agua (quedan 56 L)" y "(quedan 55 L)" se agrupan. */
 export function toastShape(text: string): string {
   return text.replace(/\d+(?:[.,]\d+)?/g, '#').trim();
 }
 
+/* ---------------- Titulares de los avisos ---------------- */
+
+/** Titular (2–5 palabras) e icono del aviso con que arranca cada tipo de suceso. */
+export const EVENT_HEADLINE: Record<string, string> = {
+  tormenta: '¡Tormenta!',
+  naufragio: '¡Naufragio a la vista!',
+  isla: '¡Tierra a la vista!',
+  naufragos: '¡Náufragos!',
+  averia: '¡Avería!',
+  incendio: '¡Fuego a bordo!',
+  banco_peces: '¡Banco de peces!',
+  mercante: '¡Mercante a la vista!',
+  plaga: '¡Plaga en el huerto!',
+  fuga: '¡Fuga de agua!',
+  enfermedad: '¡Tripulante enfermo!',
+  discusion: '¡Discusión a bordo!',
+  estructura: '¡Estructura a la vista!',
+  llegada: '¡Puerto Esperanza!',
+};
+
+/**
+ * Titulares por patrón del texto completo: [patrón, titular (o null: no sale como aviso), icono].
+ * El primero que encaja manda; el texto entero queda en el Diario y en el tooltip del aviso.
+ */
+const HEADLINE_RULES: readonly [RegExp, string | ((m: RegExpExecArray) => string) | null, string?][] = [
+  [/^¡Fuego en ([^!]{1,24})!/, (m) => `¡Fuego en ${m[1]}!`, 'fire'],
+  [/^¡El fuego se extiende/, '¡El fuego se extiende!', 'fire'],
+  [/^El fuego destruye/, '¡El fuego quema la carga!', 'fire'],
+  [/calcinado/, '¡Destrozo por el fuego!', 'fire'],
+  [/^Se ha apagado el fuego/, 'Fuego apagado', 'check'],
+  [/golpe de mar te derriba/i, '¡Golpe de mar!', 'waves'],
+  [/golpe de mar/i, 'Golpe de mar', 'waves'],
+  [/tormenta ha destrozado/, '¡Destrozos de la tormenta!', 'storm'],
+  [/ha cedido del todo/, '¡Algo ha cedido!', 'hull'],
+  [/radar detecta un frente|barómetro cae/, '¡Tormenta en camino!', 'storm'],
+  [/^Obra terminada/, 'Obra terminada', 'hammer'],
+  [/^Ampliación del casco terminada/, 'Casco ampliado', 'hull'],
+  [/ mejorad[oa]s? a /, 'Mejora terminada', 'upgrade'],
+  [/averiad[oa] por desgaste/, '¡Avería por desgaste!', 'wrench'],
+  [/desgastad[oa]s? y rinde menos/, 'Desgaste: toca reparar', 'wrench'],
+  [/ ha reparado /, 'Reparación hecha', 'wrench'],
+  [/^Cosecha lista/, '¡Cosecha lista!', 'sprout'],
+  [/se ha secado en el huerto/, 'Cultivo seco', 'sprout'],
+  [/^La cocina no tiene combustible/, 'Cocina sin combustible', 'fire'],
+  [/^Inventario lleno/, 'Inventario lleno', 'bag'],
+  [/^Estás enfermo/, '¡Estás enfermo!', 'sick'],
+  [/^Te has recuperado/, '¡Recuperado!', 'heart'],
+  [/^Te desmayas/, '¡Te desmayas!', 'energy'],
+  [/se ha contagiado/, '¡Contagio a bordo!', 'sick'],
+  [/está de luto/, 'Baja en la tripulación', 'heart'],
+  [/se unen? a la tripulación/, '¡Nueva tripulación!', 'people'],
+  [/^Tutorial completado/, '¡Tutorial completado!', 'star'],
+  [/^Plano aprendido/, '¡Plano aprendido!', 'book'],
+  [/^No se pudo guardar/, 'Error al guardar', 'save'],
+  [/dañada o no es compatible/, 'Partida dañada', 'save'],
+  // Cambio de región: lo anuncia el gran rótulo del HUD, no un aviso.
+  [/^Dejamos atrás/, null],
+];
+
+/** Primera frase o cláusula de un texto, como mucho `max` palabras (con «…» si se corta). */
+export function firstClause(text: string, max = 6): string {
+  const t = text.trim();
+  let c: string;
+  if (/^[¡¿]/.test(t)) {
+    const m = /^[¡¿][^!?]*[!?]/.exec(t);
+    c = m ? m[0] : t;
+  } else {
+    c = t.split(/[:;(—]|\.(?:\s|$)|\s[-–]\s/)[0]!.trim();
+  }
+  c = c.replace(/[,.]$/, '');
+  const words = c.split(/\s+/);
+  return words.length > max ? `${words.slice(0, Math.max(1, max - 1)).join(' ')}…` : c;
+}
+
+/**
+ * Titular corto de un aviso: por tabla de patrones o, si no hay, su primera cláusula (≤ 6 palabras).
+ * Devuelve null si el aviso no debe salir en pantalla (p. ej. el cambio de región).
+ */
+export function toastHeadline(text: string): { title: string; glyph: string | null } | null {
+  for (const [re, out, glyph] of HEADLINE_RULES) {
+    const m = re.exec(text);
+    if (!m) continue;
+    if (out === null) return null;
+    return { title: typeof out === 'function' ? out(m) : out, glyph: glyph ?? null };
+  }
+  return { title: firstClause(text), glyph: null };
+}
+
 /** Aviso en pantalla (estado puro de la cola; el HUD lo pinta). */
 export interface ToastEntry {
   id: number;
+  /** Titular corto que se ve. */
   text: string;
   kind: NotifyKind;
   born: number;
@@ -76,6 +168,10 @@ export interface ToastEntry {
    * ocultos…» y «Consejos activados…» al pulsar F1 dos veces no se apilan: queda el último).
    */
   key?: string;
+  /** Icono propio (si no, el del tipo). */
+  glyph?: string;
+  /** Texto completo (tooltip). */
+  detail?: string;
 }
 
 /**
@@ -85,7 +181,7 @@ export interface ToastEntry {
  * quita el más viejo de los menos graves (un peligro no lo desplaza una ráfaga de avisos). Un aviso
  * con `key` sustituye al que siga vivo con la misma clave, diga lo que diga.
  */
-export function pushToast(list: ToastEntry[], t: Omit<ToastEntry, 'count'>, max = MAX_TOASTS): ToastEntry[] {
+export function pushToast(list: ToastEntry[], t: Omit<ToastEntry, 'count'>, max = TOAST_QUEUE): ToastEntry[] {
   if (t.key) {
     const prev = list.find((x) => x.key === t.key && t.born - x.born < x.ttl);
     if (prev && prev.text !== t.text) list = list.filter((x) => x !== prev);
@@ -97,6 +193,7 @@ export function pushToast(list: ToastEntry[], t: Omit<ToastEntry, 'count'>, max 
     same.text = t.text;
     same.born = t.born;
     same.ttl = t.ttl;
+    if (t.detail) same.detail = t.detail;
     // El agrupado pasa al final (es el más reciente).
     return [...list.filter((x) => x !== same), same];
   }
@@ -107,6 +204,34 @@ export function pushToast(list: ToastEntry[], t: Omit<ToastEntry, 'count'>, max 
     out.splice(drop, 1);
   }
   return out;
+}
+
+/** Línea corta del tutorial (con teclas) por paso; el texto completo va en el tooltip. */
+const TUT_SHORT: Record<string, string> = {
+  mover: 'WASD moverte · Mayús correr · Espacio saltar',
+  gancho: 'Gancho (1) · Clic a los restos',
+  comer: 'F o Clic derecho: comer y beber',
+  cuaderno: 'Tab mochila · Clic derecho en la hoja',
+  almacen: 'E en las estanterías: guardar',
+  fabricar: 'E en el banco: fabrica una caña',
+  pescar: 'Caña · Clic lanzar · Clic al picar',
+  cocinar: 'E en la cocina: leña y pescado',
+  beber: 'E en el depósito · R llenar botella',
+  dormir: 'E en tu cama',
+  construir: 'B construir · Clic colocar · R girar',
+  mejorar: 'B construir · U mejorar',
+  plantar: 'B huerto · E en el bancal',
+  timon: 'Sube al puente · E en el timón',
+  reparar: 'R junto a lo dañado',
+};
+
+/** Tiempo restante compacto: «45m», «1h59», «2h». */
+function shortLeft(min: number): string {
+  const left = Math.max(0, Math.round(min));
+  if (left < 60) return `${left}m`;
+  const hh = Math.floor(left / 60);
+  const mm = left % 60;
+  return mm ? `${hh}h${String(mm).padStart(2, '0')}` : `${hh}h`;
 }
 
 export class Hud {
@@ -134,8 +259,16 @@ export class Hud {
   /** Paso cuyo «¡Hecho!» se está animando (o se animó) y desde cuándo. */
   private tutDoneId: string | null = null;
   private tutDoneAt = -10;
+  /** Desde cuándo se ve el consejo actual (al rato se encoge a una chapita). */
+  private tutShownAt = 0;
   /** Se llama al pulsar el botón de descartar el tutorial. */
   onDismissTutorial: () => void = () => {};
+  /** Aviso del suceso que acaba de empezar (su texto del diario se le pega como detalle). */
+  private pendingEvent: { toastId: number; at: number } | null = null;
+  /** Región vista (para el gran rótulo al entrar en una nueva). */
+  private lastRegion: string | null = null;
+  /** El juego espera un clic para capturar el ratón (icono de ratón en el centro). */
+  private awaitingClick = false;
 
   constructor(
     layer: HTMLElement,
@@ -152,13 +285,54 @@ export class Hud {
     this.prompt = p;
   }
 
-  /** Aviso breve. Con `key`, sustituye al que siga en pantalla con esa clave (ver `pushToast`). */
+  /**
+   * Aviso breve: se ve un titular corto (`toastHeadline`) con icono y el texto completo queda en el
+   * tooltip. Con `key`, sustituye al que siga en pantalla con esa clave (ver `pushToast`).
+   */
   toast(text: string, kind: NotifyKind, key?: string): void {
     const t = text.trim();
     if (!t) return;
-    const entry: Omit<ToastEntry, 'count'> = { id: this.nextId++, text: t, kind, born: this.time, ttl: TOAST_TTL[kind] ?? 5 };
+    const hl = toastHeadline(t) ?? { title: firstClause(t), glyph: null };
+    this.pushHeadline(hl.title, kind, hl.glyph, t, key);
+  }
+
+  /**
+   * Mensaje de la simulación (bus `notify`). Los de tipo info no salen como aviso (van al Diario),
+   * el texto con que arranca un suceso se pega a su titular y el resto sale como titular corto.
+   */
+  notify(text: string, kind: NotifyKind): void {
+    const t = text.trim();
+    if (!t) return;
+    const pe = this.pendingEvent;
+    if (pe && pe.at === this.time) {
+      this.pendingEvent = null;
+      const ev = this.toasts.find((x) => x.id === pe.toastId);
+      if (ev) {
+        ev.detail = t;
+        // Si el texto tiene un titular más concreto («¡Fuego en la cocina!»), manda ese.
+        const hl = toastHeadline(t);
+        if (hl?.glyph) ev.text = hl.title;
+      }
+      return;
+    }
+    if (kind === 'info') return;
+    const hl = toastHeadline(t);
+    if (!hl) return;
+    this.pushHeadline(hl.title, kind, hl.glyph, t);
+  }
+
+  private pushHeadline(title: string, kind: NotifyKind, glyph: string | null, detail: string, key?: string): number {
+    const entry: Omit<ToastEntry, 'count'> = { id: this.nextId++, text: title, kind, born: this.time, ttl: TOAST_TTL[kind] ?? 5 };
     if (key) entry.key = key;
-    this.toasts = pushToast(this.toasts, entry);
+    if (glyph) entry.glyph = glyph;
+    if (detail !== title) entry.detail = detail;
+    this.toasts = pushToast(this.toasts, entry, MAX_TOASTS);
+    return this.toasts.at(-1)?.id ?? entry.id;
+  }
+
+  /** El juego espera un clic en la pantalla para capturar el ratón. */
+  setAwaitingClick(on: boolean): void {
+    this.awaitingClick = on;
   }
 
   itemGained(id: string, qty: number): void {
@@ -173,13 +347,10 @@ export class Hud {
   }
 
   unlocked(key: string, name: string): void {
+    // Solo los nombres de lo nuevo (el detalle está en el Diario y en el modo construcción).
     const mods = MODULE_LIST.filter((m) => m.unlock === key).map((m) => m.name);
     const recs = RECIPE_LIST.filter((r) => r.unlock === key).map((r) => r.name);
-    const parts: string[] = [];
-    if (mods.length) parts.push(`Nuevo en construcción (B): ${mods.join(', ')}`);
-    if (recs.length) parts.push(`Nuevas recetas: ${recs.join(', ')}`);
-    if (key === 'casco') parts.push('Ya puedes ampliar el casco desde el modo construcción (B)');
-    if (key === 'invernadero') parts.push('Los huertos de interior tendrán lámparas de cultivo');
+    const parts: string[] = [...mods, ...recs].slice(0, 3);
     const item = Object.values(ITEMS).find((d) => d.unlocks === key);
     this.banners.push({ kind: 'unlock', title: '¡Plano aprendido!', name: blueprintShort(name), text: parts.join(' · '), itemId: item?.id ?? null, born: this.time, ttl: 6 });
   }
@@ -189,8 +360,19 @@ export class Hud {
     this.banners.push({ kind: 'day', title: `Día ${day}`, name: region, text: '', itemId: null, born: this.time, ttl: 4 });
   }
 
-  eventStarted(id: number): void {
+  /** Empieza un suceso: su ficha «late» y sale un titular con su icono y su tono. */
+  eventStarted(id: number, type?: string): void {
     this.eventBorn.set(id, this.time);
+    if (!type) return;
+    const title = EVENT_HEADLINE[type];
+    if (!title) return;
+    const toastId = this.pushHeadline(title, eventTone(type), EVENT_GLYPH[type] ?? null, title);
+    // Su texto del diario llega en la misma llamada (events.begin): después ya no se le pega nada.
+    const pe = { toastId, at: this.time };
+    this.pendingEvent = pe;
+    queueMicrotask(() => {
+      if (this.pendingEvent === pe) this.pendingEvent = null;
+    });
   }
 
   /** ¿Se ven los consejos? (el ajuste global y no haberlos ocultado en esta partida con la X o F1). */
@@ -228,6 +410,8 @@ export class Hud {
     this.tutDoneId = null;
     this.tutDoneAt = -10;
     this.slowAt = -1;
+    this.lastRegion = null;
+    this.pendingEvent = null;
   }
 
   /* ---------------- Bucle ---------------- */
@@ -250,6 +434,12 @@ export class Hud {
     if (now - this.slowAt > 0.2 || this.slowAt < 0) {
       this.slowAt = now;
       try {
+        // Región nueva: gran rótulo animado (como el del nuevo día).
+        const region = currentRegion(sim);
+        if (this.lastRegion !== null && this.lastRegion !== region.id && st.player.alive) {
+          this.banners.push({ kind: 'day', title: region.name, name: '', text: '', itemId: null, born: this.time, ttl: 4 });
+        }
+        this.lastRegion = region.id;
         this.conds = playerConditions(sim).filter((c) => c.id !== 'durmiendo' && c.id !== 'inconsciente');
         this.healthRate = healthRatePerHour(sim);
         this.warmthTarget = warmthEnvironment(sim).target;
@@ -305,6 +495,7 @@ export class Hud {
       out.push(this.needs());
       if (mode === 'play' && !sleeping) {
         if (!opts.panelOpen) out.push(this.crosshair(), this.promptNode());
+        if (this.awaitingClick && !opts.panelOpen && !opts.menuOpen) out.push(this.clickHint());
         if (!opts.panelOpen) out.push(this.hotbar());
         out.push(this.events());
       }
@@ -325,6 +516,11 @@ export class Hud {
     );
   }
 
+  /**
+   * Arriba a la izquierda: medallón con sol/luna (día en una chapita), la hora, el clima como icono
+   * (temperatura solo si aprieta el frío o el calor) y un dial del avance por la región; debajo, solo
+   * lo urgente (tormenta, fondeo, rumbo por elegir) en chapitas cortas. El detalle, en los tooltips.
+   */
   private topLeft(tutorial: VNode | null): VNode {
     const sim = this.ctx.sim;
     const st = sim.state;
@@ -332,49 +528,59 @@ export class Hud {
     const v = st.voyage;
     const region = currentRegion(sim);
     const night = isNight(st.time);
-    const prog = v.regionLength > 0 ? v.regionDistance / v.regionLength : 0;
+    const prog = Math.max(0, Math.min(1, v.regionLength > 0 ? v.regionDistance / v.regionLength : 0));
     const baro = barometer(sim);
     const stormSoon = baro.trend === 'baja' && baro.next === 'tormenta';
-    // «Radar: frente de tormenta, llegará en unas dos horas» (barómetro con el radar en marcha).
-    const radarStorm = stormSoon && baro.radar && /^Radar:/.test(baro.text);
     const anchored = isAnchored(sim);
     const needRoute = !!v.nextChoices && v.nextChoices.length > 1 && !v.chosenNext;
     const fast = !!st.player.sleeping;
+    const day = dayOf(st.time);
+    const temp = Math.round(w.temperature);
+    const harsh = temp <= 6 ? 'cold' : temp >= 34 ? 'hot' : null;
+    const miles = num(milesToRegionEnd(sim), 0);
+    const C = 2 * Math.PI * 9;
     return h(
       'div',
       { key: 'tl', class: 'hud-tl' },
       h(
         'div',
-        { class: 'tl-clock' },
-        gl(night ? 'moon' : 'sun', cx('gl', night ? 'moon' : 'sunny')),
-        h('b', null, `Día ${dayOf(st.time)}`),
-        h('span', { class: 'sep' }, '·'),
+        { class: 'tl-clock', title: `Día ${day} · ${clockText(st.time)}` },
+        h('span', { class: 'tl-sun' }, gl(night ? 'moon' : 'sun', cx('gl', night ? 'moon' : 'sunny')), h('span', { class: 'tl-day' }, String(day))),
         h('span', { class: 'time' }, clockText(st.time)),
         fast ? h('span', { class: 'fast' }, '×14') : null,
+        h('span', { class: cx('tl-wx', harsh), title: `${weatherName(w.kind)} · ${temp} °C${baro.radar ? ' · Radar en marcha' : ''}` }, gl(night && w.kind === 'despejado' ? 'star' : (WEATHER_GLYPH[w.kind] ?? 'cloud')), harsh ? h('span', { class: 'tl-temp' }, `${temp}°`) : null),
+        h(
+          'span',
+          { class: 'tl-dial', title: `${region.name} · ${miles} mi hasta la siguiente` },
+          h(
+            'svg',
+            { viewBox: '0 0 24 24' },
+            h('circle', { cx: 12, cy: 12, r: 9, class: 'bg' }),
+            h('circle', { cx: 12, cy: 12, r: 9, class: 'fg', 'stroke-dasharray': C.toFixed(1), 'stroke-dashoffset': ((1 - prog) * C).toFixed(1) }),
+          ),
+          gl('compass'),
+        ),
       ),
-      h(
-        'div',
-        { class: 'tl-weather' },
-        gl(WEATHER_GLYPH[w.kind] ?? 'cloud'),
-        h('span', null, weatherName(w.kind)),
-        h('span', { class: 'sep' }, '·'),
-        h('span', null, `${Math.round(w.temperature)} °C`),
-        // Con el radar en marcha, un pequeño indicador; su lectura de tormenta va en su propia fila.
-        stormSoon && !radarStorm ? h('span', { class: 'tl-warn', title: `Barómetro: ${baro.text}` }, gl('alert'), 'Tormenta en camino') : null,
-        baro.radar && !radarStorm ? h('span', { class: 'tl-radar', title: `Radar en marcha · Barómetro: ${baro.text}` }, gl('radar')) : null,
-      ),
-      radarStorm ? h('div', { class: 'tl-chip danger', title: 'Lectura del radar' }, gl('radar'), baro.text) : null,
-      h(
-        'div',
-        { class: 'tl-region' },
-        h('div', { class: 'tl-region-row' }, gl('compass'), h('span', { class: 'rname' }, region.name), h('span', { class: 'rmiles' }, `${num(milesToRegionEnd(sim), 0)} mi`)),
-        h('div', { class: 'tl-prog' }, h('i', { style: { width: `${Math.round(Math.min(1, prog) * 1000) / 10}%` } })),
-      ),
-      anchored
-        ? h('div', { class: 'tl-chip' }, gl('anchor'), `Fondeados${v.anchorReason ? `: ${v.anchorReason}` : ''}`, h('span', { class: 'dim' }, ` · ${duration((v.anchoredUntil ?? st.time) - st.time)}`))
-        : null,
-      needRoute ? h('div', { class: 'tl-chip warn' }, gl('helm'), 'Elige rumbo en el timón') : null,
+      stormSoon ? h('div', { class: 'tl-chip danger', title: baro.text }, gl('storm'), '¡Tormenta!') : null,
+      anchored ? h('div', { class: 'tl-chip', title: `Fondeados${v.anchorReason ? `: ${v.anchorReason}` : ''}` }, gl('anchor'), duration((v.anchoredUntil ?? st.time) - st.time)) : null,
+      needRoute ? h('div', { class: 'tl-chip warn', title: 'Elige rumbo en el timón del puente' }, gl('helm'), '¡Elige rumbo!') : null,
       tutorial,
+    );
+  }
+
+  /** Icono de ratón con un pulso: hace falta un clic para controlar la cámara. */
+  private clickHint(): VNode {
+    return h(
+      'div',
+      { key: 'click', class: 'hud-click', title: 'Haz clic para controlar la cámara' },
+      h(
+        'svg',
+        { class: 'mouse', viewBox: '0 0 24 32' },
+        h('rect', { x: 2.5, y: 2.5, width: 19, height: 27, rx: 9.5, class: 'body' }),
+        h('path', { d: 'M12 2.5v10M2.5 12.5h19', class: 'line' }),
+        h('path', { d: 'M12 2.5A9.5 9.5 0 0 0 2.5 12v.5H12z', class: 'btn' }),
+      ),
+      h('span', { class: 'hud-click-word' }, 'Clic'),
     );
   }
 
@@ -477,10 +683,16 @@ export class Hud {
     );
   }
 
+  /**
+   * Sucesos en curso (arriba a la derecha): fichas con icono dentro de un anillo que se vacía con el
+   * tiempo, nombre corto y minutos restantes. Objetivos y pistas, en el tooltip (y en el Diario).
+   */
   private events(): VNode {
     const sim = this.ctx.sim;
+    const now = sim.state.time;
     const evs = sortedEvents(sim.state.events.active);
-    const shown = evs.slice(0, 2);
+    const shown = evs.slice(0, 3);
+    const C = 2 * Math.PI * 15;
     return h(
       'div',
       { key: 'ev', class: 'hud-events' },
@@ -488,23 +700,34 @@ export class Hud {
         const tone = eventTone(ev.type);
         const born = this.eventBorn.get(ev.id);
         const fresh = born !== undefined && this.time - born < 2.5;
-        const objs = ev.objectives.slice(0, 4);
         const hint = ev.choices.length ? (ev.type === 'mercante' ? 'Comercia desde el timón del puente' : ev.type === 'naufragos' ? 'Ve a la borda con el gancho (o fondea desde el timón)' : 'Decide en el timón del puente') : null;
+        const span = ev.endsAt !== null ? Math.max(1, ev.endsAt - ev.startedAt) : 0;
+        const frac = ev.endsAt !== null ? Math.max(0, Math.min(1, (ev.endsAt - now) / span)) : 1;
+        const objs = ev.objectives;
+        const done = objs.filter((o) => o.done).length;
+        const tip = [`${ev.title} · ${eventStatusText(sim, ev)}`, ...objs.map((o) => `${o.done ? '✓' : '•'} ${o.text}`), hint ?? ''].filter(Boolean).join('\n');
+        const words = ev.title.split(/\s+/);
+        const name = words.length > 4 ? words.slice(0, 3).join(' ') : ev.title;
         return h(
           'div',
-          { key: ev.id, class: cx('ev-card', `tone-${tone}`, fresh && 'fresh') },
-          h('div', { class: 'ev-head' }, gl(EVENT_GLYPH[ev.type] ?? 'alert', 'gl ev-ico'), h('b', null, ev.title), h('span', { class: 'ev-time' }, eventStatusText(sim, ev))),
-          objs.length
-            ? h(
-                'ul',
-                { class: 'ev-objs' },
-                objs.map((o, i) => h('li', { key: i, class: o.done ? 'done' : '' }, h('span', { class: 'ev-check' }, o.done ? '✓' : ''), o.text)),
-              )
-            : null,
-          hint ? h('div', { class: 'ev-hint' }, gl('helm'), hint) : null,
+          { key: ev.id, class: cx('ev-chip', `tone-${tone}`, fresh && 'fresh'), title: tip },
+          h(
+            'span',
+            { class: 'ev-ring' },
+            h(
+              'svg',
+              { viewBox: '0 0 36 36' },
+              h('circle', { cx: 18, cy: 18, r: 15, class: 'bg' }),
+              h('circle', { cx: 18, cy: 18, r: 15, class: 'fg', 'stroke-dasharray': C.toFixed(1), 'stroke-dashoffset': ((1 - frac) * C).toFixed(1) }),
+            ),
+            gl(EVENT_GLYPH[ev.type] ?? 'alert', 'gl ev-ico'),
+          ),
+          h('b', null, name),
+          objs.length > 1 ? h('span', { class: 'ev-objn' }, `${done}/${objs.length}`) : null,
+          ev.endsAt !== null ? h('span', { class: 'ev-left' }, shortLeft(ev.endsAt - now)) : null,
         );
       }),
-      evs.length > 2 ? h('div', { key: 'more', class: 'ev-more' }, `+${evs.length - 2} más · `, kbd('J'), ' Diario') : null,
+      evs.length > 3 ? h('div', { key: 'more', class: 'ev-more', title: 'Más sucesos en el Diario (J)' }, `+${evs.length - 3}`) : null,
     );
   }
 
@@ -523,38 +746,37 @@ export class Hud {
     }
     const s = this.tutShown;
     if (s && this.tutDoneId === s.id && this.time - this.tutDoneAt < 1.8 && step?.id !== s.id) {
-      // Animación de "¡Hecho!" del consejo a la vista que se acaba de completar.
-      return h('div', { key: 'tut', class: cx('hud-tut', 'done', panelOpen && 'under') }, h('div', { class: 'tut-head' }, gl('check'), h('b', null, s.title), h('span', { class: 'tut-n' }, '¡Hecho!')), h('div', { class: 'tut-text' }, richKeys(s.text)));
+      // Chapita de «¡Hecho!» del consejo a la vista que se acaba de completar.
+      return h('div', { key: 'tut', class: cx('hud-tut', 'done', panelOpen && 'under') }, gl('check'), h('b', null, s.title), h('span', { class: 'tut-n' }, '¡Hecho!'));
     }
+    if (step && step.id !== this.tutShown?.id) this.tutShownAt = this.time;
     this.tutShown = step;
     if (!step) return h('div', { key: 'tut', class: 'hud-tut hidden' });
     const prog = tutorialProgress(ctx.sim);
+    // Pasados unos segundos, se encoge a icono y nombre (las teclas vuelven al pasar el ratón).
+    const mini = !step.urgent && this.time - this.tutShownAt > 25;
+    const line = TUT_SHORT[step.id] ?? firstClause(step.text, 7);
+    // Una línea: icono, nombre del paso, teclas; el avance, discreto al final (el texto entero, en el tooltip).
     return h(
       'div',
-      { key: 'tut', class: cx('hud-tut', panelOpen && 'under', step.urgent && 'urgent') },
+      { key: 'tut', class: cx('hud-tut', panelOpen && 'under', step.urgent && 'urgent', mini && 'mini'), title: `${step.text}\n(Consejos: ${prog.done}/${prog.total} · F1 los oculta)` },
+      gl(step.urgent ? 'alert' : 'star'),
+      h('b', null, step.title),
+      h('span', { class: 'tut-n' }, `${prog.done}/${prog.total}`),
+      h('span', { class: 'tut-text' }, richKeys(line)),
       h(
-        'div',
-        { class: 'tut-head' },
-        gl(step.urgent ? 'alert' : 'star'),
-        h('b', null, step.title),
-        step.urgent ? h('span', { class: 'tut-now', title: 'Este consejo es oportuno ahora' }, 'Ahora') : null,
-        h('span', { class: 'tut-n', title: `Consejos aprendidos: ${prog.done} de ${prog.total}` }, `${prog.done}/${prog.total}`),
-        h('span', { class: 'tut-hide', title: 'F1 oculta o muestra los consejos' }, kbd('F1')),
-        h(
-          'button',
-          {
-            class: 'tut-x interactive',
-            type: 'button',
-            title: 'Ocultar los consejos (F1; se pueden reactivar en el Diario o en Ajustes)',
-            onclick: (e: MouseEvent) => {
-              e.stopPropagation();
-              this.onDismissTutorial();
-            },
+        'button',
+        {
+          class: 'tut-x interactive',
+          type: 'button',
+          title: 'Ocultar los consejos (F1)',
+          onclick: (e: MouseEvent) => {
+            e.stopPropagation();
+            this.onDismissTutorial();
           },
-          gl('close'),
-        ),
+        },
+        gl('close'),
       ),
-      h('div', { class: 'tut-text' }, richKeys(step.text)),
     );
   }
 
@@ -573,7 +795,7 @@ export class Hud {
         h('div', { class: 'sl-title' }, fainted ? 'Desmayado…' : 'Durmiendo…'),
         h('div', { class: 'sl-clock' }, `Día ${dayOf(st.time)} · ${clockText(st.time)}`),
         h('div', { class: 'sl-energy' }, gl('energy'), h('div', { class: 'need-bar' }, h('i', { style: { width: `${e.toFixed(1)}%` } })), h('span', null, `${Math.round(e)} %`)),
-        h('div', { class: 'sl-hint' }, fainted ? 'Recuperando fuerzas: no puedes levantarte todavía' : [kbd('E'), ' para despertar']),
+        h('div', { class: 'sl-hint' }, fainted ? 'Recuperando fuerzas…' : [kbd('E'), ' despertar']),
       ),
     );
   }
@@ -606,8 +828,7 @@ export class Hud {
   }
 
   private toastsNode(compact: boolean): VNode {
-    const glyphs: Record<NotifyKind, string> = { info: 'info', good: 'check', warn: 'alert', danger: 'alert' };
-    // Con un panel abierto, solo el aviso más reciente y en una línea (no tapa las pestañas).
+    // Con un panel abierto, solo el aviso más reciente (no tapa las pestañas).
     const list = compact ? this.toasts.slice(-1) : this.toasts;
     return h(
       'div',
@@ -616,10 +837,10 @@ export class Hud {
         const age = this.time - t.born;
         return h(
           'div',
-          { key: t.id, class: cx('toast', `t-${t.kind}`, age > t.ttl - 0.45 && 'out') },
-          gl(glyphs[t.kind] ?? 'info'),
+          { key: t.id, class: cx('toast', `t-${t.kind}`, age > t.ttl - 0.45 && 'out'), title: t.detail ?? null },
+          gl(t.glyph ?? KIND_GLYPH[t.kind] ?? 'info'),
           h('span', null, t.text),
-          t.count > 1 ? h('span', { class: 'toast-n' }, `×${t.count}`) : null,
+          t.count > 1 ? h('span', { key: `n${t.count}`, class: 'toast-n th-pop' }, `×${t.count}`) : null,
         );
       }),
     );

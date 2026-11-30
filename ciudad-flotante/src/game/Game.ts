@@ -219,7 +219,6 @@ export class Game implements GameContext {
   readonly storageOk: boolean;
   /** Tipos de error de guardado ya escritos en la consola (una vez cada uno). */
   private readonly saveErrorsLogged = new Set<string>();
-  private clickHintShown = false;
   private freeLookHintShown = false;
   readonly overlay: CoreOverlay;
   /** «+3 Madera» flotantes al conseguir algo jugando. */
@@ -596,12 +595,8 @@ export class Game implements GameContext {
     const wantLock = this._mode === 'play' && !ui.panelOpen && !ui.menuOpen && !this.paused;
     this.input.setPointerLockWanted(wantLock);
     this.input.enabled = wantLock;
-    if (this.input.awaitingClick) {
-      if (!this.clickHintShown) {
-        this.clickHintShown = true;
-        ui.toast('Haz clic en la pantalla para controlar la cámara', 'info');
-      }
-    } else if (this.input.locked) this.clickHintShown = false;
+    // Sin texto: un icono de ratón con un pulso en el centro mientras haga falta el clic.
+    ui.setAwaitingClick(wantLock && this.input.awaitingClick);
     if (this.input.freeLook && !this.freeLookHintShown) {
       this.freeLookHintShown = true;
       ui.toast('Sin captura del ratón: lleva el cursor al borde de la pantalla o usa ← → para girar', 'info');

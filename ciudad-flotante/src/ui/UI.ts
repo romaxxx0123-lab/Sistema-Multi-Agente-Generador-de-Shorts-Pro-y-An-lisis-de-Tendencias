@@ -176,7 +176,7 @@ export class UI {
     this.hud = new Hud(this.layer, ctx);
     this.hud.onDismissTutorial = () => {
       dismissTutorial(this.ctx.sim);
-      this.hud.toast('Consejos ocultos. F1 los vuelve a mostrar (también en el Diario o en Ajustes)', 'info', 'consejos');
+      this.hud.toast('Consejos ocultos', 'info', 'consejos');
     };
 
     this.panelLayer = document.createElement('div');
@@ -218,13 +218,14 @@ export class UI {
     bus.on('notify', (e) => {
       // Mientras se duerme solo pasan los peligros: el resto se resume al despertar («Mientras dormías…»).
       if (this.ctx.sim.state.player.sleeping && e.kind !== 'danger') return;
-      this.toast(e.text, e.kind);
+      // Titular corto; los de tipo info (y la charla) se quedan en el Diario.
+      this.hud.notify(e.text, e.kind);
     });
     bus.on('itemGained', (e) => this.hud.itemGained(e.id, e.qty));
     bus.on('unlocked', (e) => this.hud.unlocked(e.key, e.name));
     bus.on('newDay', (e) => this.hud.newDay(e.day));
     bus.on('worldEventStarted', (e) => {
-      this.hud.eventStarted(e.eventId);
+      this.hud.eventStarted(e.eventId, e.type);
       if (e.type === 'llegada') this.queueArrival();
     });
     bus.on('tutorialStep', () => this.hud.tutorialDone());
@@ -323,6 +324,11 @@ export class UI {
 
   toast(text: string, kind: 'info' | 'good' | 'warn' | 'danger' = 'info'): void {
     this.hud.toast(text, kind);
+  }
+
+  /** El juego espera un clic para capturar el ratón: icono de ratón en el centro del HUD. */
+  setAwaitingClick(on: boolean): void {
+    this.hud.setAwaitingClick(on);
   }
 
   showMainMenu(): void {

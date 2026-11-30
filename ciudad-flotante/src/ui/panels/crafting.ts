@@ -57,7 +57,8 @@ export function recipeDetail(env: UiEnv, r: RecipeDef, reason: string | null, ac
     { class: 'rc-detail', key: `rd-${r.id}` },
     h(
       'div',
-      { class: 'rd-head' },
+      // La descripción, al pasar el ratón: la ficha muestra icono, cifras y acción.
+      { class: 'rd-head', title: r.desc ?? def?.desc ?? false },
       icon(out, 'ico rd-ico'),
       h(
         'div',
@@ -70,14 +71,8 @@ export function recipeDetail(env: UiEnv, r: RecipeDef, reason: string | null, ac
         ),
       ),
     ),
-    h('p', { class: 'rd-desc' }, r.desc ?? def?.desc ?? ''),
-    h(
-      'div',
-      { class: 'rd-meta' },
-      chip(STATION_LABEL[r.station], 'dim', STATION_GLYPH[r.station]),
-      r.time > 0 ? chip(duration(r.time), 'dim', 'clock') : chip('Instantáneo', 'dim', 'clock'),
-    ),
-    h('div', { class: 'rd-sub' }, 'Ingredientes', h('span', { class: 'faint' }, 'tienes / necesitas')),
+    h('div', { class: 'rd-meta' }, r.time > 0 ? chip(duration(r.time), 'dim', 'clock') : chip('Al momento', 'dim', 'clock')),
+    h('div', { class: 'rd-sub', title: 'Tienes / necesitas (cuenta lo de los almacenes)' }, 'Ingredientes'),
     h(
       'div',
       { class: 'rd-ings' },
@@ -88,7 +83,7 @@ export function recipeDetail(env: UiEnv, r: RecipeDef, reason: string | null, ac
           'div',
           { key: row.id, class: cx('ing', ok ? 'ok' : 'short') },
           icon(row.id, 'ico ico-md'),
-          h('span', { class: 'ing-name' }, itemName(row.id), stored > 0 ? h('small', { class: 'faint' }, ` (${stored} en almacenes)`) : null),
+          h('span', { class: 'ing-name' }, itemName(row.id), stored > 0 ? h('small', { class: 'faint', title: `${stored} en almacenes` }, ` (+${stored})`) : null),
           h('span', { class: 'ing-count' }, h('b', null, String(row.have)), ` / ${row.need}`),
         );
       }),

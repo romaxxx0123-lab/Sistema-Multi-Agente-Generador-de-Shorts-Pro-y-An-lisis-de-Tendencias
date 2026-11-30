@@ -19,7 +19,7 @@ import { CROPS } from '../../data/crops';
 import { ITEMS } from '../../data/items';
 import { moduleDef, type ModuleDef } from '../../data/modules';
 import { WATER_PER_DRINK } from '../../sim/constants';
-import { demolishLosses, REPAIR_THRESHOLD } from '../../sim/construction';
+import { demolishLosses } from '../../sim/construction';
 import { DEBRIS_NAMES, type GruaStatus } from '../../sim/debris';
 import { findModule, payInventories } from '../../sim/helpers';
 import { countIn, countItem } from '../../sim/inventory';
@@ -39,6 +39,7 @@ import { cx, h, type VInput, type VNode } from '../vdom';
 import { bar, btn, chip, empty, gl, icon, kbd, meter, richKeys, section, slot } from '../widgets';
 import { recipeDetail, recipeRow } from './crafting';
 import type { PanelView } from './index';
+import { helpTip } from './tip';
 import { moveSlotOpts, takeAllFrom, transferHelp, transferView } from './transfer';
 
 export function renderStation(env: UiEnv, moduleId: number): PanelView | null {
@@ -46,11 +47,12 @@ export function renderStation(env: UiEnv, moduleId: number): PanelView | null {
   const m = findModule(sim, moduleId);
   if (!m) return null;
   const def = moduleDef(m.type);
-  const head = statusChips(m);
+  // Sin subtítulo explicativo: la descripción del módulo va en la «?» de la cabecera.
+  const head = h('div', { class: 'pn-chips' }, statusChips(m), helpTip(moduleSubtitle(m)));
   const glyphName = MODULE_GLYPH[m.type] ?? 'box';
   const title = moduleDisplayName(m);
   if (m.status === 'construction') {
-    return { title, subtitle: 'En obras', glyph: glyphName, head, body: constructionBody(env, m, def), cls: 'pn-narrow' };
+    return { title, glyph: glyphName, head, body: constructionBody(env, m, def), cls: 'pn-narrow' };
   }
   const kind = stationKindOf(m);
   let body: VInput;
@@ -114,7 +116,7 @@ export function renderStation(env: UiEnv, moduleId: number): PanelView | null {
         cls = 'pn-mid';
     }
   }
-  return { title, subtitle: moduleSubtitle(m), glyph: glyphName, head, tabs, body, foot: conditionFoot(env, m, def), cls };
+  return { title, glyph: glyphName, head, tabs, body, foot: conditionFoot(env, m, def), cls };
 }
 
 /* ================================================================== */
@@ -144,22 +146,22 @@ function conditionFoot(env: UiEnv, m: ModuleInstance, def: ModuleDef): VNode {
   const sim = env.ctx.sim;
   const info = sim.repairInfo(m.id);
   const parts: VInput[] = [upgradeLine(env, m)];
+  // La barra de condición, en una línea compacta (detalle al pasar el ratón).
   parts.push(
     h(
       'div',
-      { class: 'cond-meter' },
-      h('span', { class: 'cm-label' }, gl('wrench'), 'Condición'),
+      { class: 'cond-meter', title: `Condición ${Math.round(m.condition)} %` },
+      h('span', { class: 'cm-label' }, gl('wrench')),
       bar(m.condition / 100, conditionColor(m.condition)),
       h('b', { class: 'cm-val' }, `${Math.round(m.condition)} %`),
     ),
   );
   let msg: VInput = null;
-  if (m.fire > 0) msg = h('span', { class: 'danger' }, gl('fire'), '¡Fuego! Llena el cubo en la borda y haz clic sobre las llamas para apagarlo.');
-  else if (m.status === 'broken') msg = h('span', { class: 'danger' }, gl('alert'), `Averiado: ${m.brokenReason ?? 'necesita reparación'}`);
-  else if (m.leak) msg = h('span', { class: 'warn' }, gl('leak'), 'Pierde agua: hay que sellar la fuga.');
-  else if (m.condition < 50) msg = h('span', { class: 'warn' }, gl('alert'), def.machine ? 'Dañado: rinde un 30 % menos.' : 'Dañado: conviene repararlo antes de la próxima tormenta.');
+  if (m.fire > 0) msg = h('span', { class: 'danger', title: 'Llena el cubo en la borda y haz clic sobre las llamas' }, gl('fire'), '¡Fuego! Usa el cubo');
+  else if (m.status === 'broken') msg = h('span', { class: 'danger' }, gl('alert'), `Averiado: ${m.brokenReason ?? 'reparar'}`);
+  else if (m.leak) msg = h('span', { class: 'warn' }, gl('leak'), 'Fuga de agua');
+  else if (m.condition < 50) msg = h('span', { class: 'warn', title: def.machine ? 'Rinde un 30 % menos hasta repararlo' : 'Repáralo antes de la próxima tormenta' }, gl('alert'), def.machine ? 'Dañado: −30 %' : 'Dañado');
   else if (breakdownReason(sim, m.id)) msg = h('span', { class: 'warn' }, gl('alert'), `Avería: ${breakdownReason(sim, m.id)}`);
-  else if (m.condition < REPAIR_THRESHOLD) msg = h('span', { class: 'faint' }, 'Algo de desgaste por el uso.');
   if (msg) parts.push(h('div', { class: 'cond-msg' }, msg));
   if (info.needed && info.tool && info.part) {
     const hasTool = countItem(sim.state.player.inventory, info.tool) > 0;
@@ -170,14 +172,13 @@ function conditionFoot(env: UiEnv, m: ModuleInstance, def: ModuleDef): VNode {
       h(
         'div',
         { class: 'repair' },
-        h('span', { class: cx('req', hasTool ? 'ok' : 'short'), title: hasTool ? 'Lo llevas encima' : 'Tiene que estar en tu inventario' }, icon(info.tool, 'ico ico-sm'), itemName(info.tool), gl(hasTool ? 'check' : 'close')),
+        h('span', { class: cx('req', hasTool ? 'ok' : 'short'), title: hasTool ? `${itemName(info.tool)}: lo llevas encima` : `${itemName(info.tool)}: tiene que estar en tu inventario` }, icon(info.tool, 'ico ico-sm'), gl(hasTool ? 'check' : 'close')),
         h('span', { class: 'plus' }, '+'),
         h(
           'span',
-          { class: cx('req', partTotal > 0 ? 'ok' : 'short'), title: `Se toma de tu inventario o de los almacenes (llevas ${parts2}, hay ${partTotal} en total)` },
+          { class: cx('req', partTotal > 0 ? 'ok' : 'short'), title: `${itemName(info.part)}: se toma de tu inventario o de los almacenes (llevas ${parts2}, hay ${partTotal} en total)` },
           icon(info.part, 'ico ico-sm'),
-          itemName(info.part),
-          h('small', null, ` (${partTotal})`),
+          h('small', null, `×${partTotal}`),
         ),
         btn('Reparar', () => env.act(sim.repair(m.id), 'good'), { primary: info.ok, disabled: !info.ok, glyph: 'wrench', title: info.reason ?? 'Repara el módulo (también con R mirándolo)' }),
         !info.ok && info.reason ? h('span', { class: 'repair-why warn' }, info.reason) : null,
@@ -198,7 +199,7 @@ export function upgradeLine(env: UiEnv, m: ModuleInstance): VNode | null {
   const cs = m.upgrade ? sim.constructionStatus(m.id) : null;
   if (max <= 1 && !cs) return null;
   const tier = moduleTier(m);
-  const lvl = h('span', { class: 'tier-badge', title: `Nivel de mejora ${tier} de ${max}` }, gl('chevrons'), `Nivel ${tier}/${max}`);
+  const lvl = h('span', { class: 'tier-badge', title: `Nivel de mejora ${tier} de ${max}` }, gl('chevrons'), `Nv ${tier}/${max}`);
   if (cs && cs.toTier && m.fire > 0) {
     // Parada mientras arde: sin cuenta atrás (no baja), sin «sigue funcionando» y sin el martillo,
     // que ahora no ayuda (`helpBuild` lo rechaza hasta apagar el fuego).
@@ -209,42 +210,37 @@ export function upgradeLine(env: UiEnv, m: ModuleInstance): VNode | null {
       h(
         'div',
         { class: 'tier-main' },
-        meter([gl('upgrade'), `Mejorando a «${cs.name}»`], `${Math.floor(cs.progress * 100)} % · parada`, cs.progress, 'var(--danger)'),
-        h('div', { class: 'danger small' }, gl('fire'), ' Obra parada mientras arde: apaga el fuego con el cubo y seguirá donde se quedó.'),
+        meter([gl('upgrade'), cs.name], `${Math.floor(cs.progress * 100)} % · parada`, cs.progress, 'var(--danger)'),
+        h('div', { class: 'danger small', title: 'Apaga el fuego con el cubo y la obra seguirá donde se quedó' }, gl('fire'), ' Parada por el fuego'),
       ),
     );
   }
   if (cs && cs.toTier) {
     const hammer = countItem(sim.state.player.inventory, 'martillo') > 0;
+    // El detalle (sigue funcionando, cómo ayudar) al pasar el ratón; a la vista, barra y cifras.
+    const help = [
+      m.status === 'active' ? 'Sigue funcionando con su nivel actual mientras dura la obra.' : 'La obra sigue aunque no funcione hasta repararlo.',
+      // Como en Interaction: en una mejora, E sigue abriendo el panel y ayuda el clic con el martillo.
+      hammer ? 'Con el martillo en la mano, mantén Clic sobre él para acabar antes.' : 'Con un martillo en la mano puedes ayudar.',
+    ].join(' ');
     return h(
       'div',
-      { class: 'tier-row upgrading' },
+      { class: 'tier-row upgrading', title: help },
       lvl,
       h(
         'div',
         { class: 'tier-main' },
-        meter([gl('upgrade'), `Mejorando a «${cs.name}»`], `${Math.floor(cs.progress * 100)} % · ≈ ${duration(cs.etaMin)}`, cs.progress, 'var(--accent)'),
-        h(
-          'div',
-          { class: 'faint small' },
-          m.status === 'active' ? 'Sigue funcionando con su nivel actual mientras dura la obra' : 'La obra sigue aunque no funcione hasta repararlo',
-          cs.builders > 0 ? ` · ${cs.builders} ${cs.builders === 1 ? 'habitante ayuda' : 'habitantes ayudan'}` : '',
-          '. ',
-          // Como en Interaction: en una mejora, E sigue abriendo el panel y ayuda el clic con el martillo.
-          hammer ? ['Con el martillo en la mano, mantén ', kbd('Clic'), ' sobre él para acabar antes.'] : 'Con un martillo en la mano puedes ayudar.',
-        ),
+        meter([gl('upgrade'), cs.name], `${Math.floor(cs.progress * 100)} % · ≈ ${duration(cs.etaMin)}`, cs.progress, 'var(--accent)'),
+        cs.builders > 0 ? h('div', { class: 'faint small' }, gl('hammer'), ` ×${cs.builders}`) : null,
       ),
     );
   }
   const next = nextUpgrade(m);
-  if (!next) return h('div', { class: 'tier-row max' }, lvl, h('span', { class: 'good small' }, gl('check'), 'Nivel máximo'));
+  if (!next) return h('div', { class: 'tier-row max' }, h('span', { class: 'tier-badge', title: 'Nivel máximo' }, gl('check'), `Nv ${tier}/${max}`));
+  // Solo la chapita «Nv 1/2 ↑»: qué da la mejora y dónde se hace, al pasar el ratón.
   const fx = upgradeEffectsText(m.type, next.effects, next.tier);
-  return h(
-    'div',
-    { class: 'tier-row', title: next.desc },
-    lvl,
-    h('span', { class: 'tier-next' }, 'Mejorable en el modo construcción (', kbd('B'), ', herramienta Mejorar): ', h('b', null, next.name), fx ? h('span', { class: 'faint' }, ` (${fx})`) : null),
-  );
+  const tip = `Mejora: ${next.name}${fx ? ` (${fx})` : ''}. En el modo construcción (B), herramienta Mejorar (U).${next.desc ? ` ${next.desc}` : ''}`;
+  return h('div', { class: 'tier-row', title: tip }, h('span', { class: 'tier-badge' }, gl('chevrons'), `Nv ${tier}/${max} ↑`));
 }
 
 function powerSwitch(env: UiEnv, m: ModuleInstance, label?: string): VNode | null {
@@ -269,10 +265,9 @@ function constructionBody(env: UiEnv, m: ModuleInstance, def: ModuleDef): VNode 
   return h(
     'div',
     { class: 'build-site' },
-    h('p', { class: 'muted' }, def.desc),
-    meter('Progreso de la obra', `${Math.floor((cs?.progress ?? m.buildProgress) * 100)} %`, cs?.progress ?? m.buildProgress, 'var(--accent)'),
-    h('div', { class: 'kv' }, kvRow('Tiempo restante', cs ? `≈ ${duration(cs.etaMin)}` : '—'), kvRow('Habitantes ayudando', String(cs?.builders ?? 0))),
-    h('div', { class: 'note' }, gl('hammer'), hammer ? ['Mantén ', kbd('E'), ' con el martillo en la mano mirando la obra para acabar antes.'] : 'Con un martillo puedes ayudar a construir más rápido.'),
+    meter([gl('hammer'), 'En obras'], `${Math.floor((cs?.progress ?? m.buildProgress) * 100)} % · ${cs ? `≈ ${duration(cs.etaMin)}` : '—'}`, cs?.progress ?? m.buildProgress, 'var(--accent)'),
+    h('div', { class: 'kv', title: def.desc }, kvRow('Ayudan', String(cs?.builders ?? 0))),
+    h('div', { class: 'note' }, gl('hammer'), hammer ? [kbd('Mantén E'), ' con el martillo'] : 'Falta martillo'),
   );
 }
 
@@ -326,7 +321,6 @@ function craftStation(env: UiEnv, m: ModuleInstance, _def: ModuleDef): { body: V
           title: h('span', null, gl('box'), 'Despensa'),
           cols: 4,
           extra: fuelBox(env, m, 'Fogón'),
-          note: 'Los habitantes comen de aquí y del almacén.',
         }),
         transferHelp(),
       ),
@@ -365,14 +359,18 @@ function craftStation(env: UiEnv, m: ModuleInstance, _def: ModuleDef): { body: V
       r,
       sel.reason,
       [
-        btn(`${verb} ×1`, () => env.act(sim.queueCraft(m.id, r.id, 1), 'info'), { primary: true, disabled: !sel.canCraft, glyph: isKitchen ? 'pot' : isSmoker ? 'smoke' : 'hammer' }),
+        btn(`${verb} ×1`, () => env.act(sim.queueCraft(m.id, r.id, 1), 'info'), {
+          primary: true,
+          disabled: !sel.canCraft,
+          glyph: isKitchen ? 'pot' : isSmoker ? 'smoke' : 'hammer',
+          title: isSmoker
+            ? 'La leña va en la receta. Se paga al encargarlo con tu inventario y los almacenes; cancelar lo devuelve.'
+            : 'Se paga al encargarlo con tu inventario y los almacenes. Cancelar devuelve los ingredientes.',
+        }),
         btn('×5', () => env.act(sim.queueCraft(m.id, r.id, 5), 'info'), { disabled: !sel.canCraft || queueFull, title: 'Encola hasta 5 (los que alcancen)' }),
       ],
-      queueFull
-        ? h('span', { class: 'warn' }, `La cola está llena (máx. ${MAX_QUEUE}).`)
-        : isSmoker
-          ? 'La leña va en la receta: el ahumadero no tiene fogón que cargar. Se paga al encargarlo con tu inventario y los almacenes; cancelar lo devuelve.'
-          : 'Se paga al encargarlo con tu inventario y los almacenes. Cancelar devuelve los ingredientes.',
+      // Cómo se paga, solo en la ayuda del botón; a la vista, solo si la cola está llena.
+      queueFull ? h('span', { class: 'warn' }, `Cola llena (${MAX_QUEUE})`) : null,
     );
   }
 
@@ -391,7 +389,7 @@ function craftStation(env: UiEnv, m: ModuleInstance, _def: ModuleDef): { body: V
               h(
                 'div',
                 { class: 'q-main' },
-                h('div', { class: 'q-name' }, j.recipe.name, j.byNpc ? h('small', { class: 'faint' }, ' · encargo de un habitante') : null),
+                h('div', { class: 'q-name', title: j.byNpc ? 'Encargo de un habitante' : false }, j.recipe.name, j.byNpc ? h('small', { class: 'faint' }, ' 🐾') : null),
                 bar(j.progress, 'var(--accent)', 'thin'),
               ),
               h('span', { class: 'q-eta' }, j.etaMin === null ? '—' : duration(j.etaMin)),
@@ -399,13 +397,13 @@ function craftStation(env: UiEnv, m: ModuleInstance, _def: ModuleDef): { body: V
             ),
           ),
         )
-      : empty('Nada en cola.', 'clock'),
+      : h('div', { class: 'faint small' }, '—'),
   );
 
   const side: VInput[] = [queue];
-  if (m.type === 'taller') side.push(section(h('span', null, gl('power'), 'Electricidad'), powerSwitch(env, m), h('div', { class: 'faint small' }, `Consume ${num(moduleStat(m, 'powerUse'), 1)} kW mientras trabaja. Suministro de la red: ${pct(sim.state.utilities.power.satisfaction)}.`)));
+  if (m.type === 'taller') side.push(section(h('span', null, gl('power'), 'Electricidad'), powerSwitch(env, m), h('div', { class: 'faint small', title: 'Consumo mientras trabaja · suministro de la red' }, `${num(moduleStat(m, 'powerUse'), 1)} kW · red ${pct(sim.state.utilities.power.satisfaction)}`)));
   const speed = moduleMult(m, 'workSpeed');
-  if (speed > 1.001) side.push(h('div', { class: 'faint small' }, gl('upgrade'), ` Mejorado: trabaja a ×${num(speed, 1)} de velocidad.`));
+  if (speed > 1.001) side.push(h('div', { class: 'faint small', title: 'Velocidad de trabajo mejorada' }, gl('upgrade'), ` ×${num(speed, 1)}`));
   if (isKitchen) {
     side.push(fuelBox(env, m, 'Fogón'));
     side.push(
@@ -423,9 +421,13 @@ function craftStation(env: UiEnv, m: ModuleInstance, _def: ModuleDef): { body: V
     const used = inv ? inv.slots.filter((s) => !!s).length : 0;
     side.push(
       section(
-        h('span', { class: 'sec-row' }, h('span', null, gl('box'), 'Bandeja de salida'), btn('Tomar todo', () => takeAllFrom(env, ref), { small: true, disabled: used === 0 })),
+        h(
+          'span',
+          { class: 'sec-row', title: isSmoker ? 'El pescado ahumado espera aquí. Clic para cogerlo; los habitantes también lo llevan al almacén.' : 'Lo fabricado espera aquí. Clic para cogerlo: las herramientas van a la barra rápida.' },
+          h('span', null, gl('box'), 'Bandeja'),
+          btn('Tomar todo', () => takeAllFrom(env, ref), { small: true, disabled: used === 0 }),
+        ),
         trayRow(env, m, 6),
-        h('div', { class: 'faint small' }, isSmoker ? 'El pescado ahumado espera aquí. Clic para cogerlo; los habitantes también lo llevan al almacén.' : 'Lo fabricado espera aquí. Clic para cogerlo: las herramientas van a la barra rápida.'),
       ),
     );
   }
@@ -436,8 +438,8 @@ function craftStation(env: UiEnv, m: ModuleInstance, _def: ModuleDef): { body: V
 
 /** Pasos del tutorial que se hacen dentro de un panel de estación: receta que se preselecciona y consejo. */
 const STATION_TUTORIAL: Record<string, { step: string; recipe: string; text: string }> = {
-  banco_trabajo: { step: 'fabricar', recipe: 'cana', text: 'Consejo: elige la caña de pescar y pulsa «Fabricar ×1». Cuando esté lista, haz clic en la bandeja: irá a tu barra rápida.' },
-  cocina: { step: 'cocinar', recipe: 'pescado_asado', text: 'Consejo: echa 1 de madera al fogón (arde 40 min, de sobra para un pescado) y pulsa «Cocinar ×1» en el pescado asado.' },
+  banco_trabajo: { step: 'fabricar', recipe: 'cana', text: 'Fabricar ×1 · clic en la bandeja' },
+  cocina: { step: 'cocinar', recipe: 'pescado_asado', text: 'Madera al fogón · Cocinar ×1' },
 };
 
 /** Consejo del tutorial pendiente para esta estación (null si ya se hizo o los consejos están ocultos). */
@@ -463,7 +465,7 @@ function trayRow(env: UiEnv, m: ModuleInstance, max: number, cols = max): VNode 
       { class: 'slot-grid', style: `--cols:${cols}` },
       slots.map((s, i) => slot(env, { ref, index: i, stack: s, ...moveSlotOpts(env, ref, i, { kind: 'player' }, 'coger') })),
     ),
-    more ? h('div', { class: 'faint small' }, `y ${more} pila${more === 1 ? '' : 's'} más`) : null,
+    more ? h('div', { class: 'faint small' }, `+${more}`) : null,
   );
 }
 
@@ -541,7 +543,7 @@ function fuelBox(env: UiEnv, m: ModuleInstance, title: string): VNode {
             ),
           )
         : null,
-      h('div', { class: 'fuel-info' }, h('b', { class: mins > 0 ? '' : 'warn' }, mins > 0 ? `Para ${duration(mins)}` : 'Sin combustible'), h('div', { class: 'faint small' }, `Madera: ${each('madera')} · Bidón: ${each('combustible')}${eff > 1.001 ? ` (mejorado ×${num(eff, 1)})` : ''}`)),
+      h('div', { class: 'fuel-info', title: `Cada madera: ${each('madera')} · cada bidón: ${each('combustible')}${eff > 1.001 ? ` (mejorado ×${num(eff, 1)})` : ''}. Lo que eches al fuego ya no cuenta para fabricar ni construir.` }, h('b', { class: mins > 0 ? '' : 'warn' }, gl('clock'), mins > 0 ? ` ${duration(mins)}` : ' Sin combustible')),
     ),
     h(
       'div',
@@ -558,9 +560,8 @@ function fuelBox(env: UiEnv, m: ModuleInstance, title: string): VNode {
               btn(`×${FUEL_BATCH}`, () => addFuel(env, m, id, FUEL_BATCH), { small: true, title: `Echa ${FUEL_BATCH} de golpe` }),
             ),
           )
-        : h('span', { class: 'faint small' }, 'No llevas madera ni bidones encima.'),
+        : h('span', { class: 'faint small' }, 'Sin madera ni bidones'),
     ),
-    h('div', { class: 'faint small' }, 'Lo que eches al fuego ya no cuenta para fabricar ni construir.'),
   );
 }
 
@@ -640,8 +641,7 @@ function gardenBody(env: UiEnv, m: ModuleInstance): VNode {
       lamps ? powerSwitch(env, m, 'Lámparas de cultivo') : null,
     ),
     h('div', { class: 'plots' }, cards),
-    h('div', { class: 'faint small' }, 'Las semillas se toman de tu inventario. Los cultivos beben de los depósitos del barco mientras crecen.'),
-    h('div', { class: 'help-line' }, h('span', null, kbd('E'), ' sobre un bancal: cosechar lo que esté listo o limpiar la plaga y las plantas secas'), h('span', null, kbd('Mantén'), ' ', kbd('E'), ' abrir este panel')),
+    h('div', { class: 'help-line' }, helpTip('Las semillas se toman de tu inventario y los cultivos beben de los depósitos. E sobre un bancal: cosechar o limpiar; mantén E: este panel.')),
   );
 }
 
@@ -704,16 +704,16 @@ function tankBody(env: UiEnv, m: ModuleInstance): VNode {
     h(
       'div',
       { class: 'util-main' },
-      h('p', { class: 'muted' }, `Todos los depósitos y colectores comparten la red de agua potable del barco. Este depósito aporta ${Math.round(moduleStat(m, 'waterCapacity'))} L de capacidad.`),
+      helpTip(`Todos los depósitos y colectores comparten la red de agua potable del barco. Este depósito aporta ${Math.round(moduleStat(m, 'waterCapacity'))} L de capacidad.`),
       waterKv(env),
-      m.leak ? h('div', { class: 'note warn' }, gl('leak'), 'Este depósito tiene una fuga: pierde 6 L cada hora hasta que la repares.') : null,
+      m.leak ? h('div', { class: 'note warn' }, gl('leak'), 'Fuga: −6 L/h') : null,
       h(
         'div',
         { class: 'util-actions' },
         btn('Beber', () => env.act(sim.drinkFromTank(), 'good'), { primary: true, glyph: 'thirst', disabled: empty0 || p.needs.thirst >= 99, title: p.needs.thirst >= 99 ? 'No tienes sed' : '1 L: sed +40' }),
         btn(`Llenar botella${bottles ? ` (tienes ${bottles})` : ''}`, () => env.act(sim.fillBottle(), 'good'), { glyph: 'drop', disabled: empty0, title: '1 L del depósito → 1 Botella de agua' }),
       ),
-      empty0 ? h('div', { class: 'note warn' }, gl('alert'), 'Los depósitos están vacíos: recoge lluvia, destila agua de mar en la cocina o construye una potabilizadora.') : null,
+      empty0 ? h('div', { class: 'note warn', title: 'Recoge lluvia, destila agua de mar en la cocina o construye una potabilizadora' }, gl('alert'), 'Depósitos vacíos') : null,
       h('div', { class: 'help-line' }, TANK_SHORTCUTS),
       demolishLossNote(env, m),
     ),
@@ -802,7 +802,7 @@ function batteryBody(env: UiEnv, m: ModuleInstance): VNode {
       'div',
       { class: 'util-main' },
       h('div', { class: 'big-stat' }, gl('battery'), h('b', null, flow > 0.05 && frac < 0.999 ? 'Cargando' : flow < -0.05 && u.batteryKWh > 0.01 ? 'Descargando' : 'En reposo'), h('span', { class: 'muted' }, `${num(Math.abs(flow), 1)} kW de ${flow >= 0 ? 'excedente' : 'déficit'}`)),
-      h('div', { class: 'faint small' }, `Este banco guarda ${Math.round(moduleStat(m, 'batteryKWh'))} kWh y entrega hasta 10 kW. ${m.status === 'broken' ? 'Averiado: desconectado de la red.' : ''}`),
+      helpTip(`Este banco guarda ${Math.round(moduleStat(m, 'batteryKWh'))} kWh y entrega hasta 10 kW.${m.status === 'broken' ? ' Averiado: desconectado de la red.' : ''}`),
       gridKv(env),
       demolishLossNote(env, m),
     ),
@@ -837,7 +837,7 @@ function motorBody(env: UiEnv, m: ModuleInstance): VNode {
       { class: 'util-main' },
       powerSwitch(env, m),
       h('div', { class: 'big-stat' }, gl('propeller'), h('b', null, active ? `+${num(moduleStat(m, 'speedBonus'), 1)} nudos` : 'Parado'), h('span', { class: 'muted' }, `Velocidad actual: ${num(sim.state.voyage.speed, 1)} nudos`)),
-      h('div', { class: 'faint small' }, `Consume ${num(moduleStat(m, 'powerUse'), 1)} kW mientras navegamos (no al estar fondeados). A pleno rendimiento da +${num(moduleStat(m, 'speedBonus'), 1)} nudos.`),
+      helpTip(`Consume ${num(moduleStat(m, 'powerUse'), 1)} kW mientras navegamos (no al estar fondeados). A pleno rendimiento da +${num(moduleStat(m, 'speedBonus'), 1)} nudos.`),
     ),
     h('div', { class: 'util-side' }, section('Red eléctrica', gridKv(env))),
   );
@@ -866,7 +866,7 @@ function genericBody(env: UiEnv, m: ModuleInstance, _def: ModuleDef): VNode {
     { class: 'generic' },
     beds.length ? section('Camas', h('ul', { class: 'mini-list' }, beds)) : null,
     comfort ? h('div', { class: 'faint small', title: comfortTitle }, `Confort: ${'★'.repeat(Math.min(6, Math.round(comfort)))} (${num(comfort, 0)})`) : null,
-    heal > 1.001 ? h('div', { class: 'faint small' }, gl('medical'), ` Equipada: se cura ×${num(heal, 1)} más rápido en sus camillas.`) : null,
+    heal > 1.001 ? h('div', { class: 'faint small', title: `Se cura ×${num(heal, 1)} más rápido en sus camillas` }, gl('medical'), ` ×${num(heal, 1)}`) : null,
     powerSwitch(env, m),
   );
 }
@@ -880,9 +880,8 @@ function outputTray(env: UiEnv, m: ModuleInstance, note: string, max = 6, cols =
   const ref: InvRef = { kind: 'module', id: m.id, slot: 'inventory' };
   const used = m.inventory ? m.inventory.slots.filter((s) => !!s).length : 0;
   return section(
-    h('span', { class: 'sec-row' }, h('span', null, gl('box'), 'Bandeja'), btn('Tomar todo', () => takeAllFrom(env, ref), { small: true, disabled: used === 0 })),
+    h('span', { class: 'sec-row', title: note }, h('span', null, gl('box'), 'Bandeja'), btn('Tomar todo', () => takeAllFrom(env, ref), { small: true, disabled: used === 0 })),
     trayRow(env, m, max, cols),
-    h('div', { class: 'faint small' }, note),
   );
 }
 
@@ -907,7 +906,7 @@ function viveroBody(env: UiEnv, m: ModuleInstance): VNode {
         kvRow('Consumo', `${num(moduleStat(m, 'powerUse'), 1)} kW mientras cría`),
         kvRow('Suministro eléctrico', pct(u.power.satisfaction)),
       ),
-      vs && vs.stock >= vs.capacity && vs.capacity > 0 ? h('div', { class: 'note warn' }, gl('alert'), 'La bandeja está llena: recoge el pescado para que siga criando.') : null,
+      vs && vs.stock >= vs.capacity && vs.capacity > 0 ? h('div', { class: 'note warn' }, gl('alert'), 'Bandeja llena') : null,
     ),
     h('div', { class: 'util-side' }, outputTray(env, m, 'Clic para coger el pescado; los habitantes también lo llevan al almacén.')),
   );
@@ -963,9 +962,9 @@ function gruaBody(env: UiEnv, m: ModuleInstance): VNode {
         kvRow('Ritmo', gs.rate > 0 ? `×${num(gs.rate, 2)}` : 'Parada'),
         kvRow('Consumo', `${num(moduleStat(m, 'powerUse'), 1)} kW encendida`),
       ),
-      gs.phase === 'tormenta' ? h('div', { class: 'note warn' }, gl('storm'), 'Con tormenta la pluma se queda recogida: volverá a trabajar cuando amaine.') : null,
-      gs.phase === 'llena' ? h('div', { class: 'note warn' }, gl('alert'), 'La bandeja y los almacenes están llenos: solo rescatará náufragos hasta que hagáis sitio.') : null,
-      h('div', { class: 'faint small' }, 'Engancha sola el resto más cercano de su costado, y antes que nada las balsas con náufragos.'),
+      gs.phase === 'tormenta' ? h('div', { class: 'note warn' }, gl('storm'), 'Recogida por la tormenta') : null,
+      gs.phase === 'llena' ? h('div', { class: 'note warn' }, gl('alert'), 'Todo lleno: solo náufragos') : null,
+      helpTip('Engancha sola el resto más cercano de su costado, y antes que nada las balsas con náufragos.'),
     ),
     h('div', { class: 'util-side' }, outputTray(env, m, 'Lo que rescata espera aquí (si no cabe, va al almacén); los habitantes también lo llevan allí.', 12, 6)),
   );
@@ -1008,7 +1007,7 @@ function radarBody(env: UiEnv, m: ModuleInstance): VNode {
                 ),
               ),
             )
-          : empty(active ? 'Nada en la pantalla del radar.' : 'Con el radar parado solo ves lo que alcanza la vista.', 'eye'),
+          : empty(active ? 'Nada a la vista' : 'Radar apagado', 'eye'),
       ),
     ),
     h(
@@ -1022,8 +1021,7 @@ function radarBody(env: UiEnv, m: ModuleInstance): VNode {
               { class: 'radio-list' },
               radio.map((r, i) => h('li', { key: `${r.at}-${i}` }, h('span', { class: 'log-at' }, agoText(r.at, st.time)), h('span', { class: 'radio-text' }, r.text))),
             )
-          : empty(active ? 'Solo ruido de estática por ahora. De vez en cuando se oye a otros barcos.' : 'La radio está muda: enciende el radar para escuchar a otros barcos.', 'radio'),
-        h('div', { class: 'faint small' }, 'Los mensajes también quedan en el diario (J).'),
+          : empty(active ? 'Estática…' : 'Radio apagada', 'radio'),
       ),
     ),
   );

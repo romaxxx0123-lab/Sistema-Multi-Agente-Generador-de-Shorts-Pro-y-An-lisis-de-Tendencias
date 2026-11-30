@@ -1677,9 +1677,11 @@ describe('tutorial', () => {
       // La mochila sí se nombra (con su tecla, Tab): es el sitio de la hoja del cuaderno y de lo que no cabe en la barra.
       expect(s.text, s.id).not.toMatch(/\b(inventario|menú)\b/i);
       expect(s.text.trim().endsWith('.'), s.id).toBe(true);
+      // Titulares de juego: ≤ 8 palabras (los «·» separan acciones, no cuentan).
+      expect(s.text.split(/\s+/).filter((w) => w !== '·').length, s.id).toBeLessThanOrEqual(8);
     }
     const comer = tutorial.TUTORIAL_STEPS.find((s) => s.id === 'comer')!;
-    expect(comer.text).toMatch(/F o clic derecho/);
+    expect(comer.text).toMatch(/\bF\b/);
     // 'dormir' aparece justo cuando sleepBlocker deja de decir «No tienes sueño».
     const { sim } = setup();
     for (const s of tutorial.TUTORIAL_STEPS) if (s.id !== 'dormir') tutorial.markTutorial(sim, s.id);
@@ -2488,7 +2490,7 @@ describe('tutorial: cuaderno y mejoras', () => {
     const step = tutorial.currentTutorial(sim)!;
     expect(step.id).toBe('cuaderno');
     expect(step.text).toMatch(/clic derecho/);
-    expect(step.text).toMatch(/pulsa F\.$/);
+    expect(step.text).toMatch(/\bTab\b/);
     expect(tutorial.hasUnreadPage(sim)).toBe(true);
     // Guardada en el almacén ya no está en la mochila: el consejo espera.
     const inv = sim.state.player.inventory;
@@ -2526,7 +2528,7 @@ describe('tutorial: cuaderno y mejoras', () => {
     const step = tutorial.currentTutorial(sim)!;
     expect(step.id).toBe('mejorar');
     expect(step.urgent).toBeUndefined();
-    expect(step.text).toMatch(/modo construcción \(B\), la herramienta Mejorar \(U\)/);
+    expect(step.text).toMatch(/^B y luego U/);
     // Sin materiales no hay nada que mejorar: no se muestra.
     const stash = sim.state.ship.modules.map((m) => m.inventory?.slots.slice() ?? null);
     const bag = sim.state.player.inventory.slots.slice();
@@ -2682,7 +2684,7 @@ describe('tutorial: primer día (ronda de pruebas 2)', () => {
 
   it('el texto de «dormir» se cumple: de noche hasta el amanecer, de día hasta estar descansado', () => {
     const step = tutorial.TUTORIAL_STEPS.find((s) => s.id === 'dormir')!;
-    expect(step.text).toMatch(/de noche, hasta el amanecer; de día, hasta que estés descansado\.$/);
+    expect(step.text).toMatch(/^E en tu cama para dormir\.$/);
     const { sim } = setup();
     const cam = mod(sim, 'camarote');
     nearBed(sim, cam.id, 0);
@@ -2716,7 +2718,7 @@ describe('tutorial: primer día (ronda de pruebas 2)', () => {
 
   it('el consejo de la hoja enseña a abrir la mochila (Tab) antes de pedir el clic derecho', () => {
     const cuaderno = tutorial.TUTORIAL_STEPS.find((s) => s.id === 'cuaderno')!;
-    expect(cuaderno.text).toMatch(/Abre la mochila con Tab y haz clic derecho sobre la hoja/);
+    expect(cuaderno.text).toMatch(/Tab mochila · clic derecho en la hoja/);
     expect(cuaderno.text.indexOf('Tab')).toBeLessThan(cuaderno.text.indexOf('clic derecho'));
     // Ningún consejo anterior a la hoja necesitaba la mochila: es el primero que la nombra.
     const before = tutorial.TUTORIAL_STEPS.slice(0, cuaderno.index! - 1);
@@ -2792,10 +2794,10 @@ describe('tutorial: primer día (ronda de pruebas 2)', () => {
     allStepsBut(sim, ['mejorar'], 12, 90);
     const step = tutorial.currentTutorial(sim)!;
     expect(step.id).toBe('mejorar');
-    expect(step.text).toMatch(/herramienta Mejorar \(U\)/);
-    expect(step.text).toMatch(/Ahora puedes pagar: Camarote acogedor\.$/);
+    expect(step.text).toMatch(/\bU\b/);
+    expect(step.text).toMatch(/Ya puedes: Camarote acogedor\.$/);
     // La lista estática (repaso de consejos) no depende del estado.
-    expect(tutorial.TUTORIAL_STEPS.find((s) => s.id === 'mejorar')!.text).not.toMatch(/Ahora puedes pagar/);
+    expect(tutorial.TUTORIAL_STEPS.find((s) => s.id === 'mejorar')!.text).not.toMatch(/Ya puedes/);
   });
 
   it('la mejora del primer día se puede pagar aunque la primera obra sea un camarote, un colector o un comedor', () => {

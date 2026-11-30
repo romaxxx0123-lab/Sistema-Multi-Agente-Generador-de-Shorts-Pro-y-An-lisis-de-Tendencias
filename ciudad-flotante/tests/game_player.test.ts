@@ -148,7 +148,7 @@ describe('selección de objetivos', () => {
     expect(f?.kind).toBe('prop');
     expect(f?.prop?.interact).toBe('almacen');
     expect(propAction(sim, f!.prop!)).toEqual({ kind: 'station', moduleId: shelf.moduleId });
-    expect(propPrompt(sim, f!.prop!)?.text).toBe('Abrir el almacén');
+    expect(propPrompt(sim, f!.prop!)?.text).toBe('Almacén');
   });
 
   it('no enfoca nada a través de una pared ni fuera de alcance', () => {
@@ -244,7 +244,10 @@ describe('avisos y acciones de la tecla E', () => {
       expect(propAction(sim, prop)).toEqual({ kind: 'station', moduleId: prop.moduleId });
       expect(propPrompt(sim, prop)?.key).toBe('E');
     }
-    expect(propPrompt(sim, sim.layout.props.find((p) => p.kind === 'deposito')!)?.sub).toMatch(/Agua potable/);
+    // Aviso de juego: verbo corto y, sin nada que bloquee, sin segunda línea.
+    const dep = propPrompt(sim, sim.layout.props.find((p) => p.kind === 'deposito')!)!;
+    expect(dep.text).toBe('Beber');
+    expect(dep.sub).toBeUndefined();
   });
 
   it('avisa del estado del módulo (avería, fuego) en el texto secundario', () => {
@@ -262,8 +265,8 @@ describe('avisos y acciones de la tecla E', () => {
     const p = npcPrompt(sim, npc);
     expect(p.text).toBe(`Hablar con ${npc.name}`);
     const c = cratePrompt({ id: 1, pos: { x: 0, y: 0, z: 0 }, label: 'Restos', inventory: { slots: [{ id: 'madera', qty: 2 }, null, { id: 'cuerda', qty: 1 }] } });
-    expect(c.text).toBe('Abrir: Restos');
-    expect(c.sub).toBe('2 pilas de objetos');
+    expect(c.text).toBe('Abrir restos');
+    expect(c.sub).toBeUndefined();
   });
 });
 
@@ -620,9 +623,8 @@ describe('[22] E física en el depósito, las cajas y los bancales', () => {
     const st = h.sim.state.player;
     const { moduleId } = faceProp(h, 'deposito');
     expect(h.ui.prompt?.text).toBe('Beber');
-    expect(h.ui.prompt?.sub).toMatch(/Agua potable: \d+\/\d+ L/);
-    expect(h.ui.prompt?.sub).toMatch(/Mantén E: ver el depósito/);
-    expect(h.ui.prompt?.alt).toEqual({ key: 'R', text: 'Llenar una botella', disabled: false });
+    expect(h.ui.prompt?.sub).toBeUndefined();
+    expect(h.ui.prompt?.alt).toEqual({ key: 'R', text: 'Llenar botella', disabled: false });
     st.needs.thirst = 40;
     const water0 = h.sim.state.utilities.waterL;
     h.tap('KeyE');
@@ -669,7 +671,7 @@ describe('[22] E física en el depósito, las cajas y los bancales', () => {
     sim.state.crates.push({ id: 900, pos: { x: 6, y: LEVEL_H, z: -2 }, inventory: { slots: [{ id: 'madera', qty: 3 }, { id: 'cuerda', qty: 1 }] }, label: 'Restos' });
     h.frame();
     expect(h.ia.focus?.kind).toBe('crate');
-    expect(h.ui.prompt?.text).toBe('Coger todo: Restos');
+    expect(h.ui.prompt?.text).toBe('Coger todo');
     const wood = countItem(st.inventory, 'madera');
     h.tap('KeyE');
     expect(h.ui.panelOpen).toBe(false);
@@ -680,8 +682,8 @@ describe('[22] E física en el depósito, las cajas y los bancales', () => {
     for (const s of st.inventory.slots) if (s && s.id !== 'chatarra') s.qty = Math.max(s.qty, 99);
     sim.state.crates.push({ id: 901, pos: { x: 6, y: LEVEL_H, z: -2 }, inventory: { slots: [{ id: 'plano_taller', qty: 1 }] }, label: 'Cofre' });
     h.frame();
-    expect(h.ui.prompt?.text).toBe('Abrir: Cofre');
-    expect(h.ui.prompt?.sub).toMatch(/No te cabe todo/);
+    expect(h.ui.prompt?.text).toBe('Abrir cofre');
+    expect(h.ui.prompt?.sub).toBe('No cabe todo');
     h.tap('KeyE');
     expect(h.ui.opened).toEqual({ kind: 'crate', crateId: 901 });
   });
@@ -695,13 +697,13 @@ describe('[22] E física en el depósito, las cajas y los bancales', () => {
     const prop = (index: number) => ({ ...sim.layout.props[0]!, key: `999:${index}`, moduleId: 999, moduleType: 'huerto', kind: 'bancal' as const, interact: 'huerto' as const, index });
     expect(propQuick(sim, prop(0))).toEqual({ kind: 'harvest', moduleId: 999, plot: 0 });
     expect(propPrompt(sim, prop(0))?.text).toBe('Cosechar');
-    expect(propPrompt(sim, prop(0))?.sub).toMatch(/Hortalizas: listas para cosechar · Mantén E: ver el bancal/);
+    expect(propPrompt(sim, prop(0))?.sub).toBeUndefined();
     expect(propQuick(sim, prop(1))).toEqual({ kind: 'tend', moduleId: 999, plot: 1 });
-    expect(propPrompt(sim, prop(1))?.text).toBe('Retirar las plantas secas');
+    expect(propPrompt(sim, prop(1))?.text).toBe('Limpiar');
     expect(propQuick(sim, prop(2))).toEqual({ kind: 'tend', moduleId: 999, plot: 2 });
-    expect(propPrompt(sim, prop(2))?.text).toBe('Quitar la plaga');
+    expect(propPrompt(sim, prop(2))?.text).toBe('Quitar plaga');
     expect(propQuick(sim, prop(3))).toBeNull();
-    expect(propPrompt(sim, prop(3))?.text).toBe('Atender el bancal');
+    expect(propPrompt(sim, prop(3))?.text).toBe('Bancal');
     // Obra en curso: nada directo.
     m.status = 'construction';
     expect(propQuick(sim, prop(0))).toBeNull();
@@ -711,10 +713,10 @@ describe('[22] E física en el depósito, las cajas y los bancales', () => {
     const sim = new Simulation(createNewGame(1));
     const crate = { id: 5, pos: { x: 0, y: 0, z: 0 }, label: 'Restos', inventory: { slots: [{ id: 'madera', qty: 2 }, null] } };
     expect(crateQuick(sim, crate)).toEqual({ kind: 'take', crateId: 5 });
-    expect(cratePrompt(crate, true)).toEqual({ key: 'E', text: 'Coger todo: Restos', sub: '1 pila de objetos · Mantén E: abrir la caja' });
-    expect(cratePrompt(crate, false).sub).toBe('1 pila de objetos · No te cabe todo');
+    expect(cratePrompt(crate, true)).toEqual({ key: 'E', text: 'Coger todo' });
+    expect(cratePrompt(crate, false).sub).toBe('No cabe todo');
     expect(crateQuick(sim, { ...crate, inventory: { slots: [null] } })).toBeNull();
-    expect(holdPrompt({ kind: 'drink', moduleId: 1 }, 0.5)).toEqual({ key: 'Mantén E', text: 'Ver el depósito', progress: 0.5 });
+    expect(holdPrompt({ kind: 'drink', moduleId: 1 }, 0.5)).toEqual({ key: 'Mantén E', text: 'Depósito', progress: 0.5 });
     expect(holdPrompt({ kind: 'take', crateId: 1 }, 2).progress).toBe(1);
   });
 });
@@ -987,7 +989,7 @@ describe('[fix3] martillo en las mejoras, aviso de la caña en interiores y hoja
       expect(h.ia.focus?.kind).toBe('site');
       expect(h.ia.focus?.moduleId).toBe(m.id);
       const name = sim.constructionStatus(m.id)!.name;
-      expect(h.ui.prompt?.text).toBe(`Mejora: ${name} (0 %)`);
+      expect(h.ui.prompt?.text).toBe(`Mejora: ${name} 0 %`);
       expect(h.ui.prompt?.disabled).toBeFalsy();
       expect(h.ctx.highlight).toEqual({ kind: 'module', id: m.id });
       // Los golpes saltan delante de la mirada, dentro del módulo (no en el centro de la sala).
@@ -1006,7 +1008,7 @@ describe('[fix3] martillo en las mejoras, aviso de la caña en interiores y hoja
       h.input.key('KeyE', true);
       h.frame(60);
       expect(h.ia.toolState.building).toBe(m.id);
-      expect(h.ui.prompt?.sub).toMatch(/Trabajando con el martillo/);
+      expect(h.ui.prompt?.sub).toMatch(/Martilleando/);
       h.input.key('KeyE', false);
       h.frame();
       expect(m.upgrade!.progress - p1).toBeCloseTo(dClick, 3);
@@ -1024,7 +1026,7 @@ describe('[fix3] martillo en las mejoras, aviso de la caña en interiores y hoja
     standAndLook(h, m.id, 'sofa');
     expect(h.ia.focus?.kind).toBe('site');
     expect(h.ui.prompt?.disabled).toBe(true);
-    expect(h.ui.prompt?.sub).toBe('Necesitas un martillo para ayudar en la obra');
+    expect(h.ui.prompt?.sub).toBe('Falta martillo');
     h.tap('KeyE');
     expect(h.ia.toolState.building).toBeNull();
     expect(m.upgrade!.progress).toBe(0);
