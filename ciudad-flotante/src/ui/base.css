@@ -2,7 +2,7 @@
  * Sistema visual base de la interfaz. Todos los paneles (UI y modo construcción) usan
  * estas variables y clases para ser coherentes: madera clara, lona, latón y azul mar.
  */
-@import url('https://fonts.googleapis.com/css2?family=Nunito:wght@400;600;700;800;900&display=swap');
+@import url('https://fonts.googleapis.com/css2?family=Fredoka:wght@500;600;700&family=Nunito:wght@400;600;700;800;900&display=swap');
 
 :root {
   color-scheme: dark;

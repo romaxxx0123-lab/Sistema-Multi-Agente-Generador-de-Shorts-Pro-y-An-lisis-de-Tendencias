@@ -15,6 +15,11 @@ export interface Settings {
   volume: number;
   /** Mostrar FPS. */
   showFps: boolean;
+  /**
+   * Movimiento de cámara 0..1: balanceo al andar, rebote al aterrizar y sacudidas en los impactos
+   * (0 = cámara quieta, para quien se marea).
+   */
+  cameraMotion: number;
 }
 
 export const DEFAULT_SETTINGS: Settings = {
@@ -26,6 +31,7 @@ export const DEFAULT_SETTINGS: Settings = {
   tutorial: true,
   volume: 0.7,
   showFps: false,
+  cameraMotion: 1,
 };
 
 /** Paneles que la UI puede abrir. */

@@ -390,10 +390,13 @@ export class Hud {
       if (d.k === 'warmth') trend = this.warmthTarget > val + 4 ? 'up' : this.warmthTarget < val - 4 ? 'down' : null;
       return h(
         'div',
-        { key: d.k, class: cx('need', `n-${d.k}`, low && 'low', crit && 'crit'), title: d.label },
+        // `--v` llena el anillo del medidor redondo (theme.css); la cifra, con clave propia, se monta
+        // de nuevo al cambiar y hace «pop». Si está baja, el nombre sale en una chapita encima.
+        { key: d.k, class: cx('need', `n-${d.k}`, low && 'low', crit && 'crit'), title: d.label, style: { '--v': val.toFixed(1) } },
+        low ? h('span', { key: 'name', class: 'need-name' }, d.label) : null,
         gl(d.glyph, 'gl need-ico'),
         h('div', { class: 'need-bar' }, h('i', { style: { width: `${val.toFixed(1)}%` } })),
-        h('span', { class: 'need-val' }, low ? `${d.label} ${Math.round(val)}` : String(Math.round(val))),
+        h('span', { key: `v${Math.round(val)}`, class: 'need-val th-pop' }, String(Math.round(val))),
         trend ? h('span', { class: cx('need-trend', trend) }, trend === 'up' ? '▲' : '▼') : null,
       );
     });

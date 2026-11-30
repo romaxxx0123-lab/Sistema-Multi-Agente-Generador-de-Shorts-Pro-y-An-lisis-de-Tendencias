@@ -33,6 +33,9 @@ import './hud.css';
 import './panels.css';
 import './menus.css';
 import './story.css';
+// La capa cartoon va la última (también detrás del CSS del modo construcción) para vestirlo todo.
+import '../build/build.css';
+import './theme.css';
 
 /**
  * Segundos de celebración que se ven (despierto, sin pausa y al aire libre o en el puente) antes de

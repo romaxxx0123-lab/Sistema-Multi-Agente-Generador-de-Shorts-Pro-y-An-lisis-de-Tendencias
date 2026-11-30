@@ -1,0 +1,1862 @@
+/*
+ * Capa de estilo «cartoon náutico» (área ui). Se carga la última (UI.ts) y viste toda la interfaz
+ * (HUD, paneles, menús y modo construcción) como la de un juego: formas gruesas y redondeadas con
+ * contorno oscuro, sombras duras desplazadas, madera pintada, latón y azul mar, tipografía gorda
+ * (Fredoka) con texto contorneado y animaciones con rebote. Solo cambia el aspecto: la estructura,
+ * los tamaños de trabajo y el comportamiento siguen en base.css, hud.css, panels.css, menus.css,
+ * story.css y build.css.
+ */
+
+:root {
+  --font-game: 'Fredoka', 'Baloo 2', 'Nunito', 'Trebuchet MS', sans-serif;
+  /* Contorno de todo lo dibujado: tinta azul marino casi negra. */
+  --line: #12233a;
+  --line-soft: rgba(18, 35, 58, 0.55);
+  /* Madera pintada (cabeceras, barra rápida) y latón (aros, acentos). */
+  --wood-hi: #e2a564;
+  --wood: #c27a3c;
+  --wood-lo: #9a5a28;
+  --brass-hi: #ffe28a;
+  --brass: #f4c242;
+  --brass-lo: #c98d1c;
+  /* Cuerpo de los paneles: azul mar pintado. */
+  --sea-hi: #3577b0;
+  --sea-mid: #255d92;
+  --sea-lo: #1a4672;
+  --sea-deep: #12355a;
+  --paper: #fff5dd;
+  --paper-lo: #f1dfb6;
+  --paper-ink: #3d2a1a;
+  /* Botones de caramelo. */
+  --candy-blue-hi: #5aa2df;
+  --candy-blue-lo: #2f6fae;
+  --candy-yellow-hi: #ffe070;
+  --candy-yellow-lo: #f5a524;
+  --candy-red-hi: #ff8a6e;
+  --candy-red-lo: #d8432f;
+  --candy-green-hi: #8fe06a;
+  --candy-green-lo: #45a33a;
+  /* Texto contorneado (títulos y cifras sobre cualquier fondo). */
+  --stroke-2: 0 2px 0 var(--line), 2px 0 0 var(--line), -2px 0 0 var(--line), 0 -2px 0 var(--line), 1.5px 1.5px 0 var(--line), -1.5px 1.5px 0 var(--line), 1.5px -1.5px 0 var(--line), -1.5px -1.5px 0 var(--line);
+  --stroke-3: 0 3px 0 var(--line), 3px 0 0 var(--line), -3px 0 0 var(--line), 0 -3px 0 var(--line), 2px 2px 0 var(--line), -2px 2px 0 var(--line), 2px -2px 0 var(--line), -2px -2px 0 var(--line), 0 5px 0 var(--line);
+  --bounce: cubic-bezier(0.34, 1.7, 0.5, 1);
+  --pop: cubic-bezier(0.2, 1.6, 0.4, 1);
+
+  /* Tokens de base.css con el nuevo tono (los usan todos los paneles). */
+  --ink: #fff6e2;
+  --ink-dim: #d6e4f2;
+  --ink-faint: #9db6cf;
+  --panel-bg: linear-gradient(180deg, var(--sea-mid), var(--sea-lo));
+  --panel-bg-solid: #1d4a74;
+  --panel-border: rgba(255, 226, 150, 0.32);
+  --panel-raise: rgba(255, 255, 255, 0.1);
+  --slot-bg: rgba(10, 30, 56, 0.45);
+  --slot-border: var(--line);
+  --slot-hover: rgba(255, 210, 90, 0.28);
+  --accent: #ffc83d;
+  --accent-ink: #3b2200;
+  --good: #8fe06a;
+  --warn: #ffd23f;
+  --danger: #ff6a55;
+  --info: #7fd4ff;
+  --radius: 18px;
+  --radius-sm: 12px;
+  --shadow: 0 6px 0 var(--line-soft), 0 14px 30px rgba(0, 0, 0, 0.35);
+}
+
+/* Cifras y títulos con la letra de juego. */
+.ui-root,
+.bm-root {
+  font-family: var(--font);
+}
+
+/* Registro de las variables animables de los medidores (transición suave del anillo). */
+@property --v {
+  syntax: '<number>';
+  inherits: true;
+  initial-value: 100;
+}
+
+/* ================================================================== */
+/* Barras de desplazamiento: cuerda y latón, nunca las del navegador.  */
+/* ================================================================== */
+
+.ui-root *,
+.bm-root * {
+  scrollbar-width: auto;
+  scrollbar-color: var(--brass) rgba(8, 24, 44, 0.55);
+}
+
+.ui-root ::-webkit-scrollbar,
+.bm-root ::-webkit-scrollbar {
+  width: 14px;
+  height: 14px;
+}
+
+.ui-root ::-webkit-scrollbar-track,
+.bm-root ::-webkit-scrollbar-track {
+  margin: 6px;
+  border-radius: 999px;
+  background: rgba(8, 24, 44, 0.55);
+  box-shadow: inset 0 2px 0 rgba(0, 0, 0, 0.35);
+}
+
+.ui-root ::-webkit-scrollbar-thumb,
+.bm-root ::-webkit-scrollbar-thumb {
+  border: 3px solid var(--line);
+  border-radius: 999px;
+  background: linear-gradient(90deg, var(--brass-hi), var(--brass) 45%, var(--brass-lo));
+}
+
+.ui-root ::-webkit-scrollbar-thumb:hover,
+.bm-root ::-webkit-scrollbar-thumb:hover {
+  background: linear-gradient(90deg, #fff0b5, var(--brass-hi) 45%, var(--brass));
+}
+
+.ui-root ::-webkit-scrollbar-corner,
+.bm-root ::-webkit-scrollbar-corner {
+  background: transparent;
+}
+
+/* ================================================================== */
+/* Componentes base                                                    */
+/* ================================================================== */
+
+.panel {
+  background:
+    repeating-linear-gradient(180deg, rgba(255, 255, 255, 0) 0 38px, rgba(0, 0, 0, 0.06) 38px 40px),
+    linear-gradient(180deg, var(--sea-hi), var(--sea-mid) 30%, var(--sea-lo));
+  border: 3px solid var(--line);
+  border-radius: var(--radius);
+  box-shadow: inset 0 0 0 2px rgba(255, 226, 150, 0.55), inset 0 3px 0 2px rgba(255, 255, 255, 0.12), 0 5px 0 var(--line-soft), 0 12px 26px rgba(0, 0, 0, 0.3);
+  backdrop-filter: none;
+}
+
+.panel-title {
+  font-family: var(--font-game);
+  font-weight: 600;
+  letter-spacing: 0.01em;
+  text-shadow: var(--stroke-2);
+}
+
+/* Botón de caramelo: contorno grueso, labio inferior, se aplasta al pulsar y salta al pasar. */
+:is(.ui-root, .bm-root) .btn {
+  font-family: var(--font-game);
+  font-weight: 600;
+  letter-spacing: 0.01em;
+  color: #fffaf0;
+  background: linear-gradient(180deg, var(--candy-blue-hi), var(--candy-blue-lo));
+  border: 3px solid var(--line);
+  border-radius: 14px;
+  box-shadow: inset 0 2px 0 rgba(255, 255, 255, 0.45), inset 0 -3px 0 rgba(0, 0, 0, 0.18), 0 4px 0 var(--line);
+  text-shadow: 0 2px 0 rgba(18, 35, 58, 0.55);
+  transform: translateY(-2px);
+  transition: transform 0.18s var(--bounce), box-shadow 0.12s, filter 0.12s;
+}
+
+:is(.ui-root, .bm-root) .btn:hover:not(:disabled) {
+  background: linear-gradient(180deg, #6db3ee, #3a7cbc);
+  border-color: var(--line);
+  filter: brightness(1.05);
+  transform: translateY(-4px) scale(1.04);
+  box-shadow: inset 0 2px 0 rgba(255, 255, 255, 0.5), inset 0 -3px 0 rgba(0, 0, 0, 0.18), 0 6px 0 var(--line);
+}
+
+:is(.ui-root, .bm-root) .btn:active:not(:disabled) {
+  transform: translateY(2px) scale(1.05, 0.92);
+  box-shadow: inset 0 2px 0 rgba(255, 255, 255, 0.35), inset 0 -1px 0 rgba(0, 0, 0, 0.18), 0 0 0 var(--line);
+  transition-duration: 0.05s;
+}
+
+:is(.ui-root, .bm-root) .btn:disabled {
+  opacity: 1;
+  filter: saturate(0.15) brightness(0.8);
+  color: rgba(255, 250, 240, 0.7);
+}
+
+:is(.ui-root, .bm-root) .btn.primary {
+  background: linear-gradient(180deg, var(--candy-yellow-hi), var(--candy-yellow-lo));
+  color: #3b1f00;
+  border-color: var(--line);
+  text-shadow: 0 1px 0 rgba(255, 255, 255, 0.55);
+}
+
+:is(.ui-root, .bm-root) .btn.primary:hover:not(:disabled) {
+  background: linear-gradient(180deg, #fff09a, #ffb53a);
+}
+
+:is(.ui-root, .bm-root) .btn.primary .gl {
+  color: #3b1f00;
+}
+
+:is(.ui-root, .bm-root) .btn.danger,
+:is(.ui-root, .bm-root) .btn.primary.bm-danger {
+  background: linear-gradient(180deg, var(--candy-red-hi), var(--candy-red-lo));
+  color: #fff;
+  border-color: var(--line);
+  text-shadow: 0 2px 0 rgba(90, 20, 10, 0.6);
+}
+
+:is(.ui-root, .bm-root) .btn.active {
+  background: linear-gradient(180deg, var(--candy-green-hi), var(--candy-green-lo));
+  color: #10300a;
+  text-shadow: 0 1px 0 rgba(255, 255, 255, 0.45);
+}
+
+/* Tecla dibujada como una tecla de verdad (keycap 3D). */
+:is(.ui-root, .bm-root) .kbd {
+  font-family: var(--font-game);
+  font-weight: 600;
+  color: var(--line);
+  background: linear-gradient(180deg, #ffffff, #e9e1cf);
+  border: 2px solid var(--line);
+  border-radius: 7px;
+  box-shadow: inset 0 -2px 0 rgba(18, 35, 58, 0.18), 0 2px 0 var(--line);
+  text-shadow: none;
+  line-height: 1.25;
+}
+
+/* Ranuras: pozos redondeados con contorno grueso; saltan al pasar el ratón. */
+.slot,
+.inv-slot {
+  border: 3px solid var(--line);
+  border-radius: 14px;
+  background: radial-gradient(circle at 50% 30%, rgba(80, 140, 200, 0.55), rgba(14, 40, 70, 0.75) 75%);
+}
+
+.slot .qty,
+.inv-slot .qty {
+  font-family: var(--font-game);
+  font-weight: 700;
+  color: #fff;
+  text-shadow: var(--stroke-2);
+}
+
+.bar {
+  height: 10px;
+  border: 2px solid var(--line);
+  border-radius: 999px;
+  background: rgba(8, 24, 44, 0.6);
+  box-sizing: content-box;
+}
+
+.bar > i {
+  border-radius: 999px;
+  box-shadow: inset 0 2px 0 rgba(255, 255, 255, 0.35);
+}
+
+/* ================================================================== */
+/* HUD                                                                 */
+/* ================================================================== */
+
+.hud {
+  --hud-bg: rgba(18, 48, 82, 0.86);
+  --hud-bg-strong: rgba(18, 48, 82, 0.94);
+  --hud-text-shadow: var(--stroke-2);
+}
+
+/* Reloj, día y clima: medallón de latón. */
+.hud-tl {
+  text-shadow: none;
+}
+
+.tl-clock {
+  position: relative;
+  gap: 8px;
+  padding: 5px 16px 5px 6px;
+  border: 3px solid var(--line);
+  border-radius: 999px;
+  background: linear-gradient(180deg, var(--sea-hi), var(--sea-lo));
+  box-shadow: inset 0 0 0 2px rgba(255, 226, 150, 0.6), inset 0 3px 0 2px rgba(255, 255, 255, 0.15), 0 4px 0 var(--line-soft);
+  font-family: var(--font-game);
+  font-weight: 600;
+  font-size: 20px;
+  text-shadow: var(--stroke-2);
+}
+
+.tl-clock > .gl:first-child {
+  width: 34px;
+  height: 34px;
+  padding: 5px;
+  border: 3px solid var(--line);
+  border-radius: 50%;
+  background: radial-gradient(circle at 40% 35%, var(--brass-hi), var(--brass) 55%, var(--brass-lo));
+  box-shadow: inset 0 -2px 0 rgba(0, 0, 0, 0.18);
+  color: #fff7d6;
+  filter: drop-shadow(0 1px 0 rgba(0, 0, 0, 0.25));
+}
+
+.tl-clock > .gl.moon:first-child {
+  background: radial-gradient(circle at 40% 35%, #7f9fe0, #3f5fae 60%, #273f80);
+  color: #fff6c9;
+}
+
+.tl-clock .sep {
+  color: var(--brass-hi);
+}
+
+.tl-clock .fast {
+  padding: 1px 8px;
+  border: 2px solid var(--line);
+  border-radius: 999px;
+  font-family: var(--font-game);
+  background: var(--accent);
+  color: var(--accent-ink);
+  text-shadow: none;
+}
+
+.tl-weather {
+  margin-left: 10px;
+  padding: 2px 12px;
+  border: 2px solid var(--line);
+  border-radius: 999px;
+  background: rgba(18, 48, 82, 0.8);
+  font-weight: 800;
+  text-shadow: 0 1px 0 var(--line);
+}
+
+.tl-region {
+  border: 3px solid var(--line);
+  border-radius: 14px;
+  background: linear-gradient(180deg, var(--paper), var(--paper-lo));
+  color: var(--paper-ink);
+  box-shadow: 0 4px 0 var(--line-soft);
+}
+
+.tl-region-row {
+  font-family: var(--font-game);
+  font-weight: 600;
+}
+
+.tl-region-row .gl {
+  color: var(--sea-mid);
+}
+
+.tl-region-row .rmiles {
+  color: #7a6040;
+  font-weight: 800;
+}
+
+.tl-prog {
+  height: 8px;
+  border: 2px solid var(--line);
+  border-radius: 999px;
+  background: #dcc597;
+  box-sizing: content-box;
+}
+
+.tl-prog > i {
+  border-radius: 999px;
+  background: linear-gradient(180deg, #6fd0ff, #2b8fd0);
+}
+
+.tl-chip {
+  border: 2px solid var(--line);
+  border-radius: 999px;
+  background: var(--hud-bg);
+  font-weight: 800;
+  box-shadow: 0 3px 0 var(--line-soft);
+}
+
+.tl-chip.warn {
+  background: linear-gradient(180deg, var(--candy-yellow-hi), var(--candy-yellow-lo));
+  color: #3b1f00;
+  animation: th-wiggle 2.6s ease-in-out infinite;
+}
+
+.tl-chip.danger {
+  background: linear-gradient(180deg, var(--candy-red-hi), var(--candy-red-lo));
+}
+
+.tl-warn {
+  border: 2px solid var(--line);
+  background: linear-gradient(180deg, var(--candy-red-hi), var(--candy-red-lo));
+}
+
+/* Necesidades: medidores redondos con su icono (anillo que se vacía) y la cifra en una chapita. */
+.hud-needs {
+  gap: 8px;
+}
+
+.need-list {
+  flex-direction: row;
+  align-items: flex-end;
+  gap: 8px;
+  padding: 0;
+  border-radius: 0;
+  background: none;
+}
+
+.need {
+  --nc: var(--accent);
+  position: relative;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  width: 54px;
+  height: auto;
+  gap: 0;
+  padding: 0;
+  opacity: 1;
+  background: none;
+  border: 0;
+  transition: --v 0.5s ease-out;
+}
+
+.n-health {
+  --nc: #ff5a4a;
+}
+
+.n-hunger {
+  --nc: #ff9f43;
+}
+
+.n-thirst {
+  --nc: #35c8ff;
+}
+
+.n-energy {
+  --nc: #ffd93b;
+}
+
+.n-warmth {
+  --nc: #ff7a59;
+}
+
+.need .need-ico {
+  position: relative;
+  z-index: 1;
+  width: 52px !important;
+  height: 52px !important;
+  padding: 12px;
+  border: 3px solid var(--line);
+  border-radius: 50%;
+  background:
+    radial-gradient(circle, rgba(18, 48, 82, 0.96) 0 15px, var(--line) 15.5px 17px, transparent 17.5px),
+    conic-gradient(var(--nc) calc(var(--v) * 1%), rgba(8, 24, 44, 0.85) 0);
+  box-shadow: inset 0 0 0 2px rgba(255, 255, 255, 0.25), 0 4px 0 var(--line-soft);
+  color: var(--nc);
+  filter: none;
+  transition: transform 0.25s var(--bounce);
+}
+
+.need .need-ico svg {
+  filter: drop-shadow(0 1.5px 0 var(--line));
+}
+
+.need .need-bar {
+  display: none;
+}
+
+.need .need-val {
+  position: relative;
+  z-index: 2;
+  min-width: 30px;
+  margin-top: -12px;
+  padding: 0 6px;
+  border: 2px solid var(--line);
+  border-radius: 999px;
+  background: #fff6e2;
+  color: var(--line);
+  font-family: var(--font-game);
+  font-weight: 600;
+  font-size: 12.5px;
+  line-height: 1.25;
+  text-align: center;
+  text-shadow: none;
+  font-variant-numeric: tabular-nums;
+  white-space: nowrap;
+}
+
+.need .need-name {
+  position: absolute;
+  bottom: calc(100% + 4px);
+  left: 50%;
+  transform: translateX(-50%);
+  padding: 1px 8px;
+  border: 2px solid var(--line);
+  border-radius: 999px;
+  background: linear-gradient(180deg, var(--candy-yellow-hi), var(--candy-yellow-lo));
+  color: #3b1f00;
+  font-family: var(--font-game);
+  font-weight: 600;
+  font-size: 12px;
+  white-space: nowrap;
+  box-shadow: 0 2px 0 var(--line-soft);
+  animation: th-pop-in 0.4s var(--bounce);
+}
+
+.need.crit .need-name {
+  background: linear-gradient(180deg, var(--candy-red-hi), var(--candy-red-lo));
+  color: #fff;
+}
+
+.need-trend {
+  position: absolute;
+  z-index: 3;
+  top: -3px;
+  right: -3px;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 18px;
+  height: 18px;
+  border: 2px solid var(--line);
+  border-radius: 50%;
+  font-size: 8px;
+  line-height: 1;
+  text-shadow: none;
+}
+
+.need-trend.up {
+  background: var(--candy-green-hi);
+  color: #10300a;
+}
+
+.need-trend.down {
+  background: var(--candy-red-hi);
+  color: #fff;
+}
+
+.need.low .need-val {
+  background: var(--candy-yellow-hi);
+  color: #3b1f00;
+}
+
+.need.low .need-ico {
+  animation: th-bob 1.4s ease-in-out infinite;
+}
+
+.need.crit .need-val {
+  background: var(--candy-red-hi);
+  color: #fff;
+}
+
+.need.crit .need-ico {
+  animation: th-throb 0.7s ease-in-out infinite;
+}
+
+.need.low .need-bar,
+.need.crit .need-bar {
+  display: none;
+}
+
+.conds .cond {
+  border: 2px solid var(--line);
+  border-radius: 999px;
+  font-family: var(--font-game);
+  font-weight: 600;
+  box-shadow: 0 2px 0 var(--line-soft);
+  text-shadow: none;
+}
+
+/* Barra rápida: fichas de madera con su número en una chapa de latón. */
+.hb-row {
+  gap: 7px;
+  padding: 7px 9px;
+  border: 3px solid var(--line);
+  border-radius: 20px;
+  background:
+    repeating-linear-gradient(90deg, rgba(0, 0, 0, 0) 0 60px, rgba(60, 30, 10, 0.18) 60px 62px),
+    linear-gradient(180deg, #2d6aa3, #1b4a78);
+  box-shadow: inset 0 0 0 2px rgba(255, 226, 150, 0.5), inset 0 3px 0 2px rgba(255, 255, 255, 0.12), 0 5px 0 var(--line-soft);
+}
+
+.hb-slot {
+  border: 3px solid var(--line);
+  border-radius: 13px;
+  background:
+    repeating-linear-gradient(180deg, rgba(255, 255, 255, 0.06) 0 4px, rgba(0, 0, 0, 0.05) 4px 9px),
+    linear-gradient(180deg, var(--wood-hi), var(--wood) 55%, var(--wood-lo));
+  box-shadow: inset 0 2px 0 rgba(255, 255, 255, 0.35), inset 0 -3px 0 rgba(0, 0, 0, 0.2), 0 3px 0 var(--line);
+  transition: transform 0.25s var(--bounce), box-shadow 0.15s;
+}
+
+.hb-slot.empty {
+  opacity: 1;
+  background:
+    repeating-linear-gradient(180deg, rgba(255, 255, 255, 0.04) 0 4px, rgba(0, 0, 0, 0.04) 4px 9px),
+    linear-gradient(180deg, #a8743f, #8a5a2c);
+  filter: saturate(0.7) brightness(0.85);
+}
+
+.hb-slot .ico {
+  filter: drop-shadow(0 2px 0 rgba(18, 35, 58, 0.45));
+}
+
+.hb-slot.sel {
+  border: 3px solid var(--line);
+  background:
+    repeating-linear-gradient(180deg, rgba(255, 255, 255, 0.08) 0 4px, rgba(0, 0, 0, 0.04) 4px 9px),
+    linear-gradient(180deg, #ffe9a0, var(--brass) 55%, var(--brass-lo));
+  transform: translateY(-9px) scale(1.1);
+  box-shadow: inset 0 2px 0 rgba(255, 255, 255, 0.6), inset 0 -3px 0 rgba(0, 0, 0, 0.15), 0 5px 0 var(--line), 0 0 0 4px rgba(255, 226, 120, 0.45);
+  animation: th-hop 0.45s var(--bounce);
+}
+
+.hb-slot.sel .ico {
+  animation: th-wiggle 0.5s ease-out;
+}
+
+.slot .hk,
+.hb-slot .hk {
+  left: -7px;
+  top: -8px;
+  z-index: 2;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 19px;
+  height: 19px;
+  border: 2px solid var(--line);
+  border-radius: 50%;
+  background: radial-gradient(circle at 40% 35%, #fff3c4, var(--brass) 70%);
+  color: var(--line);
+  font-family: var(--font-game);
+  font-weight: 700;
+  font-size: 11px;
+  text-shadow: none;
+}
+
+.hb-slot.sel .hk {
+  color: var(--line);
+  background: radial-gradient(circle at 40% 35%, #ffffff, #ffe28a 70%);
+}
+
+.hb-slot .qty {
+  right: 3px;
+  bottom: 0;
+  font-size: 14px;
+}
+
+.hb-sep {
+  width: 4px;
+  height: 38px;
+  border-radius: 999px;
+  background: var(--line);
+  opacity: 0.6;
+}
+
+.hb-name {
+  border: 3px solid var(--line);
+  background: linear-gradient(180deg, var(--paper), var(--paper-lo));
+  color: var(--paper-ink);
+  font-family: var(--font-game);
+  font-weight: 600;
+  box-shadow: 0 3px 0 var(--line-soft);
+  transform: translateY(6px) scale(0.7);
+  transition: opacity 0.25s, transform 0.35s var(--bounce);
+}
+
+.hb-name.show {
+  transform: none;
+}
+
+/* Aviso de interacción: bocadillo con la tecla como keycap 3D. */
+.hud-prompt {
+  text-shadow: none;
+  animation: th-prompt-in 0.32s var(--bounce);
+}
+
+@keyframes th-prompt-in {
+  from {
+    opacity: 0;
+    transform: translate(-50%, 10px) scale(0.7);
+  }
+}
+
+.pr-main {
+  gap: 10px;
+  padding: 5px 16px 5px 6px;
+  border: 3px solid var(--line);
+  background: linear-gradient(180deg, #fffaf0, var(--paper-lo));
+  color: var(--paper-ink);
+  box-shadow: 0 4px 0 var(--line-soft);
+}
+
+.pr-text {
+  color: var(--paper-ink);
+  font-family: var(--font-game);
+  font-weight: 600;
+  text-shadow: none;
+}
+
+.pr-hold {
+  color: #7a6040;
+  text-shadow: none;
+}
+
+.pr-key .kbd {
+  min-width: 32px;
+  padding: 3px 8px 2px;
+  font-size: 16px;
+  border-width: 3px;
+  border-radius: 9px;
+  box-shadow: inset 0 -3px 0 rgba(18, 35, 58, 0.2), 0 4px 0 var(--line);
+  transform: translateY(-2px);
+  animation: th-key 1.6s ease-in-out infinite;
+}
+
+.pr-key.ringed .kbd {
+  min-width: 26px;
+  padding: 1px 5px 0;
+  font-size: 13px;
+  border-width: 2px;
+  box-shadow: 0 2px 0 var(--line);
+  animation: none;
+}
+
+.pr-ring .bg {
+  stroke: rgba(18, 35, 58, 0.25);
+}
+
+.pr-ring .fg {
+  stroke: #ff9f1c;
+}
+
+.pr-sub,
+.pr-alt {
+  text-shadow: var(--stroke-2);
+}
+
+.hud-prompt.disabled .pr-main {
+  filter: saturate(0.3);
+}
+
+/* Avisos: banderines que entran deslizándose y botando. */
+.toast {
+  position: relative;
+  gap: 10px;
+  padding: 7px 18px 7px 8px;
+  border: 3px solid var(--line);
+  border-radius: 999px;
+  background: linear-gradient(180deg, #fffaf0, var(--paper-lo));
+  color: var(--paper-ink);
+  box-shadow: 0 4px 0 var(--line-soft), 0 10px 18px rgba(0, 0, 0, 0.18);
+  font-family: var(--font-game);
+  font-weight: 600;
+  font-size: 15px;
+  animation: th-toast-in 0.5s var(--bounce);
+}
+
+.toast .gl {
+  width: 26px;
+  height: 26px;
+  padding: 4px;
+  border: 2px solid var(--line);
+  border-radius: 50%;
+  background: var(--sea-mid);
+  color: #fff !important;
+}
+
+.toast.t-info {
+  border-left-color: var(--line);
+}
+
+.toast.t-good {
+  border-color: var(--line);
+}
+
+.toast.t-good .gl {
+  background: var(--candy-green-lo);
+}
+
+.toast.t-warn {
+  border-color: var(--line);
+  background: linear-gradient(180deg, #fff3b8, #ffd86b);
+}
+
+.toast.t-warn .gl {
+  background: #f08c00;
+}
+
+.toast.t-danger {
+  border-color: var(--line);
+  background: linear-gradient(180deg, var(--candy-red-hi), var(--candy-red-lo));
+  color: #fff;
+  text-shadow: 0 2px 0 rgba(90, 20, 10, 0.5);
+}
+
+.toast.t-danger .gl {
+  background: #8f1d10;
+}
+
+.toast-n {
+  padding: 0 6px;
+  border: 2px solid var(--line);
+  border-radius: 999px;
+  background: var(--accent);
+  color: var(--accent-ink);
+}
+
+@keyframes th-toast-in {
+  0% {
+    opacity: 0;
+    transform: translateY(-26px) scale(0.6) rotate(-4deg);
+  }
+  60% {
+    opacity: 1;
+    transform: translateY(3px) scale(1.04) rotate(1deg);
+  }
+  100% {
+    transform: none;
+  }
+}
+
+/* Consejo del tutorial: nota de papel sujeta con una chincheta. */
+.hud-tut {
+  width: 300px;
+  padding: 12px 14px 13px;
+  border: 3px solid var(--line);
+  border-radius: 6px 18px 8px 16px;
+  background:
+    repeating-linear-gradient(180deg, rgba(0, 0, 0, 0) 0 21px, rgba(70, 120, 170, 0.16) 21px 22px),
+    linear-gradient(170deg, #fffaf0, #f6e7c4);
+  color: var(--paper-ink);
+  box-shadow: 0 5px 0 var(--line-soft), 0 12px 22px rgba(0, 0, 0, 0.2);
+  transform: rotate(-1.2deg);
+  animation: th-note-in 0.6s var(--bounce);
+}
+
+.hud-tut::before {
+  content: '';
+  position: absolute;
+  left: 50%;
+  top: -10px;
+  width: 18px;
+  height: 18px;
+  margin-left: -9px;
+  border: 2.5px solid var(--line);
+  border-radius: 50%;
+  background: radial-gradient(circle at 35% 30%, #ffb3a4, #e5483a 60%, #a8261a);
+  box-shadow: 0 2px 0 var(--line-soft);
+}
+
+@keyframes th-note-in {
+  0% {
+    opacity: 0;
+    transform: translateX(-40px) rotate(-8deg) scale(0.8);
+  }
+  65% {
+    opacity: 1;
+    transform: translateX(4px) rotate(0.5deg) scale(1.02);
+  }
+  100% {
+    transform: rotate(-1.2deg);
+  }
+}
+
+.hud-tut.urgent {
+  border-color: var(--line);
+  background:
+    repeating-linear-gradient(180deg, rgba(0, 0, 0, 0) 0 21px, rgba(170, 110, 30, 0.16) 21px 22px),
+    linear-gradient(170deg, #fff6c8, #ffe08a);
+}
+
+.hud-tut.done {
+  border-color: var(--line);
+  background:
+    repeating-linear-gradient(180deg, rgba(0, 0, 0, 0) 0 21px, rgba(60, 140, 60, 0.16) 21px 22px),
+    linear-gradient(170deg, #f4ffe8, #d6f2bd);
+}
+
+.tut-head {
+  font-family: var(--font-game);
+  font-size: 15px;
+}
+
+.tut-head b {
+  font-weight: 600;
+  color: var(--paper-ink);
+}
+
+.tut-head .gl {
+  color: #e0850e;
+}
+
+.tut-n {
+  color: #8a6a44;
+}
+
+.tut-now {
+  border: 2px solid var(--line);
+  background: var(--candy-red-hi);
+  color: #fff;
+}
+
+.tut-text {
+  color: var(--paper-ink);
+  font-weight: 700;
+}
+
+.hud-tut.done .tut-text {
+  color: #557a3f;
+}
+
+.hud-tut.done .tut-head .gl,
+.hud-tut.done .tut-n {
+  color: #3f8a2c;
+}
+
+.tut-x {
+  border: 2px solid var(--line);
+  border-radius: 50%;
+  background: #fff;
+  color: var(--line);
+}
+
+.tut-x:hover {
+  background: var(--candy-red-hi);
+  color: #fff;
+}
+
+/* ================================================================== */
+/* Paneles                                                             */
+/* ================================================================== */
+
+.pn-backdrop {
+  background: radial-gradient(ellipse at center, rgba(10, 30, 60, 0.25), rgba(6, 18, 38, 0.6));
+}
+
+.pn {
+  background:
+    repeating-linear-gradient(180deg, rgba(255, 255, 255, 0) 0 46px, rgba(0, 0, 0, 0.055) 46px 48px),
+    radial-gradient(120% 70% at 50% 0%, var(--sea-hi), var(--sea-mid) 45%, var(--sea-lo));
+  border: 4px solid var(--brass);
+  border-radius: 28px;
+  box-shadow: 0 0 0 3px var(--line), inset 0 0 0 2px var(--brass-lo), 0 12px 0 3px rgba(8, 20, 38, 0.55), 0 30px 60px rgba(0, 0, 0, 0.45);
+  animation: th-panel-in 0.5s var(--bounce);
+}
+
+@keyframes th-panel-in {
+  0% {
+    opacity: 0;
+    transform: translateY(40px) scale(0.82);
+  }
+  55% {
+    opacity: 1;
+    transform: translateY(-6px) scale(1.02);
+  }
+  100% {
+    transform: none;
+  }
+}
+
+.pn.pn-swap {
+  animation: none;
+}
+
+/* Cabecera: tablón de madera pintada con el título contorneado. */
+.pn-head {
+  padding: 12px 14px 12px 18px;
+  border-bottom: 3px solid var(--line);
+  background:
+    repeating-linear-gradient(90deg, rgba(0, 0, 0, 0) 0 180px, rgba(70, 35, 10, 0.3) 180px 183px),
+    repeating-linear-gradient(180deg, rgba(255, 255, 255, 0.07) 0 3px, rgba(0, 0, 0, 0.05) 3px 8px),
+    linear-gradient(180deg, var(--wood-hi), var(--wood) 55%, var(--wood-lo));
+  box-shadow: inset 0 3px 0 rgba(255, 255, 255, 0.3), inset 0 -3px 0 rgba(0, 0, 0, 0.18);
+}
+
+.pn-glyph {
+  width: 40px !important;
+  height: 40px !important;
+  padding: 6px;
+  border: 3px solid var(--line);
+  border-radius: 50%;
+  background: radial-gradient(circle at 40% 35%, var(--brass-hi), var(--brass) 55%, var(--brass-lo));
+  color: var(--line) !important;
+  box-shadow: 0 3px 0 var(--line-soft);
+  animation: th-pop-in 0.6s var(--bounce) 0.08s both;
+}
+
+.pn-title {
+  font-family: var(--font-game);
+  font-weight: 700;
+  font-size: 26px;
+  line-height: 1.1;
+  color: #fff;
+  text-shadow: var(--stroke-3);
+  letter-spacing: 0.01em;
+}
+
+.pn-sub {
+  margin-top: 4px;
+  color: #fff3dc;
+  font-weight: 800;
+  text-shadow: 0 1.5px 0 rgba(60, 28, 6, 0.75);
+}
+
+.pn-close {
+  border: 3px solid var(--line);
+  border-radius: 999px;
+  padding: 5px 9px 5px 6px;
+  background: linear-gradient(180deg, var(--candy-red-hi), var(--candy-red-lo));
+  color: #fff;
+  box-shadow: inset 0 2px 0 rgba(255, 255, 255, 0.4), 0 4px 0 var(--line);
+  transform: translateY(-2px);
+  transition: transform 0.18s var(--bounce), box-shadow 0.1s;
+}
+
+.pn-close:hover {
+  background: linear-gradient(180deg, #ffa18a, #e5543f);
+  color: #fff;
+  border-color: var(--line);
+  transform: translateY(-3px) scale(1.06) rotate(-3deg);
+}
+
+.pn-close:active {
+  transform: translateY(2px) scale(1.04, 0.9);
+  box-shadow: inset 0 2px 0 rgba(255, 255, 255, 0.3), 0 0 0 var(--line);
+}
+
+.pn-close .gl {
+  filter: drop-shadow(0 1.5px 0 var(--line));
+}
+
+/* Pestañas: fichas redondeadas; la activa sube y se pinta de latón. */
+.pn-tabs {
+  gap: 8px;
+  padding: 10px 16px 0;
+  border-bottom: 3px solid var(--line);
+  background: rgba(8, 24, 44, 0.35);
+}
+
+.pn-tabs .tab {
+  position: relative;
+  bottom: -3px;
+  border: 3px solid var(--line);
+  border-bottom: 0;
+  border-radius: 14px 14px 0 0;
+  background: linear-gradient(180deg, #2f6aa0, #224f7c);
+  color: #d8e8f6;
+  font-family: var(--font-game);
+  font-weight: 600;
+  font-size: 15.5px;
+  text-shadow: 0 2px 0 var(--line);
+  transition: transform 0.2s var(--bounce), background 0.15s;
+}
+
+.pn-tabs .tab:hover {
+  background: linear-gradient(180deg, #3b7cb8, #2a5c8e);
+  color: #fff;
+  transform: translateY(-3px);
+}
+
+.pn-tabs .tab.active {
+  background: linear-gradient(180deg, var(--candy-yellow-hi), var(--brass) 70%);
+  color: #3b1f00;
+  border-bottom-color: transparent;
+  text-shadow: 0 1px 0 rgba(255, 255, 255, 0.55);
+  transform: translateY(-2px);
+  box-shadow: inset 0 3px 0 rgba(255, 255, 255, 0.5);
+}
+
+.pn-tabs .tab.active .gl {
+  color: #3b1f00;
+}
+
+.pn-tabs .tab .kbd {
+  font-size: 10.5px;
+  padding: 0 5px;
+}
+
+.pn-foot {
+  border-top: 3px solid var(--line);
+  background: rgba(8, 24, 44, 0.35);
+}
+
+/* Secciones: tarjetas pintadas con borde grueso; título en una cinta. */
+.pn .sec {
+  border: 3px solid var(--line);
+  border-radius: 18px;
+  background: linear-gradient(180deg, rgba(255, 255, 255, 0.1), rgba(255, 255, 255, 0.04));
+  box-shadow: inset 0 2px 0 rgba(255, 255, 255, 0.12), 0 4px 0 rgba(8, 20, 38, 0.35);
+}
+
+.pn .sec-title,
+.pn .grid-label {
+  font-family: var(--font-game);
+  font-weight: 600;
+  letter-spacing: 0.03em;
+  color: var(--brass-hi);
+  text-shadow: 0 2px 0 var(--line);
+}
+
+.pn .sec-title .gl,
+.pn .grid-label .gl {
+  color: var(--brass);
+  filter: drop-shadow(0 1.5px 0 var(--line));
+}
+
+.pn .grid-label .faint,
+.pn .grid-label > span {
+  color: var(--ink-dim);
+  text-shadow: none;
+  font-family: var(--font);
+}
+
+/* Ranuras del inventario y de las estaciones. */
+.inv-slot {
+  transition: transform 0.22s var(--bounce), background 0.12s, box-shadow 0.12s;
+}
+
+.inv-slot:not(.empty):hover {
+  transform: translateY(-3px) scale(1.07) rotate(-2deg);
+  background: radial-gradient(circle at 50% 30%, rgba(255, 226, 140, 0.7), rgba(150, 100, 30, 0.7) 80%);
+}
+
+.inv-slot.empty {
+  background: radial-gradient(circle at 50% 30%, rgba(40, 90, 140, 0.35), rgba(10, 30, 56, 0.55) 80%);
+}
+
+.inv-slot.sel,
+.inv-slot.sel.cat-comida {
+  border-color: var(--line);
+  background: radial-gradient(circle at 50% 30%, #fff0b0, var(--brass) 70%, var(--brass-lo));
+  box-shadow: 0 0 0 3px rgba(255, 226, 120, 0.7), 0 4px 0 var(--line);
+  animation: th-hop 0.4s var(--bounce);
+}
+
+.inv-slot.drop-target {
+  border-color: var(--line);
+  background: radial-gradient(circle at 50% 30%, #b6f59a, #4aa83a 80%);
+}
+
+.inv-slot .qty {
+  font-size: 14px;
+}
+
+/* Chips, notas y medidores. */
+.pn .chip,
+.bm-root .chip {
+  border: 2px solid var(--line);
+  border-radius: 999px;
+  font-weight: 800;
+  box-shadow: 0 2px 0 var(--line-soft);
+}
+
+.pn .note {
+  border: 3px solid var(--line);
+  border-radius: 14px;
+  background: linear-gradient(180deg, #fffaf0, var(--paper-lo));
+  color: var(--paper-ink);
+  font-weight: 700;
+}
+
+.pn .note .gl {
+  color: var(--sea-mid);
+}
+
+.pn .note.warn {
+  background: linear-gradient(180deg, #fff3b8, #ffd86b);
+}
+
+.pn .note.good {
+  background: linear-gradient(180deg, #ecffd9, #c3eda4);
+}
+
+.pn .note .kbd {
+  color: var(--line);
+}
+
+.pn .note b {
+  color: var(--paper-ink);
+}
+
+.pn .empty-note {
+  font-weight: 700;
+}
+
+/* Interruptor propio: píldora con bola de latón que bota. */
+:is(.ui-root, .bm-root) .switch {
+  border: 3px solid var(--line);
+  background: rgba(8, 24, 44, 0.7);
+  box-shadow: inset 0 3px 0 rgba(0, 0, 0, 0.35);
+}
+
+:is(.ui-root, .bm-root) .switch > i {
+  border: 2px solid var(--line);
+  background: radial-gradient(circle at 40% 35%, #ffffff, #dcd2bd);
+  box-shadow: 0 2px 0 var(--line-soft);
+  transition: transform 0.3s var(--bounce), left 0.3s var(--bounce), background 0.15s;
+}
+
+:is(.ui-root, .bm-root) .switch.on {
+  background: linear-gradient(180deg, var(--candy-green-hi), var(--candy-green-lo));
+}
+
+:is(.ui-root, .bm-root) .switch.on > i {
+  background: radial-gradient(circle at 40% 35%, #fff3c4, var(--brass) 70%);
+}
+
+/* Selector segmentado: fichas de caramelo. */
+:is(.ui-root, .bm-root) .seg {
+  gap: 4px;
+  padding: 4px;
+  border: 3px solid var(--line);
+  border-radius: 14px;
+  background: rgba(8, 24, 44, 0.55);
+}
+
+:is(.ui-root, .bm-root) .seg-btn {
+  border: 0;
+  border-radius: 10px;
+  font-family: var(--font-game);
+  font-weight: 600;
+  color: var(--ink-dim);
+  transition: transform 0.2s var(--bounce), background 0.15s;
+}
+
+:is(.ui-root, .bm-root) .seg-btn:hover {
+  color: #fff;
+  transform: translateY(-1px);
+}
+
+:is(.ui-root, .bm-root) .seg-btn.active {
+  background: linear-gradient(180deg, var(--candy-yellow-hi), var(--candy-yellow-lo));
+  color: #3b1f00;
+  box-shadow: 0 0 0 2px var(--line), inset 0 2px 0 rgba(255, 255, 255, 0.5);
+  animation: th-pop-in 0.35s var(--bounce);
+}
+
+/* Deslizador propio: carril de cuerda y tirador de latón. */
+:is(.ui-root, .bm-root) input[type='range'] {
+  -webkit-appearance: none;
+  appearance: none;
+  height: 26px;
+  background: transparent;
+  cursor: pointer;
+}
+
+:is(.ui-root, .bm-root) input[type='range']::-webkit-slider-runnable-track {
+  height: 12px;
+  border: 3px solid var(--line);
+  border-radius: 999px;
+  background: repeating-linear-gradient(115deg, #e6c98c 0 5px, #c9a25e 5px 9px);
+  box-shadow: inset 0 2px 0 rgba(255, 255, 255, 0.35);
+}
+
+:is(.ui-root, .bm-root) input[type='range']::-webkit-slider-thumb {
+  -webkit-appearance: none;
+  appearance: none;
+  width: 26px;
+  height: 26px;
+  margin-top: -10px;
+  border: 3px solid var(--line);
+  border-radius: 50%;
+  background: radial-gradient(circle at 38% 32%, #fff6cf, var(--brass) 55%, var(--brass-lo));
+  box-shadow: 0 3px 0 var(--line);
+  transition: transform 0.2s var(--bounce);
+}
+
+:is(.ui-root, .bm-root) input[type='range']:hover::-webkit-slider-thumb {
+  transform: scale(1.15);
+}
+
+:is(.ui-root, .bm-root) input[type='range']:active::-webkit-slider-thumb {
+  transform: scale(1.2, 0.9);
+}
+
+:is(.ui-root, .bm-root) input[type='range']::-moz-range-track {
+  height: 12px;
+  border: 3px solid var(--line);
+  border-radius: 999px;
+  background: repeating-linear-gradient(115deg, #e6c98c 0 5px, #c9a25e 5px 9px);
+}
+
+:is(.ui-root, .bm-root) input[type='range']::-moz-range-thumb {
+  width: 22px;
+  height: 22px;
+  border: 3px solid var(--line);
+  border-radius: 50%;
+  background: radial-gradient(circle at 38% 32%, #fff6cf, var(--brass) 55%, var(--brass-lo));
+}
+
+/* Sin enlaces de web. */
+.ui-root a,
+.bm-root a {
+  color: var(--brass-hi);
+  text-decoration: none;
+  font-weight: 800;
+}
+
+/* ================================================================== */
+/* Menús                                                               */
+/* ================================================================== */
+
+.ui-root .logo h1 {
+  font-family: var(--font-game);
+  font-weight: 700;
+  font-size: 64px;
+  line-height: 0.95;
+  letter-spacing: 0.01em;
+  color: #ffe36e;
+  background: none;
+  text-shadow:
+    0 4px 0 var(--line), 4px 0 0 var(--line), -4px 0 0 var(--line), 0 -4px 0 var(--line),
+    3px 3px 0 var(--line), -3px 3px 0 var(--line), 3px -3px 0 var(--line), -3px -3px 0 var(--line),
+    0 8px 0 var(--line), 3px 7px 0 var(--line), -3px 7px 0 var(--line), 0 12px 14px rgba(0, 0, 0, 0.35);
+  animation: th-logo-in 0.9s var(--bounce) both;
+  transform-origin: 30% 80%;
+}
+
+.ui-root .logo h1::first-line {
+  color: #ffffff;
+}
+
+@keyframes th-logo-in {
+  0% {
+    opacity: 0;
+    transform: translateY(-50px) scale(0.6) rotate(-6deg);
+  }
+  60% {
+    opacity: 1;
+    transform: translateY(6px) scale(1.05) rotate(1deg);
+  }
+  100% {
+    transform: none;
+  }
+}
+
+.ui-root .logo-mark {
+  animation: th-float 3.2s ease-in-out infinite;
+  filter: drop-shadow(0 4px 0 var(--line-soft));
+}
+
+.ui-root .tagline {
+  display: inline-block;
+  margin-top: 12px;
+  padding: 6px 14px;
+  border: 3px solid var(--line);
+  border-radius: 10px;
+  background: linear-gradient(180deg, var(--paper), var(--paper-lo));
+  color: var(--paper-ink);
+  font-weight: 800;
+  box-shadow: 0 4px 0 var(--line-soft);
+  transform: rotate(-1.2deg);
+  text-shadow: none;
+}
+
+.ui-root .menu-btn {
+  border: 3px solid var(--line);
+  border-radius: 18px;
+  background: linear-gradient(180deg, var(--candy-blue-hi), var(--candy-blue-lo));
+  color: #fff;
+  box-shadow: inset 0 2px 0 rgba(255, 255, 255, 0.45), inset 0 -4px 0 rgba(0, 0, 0, 0.18), 0 5px 0 var(--line);
+  backdrop-filter: none;
+  transform: translateY(-2px);
+  transition: transform 0.22s var(--bounce), box-shadow 0.12s, filter 0.12s;
+}
+
+.ui-root .menu-btn:hover:not(:disabled) {
+  background: linear-gradient(180deg, #6db3ee, #3a7cbc);
+  border-color: var(--line);
+  transform: translateY(-4px) translateX(6px) scale(1.03);
+  box-shadow: inset 0 2px 0 rgba(255, 255, 255, 0.5), inset 0 -4px 0 rgba(0, 0, 0, 0.18), 0 7px 0 var(--line);
+}
+
+.ui-root .menu-btn:active:not(:disabled) {
+  transform: translateY(3px) scale(1.03, 0.93);
+  box-shadow: inset 0 2px 0 rgba(255, 255, 255, 0.35), 0 0 0 var(--line);
+  transition-duration: 0.05s;
+}
+
+.ui-root .menu-btn:disabled {
+  opacity: 1;
+  filter: saturate(0.2) brightness(0.75);
+}
+
+.ui-root .menu-btn .gl {
+  width: 26px;
+  height: 26px;
+  color: #fff;
+  filter: drop-shadow(0 2px 0 var(--line));
+}
+
+.ui-root .mb-text b {
+  font-family: var(--font-game);
+  font-weight: 600;
+  font-size: 19px;
+  color: #fff;
+  text-shadow: var(--stroke-2);
+}
+
+.ui-root .mb-text small {
+  color: #e3f0fb;
+  font-weight: 800;
+  text-shadow: 0 1.5px 0 var(--line);
+}
+
+.ui-root .menu-btn.primary {
+  background: linear-gradient(180deg, var(--candy-yellow-hi), var(--candy-yellow-lo));
+  border-color: var(--line);
+  color: #3b1f00;
+}
+
+.ui-root .menu-btn.primary:hover:not(:disabled) {
+  background: linear-gradient(180deg, #fff09a, #ffb53a);
+}
+
+.ui-root .menu-btn.primary .gl {
+  color: #3b1f00;
+  filter: drop-shadow(0 1.5px 0 rgba(255, 255, 255, 0.6));
+}
+
+.ui-root .menu-btn.primary .mb-text b {
+  color: #fff;
+}
+
+.ui-root .menu-btn.primary small {
+  color: #5a3400;
+  text-shadow: none;
+}
+
+.ui-root .menu-btns > .menu-btn {
+  animation: th-slide-in 0.55s var(--bounce) both;
+}
+
+.ui-root .menu-btns > .menu-btn:nth-child(2) {
+  animation-delay: 0.06s;
+}
+
+.ui-root .menu-btns > .menu-btn:nth-child(3) {
+  animation-delay: 0.12s;
+}
+
+.ui-root .menu-btns > .menu-btn:nth-child(4) {
+  animation-delay: 0.18s;
+}
+
+.ui-root .menu-btns > .menu-btn:nth-child(5) {
+  animation-delay: 0.24s;
+}
+
+.ui-root .menu-btns > .menu-btn:nth-child(6) {
+  animation-delay: 0.3s;
+}
+
+@keyframes th-slide-in {
+  0% {
+    opacity: 0;
+    transform: translateX(-60px) scale(0.9);
+  }
+  65% {
+    opacity: 1;
+    transform: translateX(6px) scale(1.02);
+  }
+  100% {
+    transform: translateY(-2px);
+  }
+}
+
+.ui-root .credits {
+  color: #e3f0fb;
+  font-weight: 700;
+  text-shadow: 0 1.5px 0 var(--line);
+}
+
+/* Tarjetas de menú (pausa, ajustes, controles, guardados, muerte): mismo marco que los paneles. */
+.ui-root .menu-card,
+.ui-root .death-card {
+  background:
+    repeating-linear-gradient(180deg, rgba(255, 255, 255, 0) 0 46px, rgba(0, 0, 0, 0.055) 46px 48px),
+    radial-gradient(120% 70% at 50% 0%, var(--sea-hi), var(--sea-mid) 45%, var(--sea-lo));
+  border: 4px solid var(--brass);
+  border-radius: 28px;
+  box-shadow: 0 0 0 3px var(--line), inset 0 0 0 2px var(--brass-lo), 0 12px 0 3px rgba(8, 20, 38, 0.55), 0 30px 60px rgba(0, 0, 0, 0.45);
+  backdrop-filter: none;
+  animation: th-panel-in 0.5s var(--bounce);
+}
+
+.ui-root .menu-card h2,
+.ui-root .death-card h1 {
+  font-family: var(--font-game);
+  font-weight: 700;
+  color: #fff;
+  text-shadow: var(--stroke-3);
+}
+
+.ui-root .menu-card h2 .gl {
+  width: 38px;
+  height: 38px;
+  padding: 6px;
+  border: 3px solid var(--line);
+  border-radius: 50%;
+  background: radial-gradient(circle at 40% 35%, var(--brass-hi), var(--brass) 55%, var(--brass-lo));
+  color: var(--line);
+  vertical-align: middle;
+}
+
+.ui-root .set-group,
+.ui-root .ctl-group h4 {
+  font-family: var(--font-game);
+  font-weight: 600;
+  color: var(--brass-hi);
+  text-shadow: 0 2px 0 var(--line);
+  border-color: var(--line);
+}
+
+.ui-root .set-row {
+  border: 3px solid var(--line);
+  border-radius: 16px;
+  background: linear-gradient(180deg, rgba(255, 255, 255, 0.12), rgba(255, 255, 255, 0.05));
+  box-shadow: 0 3px 0 rgba(8, 20, 38, 0.35);
+}
+
+.ui-root .set-label b {
+  font-family: var(--font-game);
+  font-weight: 600;
+  font-size: 15.5px;
+}
+
+.ui-root .set-range output {
+  min-width: 52px;
+  padding: 1px 8px;
+  border: 2px solid var(--line);
+  border-radius: 999px;
+  background: #fff6e2;
+  color: var(--line);
+  font-family: var(--font-game);
+  font-weight: 600;
+  text-align: center;
+}
+
+.ui-root .save-row {
+  border: 3px solid var(--line);
+  border-radius: 16px;
+  background: linear-gradient(180deg, rgba(255, 255, 255, 0.12), rgba(255, 255, 255, 0.05));
+}
+
+.ui-root .ctl-group dt .kbd {
+  margin: 1px 0;
+}
+
+/* ================================================================== */
+/* Modo construcción (DOM): mismas maderas y caramelos                 */
+/* ================================================================== */
+
+.bm-toolbtn {
+  border: 3px solid var(--line) !important;
+  border-radius: 14px !important;
+  background: linear-gradient(180deg, var(--candy-blue-hi), var(--candy-blue-lo)) !important;
+  color: #fff !important;
+  font-family: var(--font-game);
+  font-weight: 600;
+  text-shadow: 0 2px 0 var(--line);
+  box-shadow: inset 0 2px 0 rgba(255, 255, 255, 0.45), 0 4px 0 var(--line);
+  transform: translateY(-2px);
+  transition: transform 0.2s var(--bounce), box-shadow 0.1s;
+}
+
+.bm-toolbtn:hover {
+  transform: translateY(-4px) scale(1.04);
+  box-shadow: inset 0 2px 0 rgba(255, 255, 255, 0.5), 0 6px 0 var(--line);
+}
+
+.bm-toolbtn:active {
+  transform: translateY(2px) scale(1.05, 0.92);
+  box-shadow: inset 0 2px 0 rgba(255, 255, 255, 0.35), 0 0 0 var(--line);
+}
+
+.bm-toolbtn.on,
+.bm-toolbtn.upgrade.on {
+  background: linear-gradient(180deg, var(--candy-yellow-hi), var(--candy-yellow-lo)) !important;
+  color: #3b1f00 !important;
+  text-shadow: 0 1px 0 rgba(255, 255, 255, 0.55);
+}
+
+.bm-toolbtn.demolish.on {
+  background: linear-gradient(180deg, var(--candy-red-hi), var(--candy-red-lo)) !important;
+  color: #fff !important;
+}
+
+.bm-toolbtn.off {
+  filter: saturate(0.2) brightness(0.8);
+}
+
+.bm-card {
+  border: 3px solid var(--line) !important;
+  border-radius: 16px !important;
+  background:
+    repeating-linear-gradient(180deg, rgba(255, 255, 255, 0) 0 22px, rgba(0, 0, 0, 0.04) 22px 23px),
+    linear-gradient(180deg, #fffaf0, var(--paper-lo)) !important;
+  color: var(--paper-ink);
+  box-shadow: 0 4px 0 var(--line-soft);
+  transition: transform 0.22s var(--bounce), box-shadow 0.12s;
+}
+
+.bm-card:hover {
+  transform: translateY(-4px) rotate(-0.6deg);
+  box-shadow: 0 7px 0 var(--line-soft);
+}
+
+.bm-card.sel {
+  background:
+    repeating-linear-gradient(180deg, rgba(255, 255, 255, 0) 0 22px, rgba(0, 0, 0, 0.04) 22px 23px),
+    linear-gradient(180deg, #fff3b8, #ffd86b) !important;
+  box-shadow: 0 0 0 3px rgba(255, 226, 120, 0.8), 0 6px 0 var(--line);
+  transform: translateY(-4px);
+}
+
+.bm-card .bm-card-name {
+  font-family: var(--font-game);
+  font-weight: 600;
+  color: var(--paper-ink);
+}
+
+.bm-card .bm-card-desc,
+.bm-card .bm-card-foot,
+.bm-card .dim {
+  color: #6a5238;
+}
+
+.bm-card .bm-card-ico {
+  border: 3px solid var(--line);
+  border-radius: 12px;
+  background: radial-gradient(circle at 50% 30%, #4b8ccb, #1d4a74);
+  color: #fff;
+}
+
+.bm-card .bm-card-key {
+  border: 2px solid var(--line);
+  border-radius: 8px;
+  background: #fff;
+  color: var(--line);
+  font-family: var(--font-game);
+  font-weight: 600;
+  box-shadow: 0 2px 0 var(--line);
+}
+
+.bm-card .bm-cost b {
+  color: var(--paper-ink);
+}
+
+.bm-card .bm-cost.miss b {
+  color: #c4321f;
+}
+
+.bm-card .bm-stat.good {
+  color: #2f7d22;
+}
+
+.bm-card .bm-stat.bad {
+  color: #c4321f;
+}
+
+.bm-card .bm-stat.info {
+  color: #1f5f99;
+}
+
+.bm-card .bm-stat.warn {
+  color: #9a6400;
+}
+
+.bm-card.locked,
+.bm-card.na {
+  filter: saturate(0.25) brightness(0.86);
+}
+
+.bm-card .bm-card-lock {
+  color: #6a5238;
+}
+
+.bm-card .bm-card-lock.warn,
+.bm-card .bm-card-lock.bad {
+  color: #b04a10;
+}
+
+.bm-card .bm-bar {
+  border: 2px solid var(--line);
+  background: #dcc597;
+  box-sizing: content-box;
+}
+
+.bm-pip {
+  border: 2px solid var(--line);
+}
+
+.bm-pip.on {
+  background: var(--brass);
+}
+
+.bm-level {
+  border: 3px solid var(--line) !important;
+  border-radius: 12px !important;
+  font-family: var(--font-game);
+  font-weight: 600;
+  transition: transform 0.2s var(--bounce);
+}
+
+.bm-level.on {
+  background: linear-gradient(180deg, var(--candy-yellow-hi), var(--candy-yellow-lo)) !important;
+  color: #3b1f00 !important;
+  transform: scale(1.08);
+}
+
+.bm-sum-title,
+.bm-confirm-title {
+  font-family: var(--font-game);
+  font-weight: 600;
+  color: var(--brass-hi);
+  text-shadow: 0 2px 0 var(--line);
+}
+
+.bm-tip,
+.bm-info {
+  border: 3px solid var(--line) !important;
+  border-radius: 16px !important;
+  background: linear-gradient(180deg, #fffaf0, var(--paper-lo)) !important;
+  color: var(--paper-ink) !important;
+  box-shadow: 0 4px 0 var(--line-soft), 0 10px 20px rgba(0, 0, 0, 0.2) !important;
+}
+
+.bm-tip .bm-tip-title,
+.bm-info .bm-info-head {
+  font-family: var(--font-game);
+  font-weight: 600;
+  color: var(--paper-ink);
+}
+
+.bm-tip .bm-tip-text,
+.bm-tip .bm-tip-sub,
+.bm-info .bm-info-line,
+.bm-info .bm-info-foot,
+.bm-info .bm-info-hint,
+.bm-info .bm-info-state,
+.bm-info .dim {
+  color: #5a4630 !important;
+}
+
+.bm-tip.bad .bm-tip-text {
+  color: #b02a18 !important;
+}
+
+.bm-tip.warn .bm-tip-text {
+  color: #8a5800 !important;
+}
+
+.bm-info .good {
+  color: #2f7d22 !important;
+}
+
+.bm-info .bad {
+  color: #c4321f !important;
+}
+
+.bm-info .warn {
+  color: #9a6400 !important;
+}
+
+/* ================================================================== */
+/* Animaciones comunes                                                 */
+/* ================================================================== */
+
+@keyframes th-pop-in {
+  0% {
+    opacity: 0;
+    transform: scale(0.3);
+  }
+  70% {
+    opacity: 1;
+    transform: scale(1.15);
+  }
+  100% {
+    transform: none;
+  }
+}
+
+@keyframes th-hop {
+  0% {
+    transform: translateY(0) scale(1);
+  }
+  35% {
+    transform: translateY(-14px) scale(0.95, 1.12);
+  }
+  70% {
+    transform: translateY(-6px) scale(1.12, 0.94);
+  }
+}
+
+@keyframes th-wiggle {
+  0%,
+  100% {
+    transform: rotate(0);
+  }
+  20% {
+    transform: rotate(-8deg) scale(1.08);
+  }
+  45% {
+    transform: rotate(6deg);
+  }
+  70% {
+    transform: rotate(-3deg);
+  }
+}
+
+@keyframes th-bob {
+  0%,
+  100% {
+    transform: translateY(0);
+  }
+  50% {
+    transform: translateY(-4px);
+  }
+}
+
+@keyframes th-throb {
+  0%,
+  100% {
+    transform: scale(1);
+  }
+  50% {
+    transform: scale(1.12);
+  }
+}
+
+@keyframes th-key {
+  0%,
+  80%,
+  100% {
+    transform: translateY(-2px);
+    box-shadow: inset 0 -3px 0 rgba(18, 35, 58, 0.2), 0 4px 0 var(--line);
+  }
+  88% {
+    transform: translateY(2px);
+    box-shadow: inset 0 -3px 0 rgba(18, 35, 58, 0.2), 0 0 0 var(--line);
+  }
+}
+
+@keyframes th-float {
+  0%,
+  100% {
+    transform: translateY(0) rotate(-2deg);
+  }
+  50% {
+    transform: translateY(-6px) rotate(2deg);
+  }
+}
+
+/* Cifra que hace «pop» al cambiar (la clase la pone el HUD un instante). */
+.th-pop {
+  animation: th-pop-num 0.35s var(--pop);
+}
+
+@keyframes th-pop-num {
+  0% {
+    transform: scale(1);
+  }
+  40% {
+    transform: scale(1.35);
+  }
+  100% {
+    transform: scale(1);
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .ui-root *,
+  .bm-root * {
+    animation-duration: 0.01ms !important;
+    animation-iteration-count: 1 !important;
+  }
+}

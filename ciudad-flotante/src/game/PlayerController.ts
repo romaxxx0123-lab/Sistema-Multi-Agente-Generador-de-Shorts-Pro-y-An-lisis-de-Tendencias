@@ -42,6 +42,14 @@ const DECEL_GROUND = 32;
 const ACCEL_AIR = 6;
 /** Margen para pulsar salto antes de tocar el suelo (s). */
 const JUMP_BUFFER = 0.14;
+/** Muelle del aterrizaje: rigidez, amortiguación (ζ ≈ 0,45: un rebote corto) e impulso por golpe. */
+const LAND_K = 240;
+const LAND_C = 14;
+const LAND_IMPULSE = 11;
+/** Sacudida de cámara: giro máximo (rad) con trauma 1 y cuánto trauma se apaga por segundo. */
+const SHAKE_MAX = { x: 0.02, y: 0.014, z: 0.022 };
+const SHAKE_DECAY = 2.4;
+const ZERO_SHAKE = { x: 0, y: 0, z: 0 };
 /** Largo de zancada (m por paso) caminando y corriendo. */
 const STRIDE_WALK = 0.74;
 const STRIDE_RUN = 0.98;
@@ -114,6 +122,11 @@ export class PlayerController {
   private wakeHintAt = -Infinity;
   private time = 0;
   private landVel = 0;
+  /** Velocidad del muelle del aterrizaje (rebote cartoon: baja, sube un pelín y se asienta). */
+  private landSpring = 0;
+  /** Sacudida de cámara 0..1 («trauma»): la suben los impactos y se apaga sola. */
+  private trauma = 0;
+  private shakeT = 0;
   /** Orientación del cuerpo tumbado en el suelo durante un desmayo (null = sin calcular). */
   private floorYaw: number | null = null;
   /** Frames de ratón que quedan por descartar (ver LOOK_GRACE_FRAMES). */
@@ -158,6 +171,21 @@ export class PlayerController {
     this.perspective = ctx.settings.perspective;
   }
 
+  /**
+   * Sacudida breve de cámara por un impacto (martillazo, garfio que engancha, picada, caída
+   * fuerte): 0..1, se suman y saturan en 1. Se nota sin marear: como mucho ~1° y se apaga en
+   * medio segundo; el ajuste `cameraMotion` la escala (0 = sin sacudidas ni balanceo).
+   */
+  shake(amount: number): void {
+    if (!Number.isFinite(amount) || amount <= 0) return;
+    this.trauma = Math.min(1, this.trauma + amount);
+  }
+
+  /** Sacudida actual 0..1 (pruebas). */
+  get shakeLevel(): number {
+    return this.trauma;
+  }
+
   /** Reinicia el cuerpo físico desde el estado (nueva partida / carga / teletransporte). */
   reset(): void {
     const p = this.ctx.sim.state.player.pos;
@@ -169,6 +197,8 @@ export class PlayerController {
     this.wasOnGround = true;
     this.landKick = 0;
     this.landVel = 0;
+    this.landSpring = 0;
+    this.trauma = 0;
     this.bobAmount = 0;
     this.speed = 0;
     this.written = { ...p };
@@ -344,6 +374,9 @@ export class PlayerController {
       const v = this.fallSpeed;
       if (v > 2.2) {
         this.landVel = Math.min(1, v / 9);
+        // Rebote cartoon: el muelle recibe el golpe hacia abajo (ver más abajo).
+        this.landSpring += LAND_IMPULSE * this.landVel;
+        if (v > 6) this.shake(0.25 + 0.35 * this.landVel);
         ctx.bus.emit('sfx', { name: v > 6 ? 'aterrizar_fuerte' : 'aterrizar', x: p.x, y: p.y, z: p.z });
       }
       this.fallSpeed = 0;
@@ -360,9 +393,12 @@ export class PlayerController {
     }
     const bobTarget = body.onGround ? Math.min(1.4, this.speed / WALK_SPEED) : 0;
     this.bobAmount += (bobTarget - this.bobAmount) * damp(10, dt);
-    // Golpe de aterrizaje: muelle amortiguado.
-    this.landKick += (this.landVel - this.landKick) * damp(30, dt);
+    // Golpe de aterrizaje: muelle poco amortiguado (se hunde, rebota un pelín hacia arriba y se
+    // asienta en ~0,4 s), con pasos fijos para que no dependa de los FPS.
+    this.stepLandSpring(dt);
     this.landVel *= Math.exp(-dt * 9);
+    this.trauma = Math.max(0, this.trauma - dt * SHAKE_DECAY);
+    this.shakeT += dt;
 
     st.pos.x = p.x;
     st.pos.y = p.y;
@@ -514,6 +550,34 @@ export class PlayerController {
   /* Cámara                                                              */
   /* ------------------------------------------------------------------ */
 
+  /** Integra el muelle del aterrizaje (landKick > 0 hundido, < 0 el rebote hacia arriba). */
+  private stepLandSpring(dt: number): void {
+    let left = Math.min(0.1, Math.max(0, dt));
+    while (left > 1e-6) {
+      const h = Math.min(1 / 120, left);
+      left -= h;
+      this.landSpring += (-LAND_K * this.landKick - LAND_C * this.landSpring) * h;
+      this.landKick += this.landSpring * h;
+    }
+    if (Math.abs(this.landKick) < 1e-4 && Math.abs(this.landSpring) < 1e-3) {
+      this.landKick = 0;
+      this.landSpring = 0;
+    }
+    this.landKick = Math.max(-0.4, Math.min(1, this.landKick));
+  }
+
+  /** Giro de la sacudida (rad): ruido suave con senos de frecuencias que no se repiten. */
+  private shakeAngles(): { x: number; y: number; z: number } {
+    const k = this.trauma * this.trauma * Math.max(0, Math.min(1, this.ctx.settings.cameraMotion ?? 1));
+    if (k <= 0) return ZERO_SHAKE;
+    const t = this.shakeT;
+    return {
+      x: SHAKE_MAX.x * k * (Math.sin(t * 41.3) * 0.7 + Math.sin(t * 23.9 + 1.3) * 0.3),
+      y: SHAKE_MAX.y * k * (Math.sin(t * 37.1 + 0.4) * 0.7 + Math.sin(t * 19.7 + 2.1) * 0.3),
+      z: SHAKE_MAX.z * k * (Math.sin(t * 29.3 + 2.6) * 0.7 + Math.sin(t * 17.1 + 0.9) * 0.3),
+    };
+  }
+
   private updateFov(dt: number): void {
     const want = this.ctx.settings.fov + (this.running && this.speed > 4 ? 5 : 0);
     this.fovCur += (want - this.fovCur) * damp(6, dt);
@@ -529,8 +593,10 @@ export class PlayerController {
     const targetArm = this.perspective === 'third' ? ARM_LENGTH : 0;
     this.armFree += (targetArm - this.armFree) * damp(7, dt);
     if (Math.abs(targetArm - this.armFree) < 0.005) this.armFree = targetArm;
-    const amt = this.bobAmount;
-    const kick = this.landKick * 0.11;
+    const motion = Math.max(0, Math.min(1, this.ctx.settings.cameraMotion ?? 1));
+    const amt = this.bobAmount * motion;
+    const kick = this.landKick * 0.11 * (0.35 + 0.65 * motion);
+    const sh = this.shakeAngles();
     if (this.armFree < 0.02) {
       this.arm = 0;
       // Primera persona con cabeceo: más bajo en cada pisada, vaivén lateral alterno.
@@ -539,7 +605,7 @@ export class PlayerController {
       const rx = Math.cos(st.yaw);
       const rz = -Math.sin(st.yaw);
       this.camera.position.set(st.pos.x + rx * side, st.pos.y + EYE_HEIGHT + bobY - kick, st.pos.z + rz * side);
-      this.camera.rotation.set(st.pitch - kick * 0.25, st.yaw, Math.cos(this.bobPhase) * 0.005 * amt, 'YXZ');
+      this.camera.rotation.set(st.pitch - kick * 0.25 + sh.x, st.yaw + sh.y, Math.cos(this.bobPhase) * 0.005 * amt + sh.z, 'YXZ');
       return;
     }
     const pitch = Math.max(THIRD_PITCH_MIN, Math.min(THIRD_PITCH_MAX, st.pitch));
@@ -562,7 +628,7 @@ export class PlayerController {
       Math.min(lim.ceil, eyeY + (pos.y - eyeY) * blend) - kick * 0.5,
       st.pos.z + (pos.z - st.pos.z) * blend,
     );
-    this.camera.rotation.set(pitch, st.yaw, 0, 'YXZ');
+    this.camera.rotation.set(pitch + sh.x * 0.6, st.yaw + sh.y * 0.6, sh.z * 0.6, 'YXZ');
   }
 
   /* ------------------------------------------------------------------ */

@@ -55,6 +55,10 @@ import { Sky } from './world/sky';
 import { Spray } from './world/spray';
 import { SightingsView } from './world/sightings';
 import { HULL_SAMPLES, hullHalfWidthAt, WaveField, type HullProfile } from './world/waves';
+import { installToonShading } from './toon';
+
+// Sombreado cartoon para todos los materiales Lambert: antes de compilar ningún shader.
+installToonShading();
 
 /** Parámetros de cada nivel de calidad. */
 const QUALITY: Record<Quality, { pixelRatio: number; shadows: boolean; shadowMap: number }> = {

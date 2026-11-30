@@ -163,6 +163,9 @@ const C = {
   cloudStorm: new THREE.Color('#59636b'),
   white: new THREE.Color('#ffffff'),
   nightAmbient: new THREE.Color('#3d5f93'),
+  /** Tinte de la luz ambiente de día: las sombras cartoon son azul lavanda, nunca grises. */
+  shadowSky: new THREE.Color('#a9bbff'),
+  shadowGround: new THREE.Color('#8f7cc4'),
 };
 
 /** Elevación máxima del sol a mediodía (rad). */
@@ -305,6 +308,10 @@ export function computeAtmosphere(time: number, region: RegionColors, w: Weather
   // --- Luz ambiente de cielo y mar ---
   out.hemiSky.copy(out.zenith).lerp(C.white, 0.3 * day).lerp(out.horizon, 0.3).lerp(C.nightAmbient, (1 - day) * 0.55);
   out.hemiGround.copy(region.waterDeep).lerp(out.fogColor, 0.3).multiplyScalar(0.55 + 0.45 * day);
+  // Sombras de color (estilo cartoon): de día el ambiente tira a azul lavanda (menos con mal tiempo).
+  const tint = day * (1 - 0.7 * overcast);
+  out.hemiSky.lerp(C.shadowSky, 0.3 * tint);
+  out.hemiGround.lerp(C.shadowGround, 0.5 * tint);
   out.hemiIntensity = (0.95 + 0.4 * day) * (1 - 0.2 * storm) + out.flash * 1.4;
 
   // --- Agua ---

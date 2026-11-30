@@ -26,7 +26,8 @@ const STEEL_DARK = PALETTE.metalDark;
 const ROPE = PALETTE.rope;
 
 /** Piel y manga del jugador (mismo aspecto que el avatar de tercera persona). */
-export const HAND_SKIN = '#e0ac69';
+/** Pelaje naranja atigrado de la zarpa del jugador (el mismo que FUR en mano.py). */
+export const HAND_SKIN = '#f29a45';
 export const SLEEVE = '#457b9d';
 const SLEEVE_DARK = '#335f7a';
 
@@ -213,7 +214,7 @@ export function buildFish(b: GeoBuilder, color: string, belly: string, s = 1, co
 /* Brazo                                                               */
 /* ------------------------------------------------------------------ */
 
-/** Puño y antebrazo (manga) del jugador. El puño envuelve el origen. */
+/** Zarpa (puño de gatito) y antebrazo (manga) del jugador. El puño envuelve el origen. */
 export function buildArm(mat: THREE.Material): THREE.Group {
   const g = new THREE.Group();
   g.name = 'brazo';
@@ -228,10 +229,10 @@ export function buildArm(mat: THREE.Material): THREE.Group {
         b.cylinderBetween(0.0, -0.01, 0.02, 0.012, -0.045, 0.06, 0.036, 6, HAND_SKIN);
         // puño cerrado
         b.boxC(0.0, 0.0, 0.0, 0.085, 0.1, 0.095, HAND_SKIN);
-        // nudillos (franja más clara delante)
-        b.boxC(0.0, 0.0, -0.05, 0.08, 0.085, 0.012, '#e8b97c');
+        // nudillos (franja crema delante)
+        b.boxC(0.0, 0.0, -0.05, 0.08, 0.085, 0.012, '#ffc685');
         // pulgar por encima del mango
-        b.boxC(-0.035, 0.045, -0.01, 0.03, 0.03, 0.07, '#d39d5d');
+        b.boxC(-0.035, 0.045, -0.01, 0.03, 0.03, 0.07, '#d97a32');
       },
       mat,
       'puño',

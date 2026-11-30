@@ -152,7 +152,9 @@ def imbornal(v):
         ([(-0.15, -0.07, 0.3), (-0.07, 0.02, 0.72), (0.02, 0.09, 0.5), (0.09, 0.15, 0.22)], 13),
     ][v]
     cols, seed = specs
-    top = max(c[2] for c in cols) + 0.02
+    # el chorreón nace dentro de la boca (0,13 por debajo de `top`) y su gota más larga acaba
+    # justo en z = 0: el modelo se apoya en su base como todos (nada por debajo del origen)
+    top = max(c[2] for c in cols) + 0.13
     streak = drip_decal(cols, top - 0.13, f'chorreon_{v}', seed, k_top=0.44, k_tip=0.12)
     parts = [streak]
     for p in scupper():
@@ -264,7 +266,7 @@ def lantern_parts(z0=0.0):
     parts.append(cap)
     ring = cf.torus(0.035, 0.008, seg=8, tube_seg=3, at=(0, 0, z0 + 0.5), rot=(90, 0, 0), color=IRON)
     parts.append(ring)
-    glass = cf.cylinder(0.085, 0.27, seg=8, at=(0, 0, z0 + 0.045), color='#ffffff')
+    glass = cf.cylinder(0.085, 0.27, seg=8, at=(0, 0, z0 + 0.045), color='#fff1c9')  # cristal cálido (el juego lo pinta con el material de farol)
     return parts, glass
 
 
