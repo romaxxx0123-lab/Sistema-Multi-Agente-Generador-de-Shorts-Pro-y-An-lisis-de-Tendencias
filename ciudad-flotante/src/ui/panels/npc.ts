@@ -181,7 +181,14 @@ export function renderNpc(env: UiEnv, npcId: string): PanelView | null {
 
   const status = h('div', { class: 'npc-doing', title: 'Ahora mismo' }, gl('eye'), h('b', null, sim.npcStatus(npc.id) || '—'));
   // Lo que hace ya está arriba: los bocadillos, sin repetirlo y como mucho dos.
-  const said = talk.lines.filter((l) => !/^Ahora mismo\b/i.test(l)).slice(-2);
+  // Si tiene un encargo pendiente, lo primero que dice es lo que pide.
+  let asks: string | null = null;
+  try {
+    asks = sim.quests().find((x) => x.npcId === npc.id && !x.ready)?.say ?? null;
+  } catch {
+    asks = null;
+  }
+  const said = [...(asks ? [asks] : []), ...talk.lines.filter((l) => !/^Ahora mismo\b/i.test(l))].slice(0, asks ? 2 : undefined).slice(-2);
   const lines = h(
     'div',
     { class: 'talk' },

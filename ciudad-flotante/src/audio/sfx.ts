@@ -331,6 +331,36 @@ function tirarCabo(s: Synth): number {
   );
 }
 
+/** Tirón a tiempo del gancho: crujido tenso, golpe sordo y salpicón (satisfactorio). */
+function tiron(s: Synth): number {
+  const c = s.bank.creaks[Math.floor(s.rand() * s.bank.creaks.length)]!;
+  return max(
+    sample(s, c, { rate: rr(s, 0.95, 1.15), gain: 0.32, maxDur: 0.45 }),
+    tone(s, { freq: 140, freqTo: 70, glide: 0.12, attack: 0.002, decay: 0.16, gain: 0.32 }),
+    noise(s, { color: 'pink', attack: 0.004, decay: 0.12, gain: 0.2, filter: [{ type: 'lowpass', freq: 900 }] }),
+    splash(s, { at: 0.05, size: 0.35, gain: 0.3 }),
+  );
+}
+
+/** Sedal roto: chasquido agudo y cuerda que vibra hacia abajo. */
+function sedalRoto(s: Synth): number {
+  return max(
+    tick(s, { freq: 3200, gain: 0.22 }),
+    tone(s, { type: 'triangle', freq: 1300, freqTo: 380, glide: 0.18, attack: 0.002, decay: 0.28, gain: 0.16, vibrato: [24, 40] }),
+    noise(s, { color: 'white', attack: 0.002, decay: 0.06, gain: 0.14, filter: [{ type: 'highpass', freq: 2500 }] }),
+  );
+}
+
+/** Pelea perfecta con el pez: arpegio alegre corto. */
+function pescaPerfecta(s: Synth): number {
+  const notes = [660, 830, 990, 1320];
+  let end = s.t;
+  notes.forEach((f, i) => {
+    end = Math.max(end, tone(s, { at: i * 0.07, type: 'triangle', freq: f, attack: 0.004, decay: 0.16, gain: 0.16 }));
+  });
+  return end;
+}
+
 function picada(s: Synth): number {
   return max(
     tone(s, { freq: 900, freqTo: 1500, glide: 0.03, attack: 0.002, decay: 0.05, gain: 0.25 }),
@@ -1151,6 +1181,9 @@ export const SFX: Record<string, SfxDef> = {
   gancho_impulso: def({ play: ganchoImpulso, gain: 0.75, gap: 0.2 }),
   gancho: def({ play: gancho, gain: 1.5, gap: 0.15 }),
   tirar_cabo: def({ play: tirarCabo, gain: 0.41, gap: 0.25 }),
+  tiron: def({ play: tiron, gain: 0.8, gap: 0.12 }),
+  sedal_roto: def({ play: sedalRoto, gain: 0.7, gap: 0.3, ref: 5, max: 50, bus: 'ext' }),
+  pesca_perfecta: def({ play: pescaPerfecta, gain: 0.7, gap: 0.4, global: true }),
   chapoteo: def({ play: chapoteo, gain: 0.73, gap: 0.08, ref: 4, max: 60, bus: 'ext' }),
   chapoteo_corcho: def({ play: chapoteoCorcho, gain: 0.5, gap: 0.08, ref: 4, max: 50, bus: 'ext' }),
   mordisqueo: def({ play: mordisqueo, gain: 0.45, gap: 0.12, ref: 4, max: 40, bus: 'ext' }),

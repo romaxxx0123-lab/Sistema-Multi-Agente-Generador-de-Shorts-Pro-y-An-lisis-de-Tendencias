@@ -121,8 +121,7 @@ export class HookTool {
     const r = this.haul.tug();
     if (r !== 'hit') return;
     const p = this.env.ctx.sim.state.player.pos;
-    this.env.sfx('tirar_cabo', p);
-    this.env.sfx('gancho', p);
+    this.env.sfx('tiron', p);
     this.env.toolUsed('gancho', 'hit');
     this.env.vm.kick(0.9);
     const pt = this.debrisPoint(_a);

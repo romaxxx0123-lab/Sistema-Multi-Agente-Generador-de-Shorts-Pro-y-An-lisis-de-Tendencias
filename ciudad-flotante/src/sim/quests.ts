@@ -49,6 +49,8 @@ export interface Quest {
 }
 
 export interface QuestsState {
+  /** Últimos encargos pedidos («madera», «pescar»…) para no repetirlos seguidos (opcional). */
+  recent?: string[];
   active: Quest[];
   /** Siguiente id de encargo. */
   seq: number;
@@ -122,6 +124,8 @@ interface QuestTemplate {
   needs?: string;
   /** Plano aprendido que hace falta. */
   unlock?: string;
+  /** Solo si hay algo que hacer (p. ej. algo que reparar). */
+  when?: (sim: Simulation) => boolean;
   /** Frase de quien lo pide (corta). */
   say: string;
 }
@@ -141,7 +145,7 @@ export const QUEST_TEMPLATES: Record<NpcRole, QuestTemplate[]> = {
     { item: 'tornillos', qty: [6, 10], hours: [6, 14], needs: 'banco_trabajo', say: 'Me he quedado sin tornillos.' },
     { item: 'chatarra', qty: [5, 8], hours: [6, 14], say: 'Tráeme chatarra.' },
     { item: 'pieza_mecanica', qty: [1, 2], hours: [12, 24], needs: 'taller', phase: 1, say: 'Me hace falta una pieza mecánica.' },
-    { action: 'reparar', qty: [1, 1], hours: [12, 24], phase: 1, say: 'Repara algo averiado, anda.' },
+    { action: 'reparar', qty: [1, 1], hours: [12, 24], phase: 1, when: somethingToRepair, say: 'Repara algo averiado, anda.' },
     { action: 'construir', qty: [1, 1], hours: [18, 24], phase: 1, say: '¡Construyamos algo nuevo!' },
   ],
   jardinero: [
@@ -173,6 +177,16 @@ export const QUEST_TEMPLATES: Record<NpcRole, QuestTemplate[]> = {
     { action: 'pescar', qty: [2, 3], hours: [6, 12], say: '¡A pescar!' },
   ],
 };
+
+/** Hay algo dañado o averiado que reparar. */
+function somethingToRepair(sim: Simulation): boolean {
+  return sim.state.ship.modules.some((m) => m.status === 'broken' || (m.status === 'active' && m.condition < 50));
+}
+
+/** Clave de una plantilla para no repetirla seguida. */
+function tplKey(t: { item?: ItemId; action?: QuestAction }): string {
+  return t.item ?? t.action ?? '';
+}
 
 /** Recompensas por fase: objetos útiles o escasos. */
 const REWARDS: Record<Phase, ItemStack[][]> = {
@@ -210,7 +224,7 @@ function hasModule(sim: Simulation, type: string): boolean {
 /** Plantillas que el jugador puede cumplir ahora mismo según su progreso. */
 export function availableTemplates(sim: Simulation, role: NpcRole): QuestTemplate[] {
   const phase = questPhase(sim);
-  const ok = (t: QuestTemplate) => (t.phase ?? 0) <= phase && (!t.needs || hasModule(sim, t.needs)) && (!t.unlock || sim.state.unlocks.includes(t.unlock));
+  const ok = (t: QuestTemplate) => (t.phase ?? 0) <= phase && (!t.needs || hasModule(sim, t.needs)) && (!t.unlock || sim.state.unlocks.includes(t.unlock)) && (!t.when || t.when(sim));
   const own = QUEST_TEMPLATES[role].filter(ok);
   return own.length ? own : QUEST_TEMPLATES.libre.filter(ok);
 }
@@ -245,11 +259,13 @@ export function offerQuest(sim: Simulation, npcId?: string): Quest | null {
   const rng = questRng(sim, q);
   const npc = pool[rng.int(0, pool.length - 1)]!;
   const tpls = availableTemplates(sim, npc.role);
-  // Sin repetir el mismo objeto/acción que otro encargo activo.
-  const fresh = tpls.filter((t) => !q.active.some((a) => (t.item && a.item === t.item) || (t.action && a.action === t.action)));
+  // Sin repetir el mismo objeto/acción que otro encargo activo y, si se puede, ni los últimos pedidos.
+  const recent = q.recent ?? [];
+  const notActive = tpls.filter((t) => !q.active.some((a) => tplKey(a) === tplKey(t)));
   // Mejor algo que aún no hay a bordo (que haya que salir a buscarlo), si se puede.
-  const needed = fresh.filter((t) => !t.item || shipCount(sim, t.item) < t.qty[0]);
-  const list = needed.length ? needed : fresh.length ? fresh : tpls;
+  const needed = notActive.filter((t) => !t.item || shipCount(sim, t.item) < t.qty[0]);
+  const pick = (l: QuestTemplate[]) => l.filter((t) => !recent.includes(tplKey(t)));
+  const list = [pick(needed), needed, pick(notActive), notActive, tpls].find((l) => l.length) ?? [];
   if (!list.length) return null;
   const t = list[rng.int(0, list.length - 1)]!;
   const qty = rng.int(t.qty[0], t.qty[1]);
@@ -277,6 +293,7 @@ export function offerQuest(sim: Simulation, npcId?: string): Quest | null {
   }
   q.active.push(quest);
   q.today++;
+  q.recent = [...recent, tplKey(t)].slice(-4);
   sim.log(`Encargo de ${npc.name}: ${questLabel(quest)}`, 'info');
   emitQuest(sim, { kind: 'nuevo', questId: quest.id, npcId: npc.id });
   return quest;
@@ -486,6 +503,7 @@ export function sanitizeQuests(raw: unknown, npcIds: string[]): QuestsState | nu
   for (const k of ['seq', 'lastDay', 'today', 'done', 'failed'] as const) if (isNum(raw[k]) && raw[k] >= 0) out[k] = Math.floor(raw[k] as number);
   out.seq = Math.max(1, out.seq);
   out.nextAt = isNum(raw['nextAt']) ? (raw['nextAt'] as number) : null;
+  if (Array.isArray(raw['recent'])) out.recent = (raw['recent'] as unknown[]).filter((x): x is string => typeof x === 'string').slice(-4);
   if (isObj(raw['favors'])) for (const [id, v] of Object.entries(raw['favors'])) if (isNum(v) && v > 0) out.favors![id] = Math.floor(v);
   const acts = Array.isArray(raw['active']) ? (raw['active'] as unknown[]) : [];
   for (const a of acts) {

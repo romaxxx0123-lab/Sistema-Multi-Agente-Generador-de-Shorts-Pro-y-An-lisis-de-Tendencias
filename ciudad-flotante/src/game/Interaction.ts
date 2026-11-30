@@ -346,7 +346,7 @@ export class Interaction implements ToolEnv {
     const dt0 = this.debrisTarget;
     const showMark = enabled && tool === 'gancho' && !!dt0 && dt0.dist <= HOOK_RANGE && !this.hook.busy && !this.timed;
     const mark = showMark && dt0 ? this.hookAim(dt0) : null;
-    this.fx.setMarker(mark ? mark.at : null, !!mark?.ok, mark ? (mark.radius * 0.75) / 0.9 : 1);
+    this.fx.setMarker(mark ? mark.at : null, !!mark?.ok, mark ? mark.radius / 0.9 : 1);
 
     // --- Aviso y resaltado ---
     if (ctx.ui.panelOpen) this.publish(null, this.focusHighlight(this.focus));
@@ -1290,7 +1290,10 @@ export class Interaction implements ToolEnv {
     // Estado de los tirones del gancho (escenas automáticas).
     registerDebug('tirones', (() => {
       const h = this.hook.haul;
-      return { phase: this.hook.phase, haul: h ? { u: h.u, taut: h.taut, inWindow: h.inWindow, combo: h.combo, hits: h.hits } : null };
+      const t = this.debrisTarget;
+      const a = t ? this.hookAim(t) : null;
+      const mk = this.fx.marker;
+      return { phase: this.hook.phase, marker: { visible: mk.visible, color: mk.material.color.getHexString(), y: mk.position.y }, aim: a ? { ok: a.ok, radius: a.radius, vel: { ...t!.debris.vel }, pos: { ...t!.debris.pos }, at: a.at } : null, haul: h ? { u: h.u, taut: h.taut, inWindow: h.inWindow, combo: h.combo, hits: h.hits } : null };
     }) as never);
     // Hace que pique ya (para probar la pesca sin esperar).
     registerDebug('picarYa', (() => {

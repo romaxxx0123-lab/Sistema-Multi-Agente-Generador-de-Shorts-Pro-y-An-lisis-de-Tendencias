@@ -53,6 +53,7 @@ import {
   sourceLevel,
   toolFallback,
   topNotify,
+  TOOL_FAMILY,
   type AmbientInput,
   type EmitterKind,
 } from '../src/audio/mix';
@@ -1348,5 +1349,23 @@ describe('Audio de punta a punta (WebAudio falso)', () => {
     });
     r.step(30);
     expect(r.eng().ambience.levels()['portCrowd']).toBeGreaterThan(0.03);
+  });
+});
+
+/* ---------------- [habilidad] sonidos de la pelea con el pez y de los tirones ---------------- */
+describe('[habilidad] tirón, sedal roto y pesca perfecta', () => {
+  it('tienen receta propia, son de su herramienta (no se duplican con toolUsed) y el juego los emite', () => {
+    const fishing = SOURCES['../src/game/tools/fishing.ts'] ?? '';
+    const hook = SOURCES['../src/game/tools/hook.ts'] ?? '';
+    for (const [n, tool, src] of [
+      ['tiron', 'gancho', hook],
+      ['sedal_roto', 'cana', fishing],
+      ['pesca_perfecta', 'cana', fishing],
+    ] as const) {
+      expect(resolveSfx(n), n).toBe(n);
+      expect(SFX[n], n).toBeTruthy();
+      expect(TOOL_FAMILY[tool]).toContain(n);
+      expect(src.includes(`'${n}'`), `${n} se emite`).toBe(true);
+    }
   });
 });

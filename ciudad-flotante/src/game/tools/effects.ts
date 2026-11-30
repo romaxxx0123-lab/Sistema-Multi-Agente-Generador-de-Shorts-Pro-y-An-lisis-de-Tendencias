@@ -410,7 +410,7 @@ export class ToolEffects {
     this.alert.visible = false;
     this.alert.renderOrder = 5;
     this.root.add(this.grapnel, this.bobber, this.fish, this.alert);
-    this.marker = new THREE.Mesh(new THREE.RingGeometry(0.62, 0.9, 28), new THREE.MeshBasicMaterial({ color: 0xffe070, transparent: true, opacity: 0.9, depthWrite: false, side: THREE.DoubleSide, fog: false }));
+    this.marker = new THREE.Mesh(new THREE.RingGeometry(0.55, 0.9, 32), new THREE.MeshBasicMaterial({ color: 0xffe070, transparent: true, opacity: 0.9, depthWrite: false, side: THREE.DoubleSide, fog: false, toneMapped: false }));
     this.marker.geometry.rotateX(-Math.PI / 2);
     this.marker.name = 'diana-garfio';
     this.marker.visible = false;
@@ -426,12 +426,12 @@ export class ToolEffects {
       return;
     }
     m.visible = true;
-    m.position.set(at.x, at.y + 0.06, at.z);
+    m.position.set(at.x, at.y + 0.12, at.z);
     const s = Math.max(0.5, Math.min(3, Number.isFinite(size) ? size : 1)) * (1 + 0.08 * Math.sin(this.markerT * 7));
     m.scale.set(s, 1, s);
     m.rotation.y = this.markerT * 0.8;
-    m.material.color.set(ok ? 0x8fe06a : 0xfff5dd);
-    m.material.opacity = ok ? 0.95 : 0.6;
+    m.material.color.set(ok ? 0x6fe04a : 0xff8a6e);
+    m.material.opacity = ok ? 0.95 : 0.75;
   }
 
   update(dt: number): void {

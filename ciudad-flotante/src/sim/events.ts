@@ -181,8 +181,8 @@ export const EVENT_MIN_DAY: Record<EventType, number> = {
   llegada: 1,
 };
 
-/** Intervalo entre tiradas del director (min). */
-export const DIRECTOR_INTERVAL: readonly [number, number] = [150, 300];
+/** Intervalo entre tiradas del director (min): algo más corto para que no haya ratos muertos (con los encargos). */
+export const DIRECTOR_INTERVAL: readonly [number, number] = [130, 260];
 /** Peso de "no pasa nada" en cada tirada. */
 export const CALM_WEIGHT = 4;
 /** Pesos de tipos que las regiones no declaran (base y por región). */

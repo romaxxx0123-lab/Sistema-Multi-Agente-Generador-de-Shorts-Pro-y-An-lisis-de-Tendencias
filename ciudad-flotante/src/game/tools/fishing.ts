@@ -146,7 +146,8 @@ export class FishingTool {
     this.t = 0;
     this.reelSfx = 0;
     this.holding = true;
-    this.view.show(fishLabel(size));
+    const motion = (this.env.ctx as { settings?: { cameraMotion?: number } }).settings?.cameraMotion;
+    this.view.show(fishLabel(size), motion === 0);
     this.env.vm.kick(0.8);
     this.env.sfx('carrete', this.env.ctx.sim.state.player.pos);
   }
@@ -164,7 +165,7 @@ export class FishingTool {
     }
     this.streak = 0;
     this.env.toolUsed('cana', 'fail');
-    this.env.sfx('escapado', { x: this.tx, y: this.bob.y, z: this.tz });
+    this.env.sfx(g.result === 'snapped' ? 'sedal_roto' : 'escapado', { x: this.tx, y: this.bob.y, z: this.tz });
     if (g.result === 'snapped') {
       // Sedal roto: el corcho vuelve suelto; hay que lanzar otra vez.
       this.view.end('¡Sedal roto!', false);
@@ -181,6 +182,10 @@ export class FishingTool {
   cancel(message?: string): void {
     if (!this.busy) return;
     if (message) this.env.toast(message, 'info');
+    if (this.game) {
+      this.game = null;
+      this.view.hide();
+    }
     if (this.phase === 'casting') {
       this.finish();
       return;
@@ -239,6 +244,7 @@ export class FishingTool {
         this.env.toast(this.streak > 1 ? `¡Perfecta! Racha ×${this.streak}` : '¡Perfecta! +1 tirada', 'good');
         if (extra.ok && extra.msg) this.env.toast(extra.msg, 'good');
         this.env.toolUsed('cana', 'hit');
+        this.env.sfx('pesca_perfecta', sim.state.player.pos);
         this.env.fx.particles.burst(this.bob, { count: 22, color: '#ffe070', color2: '#8fe06a', speed: 2.2, up: 4, life: 0.8, size: 0.08, gravity: 7, floor: this.bob.y - 0.3 });
       } else this.streak = 0;
       this.env.toolUsed('cana', 'success');

@@ -658,8 +658,8 @@ export function topNotify(kinds: readonly NotifyKind[]): NotifyKind | null {
 export const TOOL_FAMILY: Record<string, readonly string[]> = {
   martillo: ['martillo', 'reparar', 'obra_iniciada', 'obra_terminada'],
   llave: ['llave', 'reparar'],
-  gancho: ['gancho', 'gancho_impulso', 'tirar_cabo', 'chapoteo', 'recoger', 'recoger_resto', 'rescate'],
-  cana: ['cana', 'carrete', 'picada', 'escapado', 'pez', 'pesca_basura', 'chapoteo_corcho', 'chapoteo'],
+  gancho: ['gancho', 'gancho_impulso', 'tirar_cabo', 'tiron', 'chapoteo', 'recoger', 'recoger_resto', 'rescate'],
+  cana: ['cana', 'carrete', 'picada', 'escapado', 'sedal_roto', 'pesca_perfecta', 'pez', 'pesca_basura', 'chapoteo_corcho', 'chapoteo'],
   cubo: ['chapoteo', 'llenar_cubo'],
   cubo_lleno: ['agua_fuego', 'apagar', 'chapoteo'],
   cubo_agua: ['agua_fuego', 'apagar', 'chapoteo'],

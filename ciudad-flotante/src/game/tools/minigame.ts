@@ -246,6 +246,7 @@ const CSS = `
 .mg-knob{position:absolute;left:-2px;right:-2px;height:12px;margin-bottom:-6px;border-radius:6px;background:#fff5dd;
   border:3px solid #12233a;box-shadow:0 2px 0 #12233a}
 .mg-reel.danger .mg-bar{animation:mg-shake .09s linear infinite}
+.mg-reel.calm.danger .mg-bar{animation:none}
 .mg-reel.danger .mg-knob{background:#ff8a6e}
 @keyframes mg-shake{0%{transform:translateX(-2px)}50%{transform:translateX(2px)}100%{transform:translateX(-2px)}}
 .mg-prog{position:relative;width:14px;height:190px;border-radius:8px;border:3px solid #12233a;background:rgba(18,35,58,.6);overflow:hidden}
@@ -295,9 +296,11 @@ export class ReelView {
     return true;
   }
 
-  show(label: string): void {
+  /** `calm`: sin temblores (ajuste «movimiento de cámara» a 0). */
+  show(label: string, calm = false): void {
     if (!this.ensure() || !this.root) return;
     this.visible = true;
+    this.root.classList.toggle('calm', calm);
     this.hideAt = 0;
     this.root.classList.remove('on');
     void this.root.offsetWidth;
@@ -309,8 +312,7 @@ export class ReelView {
     if (this.sub) this.sub.innerHTML = '<b>Clic</b>Mantén y suelta';
   }
 
-  render(g: ReelGame, dt: number): void {
-    this.clock += dt;
+  render(g: ReelGame, _dt: number): void {
     if (!this.root || !this.visible) return;
     const pct = (v: number) => `${(Math.max(0, Math.min(1, v)) * 100).toFixed(1)}%`;
     if (this.zone) {
@@ -339,9 +341,11 @@ export class ReelView {
     this.hideAt = this.clock + 0.7;
   }
 
+  /** Reloj de la vista (lo llama la caña cada frame, haya pelea o no). */
   tick(dt: number): void {
+    if (Number.isFinite(dt) && dt > 0) this.clock += dt;
     if (!this.root) return;
-    if (this.hideAt > 0 && this.clock + dt >= this.hideAt) this.hide();
+    if (this.hideAt > 0 && this.clock >= this.hideAt) this.hide();
   }
 
   hide(): void {
