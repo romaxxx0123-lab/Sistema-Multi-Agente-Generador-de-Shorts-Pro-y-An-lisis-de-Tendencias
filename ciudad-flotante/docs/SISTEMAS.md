@@ -326,6 +326,12 @@ resaltado del objetivo y vista en corte. Personajes low-poly animados con bocadi
 Primera persona por defecto (V cambia a tercera), carrera, salto, cabeceo suave; E interactúa
 (paneles, dormir, hablar), clic usa la herramienta (gancho, caña, cubo, martillo), R repara,
 clic derecho o F usa el consumible seleccionado. Modelo en mano en primera persona.
+- **Sensaciones:**
+  - Carteles flotantes «+N objeto» y «+N necesidad» (tools/popups.ts).
+  - Sacudida de cámara por impacto (`TOOL_SHAKE`, `PlayerController.shake`) y muelle del aterrizaje con rebote.
+  - Margen de salto de 0,1 s (`COYOTE_TIME`) y pausa de impacto de 0,06 s en los martillazos (`HIT_STOP`).
+  - «!» sobre el corcho en la picada, saltito al sacar un objeto y gesto de reposo de la zarpa.
+  - El ajuste `cameraMotion` (0..1) escala balanceo, rebote y sacudidas.
 
 ### Interfaz — ui
 HUD discreto, barra rápida, avisos, paneles de inventario/fabricación/diario/estado del barco,
@@ -359,7 +365,7 @@ Ambiente de mar, viento, lluvia, truenos, crujidos, efectos de herramientas y UI
   obra_iniciada, obra_terminada, demoler, reparar, averia, trueno, comer, beber, curar, plano,
   equipar, dormir, despertar, desmayo, soltar, llenar.
 - Jugador: paso, salto, aterrizar, aterrizar_fuerte, gancho_impulso, gancho, chapoteo,
-  chapoteo_corcho, tirar_cabo, recoger, cana, picada, carrete, escapado, martillo, llave, agua_fuego.
+  chapoteo_corcho, mordisqueo, tirar_cabo, recoger, cana, picada, carrete, escapado, martillo, llave, agua_fuego.
   `toolUsed.tool` ∈ gancho | cana | cubo | cubo_agua | martillo | llave.
 - Interfaz y construcción: ui_abrir, ui_cerrar, ui_clic, ui_click, ui_error, ui_mover.
 

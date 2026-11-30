@@ -154,6 +154,7 @@ export async function clickText(page, h, selector, text, opts = {}) {
   const loc = page.locator(selector, { hasText: text }).first();
   const n = await loc.count();
   if (!n) { console.log(`clickText: no encuentro ${selector} "${text}"`); return false; }
+  await loc.scrollIntoViewIfNeeded().catch(() => {});
   const box = await loc.boundingBox();
   if (!box) { console.log(`clickText: sin caja ${selector} "${text}"`); return false; }
   if (opts.shift) await page.keyboard.down('ShiftLeft');
