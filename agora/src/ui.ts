@@ -170,14 +170,14 @@ export class UI {
               ${a.children.length ? `<span class="pill">${a.children.length} hijos</span>` : ''}
               ${job ? `<span class="pill">Empleo: ${BUILD[job.kind].label}</span>` : ''}
               ${home ? `<span class="pill">Vive en: ${esc(home.name)}</span>` : '<span class="pill r">Sin techo</span>'}
-              ${owns.length ? `<span class="pill y">Dueño: ${owns.map(o => esc(o.name) + (o.built ? '' : ' (en obra)')).join(', ')}</span>` : ''}
+              ${owns.length ? `<span class="pill y">Dueño de ${owns.length}: ${owns.slice(0, 2).map(o => esc(o.name) + (o.built ? '' : ' (obra)')).join(', ')}${owns.length > 2 ? '…' : ''}</span>` : ''}
               <span class="pill">Prestigio ${Math.round(a.status)}</span><span class="pill">⦿ ${a.coins}</span>
             </div>
           </div>
         </div>
 
         <div class="sub">Qué está haciendo</div>
-        <div class="goal">${esc(a.plan ? a.plan.goal : 'sin plan')}</div>
+        <div class="goal">${esc(a.plan ? a.plan.goal : (a.lastGoal || '—'))}</div>
         <ul class="plan">${(a.plan ? a.plan.steps : []).map((st, i) =>
           `<li class="${i === (a.plan?.i ?? -1) ? 'now' : i < (a.plan?.i ?? 0) ? 'done' : ''}">${esc(st.label)}</li>`).join('') ||
           `<li class="now">${esc(a.thought)}</li>`}</ul>
