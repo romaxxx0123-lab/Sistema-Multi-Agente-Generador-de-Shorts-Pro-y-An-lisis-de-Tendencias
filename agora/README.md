@@ -88,4 +88,6 @@ construye en ladera sobre terrazas, y para lo esencial se derriba una casa aband
 - Verificado sin gráficos en tres islas (semillas 7, 21 y 99) durante 40 años: las tres pasan de troncos a
   República (años 4–5), República avanzada (8–9) e Imperio (12–15), con ladrillo, vidrieras y casas de varias
   plantas; mueren casi sólo de viejos; los gobiernos duran mandatos de años y los golpes son raros.
-- En ajuste: el tesoro de las ciudades más ricas todavía se acumula.
+- El tesoro circula: cobra a todos (también al presidente honesto), paga guardia, ayuda al que pasa hambre y,
+  cuando sobra, la ciudad se embellece: se rehacen el ayuntamiento, el mercado y los monumentos con los mejores
+  diseños y se levantan monumentos nuevos, pagando jornal y material a los vecinos.
