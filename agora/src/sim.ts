@@ -689,7 +689,7 @@ export class Sim {
         else { nudge(a, own.id, { aff: -0.06, trust: -0.08 }); remember(a, this.tick, `${own.name} no me pagó la jornada`, 0.6, own.id); if (this.rng.chance(0.3)) { a.job = null; st.workers = st.workers.filter(w => w !== a.id); } }
       }
       // impuesto a las fortunas (la venta ya tributa en cada trato)
-      if (g.president && a.coins > 60 && a.id !== g.president && g.treasury < 40 + 12 * this.living()) {
+      if (g.president && a.coins > 60 && (a.id !== g.president || a.traits.codicia <= 0.6) && g.treasury < 40 + 12 * this.living()) {
         const t = Math.max(1, Math.round((a.coins - 60) * g.tax * 0.05));
         a.coins -= t; g.treasury += t;
         if (g.tax > 0.2) nudge(a, g.president, { aff: -0.03 });
