@@ -15,7 +15,7 @@ const rend = new Renderer(canvas, sim);
 const ui = new UI(sim);
 
 // pasos de 15 min por segundo en cada velocidad: en la I se ve caminar a la gente; en la V pasan los años
-const TPS = [0, 0.6, 3, 12, 48, 240];
+const TPS = [0, 0.15, 1, 6, 40, 240];
 let speed = 1, paused = false;
 ui.onSpeed = n => { if (n === 0) { paused = true; } else { paused = false; speed = n; } };
 ui.onFollow = () => { ui.followOn = !ui.followOn; rend.follow = ui.followOn ? ui.selected : 0; };

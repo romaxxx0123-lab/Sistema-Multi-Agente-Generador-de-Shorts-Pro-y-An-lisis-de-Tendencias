@@ -35,7 +35,7 @@ export function goto(a: Agent, s: Sim, x: number, z: number, arrive = 1.9): bool
   // avanzar por los puntos de paso: lo que da el paso en un turno, doblando las esquinas que haga falta
   const px = a.x, pz = a.z;
   let budget = speedOf(a);
-  for (let hop = 0; hop < 8 && budget > 0.05; hop++) {
+  for (let hop = 0; hop < 40 && budget > 0.05; hop++) {
     while (a.pi < a.path.length - 1 && dist(a.x, a.z, a.path[a.pi].x, a.path[a.pi].z) < 1.5) a.pi++;
     const wp = a.path[Math.min(a.pi, a.path.length - 1)];
     const dw = dist(a.x, a.z, wp.x, wp.z);
@@ -51,6 +51,8 @@ export function goto(a: Agent, s: Sim, x: number, z: number, arrive = 1.9): bool
       if (offNav || (s.world.walkable(nx, nz) && s.world.compAt(nx, nz) === c0)) { a.x = nx; a.z = nz; a.facing = ang; a.moving = 1; stepped = d; break; }
     }
     if (!stepped) break;
+    if (!a.trail.length) a.trail.push(px, pz);
+    a.trail.push(a.x, a.z);
     budget -= stepped;
     if (dist(a.x, a.z, x, z) <= arrive || (a.pi >= a.path.length - 1 && dw <= sp + 0.01)) break;
   }
@@ -75,7 +77,7 @@ function bestShop(a: Agent, s: Sim, it: Item): Structure | null {
     const op = opinion(a, o.id);
     const price = askPrice(o, it, st.stock[it] ?? 0);
     if (price > budgetFor(a, it)) continue;
-    const sc = op.aff * 3.2 + op.trust * 1.4 - op.fear * 2 - price * 0.22 - dist(a.x, a.z, st.x, st.z) * 0.022;
+    const sc = op.aff * 3.2 + op.trust * 1.4 - op.fear * 2 - price * 0.22 - s.world.travel(a.x, a.z, st.x, st.z) * 0.022;
     if (sc > bs) { bs = sc; best = st; }
   }
   return best;
@@ -235,7 +237,7 @@ function estCost(a: Agent, s: Sim, plan: Step[]): number {
       const b = st.op === 'ir' && st.a1 ? s.structById(st.a1) : undefined;
       if (b) { tx = b.x; tz = b.z; }
     } else if (st.op === 'irAg') { const b = s.byId(st.a1); if (b) { tx = b.x; tz = b.z; } }
-    if (!isNaN(tx)) { t += dist(x, z, tx, tz) / sp; x = tx; z = tz; continue; }
+    if (!isNaN(tx)) { t += s.world.travel(x, z, tx, tz) / sp; x = tx; z = tz; continue; }   // lo que se camina de verdad
     t += st.op === 'turno' ? 6 : st.op === 'fabricar' ? 5 : st.op === 'empleo' ? 30 : st.op === 'esperar' ? (st.a2 || 8)
       : st.op === 'dormir' ? 30
       : st.op === 'talar' || st.op === 'minar' || st.op === 'forrajear' || st.op === 'hierba' || st.op === 'cavar' || st.op === 'excavar'
@@ -268,7 +270,7 @@ function bestWorkplace(a: Agent, s: Sim): { w: Structure; it: Item; rc: Recipe }
     if (tried(a, s, 'turno', w.id)) continue;
     const p = pickRecipe(a, s, w);
     if (!p) continue;
-    const sc = (s.siteDemand[p.it] ?? 0) + 12 - (w.stock[p.it] ?? 0) - dist(a.x, a.z, w.x, w.z) * 0.1;   // el viaje también cuenta
+    const sc = (s.siteDemand[p.it] ?? 0) + 12 - (w.stock[p.it] ?? 0) - s.world.travel(a.x, a.z, w.x, w.z) * 0.1;   // el viaje también cuenta
     if (sc > bs) { bs = sc; best = { w, ...p }; }
   }
   return best;
@@ -288,7 +290,7 @@ function bestSite(a: Agent, s: Sim): { st: Structure; sc: number } | null {
     const o = st.owner === a.id ? null : opinion(a, st.owner);
     let sc = st.owner === a.id ? 3 : fam ? 2 : BUILD[st.kind].public ? 1.5 : o && o.aff > 0.3 ? 0.9 : 0.25 * a.traits.empatia;
     if (o) sc -= o.fear;
-    sc -= dist(a.x, a.z, st.x, st.z) * 0.01;
+    sc -= s.world.travel(a.x, a.z, st.x, st.z) * 0.01;
     if (sc > bs) { bs = sc; best = st; }
   }
   return best ? { st: best, sc: bs } : null;
@@ -327,6 +329,16 @@ function dropoff(a: Agent, s: Sim): Step[] | null {
 export interface GoalDef { id: string; urg(a: Agent, s: Sim): number; plan(a: Agent, s: Sim): Step[] | null; }
 export const VITAL = new Set(['sed', 'hambre', 'dolor', 'sueno']);
 
+/** Si el trabajo le queda a horas de camino y hay una casa libre mucho más cerca, mudarse. */
+function nearWork(a: Agent, s: Sim): Structure | null {
+  const w = workplace(a, s), h = s.structById(a.home);
+  if (!w || !h) return null;
+  const cur = s.world.travel(h.x, h.z, w.x, w.z);
+  if (cur / Math.max(0.3, speedOf(a)) < 8) return null;                 // menos de dos horas: se queda donde está
+  let best: Structure | null = null, bd = cur * 0.5;
+  for (const st of s.emptyHomesFor(a)) { const d = s.world.travel(st.x, st.z, w.x, w.z); if (d < bd) { bd = d; best = st; } }
+  return best;
+}
 /** Una casa libre de verdad (nadie vive en ella) que le sirva: para independizarse. */
 function emptyHome(a: Agent, s: Sim): Structure | null {
   const v = s.vacantHome(a);
@@ -346,7 +358,7 @@ export const GOALS: GoalDef[] = [
       // al pozo, salvo que la orilla quede bastante más cerca
       const well = s.nearestStruct(['pozo'], a.x, a.z, st => st.built, 70);
       const w = s.world.nearestWater(a.x, a.z);
-      const dWell = well ? dist(a.x, a.z, well.x, well.z) : Infinity, dShore = w ? dist(a.x, a.z, w.x, w.z) : Infinity;
+      const dWell = well ? s.world.travel(a.x, a.z, well.x, well.z) : Infinity, dShore = w ? s.world.travel(a.x, a.z, w.x, w.z) : Infinity;
       if (well && dWell <= dShore + 6) return [goS(well, 'ir al pozo'), S('beber', 'beber del pozo', well.id)];
       if (!w) return null;
       return [S('ir', 'ir a la orilla', 0, 0, '', w.x, w.z), S('beber', 'beber agua')];
@@ -354,8 +366,10 @@ export const GOALS: GoalDef[] = [
   },
   {
     id: 'hambre',
+    // la urgencia por los críos pesa sólo si no lleva comida para ellos: si la lleva, la crianza ya les da
     urg: (a, s) => a.needs.hambre * a.needs.hambre * 2.7 + (a.health < 0.6 ? 0.35 : 0) + (a.needs.hambre > 0.6 ? 0.9 : 0)
-      + (a.needs.hambre > 0.85 ? 1.3 : 0) + kidsHunger(a, s) * 1.4,
+      + (a.needs.hambre > 0.85 ? 1.3 : 0)
+      + (foodItems.reduce((n, i) => n + (a.inv[i] ?? 0), 0) < hungryKids(a, s) * 3 + 2 ? kidsHunger(a, s) * 1.4 : 0),
     plan: (a, s) => {
       // quien tiene críos con hambre junta de más: la crianza los alimenta de lo que lleven sus padres
       const kids = hungryKids(a, s);
@@ -363,7 +377,8 @@ export const GOALS: GoalDef[] = [
       const withEat = (g: Step[] | null, it: Item, label: string): Step[] | null =>
         g ? [...g, ...(a.needs.hambre > 0.3 ? [S('comer', label, 0, 0, it)] : [])] : null;
       const f = bestFood(a);
-      if (f && (!kids || foodValue(a.inv) > kids * 0.9)) return [S('comer', `comer ${ITEMS[f].label.toLowerCase()}`, 0, 0, f)];
+      const have = foodItems.reduce((n, i) => n + (a.inv[i] ?? 0), 0);
+      if (f && have > kids * 3 && a.needs.hambre > 0.25) return [S('comer', `comer ${ITEMS[f].label.toLowerCase()}`, 0, 0, f)];   // lo reservado para los críos no se toca
       // se comparan las vías y se elige la más rápida: con hambre, nadie busca empleo para después comprar
       const urgent = a.needs.hambre > 0.55;
       const opts: (Step[] | null)[] = [
@@ -405,7 +420,7 @@ export const GOALS: GoalDef[] = [
     plan: (a, s) => {
       const home = s.structById(a.home);
       const sp = Math.max(0.3, speedOf(a));
-      const far = home ? dist(a.x, a.z, home.x, home.z) / sp : Infinity;
+      const far = home ? s.world.travel(a.x, a.z, home.x, home.z) / sp : Infinity;
       if (home && far <= 14) return [goS(home, 'volver a casa'), S('dormir', 'dormir', home.id)];
       // lejos de casa: en su taller, en su empleo o en lo de la familia, si queda a mano; si no, al raso
       const fam = (o: number) => o === a.id || o === a.partner || a.parents.includes(o) || a.children.includes(o);
@@ -430,6 +445,8 @@ export const GOALS: GoalDef[] = [
     urg: (a, s) => {
       if (!isAdult(a) || ownSite(a, s)?.kind === 'choza') return 0;
       if (!a.home) return 1.15 + (isNight(s.tick) ? 0.2 : 0);
+      if (a.plan?.goal === 'cobijo') return 0.6;                          // ya va en camino: no se arrepiente
+      if ((s.tick + a.id) % 40 === 0 && nearWork(a, s)) return 0.6;          // el trabajo queda lejos y hay casa cerca
       // el hijo ya grande que vive en casa ajena se independiza si hay una casa libre
       const h = s.structById(a.home);
       const grown = ageYears(a) >= 18 && (a.partner !== 0 || ageYears(a) >= 24);
@@ -438,7 +455,7 @@ export const GOALS: GoalDef[] = [
       return (s.tick + a.id) % 20 === 0 && emptyHome(a, s) ? 0.55 : 0;      // mira cada tanto si hay una casa libre
     },
     plan: (a, s) => {
-      if (a.home) { const e = emptyHome(a, s); return e ? [goS(e, `mudarse a ${la(e)}`), S('ocupar', 'instalarse', e.id)] : null; }
+      if (a.home) { const e = nearWork(a, s) ?? emptyHome(a, s); return e ? [goS(e, `mudarse a ${la(e)}`), S('ocupar', 'instalarse', e.id)] : null; }
       const free = s.vacantHome(a);
       if (free) return [goS(free, `ocupar ${la(free)}`), S('ocupar', 'instalarse', free.id)];
       const d = s.pickDesign(a, 'choza');
@@ -541,14 +558,15 @@ export const GOALS: GoalDef[] = [
     },
   },
   {
-    id: 'compania', urg: a => Math.pow(a.needs.social, 1.3) * 1.25 + a.traits.empatia * 0.25,
+    id: 'compania', urg: a => Math.pow(a.needs.social, 1.3) * 1.25 + (a.needs.social > 0.2 ? a.traits.empatia * 0.25 : 0),
     plan: (a, s) => {
-      const near = s.agentsNear(a.x, a.z, 42, a.id).filter(b => isAdult(b) || ageYears(b) > 6);
+      const recent = s.tick - a.lastTalk < 12 ? a.lastTalkWith : 0;          // con quien acaba de hablar, después
+      const near = s.agentsNear(a.x, a.z, 42, a.id).filter(b => (isAdult(b) || ageYears(b) > 6) && b.id !== recent);
       if (!near.length) return null;
       let best = near[0], bs = -Infinity;
       for (const b of near) {
         const o = opinion(a, b.id);
-        const sc = o.aff * 2 + (1 - o.known) * a.traits.curiosidad * 1.6 - o.fear * 3 - dist(a.x, a.z, b.x, b.z) * 0.05
+        const sc = o.aff * 2 + (1 - o.known) * a.traits.curiosidad * 1.6 - o.fear * 3 - s.world.travel(a.x, a.z, b.x, b.z) * 0.05
           + (a.partner === b.id ? 1.2 : 0);
         if (sc > bs) { bs = sc; best = b; }
       }
@@ -670,7 +688,16 @@ export const GOALS: GoalDef[] = [
               S('esperar', 'esperar a que nadie mire', 0, 4), S('robar', 'robar', best.id)];
     },
   },
-  { id: 'vagar', urg: () => 0.08, plan: () => [S('vagar', 'deambular', 0, 10)] },
+  {
+    // sin nada que hacer: descansar en casa (o donde esté), no caminar sin rumbo
+    id: 'vagar', urg: () => 0.08,
+    plan: (a, s) => {
+      const home = s.structById(a.home);
+      return home && s.world.travel(a.x, a.z, home.x, home.z) < speedOf(a) * 3
+        ? [goS(home, 'volver a casa'), S('esperar', 'descansar en casa', 0, 6)]
+        : [S('esperar', 'descansar un rato', 0, 4)];
+    },
+  },
 ];
 
 // ------------------------------------------------------------------- decisión
@@ -705,7 +732,13 @@ export function think(a: Agent, s: Sim) {
     a.failWhy = `${g.id}: sin plan`;
     if (!VITAL.has(g.id)) a.blocked.set(g.id, s.tick + 24 + s.rng.int(0, 24));
   }
-  if (!cur) a.plan = { goal: 'vagar', steps: [S('vagar', 'no halla cómo', 0, 8)], i: 0, urg: 0.08 };
+  if (!cur) {
+    const home = s.structById(a.home);
+    const steps = home && s.world.travel(a.x, a.z, home.x, home.z) < speedOf(a) * 3
+      ? [goS(home, 'volver a casa'), S('esperar', 'descansar en casa', 0, 6)]
+      : [S('esperar', 'descansar un rato', 0, 4)];
+    a.plan = { goal: 'vagar', steps, i: 0, urg: 0.08 };
+  }
 }
 
 export function act(a: Agent, s: Sim) {
@@ -960,6 +993,7 @@ const OPS: Record<OpId, (a: Agent, st: Step, s: Sim) => Res> = {
     st.a2++;
     const stocked = (sh.stock[out] ?? 0) + (mine ? a.inv[out] ?? 0 : 0);
     const more = st.a2 < 4 && !isNight(s.tick) && (canPay(a.inv, rc.in) || canPay(sh.stock, rc.in)) && stocked < (s.siteDemand[out] ?? 0) + 14;
+    if (!more && !mine && ITEMS[out].food > 0 && foodValue(a.inv) < 1.5 && (sh.stock[out] ?? 0) >= 4) { add(sh.stock, out, -2); add(a.inv, out, 2); }   // parte del jornal, en comida para casa
     return more ? 'run' : 'ok';
   },
   dormir: (a, st, s) => {

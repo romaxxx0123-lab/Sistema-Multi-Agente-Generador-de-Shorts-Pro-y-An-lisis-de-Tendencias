@@ -29,7 +29,7 @@ export interface Plot {
 export function converse(s: Sim, a: Agent, b: Agent, conspiring: boolean) {
   a.needs.social = clamp(a.needs.social - 0.75, 0, 1);
   b.needs.social = clamp(b.needs.social - 0.55, 0, 1);
-  a.lastTalk = s.tick; b.lastTalk = s.tick;
+  a.lastTalk = s.tick; b.lastTalk = s.tick; a.lastTalkWith = b.id; b.lastTalkWith = a.id;
 
   const sim = 1 - (Math.abs(a.traits.empatia - b.traits.empatia) + Math.abs(a.traits.ambicion - b.traits.ambicion)) / 2;
   const warmth = 0.03 + sim * 0.05 + a.traits.empatia * 0.03;
@@ -90,7 +90,9 @@ export function teachKnowledge(s: Sim, a: Agent, b: Agent): boolean {
   if (!teachable.length) return false;
   const started = teachable.filter(k => b.learning.has(k));
   const k = started.length ? s.rng.pick(started) : s.rng.pick(teachable);   // se sigue con lo que ya venía aprendiendo
-  const lesson = (0.12 + a.skills.retorica * 0.4 + opinion(b, a.id).trust * 0.3 + b.traits.curiosidad * 0.25) * 0.25 * (a.know.has('escritura') ? 1.4 : 1);   // quien sabe escribir enseña mejor
+  const lesson = (0.12 + a.skills.retorica * 0.4 + opinion(b, a.id).trust * 0.3 + b.traits.curiosidad * 0.25) * 0.25
+    * (a.know.has('escritura') ? 1.4 : 1)                                // quien sabe escribir enseña mejor
+    * (k === 'escritura' ? 0.15 : 1);                                    // a leer se aprende en la escuela; de grande, muy de a poco
   const got = Math.min(1, (b.learning.get(k) ?? 0) + lesson);
   learnChance(a, 'retorica'); s.tryDiscover(a, 'retorica');
   if (got < 1 || ageYears(b) < 12) { b.learning.set(k, got); return false; }

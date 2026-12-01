@@ -597,7 +597,14 @@ export class Renderer {
     for (const a of s.agents) {
       if (!a.alive || i >= this.MAXA) continue;
       if (this.fastForward) { a.rx = lerp(a.rx, a.x, 0.5); a.rz = lerp(a.rz, a.z, 0.5); a.ry = lerp(a.ry, a.y, 0.5); }
-      else { const t = this.alpha; a.rx = a.px + (a.x - a.px) * t; a.rz = a.pz + (a.z - a.pz) * t; a.ry = a.py + (a.y - a.py) * t; }
+      else if (a.trail.length >= 4) {
+        // a lo largo del camino que hizo en este paso: doblando las esquinas, sin cruzar el agua
+        const tr = a.trail; let total = 0;
+        for (let i = 2; i < tr.length; i += 2) total += Math.hypot(tr[i] - tr[i - 2], tr[i + 1] - tr[i - 1]);
+        let left = total * this.alpha, i = 2;
+        for (; i < tr.length; i += 2) { const seg = Math.hypot(tr[i] - tr[i - 2], tr[i + 1] - tr[i - 1]); if (left <= seg || i === tr.length - 2) { const f = seg > 0 ? Math.min(1, left / seg) : 1; a.rx = tr[i - 2] + (tr[i] - tr[i - 2]) * f; a.rz = tr[i - 1] + (tr[i + 1] - tr[i - 1]) * f; break; } left -= seg; }
+        a.ry = this.sim.world.heightAt(a.rx, a.rz);
+      } else { const t = this.alpha; a.rx = a.px + (a.x - a.px) * t; a.rz = a.pz + (a.z - a.pz) * t; a.ry = a.py + (a.y - a.py) * t; }
       const y = ageYears(a);
       const sc = (y < 16 ? lerp(0.52, 1, clamp(y / 16, 0, 1)) : 1) * a.height;
       const bob = a.moving > 0.1 ? Math.abs(Math.sin(this.time * 7 + a.id)) * 0.09 : 0;

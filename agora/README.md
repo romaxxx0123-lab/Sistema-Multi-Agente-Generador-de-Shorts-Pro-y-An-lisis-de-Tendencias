@@ -23,8 +23,9 @@ node /tmp/h.cjs 150 7     # años, semilla
 
 Controles: arrastrar gira · rueda acerca · clic elige un alma · WASD mueve · F sigue · espacio pausa · 1–5 velocidad.
 
-**Tiempo:** cada paso son 15 minutos de la isla. Velocidad I = 0,6 pasos por segundo (un día ≈ 2,7 min, se ve
-caminar a cada uno); II = 3, III = 12, IV = 48 y V = 240 pasos por segundo para dejar pasar años. La velocidad
+**Tiempo:** cada paso son 15 minutos de la isla. Velocidad I = un paso cada 6,7 s (un día ≈ 11 min, al ritmo de
+RimWorld: se ve a cada uno caminar, trabajar, charlar); II = 1, III = 6, IV = 40 y V = 240 pasos por segundo para
+dejar pasar años. Se camina a paso de persona: el pueblo se cruza en una hora, rodeando lagos y barrancos. La velocidad
 nunca recorta detalle: cada paso se simula completo para cada habitante; si la compu no da abasto, el reloj va
 más lento. Un día de la isla tiene ritmo humano: se duerme de noche (unas 8 h), se trabaja por jornadas y
 quien vive lejos duerme en su taller o al raso antes que caminar media noche.

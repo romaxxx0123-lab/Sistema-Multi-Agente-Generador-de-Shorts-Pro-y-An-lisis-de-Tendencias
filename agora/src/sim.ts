@@ -3,7 +3,7 @@ import { RNG, Chronicle, Tone, clamp, dist, TICKS_PER_DAY, DAYS_PER_YEAR, TICKS_
 import { World, ResKind } from './world';
 import {
   Agent, makeAgent, resetIds, updateBody, isAdult, ageYears, opinion, nudge, remember,
-  injure, Part, CARRY, fertility,
+  injure, Part, CARRY, fertility, speedOf,
 } from './agent';
 import { Item, ITEMS, Know, KNOW, KNOW_LIST, Skill, SKind, SKIND_LIST, BUILD, RECIPES, NATURAL, add, count, foodValue } from './economy';
 import { Structure, makeStructure, resetSid, needsOf, materialsReady } from './structures';
@@ -25,7 +25,7 @@ const DISCOVERY: Partial<Record<Skill, Know[]>> = {
   comercio: ['comercio', 'moneda', 'gobierno', 'escritura'], retorica: ['gobierno', 'escritura'],
   alfareria: ['alfareria', 'vidrieria'], herreria: ['herreria'],
 };
-const TIER: Partial<Record<Know, number>> = { medicina: 1.5, gobierno: 0.5, vidrieria: 0.5, herreria: 0.5, escritura: 0.25 };
+const TIER: Partial<Record<Know, number>> = { medicina: 4, gobierno: 0.5, vidrieria: 0.5, herreria: 0.5, escritura: 0.25 };
 /** Años que hay que pasar en una era antes de pasar a la siguiente: un imperio se consolida en generaciones. */
 const ERA_MIN_YEARS = [0, 0, 0, 0, 0, 0, 10, 20, 20, 20];
 /** Oficios que cualquier forastero puede traer de su tierra. */
@@ -327,6 +327,16 @@ export class Sim {
     return { x: gone.x, z: gone.z };
   }
   /** Una casa vacía que pueda ocupar: sin nadie dentro y sin dueño vivo, o de su familia. */
+  /** Casas vacías de verdad en las que podría vivir (de nadie, suyas, de su casa o de su familia). */
+  emptyHomesFor(a: Agent): Structure[] {
+    const occupied = new Set<number>();
+    for (const x of this.agents) if (x.alive && x.home) occupied.add(x.home);
+    return this.structs.filter(st => {
+      if (!st.built || st.kind !== 'choza' || occupied.has(st.id)) return false;
+      const o = this.byId(st.owner);
+      return !o || !o.alive || o.id === a.id || o.house === a.house || a.parents.includes(o.id) || o.partner === a.id;
+    });
+  }
   vacantHome(a: Agent): Structure | null {
     const occupied = new Set<number>();
     for (const x of this.agents) if (x.alive && x.home) occupied.add(x.home);
@@ -596,10 +606,13 @@ export class Sim {
   private discover() {
     for (const a of this.agents) {
       if (!a.alive || ageYears(a) < 16) continue;
-      for (const [skill, t] of a.practice) {
-        if (this.tick - t > TICKS_PER_DAY * 10) continue;
-        const cands = (DISCOVERY[skill] ?? []).filter(k => !this.knownAlive.has(k) && KNOW[k].req.every(r => a.know.has(r)));
-        const k = cands.find(c => this.rng.chance(0.0001 * (TIER[c] ?? 1) * (1 + a.traits.curiosidad * 2.4) * (0.2 + a.skills[skill])));
+      for (const skill of Object.keys(DISCOVERY) as Skill[]) {
+        const field = DISCOVERY[skill]!;
+        const practiced = this.tick - (a.practice.get(skill) ?? -1e9) <= TICKS_PER_DAY * 10;
+        if (!practiced && !field.some(k => a.know.has(k))) continue;          // ni lo practica ni lo conoce
+        const cands = field.filter(k => !this.knownAlive.has(k) && KNOW[k].req.every(r => a.know.has(r)));
+        const f = practiced ? 1 : 0.5;
+        const k = cands.find(c => this.rng.chance(0.0001 * f * (TIER[c] ?? 1) * (1 + a.traits.curiosidad * 2.4) * (0.2 + a.skills[skill])));
         if (!k) continue;
         a.know.add(k); this.knownAlive.add(k);
         a.fame += 4;
@@ -620,7 +633,7 @@ export class Sim {
     this.day = Math.floor(this.tick / TICKS_PER_DAY);
     const night = isNight(this.tick);
 
-    for (const a of this.agents) { a.px = a.x; a.pz = a.z; a.py = a.y; }
+    for (const a of this.agents) { a.px = a.x; a.pz = a.z; a.py = a.y; a.trail.length = 0; }
     for (const a of this.agents) {
       if (!a.alive) continue;
       updateBody(a, this.tick, night);
@@ -630,7 +643,14 @@ export class Sim {
       act(a, this);
       if (ageYears(a) < 7) {                      // los críos siguen a su madre
         const m = this.byId(a.parents[1] ?? a.parents[0] ?? 0);
-        if (m && m.alive && dist(a.x, a.z, m.x, m.z) > 8) { a.x += (m.x - a.x) * 0.06; a.z += (m.z - a.z) * 0.06; a.y = this.world.heightAt(a.x, a.z); a.moving = 1; }
+        const d = m && m.alive ? dist(a.x, a.z, m.x, m.z) : 0;
+        if (m && d > 8) {
+          const step = Math.min(speedOf(a), d - 6), nx = a.x + (m.x - a.x) / d * step, nz = a.z + (m.z - a.z) / d * step;
+          if (d > 30 || !this.world.walkable(nx, nz) || this.world.compAt(nx, nz) !== this.world.compAt(m.x, m.z)) {
+            a.x = m.x + this.rng.range(-1.2, 1.2); a.z = m.z + this.rng.range(-1.2, 1.2); a.trail = [...m.trail];   // la madre lo lleva en brazos
+          } else { a.x = nx; a.z = nz; }
+          a.y = this.world.heightAt(a.x, a.z); a.moving = 1;
+        }
       }
       if (a.health <= 0) this.kill(a, a.needs.hambre > 0.85 ? 'hambre' : a.needs.dolor > 0.5 ? 'sus heridas' : 'enfermedad');
     }

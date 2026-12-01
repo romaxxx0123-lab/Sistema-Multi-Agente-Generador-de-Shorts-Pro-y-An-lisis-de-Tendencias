@@ -41,6 +41,7 @@ export interface Agent {
   bornTick: number; ageDays: number; maxAge: number; deathTick: number; cause: string;
   x: number; z: number; y: number; rx: number; rz: number; ry: number; facing: number; moving: number;
   px: number; pz: number; py: number;   // dónde estaba al empezar el paso: para dibujarlo andando sin saltos
+  trail: number[];                      // por dónde pasó en este paso (x,z,x,z…): se lo dibuja doblando las esquinas
   holdUntil: number;                    // alguien le habla o le agarra: se queda quieto hasta este paso
   pregnant: number; pregFather: number;  // embarazo: desde qué paso y de quién
   traits: Traits; needs: Needs; health: number;
@@ -55,7 +56,7 @@ export interface Agent {
   partner: number; parents: number[]; children: number[];
   home: number; job: { at: number; wage: number } | null; owns: number[];
   role: Role; status: number; plot: number;
-  plan: Plan | null; opTimer: number; thought: string; lastTalk: number; lastBaby: number;
+  plan: Plan | null; opTimer: number; thought: string; lastTalk: number; lastTalkWith: number; lastBaby: number;
   seen: Set<number>;            // edificios que este agente conoce (creencias, no omnisciencia)
   suspects: Map<number, number>;// a quién cree capaz de traicionarle (teoría de la mente)
   grudge: number; fame: number; replan: number;
@@ -109,7 +110,7 @@ export function makeAgent(rng: RNG, tick: number, x: number, z: number, y: numbe
     house: parents ? parents[1].house : rng.pick(HOUSES),
     sex, alive: true, bornTick: tick, ageDays: parents ? 0 : rng.range(17, 34) * DAYS_PER_YEAR,
     maxAge: clamp(rng.gauss(64, 9), 42, 94) * DAYS_PER_YEAR, deathTick: 0, cause: '',
-    x, z, y, rx: x, rz: z, ry: y, facing: rng.range(0, 6.28), moving: 0, px: x, pz: z, py: y, holdUntil: 0, pregnant: 0, pregFather: 0,
+    x, z, y, rx: x, rz: z, ry: y, facing: rng.range(0, 6.28), moving: 0, px: x, pz: z, py: y, trail: [], holdUntil: 0, pregnant: 0, pregFather: 0,
     traits: {
       industria: inherit('industria'), ambicion: inherit('ambicion'), empatia: inherit('empatia'),
       agresion: inherit('agresion'), curiosidad: inherit('curiosidad'), codicia: inherit('codicia'), valor: inherit('valor'),
@@ -123,7 +124,7 @@ export function makeAgent(rng: RNG, tick: number, x: number, z: number, y: numbe
     partner: 0, parents: parents ? [parents[0].id, parents[1].id] : [], children: [],
     home: 0, job: null, owns: [],
     role: 'plebeyo', status: 0, plot: 0,
-    plan: null, opTimer: 0, thought: 'Mira alrededor', lastTalk: -999, lastBaby: tick,
+    plan: null, opTimer: 0, thought: 'Mira alrededor', lastTalk: -999, lastTalkWith: 0, lastBaby: tick,
     seen: new Set<number>(), suspects: new Map<number, number>(), grudge: 0, fame: 0, replan: 0,
     path: null, pi: 0, ptx: 0, ptz: 0, stuck: 0,
     blocked: new Map<string, number>(), fails: 0, lastGoal: '', draft: null, lastCrime: -1e9, failWhy: '', reformGap: 0,
@@ -224,7 +225,7 @@ export function speedOf(a: Agent): number {
   const legs = (a.body.parts['pierna izq'] + a.body.parts['pierna der']) / 2;
   const y = ageYears(a);
   const ageF = y < 8 ? 0.6 : y < 16 ? 0.9 : y > 62 ? lerp(0.95, 0.5, clamp((y - 62) / 25, 0, 1)) : 1;
-  return 8 * ageF * (0.45 + 0.55 * legs) * (1 - a.needs.dolor * 0.35) * (1 - a.needs.sueno * 0.18) * (0.75 + 0.25 * a.health);
+  return 40 * ageF * (0.45 + 0.55 * legs) * (1 - a.needs.dolor * 0.35) * (1 - a.needs.sueno * 0.18) * (0.75 + 0.25 * a.health);
 }
 
 /** Fertilidad según la edad: plena a los veintipico, cae después de los treinta y cinco. */

@@ -129,6 +129,65 @@ export class World {
     this.g = new Float32Array(n); this.came = new Int32Array(n); this.stamp = new Int32Array(n);
     this.heap = new Int32Array(n + 1); this.heapK = new Float32Array(n + 1);
     this.buildDrinkField();
+    this.buildTravel();
+  }
+
+  // --------------------------------------------------------- mapa mental
+  /** Cuánto se camina de verdad entre dos zonas de la isla, rodeando lagos y barrancos. Se calcula una vez al nacer
+   *  la isla (por zonas de 4×4 casillas) y es lo que la gente "sabe" de su tierra al decidir adónde ir. */
+  private regionTile!: Int32Array; private travelT!: Float32Array; private regionsPerSide = 0;
+  private buildTravel() {
+    const RG = 4, R = Math.ceil(MAP / RG), nR = R * R, n = MAP * MAP;
+    this.regionsPerSide = R;
+    this.regionTile = new Int32Array(nR).fill(-1);
+    for (let rj = 0; rj < R; rj++) for (let ri = 0; ri < R; ri++) {
+      let best = -1, bd = Infinity;
+      for (let j = rj * RG; j < Math.min(MAP, (rj + 1) * RG); j++) for (let i = ri * RG; i < Math.min(MAP, (ri + 1) * RG); i++) {
+        const t = j * MAP + i;
+        if (this.nav[t] !== 1 || this.comp[t] !== this.mainComp) continue;
+        const d = (i - ri * RG - RG / 2) ** 2 + (j - rj * RG - RG / 2) ** 2;
+        if (d < bd) { bd = d; best = t; }
+      }
+      this.regionTile[rj * R + ri] = best;
+    }
+    this.travelT = new Float32Array(nR * nR).fill(Infinity);
+    const d4 = new Int32Array(n), d8 = new Int32Array(n), q = new Int32Array(n);
+    const bfs = (src: number, out: Int32Array, diag: boolean) => {
+      out.fill(-1); let head = 0, tail = 0; q[tail++] = src; out[src] = 0;
+      while (head < tail) {
+        const t = q[head++]; const i = t % MAP, j = (t - i) / MAP;
+        for (let k = 0; k < (diag ? 8 : 4); k++) {
+          const ni = i + [1, -1, 0, 0, 1, 1, -1, -1][k], nj = j + [0, 0, 1, -1, 1, -1, 1, -1][k];
+          if (ni < 0 || nj < 0 || ni >= MAP || nj >= MAP) continue;
+          const nt = nj * MAP + ni;
+          if (this.nav[nt] !== 1 || out[nt] >= 0) continue;
+          out[nt] = out[t] + 1; q[tail++] = nt;
+        }
+      }
+    };
+    for (let a = 0; a < nR; a++) {
+      const src = this.regionTile[a]; if (src < 0) continue;
+      bfs(src, d4, false); bfs(src, d8, true);
+      for (let b = 0; b < nR; b++) {
+        const t = this.regionTile[b]; if (t < 0 || d4[t] < 0) continue;
+        this.travelT[a * nR + b] = (d4[t] + d8[t]) / 2 * TILE * 1.04;   // entre el paso en cruz y el diagonal: casi la línea real
+      }
+    }
+  }
+  private regionAt(x: number, z: number): number {
+    const i = Math.floor((x + WORLD / 2) / TILE), j = Math.floor((z + WORLD / 2) / TILE);
+    if (i < 0 || j < 0 || i >= MAP || j >= MAP) return -1;
+    const r = Math.floor(j / 4) * this.regionsPerSide + Math.floor(i / 4);
+    return this.regionTile[r] >= 0 ? r : -1;
+  }
+  /** Distancia a pie (no en línea recta) entre dos puntos, según el mapa mental. */
+  travel(x1: number, z1: number, x2: number, z2: number): number {
+    const d = dist(x1, z1, x2, z2);
+    if (d < 9) return d;
+    const r1 = this.regionAt(x1, z1), r2 = this.regionAt(x2, z2);
+    if (r1 < 0 || r2 < 0) return d;
+    const t = this.travelT[r1 * this.regionsPerSide * this.regionsPerSide + r2];
+    return t === Infinity ? d * 3 : Math.max(d, t);
   }
 
   /** Para cada casilla transitable, a qué orilla ir a beber (garantiza que hay camino). */
