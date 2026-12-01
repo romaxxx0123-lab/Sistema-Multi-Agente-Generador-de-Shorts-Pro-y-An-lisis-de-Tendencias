@@ -161,7 +161,7 @@ function followEscorts(s: Sim) {
 // ------------------------------------------------------------------ náufrago
 /** El mar deja a alguien en la playa, golpeado, con sed y lo que pudo salvar. */
 /** Las playas de la isla grande: orilla baja, junto al mar (se calcula una vez). */
-function beaches(s: Sim): { x: number; z: number }[] {
+export function beaches(s: Sim): { x: number; z: number }[] {
   if (s.shore) return s.shore;
   const out: { x: number; z: number }[] = [];
   const comp = s.world.mainComp;

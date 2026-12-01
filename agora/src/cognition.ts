@@ -19,6 +19,7 @@ import { addDuty, dutyText, kinOf } from './events';
 import * as nw from './news';
 import * as cs from './conscience';
 import * as life from './life';
+import * as land from './landing';
 
 /** Para experimentar: con la mente reflexiva apagada, los aldeanos sólo reaccionan (como antes). */
 export const MIND = { on: true };
@@ -362,7 +363,13 @@ export function planDay(a: Agent, s: Sim) {
   // 2) el trabajo (el que es trabajador empieza antes y termina después)
   if (a.role === 'presidente') add(9, 12, 'poder', 'presidir el ayuntamiento');
   else if (a.role === 'guardia' && s.gov.outlaws.size) add(8, 17, 'orden', 'perseguir a los proscritos');
-  else if (isAdult(a)) {
+  else if (isAdult(a) && !a.home && land.campOn(s) && !a.owns.some(id => !s.structById(id)?.built)) {
+    // los primeros días, sin techo ni obra: conocer la isla, juntar, decidirse; a la tarde, al fuego
+    if (land.scouting(s)) { add(8.5, 12.5, 'reconocer', 'recorrer la isla'); add(12.5, 17, 'oficio', 'juntar leña y comida'); }
+    else if (s.tick >= a.settle - 4) { add(7, 10, 'cobijo', 'elegir dónde levantar su choza'); add(10, 17, 'oficio', 'juntar lo que haga falta'); }
+    else add(7, 17, 'oficio', 'juntar leña y comida');
+    add(17.5, 21.5, 'campamento', 'volver al fuego');
+  } else if (isAdult(a)) {
     const job = a.job ? s.structById(a.job.at) : undefined;
     const shop = a.owns.map(id => s.structById(id)).find(st => !!st && st.built && BUILD[st.kind].sells.length > 0);
     const site = a.owns.map(id => s.structById(id)).find(st => !!st && !st.built);
@@ -386,7 +393,7 @@ export function planDay(a: Agent, s: Sim) {
     } else if (asp.kind === 'letrasHijos' && a.know.has('escritura')) {
       const k = a.children.map(id => s.byId(id)).find(c => !!c && c.alive && ageYears(c) >= 5 && ageYears(c) < 16 && !c.know.has('escritura'));
       if (k) add(19, 21, 'compania', `enseñarle a leer a ${k.name}`, k.id);
-    } else if ((asp.kind === 'negocio' || asp.kind === 'mejorCasa' || asp.kind === 'casa') && !a.owns.some(id => !s.structById(id)?.built))
+    } else if ((asp.kind === 'negocio' || asp.kind === 'mejorCasa' || asp.kind === 'casa') && !a.owns.some(id => !s.structById(id)?.built) && a.home)
       add(14, 18, 'fundar', asp.kind === 'negocio' ? `empezar ${asp.label.replace(/^abrir /, '')}` : asp.kind === 'casa' ? 'empezar su casa' : 'rehacer su casa en piedra');
   }
   // 4) los afectos: alguien querido que sabe que está mal (porque se enteró, o porque vive con él); si no, un amigo
@@ -530,6 +537,8 @@ function needPhrase(a: Agent, s: Sim, goal: string): string {
     case 'dolor': { const w = worstInjury(a); return w ? (w.kind === 'fiebre' ? 'tiene fiebre' : `le duele ${partName(w.part)}`) : 'le duele el cuerpo'; }
     case 'miedo': return 'tiene miedo';
     case 'cobijo': return a.home ? 'quiere mudarse' : 'no tiene dónde vivir';
+    case 'reconocer': return 'no conoce la isla';
+    case 'campamento': return s.camp?.lit ? 'cae la tarde y no tiene techo' : 'cae la tarde y no hay fuego';
     case 'perro': return 'el perro tiene hambre';
     case 'viaje': return 'está de viaje';
     case 'deber': { const t = dutyText(s, a); return t ? `le toca: ${t.charAt(0).toLowerCase()}${t.slice(1)}` : 'tiene un compromiso'; }

@@ -19,6 +19,10 @@ Al abrir aparece la pantalla de inicio: el número de isla (cada número es una 
 cuándo verla: el desembarco, diez o veinticinco años después (esos años se viven completos, sin dibujar, con una
 barra de avance). En el teléfono, los paneles salen de a uno desde abajo (Alma y Pueblo) y se acerca con dos dedos.
 
+La primera vez aparece una guía corta: seis pasos que avanzan con lo que hacés (tocar a alguien, cambiar el
+tiempo), con una marca sobre a quién tocar y un resaltado en lo que se explica. Se puede saltar, no vuelve a salir
+(se recuerda en el navegador) y se la pide de nuevo con «?» en la barra de arriba.
+
 Prueba sin gráficos (¿la colonia sobrevive y progresa sola?):
 
 ```bash
@@ -36,6 +40,22 @@ nunca recorta detalle: cada paso se simula completo para cada habitante; si la c
 más lento. Un día de la isla tiene ritmo humano: se duerme de noche (unas 8 h), se trabaja por jornadas y
 quien vive lejos duerme en su taller o al raso antes que caminar media noche.
 `?seed=S&warp=N` en la URL salta la pantalla de inicio: isla S, N años ya vividos (mismo detalle, sin dibujar).
+
+## Los primeros días (`src/landing.ts`)
+
+Nada aparece hecho. Los catorce llegan a las 8:30 en una barca que queda varada en la playa más cercana al claro
+(se ve, y con los años se pone gris). El primer día nadie levanta nada: cada uno sale a reconocer la isla según su
+carácter (agua dulce, el bosque, las bayas, piedra, lo alto para ver la isla entera); el primero que encuentra cada
+cosa queda en la crónica y en su memoria, y de paso junta leña o bayas. Al caer la tarde vuelven al claro: alguien
+enciende el primer fuego, se charla alrededor y todos duermen en ronda junto a él (la primera noche une y se
+recuerda de viejo). Cada uno se decide a levantar su choza entre el día 2 y el 5 (el trabajador y el ambicioso,
+antes), y la primera es humilde: troncos y ramas, sin herramientas. A oscuras no se levantan paredes. Cuando ya
+nadie duerme al raso, el fuego se deja apagar; la ronda de piedras queda en medio de la plaza.
+
+El ritmo después también es de gente: nadie se junta con alguien que conoce hace menos de 14 días; granjas,
+talleres, pozo, almacén y mercado esperan a que casi todos tengan techo, cada uno a su tiempo y según cuánta gente
+hay para usarlos (catorce almas no sostienen siete granjas), una casa recién hecha no se rehace antes de un año, y
+cada era pide haber vivido la anterior un tiempo mínimo (el caserío, una semana; los oficios, un año más).
 
 ## Cómo piensa un NPC (`src/mind.ts`)
 
@@ -180,16 +200,23 @@ construye en ladera sobre terrazas, y para lo esencial se derriba una casa aband
 | `conscience.ts` | culpa y perdón, vergüenza, orgullo, envidia, gratitud, esperanza; cómo le cae lo que se entera; promesas |
 | `news.ts` | lo que cada uno sabe: noticias que se ven o corren de boca en boca, por relevancia y confianza |
 | `life.ts` | una vida en cada uno: biografía e identidad, infancia, carácter que cambia, lugares con memoria, ratos libres, cena y pareja, balance de vida, dudas en voz alta |
+| `landing.ts` | el desembarco: la barca, reconocer la isla el primer día, el fuego del campamento, cuándo se decide cada uno a levantar su choza |
 | `events.ts` | náufragos, perdidos, bolsas, velorios, bodas, cementerio, visitas al enfermo, incendios |
 | `society.ts` | charla, rumor, mentira, peleas, conjuras, elecciones, gobierno |
 | `sim.ts` | ciclo diario, nacimientos, muertes, herencias, eras |
 | `render.ts` / `ui.ts` / `style.css` | 3D con Three.js y HUD de juego (no web) |
+| `guide.ts` | la guía de la primera vez: pasos que avanzan con lo que hace el jugador |
 
 ## Estado
 
-- Verificado sin gráficos en tres islas (semillas 7, 21 y 99) durante 40 años: las tres pasan de troncos a
-  República (años 4–5), República avanzada (8–9) e Imperio (12–15), con ladrillo, vidrieras y casas de varias
-  plantas; mueren casi sólo de viejos; los gobiernos duran mandatos de años y los golpes son raros.
+- El comienzo, verificado sin gráficos en muchas islas: el primer día sólo hay hallazgos y, a la noche, el fuego;
+  la primera choza se termina el día 3 y todos tienen techo hacia el día 6; la primera pareja, después de dos
+  semanas; caserío en la primera semana, oficios al año, labranza a los dos, comercio a los tres y medio y república
+  entre los 10 y los 18 años (hace falta un pueblo de 40 y un presidente).
+- Comparado en 24 islas a 20 años contra la versión anterior (los mismos fundadores en cada isla), el ritmo nuevo
+  deja la misma población, nacimientos, muertes, peleas, robos y edificios (las diferencias caen dentro de lo que
+  varía una isla de otra) y la mitad de hambre.
+- Mueren casi sólo de viejos; los gobiernos duran mandatos de años y los golpes son raros.
 - El tesoro circula: cobra a todos (también al presidente honesto), paga guardia, ayuda al que pasa hambre y,
   cuando sobra, la ciudad se embellece: se rehacen el ayuntamiento, el mercado y los monumentos con los mejores
   diseños y se levantan monumentos nuevos, pagando jornal y material a los vecinos.

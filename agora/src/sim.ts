@@ -15,6 +15,8 @@ import * as cg from './cognition';
 import * as nw from './news';
 import * as cs from './conscience';
 import * as life from './life';
+import * as land from './landing';
+import type { Camp, Boat } from './landing';
 import type { News } from './news';
 import type { Purse, Gathering, Grave, Wreck, Castaway, Lost, Fire, Ruin } from './events';
 import * as soc from './society';
@@ -35,8 +37,13 @@ const DISCOVERY: Partial<Record<Skill, Know[]>> = {
   alfareria: ['alfareria', 'vidrieria'], herreria: ['herreria'],
 };
 const TIER: Partial<Record<Know, number>> = { medicina: 4, gobierno: 0.5, vidrieria: 0.5, herreria: 0.5, escritura: 0.25 };
-/** Años que hay que pasar en una era antes de pasar a la siguiente: un imperio se consolida en generaciones. */
-const ERA_MIN_YEARS = [0, 0, 0, 0, 0, 0, 10, 20, 20, 20];
+/** Años que hay que pasar en una era antes de pasar a la siguiente: nada se hace en una semana, y un imperio se
+ *  consolida en generaciones. */
+const ERA_MIN_YEARS = [0, 0.08, 1, 1, 1.5, 2, 10, 20, 20, 20];
+/** Cuánta gente hace falta por cada uno: catorce almas no sostienen siete granjas. */
+const PER_HEAD: Partial<Record<SKind, number>> = { granja: 8, taller: 18, almacen: 25, panaderia: 25, botica: 35, mercado: 60, pozo: 40, horno: 35, fragua: 35, escuela: 60 };
+/** Antes de abrir talleres y graneros, techo para todos; y cada cosa a su tiempo (años desde el desembarco). */
+const FIRST_YEARS: Partial<Record<SKind, number>> = { granja: 0.12, taller: 0.18, pozo: 0.3, almacen: 0.4, horno: 0.5, mercado: 0.9, botica: 0.6, panaderia: 0.8, fragua: 0.8 };
 /** Oficios que cualquier forastero puede traer de su tierra. */
 const COMMON: Know[] = ['tala', 'carpinteria', 'mamposteria', 'agricultura', 'herboristeria', 'comercio'];
 const ERAS = ['Supervivencia', 'Asentamiento', 'Oficios', 'Labranza', 'Comercio', 'República', 'República avanzada', 'Imperio', 'Edad de oro', 'Edad de las letras'];
@@ -76,6 +83,8 @@ export class Sim {
   rate = new Map<string, number>();              // para que la crónica no repita lo mismo cada día
   dinners = new Map<number, number>();           // qué día cenó junta cada casa
   story: { who: number; x: number; z: number; until: number; heard: Set<number> } | null = null;   // un viejo contando historias en la plaza
+  camp: Camp | null = null; boat: Boat | null = null;   // el fuego de los primeros días en el claro, y la barca en que llegaron
+  found = new Set<string>();                     // lo que ya se encontró al reconocer la isla el primer día
   shore: { x: number; z: number }[] | null = null;  // las playas de la isla grande (adonde el mar trae náufragos)          // cuándo se perdió (o se torció el tobillo) cada uno por última vez
   stats = { hungry: 0, hurt: 0, homeless: 0, loadAvg: 0 };
   landFull = false;
@@ -92,7 +101,12 @@ export class Sim {
     this.world.clearArea(this.town.x, this.town.z, 11);             // la plaza: el primer claro
     this.cemetery = ev.chooseCemetery(this);                         // y un campo para los muertos, a un costado
     this.register(foundersDesign(), null);
-    this.spawnFounders(14);
+    // llegan con la mañana, en una barca, a la playa más a mano; el campamento, en el claro
+    this.tick = land.LANDING; this.day = Math.floor(this.tick / TICKS_PER_DAY);
+    const L = land.chooseLanding(this, ev.beaches(this));
+    this.boat = L.boat;
+    this.camp = { x: this.town.x, z: this.town.z, fuel: 0, lit: false, first: 0, out: 0, bond: false };
+    this.spawnFounders(14, L.x, L.z);
     for (const a of this.agents) for (const k of a.know) { this.knownEver.add(k); this.knownAlive.add(k); }
     this.log(`Catorce personas desembarcan en una isla sin nombre`, 'epic');
   }
@@ -147,13 +161,17 @@ export class Sim {
   }
 
   // ------------------------------------------------------------- población
-  private spawnFounders(n: number) {
+  private spawnFounders(n: number, lx: number, lz: number) {
     const taken = new Set<string>();
+    const comp = this.world.compAt(this.town.x, this.town.z);
     for (let i = 0; i < n; i++) {
-      const ang = (i / n) * Math.PI * 2, r = this.rng.range(4, 14);
-      let x = this.town.x + Math.cos(ang) * r, z = this.town.z + Math.sin(ang) * r;
-      if (!this.world.walkable(x, z)) { x = this.town.x; z = this.town.z; }
-      const a = makeAgent(this.rng, 0, x, z, this.world.heightAt(x, z), undefined, taken);
+      // el azar se consume como siempre (una tirada por lugar): la misma isla trae a los mismos catorce
+      const u = this.rng.range(4, 14), ang = (i / n) * Math.PI * 2 + ((u * 7.31) % 1 - 0.5) * 0.4, r = 1.2 + (u - 4) * 0.33;
+      let x = lx + Math.cos(ang) * r, z = lz + Math.sin(ang) * r;
+      if (!this.world.walkable(x, z) || this.world.compAt(x, z) !== comp) { x = lx; z = lz; }
+      if (!this.world.walkable(x, z) || this.world.compAt(x, z) !== comp) { x = this.town.x + Math.cos(ang) * 4; z = this.town.z + Math.sin(ang) * 4; }
+      const a = makeAgent(this.rng, this.tick, x, z, this.world.heightAt(x, z), undefined, taken);
+      a.facing = Math.atan2(this.town.z - z, this.town.x - x);          // mirando tierra adentro
       taken.add(a.name);
       a.coins = this.rng.int(4, 9);
       add(a.inv, 'madera', this.rng.int(2, 5));
@@ -168,6 +186,7 @@ export class Sim {
     for (const a of this.agents) for (const b of this.agents) {
       if (a !== b) nudge(a, b.id, { aff: this.rng.range(-0.1, 0.3), trust: this.rng.range(0, 0.25) });
     }
+    for (const a of this.agents) a.settle = land.settleTime(this, a);   // cuándo se decide cada uno a levantar su choza
   }
 
   // ------------------------------------------------------------------ viajes
@@ -365,6 +384,7 @@ export class Sim {
       if (!this.world.walkable(px, pz) || this.world.slopeAt(px, pz) > 0.45) continue;   // en ladera, sobre terraza
       if (this.world.compAt(px, pz) !== comp) continue;
       if (this.cemetery && dist(this.cemetery.x, this.cemetery.z, px, pz) < 15) continue;
+      if (this.camp && dist(this.camp.x, this.camp.z, px, pz) < 6) continue;      // el fogón de los fundadores queda en medio de la plaza
       const md = k > 250 ? minD * 0.8 : minD;
       let ok = true;
       for (const s of this.structs) if (dist(s.x, s.z, px, pz) < Math.max(md, s.kind === 'granja' ? 11 : 0)) { ok = false; break; }
@@ -385,6 +405,7 @@ export class Sim {
   private reformGapOf(a: Agent): number {
     const home = a.home ? this.structById(a.home) : undefined;
     if (!home || !home.built || home.owner !== a.id) return 0;
+    if (this.tick - home.founded < TICKS_PER_YEAR) return 0;            // una casa recién hecha no se rehace
     if (this.structs.some(st => !st.built && st.replaces === home.id)) return 0;
     const keen = a.traits.ambicion + Math.min(0.4, a.coins / 300);
     if (keen < 0.45) return 0;
@@ -491,6 +512,9 @@ export class Sim {
       this.removeStruct(old);
       st.replaces = undefined;
       this.log(`${owner ? owner.name : '?'} estrena ${la} ${st.name.toUpperCase()}`, 'good');
+    } else if (st.kind === 'choza' && owner && !this.structs.some(x => x !== st && x.built && x.kind === 'choza')) {
+      this.log(`${owner.name} termina la primera choza de la isla: ya hay un techo`, 'epic');
+      this.moveIn(owner, st);
     } else {
       this.log(`Se termina ${la} ${st.name.toUpperCase()}${owner ? ` — obra de ${owner.name}` : ''}`, spec.public || spec.prestige > 5 ? 'epic' : 'good');
       if (st.kind === 'choza' && owner) this.moveIn(owner, st);
@@ -563,12 +587,18 @@ export class Sim {
     let best: SKind | null = null, bs = 0.4;
     const pop = Math.max(1, this.living());
     const { hungry, hurt, homeless, loadAvg } = this.stats;
+    const years = (this.tick - land.LANDING) / TICKS_PER_YEAR;
+    const adults = this.agents.filter(x => x.alive && isAdult(x));
+    const roofless = adults.filter(x => !x.home).length / Math.max(1, adults.length);
     for (const kind of SKIND_LIST) {
       if (kind === 'choza') continue;
+      if (roofless > 0.2 || years < (FIRST_YEARS[kind] ?? 0)) continue;   // primero un techo para cada uno; cada cosa a su tiempo
+      if (kind === 'mercado' && pop < 18) continue;                       // entre catorce se truecan las cosas a mano
       const spec = BUILD[kind];
       if (spec.know && !a.know.has(spec.know)) continue;
       const have = this.structs.filter(s => s.kind === kind).length;
-      if (have >= (MAX_STRUCT[kind] ?? 2)) continue;
+      if (have >= Math.min(MAX_STRUCT[kind] ?? 2, 1 + Math.floor(pop / (PER_HEAD[kind] ?? 30)))) continue;   // tantos como gente haya para usarlos
+      if (this.structs.some(s => s.kind === kind && s.owner === a.id)) continue;   // uno de cada cosa
       if (this.landFull && have > 0 && !spec.public) continue;
       let sc = spec.prestige * 0.1 + (have === 0 ? 1.2 : 0.2);
       if (kind === 'granja' || kind === 'panaderia') sc += hungry * 2.2;
@@ -654,6 +684,13 @@ export class Sim {
     a.draft = this.designs.find(x => x.sig === humble.sig) ?? humble;
     return a.draft;
   }
+  /** La primera choza, recién llegados: troncos y ramas, chica; lo que se levanta con las manos y sin herramientas. */
+  firstShelter(a: Agent): Design {
+    const d = this.pickDesign(a, 'choza');
+    if (d.wall === 'madera' && d.size === 1 && d.floors === 1 && !d.glass) return d;
+    a.draft = null;
+    return this.designs.find(x => x.kind === 'choza' && x.inventor === 0) ?? d;
+  }
   designObtainable(a: Agent, d: Design) { return (Object.keys(d.cost) as Item[]).every(it => this.obtainable(a, it, 2)); }
   /** ¿Puede conseguir este bien? Zurrón, naturaleza (que sepa aprovechar), tiendas o receta con lo necesario. */
   obtainable(a: Agent, it: Item, depth = 2): boolean {
@@ -696,7 +733,8 @@ export class Sim {
     const needW = Math.max(0, (st.cost.madera ?? 0) - (st.delivered.madera ?? 0));
     if (wood && needW) add(st.delivered, 'madera', Math.min(wood, needW));
     a.owns.push(st.id); a.seen.add(st.id);
-    this.log(`${a.name} ${a.house} empieza ${art(d)} ${d.name.toLowerCase()}`, d.kind === 'choza' ? 'neutral' : 'good');
+    this.log(d.kind === 'choza' && !a.home ? `${a.name} ${a.house} elige dónde vivir y empieza ${art(d)} ${d.name.toLowerCase()}`
+      : `${a.name} ${a.house} empieza ${art(d)} ${d.name.toLowerCase()}`, d.kind === 'choza' ? 'neutral' : 'good');
     remember(a, this.tick, `Empecé a levantar ${art(d)} ${d.name.toLowerCase()}`, 0.8);
     return st;
   }
@@ -803,6 +841,7 @@ export class Sim {
       if (a.health <= 0) this.kill(a, a.stranded ? 'el naufragio' : a.needs.sed > 0.9 ? 'sed' : a.needs.hambre > 0.85 ? 'hambre' : a.needs.dolor > 0.5 ? 'sus heridas' : 'enfermedad');
     }
     ev.tickEvents(this);
+    land.tickCamp(this);
     cg.tickMind(this);
     life.tickLife(this);
     tickDogs(this);
@@ -972,8 +1011,8 @@ export class Sim {
     if (this.day % 2 === 0) soc.recomputeStatus(this);
     this.updateEra();
 
-    // forasteros: la noticia de la isla corre
-    if (this.era >= 3 && this.living() < this.maxPop && this.rng.chance(this.era >= 6 ? 0.012 : 0.006)) {
+    // forasteros: la noticia de la isla corre (cuando ya hay un pueblo con oficios, pasado el primer año)
+    if (this.era >= 2 && this.living() < this.maxPop && this.rng.chance(this.era >= 6 ? 0.012 : 0.006)) {
       const spot = this.findSpot(this.town.x, this.town.z, 4) ?? this.town;
       const a = makeAgent(this.rng, this.tick, spot.x, spot.z, this.world.heightAt(spot.x, spot.z), undefined, this.takenNames());
       a.coins = this.rng.int(2, 14);
@@ -989,7 +1028,8 @@ export class Sim {
     const b = (k: SKind) => this.structs.some(s => s.kind === k && s.built);
     const n = (k: SKind) => this.structs.filter(s => s.kind === k && s.built).length;
     let e = 0;
-    if (n('choza') >= 3) e = 1;
+    const adultsE = this.agents.filter(a => a.alive && isAdult(a));
+    if (n('choza') >= 3 && adultsE.filter(a => !a.home).length <= adultsE.length * 0.2) e = 1;   // un caserío: casi todos bajo techo
     if (e === 1 && b('taller')) e = 2;
     if (e === 2 && (b('granja') || b('panaderia'))) e = 3;
     if (e === 3 && b('mercado')) e = 4;

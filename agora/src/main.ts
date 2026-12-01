@@ -5,6 +5,7 @@ import { Renderer } from './render';
 import { UI } from './ui';
 import { TICKS_PER_YEAR, hourOf } from './core';
 import * as ev from './events';
+import { Guide } from './guide';
 
 // pasos de 15 min por segundo en cada velocidad: en la I se ve caminar a la gente; en la V pasan los años
 const TPS = [0, 0.15, 1, 6, 40, 240];
@@ -62,6 +63,18 @@ async function start(seed: number, warp: number) {
   if (warp > 0) while (hourOf(sim.tick) < 8) sim.step();      // que se vea de día: arranca a la mañana
   const rend = new Renderer(canvas, sim);
   const ui = new UI(sim);
+  // recién desembarcados: desde el mar, con la barca y la gente adelante y la isla detrás
+  if (warp === 0 && sim.boat) {
+    const live = sim.agents.filter(a => a.alive);
+    const fx = live.reduce((n, a) => n + a.x, 0) / live.length, fz = live.reduce((n, a) => n + a.z, 0) / live.length;
+    const vx = fx - sim.town.x, vz = fz - sim.town.z, d = Math.hypot(vx, vz) || 1;
+    const cx = fx - vx * 0.3, cz = fz - vz * 0.3;
+    rend.target.set(cx, sim.world.heightAt(cx, cz), cz);
+    rend.yaw = Math.atan2(vx / d, vz / d);
+    rend.dolly = Math.max(46, Math.min(80, d * 0.6 + 34));
+  }
+  const guide = new Guide(sim, ui, rend);
+  ui.onHelp = () => { if (!guide.on) guide.start(); };
   let speed = 1, paused = false;
   ui.onSpeed = n => { if (n === 0) { paused = true; } else { paused = false; speed = n; } };
   ui.onFollow = () => { ui.followOn = !ui.followOn; rend.follow = ui.followOn ? ui.selected : 0; };
@@ -105,7 +118,7 @@ async function start(seed: number, warp: number) {
     pts.delete(e.pointerId);
     if (pts.size) { pinch = 0; const [p] = [...pts.values()]; lx = p.x; ly = p.y; return; }
     if (!moved && !panning) {
-      const id = rend.pickAgent(e.clientX, e.clientY);
+      const id = rend.pickAgent(e.clientX, e.clientY, e.pointerType === 'touch' ? 56 : 36);
       ui.selected = id;
       if (id && ui.followOn) rend.follow = id;
     }
@@ -164,11 +177,13 @@ async function start(seed: number, warp: number) {
     rend.frame(dt, ui.selected);
     if (frame % 10 === 0) { rend.syncStructures(); rend.maybeSyncResources(true); }
     if (frame % 6 === 0) ui.update(rend);
+    if (frame % 3 === 0) guide.tick();                    // la guía responde enseguida a lo que hace el jugador
     requestAnimationFrame(loop);
   }
   boot.style.opacity = '0';
   setTimeout(() => boot.remove(), 700);
   requestAnimationFrame(loop);
+  if (!Guide.seen()) setTimeout(() => guide.start(), 900);   // la primera vez, una guía corta
 
   // consola: para fisgonear
   (window as any).sim = sim;

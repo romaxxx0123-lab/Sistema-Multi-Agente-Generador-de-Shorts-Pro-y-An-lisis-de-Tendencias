@@ -47,7 +47,7 @@ export type OpId =
   | 'empleo' | 'usar' | 'favor' | 'golpear' | 'robar' | 'votar' | 'campana' | 'gobernar'
   | 'patrullar' | 'huir' | 'vagar' | 'esperar' | 'guardar' | 'retirar' | 'soltar' | 'cavar' | 'excavar' | 'ocupar' | 'reformar' | 'estudiar' | 'alimentar' | 'encargar' | 'recoger' | 'etapa'
   | 'cargar' | 'acoger' | 'atender' | 'avisar' | 'rastrear' | 'reunir' | 'devolver' | 'reclamar' | 'rebuscar' | 'reunirse' | 'visitar' | 'tumba'
-  | 'balde' | 'tirar' | 'regalar' | 'disculparse' | 'jugar' | 'pasatiempo' | 'cenar';
+  | 'balde' | 'tirar' | 'regalar' | 'disculparse' | 'jugar' | 'pasatiempo' | 'cenar' | 'explorar' | 'atizar' | 'fogon';
 
 export interface Step { op: OpId; a1: number; a2: number; s1: string; x: number; z: number; label: string; }
 export interface Plan { goal: string; steps: Step[]; i: number; urg: number; duty?: Duty; }
@@ -112,7 +112,7 @@ export interface Trip {
 
 export interface Agent {
   id: number; name: string; house: string; sex: 'f' | 'm'; alive: boolean;
-  bornTick: number; ageDays: number; maxAge: number; deathTick: number; cause: string;
+  bornTick: number; ageDays: number; maxAge: number; deathTick: number; cause: string;   // bornTick: cuándo entró en la vida de la isla (al nacer, al desembarcar o al llegar)
   x: number; z: number; y: number; rx: number; rz: number; ry: number; facing: number; moving: number;
   px: number; pz: number; py: number;   // dónde estaba al empezar el paso: para dibujarlo andando sin saltos
   trail: number[];                      // por dónde pasó en este paso (x,z,x,z…): se lo dibuja doblando las esquinas
@@ -146,6 +146,7 @@ export interface Agent {
   childFriend: number;                   // su amigo de la infancia
   lifeSat: number; lifeWhy: string;      // cómo ve su vida (0..1) y por qué
   recallAt: number; delibAt: number; delibLast: string; dinnerDay: number; wed: number;   // último recuerdo de un lugar, última duda dicha, última cena en familia, cuándo se casó
+  settle: number; explored: number;   // fundadores: desde cuándo piensa en levantar su choza, y qué salió a conocer el primer día
   traits: Traits; needs: Needs; health: number;
   body: { parts: Record<Part, number>; injuries: Injury[] };
   inv: Inv; coins: number;
@@ -218,7 +219,7 @@ export function makeAgent(rng: RNG, tick: number, x: number, z: number, y: numbe
     beliefs: [], lastReflect: tick + rng.int(0, 3 * 96), reason: '', achieved: [], dreamAt: -1e9,
     heard: new Map(), promesas: [], faltas: [], inner: [],
     bio: [], base: null as unknown as Traits, places: [], pastime: '', idol: 0, vocation: '', childFriend: 0, lifeSat: 0.5, lifeWhy: '',
-    recallAt: -1e9, delibAt: -1e9, delibLast: '', dinnerDay: -1, wed: 0,
+    recallAt: -1e9, delibAt: -1e9, delibLast: '', dinnerDay: -1, wed: 0, settle: 0, explored: 0,
     traits: {
       industria: inherit('industria'), ambicion: inherit('ambicion'), empatia: inherit('empatia'),
       agresion: inherit('agresion'), curiosidad: inherit('curiosidad'), codicia: inherit('codicia'), valor: inherit('valor'),

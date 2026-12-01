@@ -2,7 +2,8 @@
 // Cada diseño que inventan los agentes se convierte en un modelo la primera vez que alguien lo construye.
 import * as THREE from 'three';
 import { mergeGeometries } from 'three/examples/jsm/utils/BufferGeometryUtils.js';
-import { MAP, WORLD, clamp, lerp, hourOf, TICKS_PER_DAY } from './core';
+import { MAP, WORLD, clamp, lerp, hourOf, isNight, TICKS_PER_DAY, TICKS_PER_YEAR } from './core';
+import { LANDING } from './landing';
 import { COATS } from './animals';
 import { CEM } from './events';
 import { Sim } from './sim';
@@ -560,6 +561,37 @@ export class Renderer {
         this.smoke.setColorAt(ns, this.col); ns++;
       }
     }
+    // el fuego del campamento: chico, en su ronda de piedras; de noche alumbra a los que duermen alrededor
+    const c = s.camp;
+    if (c && !c.out && c.lit) {
+      const y = s.world.heightAt(c.x, c.z), heat = clamp(c.fuel / 32, 0.3, 1);
+      const dark = isNight(s.tick) || hourOf(s.tick) > 18.5;
+      if (nl < this.fireLights.length) {
+        const l = this.fireLights[nl++];
+        l.position.set(c.x, y + 1.3, c.z);
+        l.intensity = (dark ? 10 + heat * 26 : 1.5 + heat * 3) * (0.85 + 0.15 * Math.sin(this.time * 11) * Math.sin(this.time * 6.1));
+      }
+      const n = 5 + Math.round(heat * 4);
+      for (let k = 0; k < n && nf < 96; k++) {
+        const ph = this.time * (3.6 + (k % 3) * 0.8) + k * 2.1;
+        const r = 0.1 + (k % 3) * 0.09, an = k * 2.4 + this.time * 0.6;
+        const sz = (0.2 + 0.15 * Math.abs(Math.sin(ph))) * (0.7 + heat * 0.6);
+        d.position.set(c.x + Math.cos(an) * r, y + 0.3 + Math.abs(Math.sin(ph * 0.8)) * 0.32 * heat + (k % 3 === 0 ? 0.14 : 0), c.z + Math.sin(an) * r);
+        d.rotation.set(0, ph, 0); d.scale.set(sz, sz * 1.9, sz); d.updateMatrix();
+        this.flames.setMatrixAt(nf, d.matrix);
+        this.col.setHex(k % 3 === 0 ? 0xffd04a : k % 3 === 1 ? 0xff8a2a : 0xff5a1a);
+        this.flames.setColorAt(nf, this.col); nf++;
+      }
+      for (let k = 0; k < 5 && ns < 64; k++) {
+        const t = (this.time * 0.22 + k / 5) % 1;
+        d.position.set(c.x + Math.sin(k * 1.9 + this.time * 0.4) * 0.25 + t * 0.9, y + 1.0 + t * 4.2, c.z + Math.cos(k * 1.3) * 0.25 + t * 0.4);
+        const sz = (0.25 + t * 0.9) * (0.5 + heat * 0.4);
+        d.rotation.set(t * 2, k, 0); d.scale.set(sz, sz * 0.8, sz); d.updateMatrix();
+        this.smoke.setMatrixAt(ns, d.matrix);
+        this.col.setHex(0x4a4642).lerp(this.smokeLight, t);
+        this.smoke.setColorAt(ns, this.col); ns++;
+      }
+    }
     this.flames.count = nf; this.smoke.count = ns;
     for (let k = nl; k < this.fireLights.length; k++) this.fireLights[k].intensity = 0;
     if (nf) { this.flames.instanceMatrix.needsUpdate = true; if (this.flames.instanceColor) this.flames.instanceColor.needsUpdate = true; }
@@ -651,6 +683,47 @@ export class Renderer {
         else if (k === planks + 1) put(x, y + 0.08, z, 2.6, 0.15, 0.15, rnd() * 3, 0x6b4f33, 0.08);
         else put(x, y + 0.04, z, 1.5, 0.07, 0.28, rnd() * 3, 0x7a5a38, (rnd() - 0.5) * 0.3);
       }
+    }
+    // la barca en que llegaron los fundadores, varada en la playa: con los años, cada vez más gris
+    const bt = s.boat;
+    if (bt) {
+      const age = clamp((s.tick - LANDING) / (TICKS_PER_YEAR * 8), 0, 1);
+      const mix = (a: number, b: number) => {
+        const t = age * 0.65, ch = (sh: number) => Math.round(((a >> sh) & 255) * (1 - t) + ((b >> sh) & 255) * t);
+        return (ch(16) << 16) | (ch(8) << 8) | ch(0);
+      };
+      const wood = mix(0x7a5636, 0x77736c), dark = mix(0x56391f, 0x5c5852), pale = mix(0x9a7a52, 0x8e8a82);
+      const yAt = (lx: number) => { const [x, z] = loc(bt.x, bt.z, bt.rot, lx, 0); return H(x, z); };
+      const y0 = Math.max(yAt(-1.4), yAt(0) , yAt(1.6) - 0.12, 0.03);
+      const P = (lx: number, lz: number, yy: number, w: number, h: number, dd: number, r: number, col: number, tilt = 0.05) => {
+        const [x, z] = loc(bt.x, bt.z, bt.rot, lx, lz); put(x, y0 + yy + lx * 0.05, z, w, h, dd, bt.rot + r, col, tilt);
+      };
+      P(0, 0, 0.12, 2.9, 0.12, 0.95, 0, dark);                     // el fondo
+      P(0.05, 0.52, 0.36, 3.0, 0.42, 0.1, 0, wood);                // los costados
+      P(0.05, -0.52, 0.36, 3.0, 0.42, 0.1, 0, wood);
+      P(-1.47, 0, 0.36, 0.1, 0.44, 1.12, 0, wood);                 // la popa
+      P(1.82, 0.26, 0.4, 0.78, 0.44, 0.1, -0.6, wood);             // la proa: dos tablas que se juntan
+      P(1.82, -0.26, 0.4, 0.78, 0.44, 0.1, 0.6, wood);
+      P(-0.55, 0, 0.42, 0.26, 0.06, 1.0, 0, pale);                 // los bancos
+      P(0.6, 0, 0.44, 0.26, 0.06, 1.0, 0, pale);
+      P(0.1, 0.22, 0.27, 2.6, 0.05, 0.12, 0.05, pale);             // los remos, adentro
+      P(0, -0.2, 0.27, 2.6, 0.05, 0.12, -0.04, pale);
+    }
+    // el fogón de los primeros días, en medio del claro: la ronda de piedras queda aunque el fuego se apague
+    const cp = s.camp;
+    if (cp) {
+      const y = H(cp.x, cp.z);
+      for (let k = 0; k < 9; k++) {
+        const an = (k / 9) * Math.PI * 2;
+        put(cp.x + Math.cos(an) * 0.8, y + 0.09, cp.z + Math.sin(an) * 0.8, 0.32, 0.2, 0.26, an * 1.7 + k, k % 2 ? 0x8a857b : 0x77726a);
+      }
+      put(cp.x, y + 0.03, cp.z, 1.15, 0.05, 1.15, 0.4, 0x2b2622);                        // la ceniza
+      if (!cp.out) {
+        const log = cp.lit ? 0x5b3a22 : 0x3b2c20;
+        put(cp.x, y + 0.15, cp.z, 1.0, 0.13, 0.13, 0.5, log, 0.12);                       // la leña cruzada
+        put(cp.x, y + 0.15, cp.z, 1.0, 0.13, 0.13, 2.1, log, -0.12);
+        if (cp.lit) light(cp.x, y + 0.12, cp.z, 0.22, 0xff9a3a);                          // las brasas
+      } else put(cp.x, y + 0.08, cp.z, 0.6, 0.08, 0.1, 1.2, 0x1e1a17);                    // un tizón viejo
     }
     // velorios y bodas: velas en la puerta, banderines y farolitos
     for (const g of s.gatherings) {
@@ -886,8 +959,8 @@ export class Renderer {
     const el = this.rr.domElement;
     return { x: (v.x * 0.5 + 0.5) * el.clientWidth, y: (-v.y * 0.5 + 0.5) * el.clientHeight, vis: v.z < 1 };
   }
-  pickAgent(mx: number, my: number): number {
-    let best = 0, bd = 36 * 36;
+  pickAgent(mx: number, my: number, r = 36): number {
+    let best = 0, bd = r * r;
     for (const a of this.sim.agents) {
       if (!a.alive) continue;
       const p = this.project(a.rx, a.ry + 1, a.rz);

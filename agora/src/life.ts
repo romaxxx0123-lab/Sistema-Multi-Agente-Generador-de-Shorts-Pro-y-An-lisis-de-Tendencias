@@ -506,6 +506,7 @@ const DO: Record<string, string> = {
   oficio: 'trabajar', fundar: 'seguir con mi obra', compania: 'ir a ver a alguien', pareja: 'buscar pareja', poder: 'meterme en política',
   venganza: 'ajustar cuentas', cena: 'cenar con los míos', jugar: 'jugar', cobijo: 'buscar dónde vivir', escuela: 'ir a la escuela',
   hijo: 'buscar un hijo', robar: 'robar algo', orden: 'perseguir al proscrito', guardar: 'guardar lo que llevo', perro: 'ocuparme del perro', viaje: 'seguir viaje',
+  reconocer: 'recorrer la isla', campamento: 'volver al fuego',
 };
 function doText(s: Sim, a: Agent, goal: string, chosen = false): string {
   if (chosen && goal === 'compania' && a.plan?.goal === 'compania') {
@@ -553,6 +554,8 @@ function becauseText(s: Sim, a: Agent, goal: string): string {
     case 'venganza': return `lo que me hizo ${s.byId(a.grudge)?.name ?? '?'} no queda así`;
     case 'jugar': return 'quiero jugar';
     case 'cobijo': return 'necesito un techo';
+    case 'reconocer': return 'no sabemos ni dónde estamos';
+    case 'campamento': return 'de noche hace falta el fuego';
     case 'hijo': return 'queremos tener un hijo';
     case 'viaje': return 'ya estoy en camino';
     case 'perro': { const d = s.dogs.find(x => x.alive && (x.owner === a.id || x.keeper === a.id)); return d ? `${d.name} me necesita` : 'el perro me necesita'; }

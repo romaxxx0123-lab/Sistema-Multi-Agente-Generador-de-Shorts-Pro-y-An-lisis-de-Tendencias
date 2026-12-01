@@ -15,8 +15,10 @@ import * as ev from './events';
 import * as cg from './cognition';
 import * as cs from './conscience';
 import * as life from './life';
+import * as land from './landing';
 
 const S = (op: OpId, label: string, a1 = 0, a2 = 0, s1 = '', x = 0, z = 0): Step => ({ op, label, a1, a2, s1, x, z });
+const bits = (n: number) => { let c = 0; for (; n; n >>= 1) c += n & 1; return c; };
 const goS = (st: Structure, what: string) => S('ir', what, st.id, 0, '', st.x, st.z);
 
 // ---------------------------------------------------------------- navegación
@@ -625,6 +627,11 @@ export const GOALS: GoalDef[] = [
       const host = !home && a.lodged ? s.byId(a.lodged) : undefined;
       const hh = host && host.alive ? s.structById(host.home) : undefined;
       if (hh && s.world.travel(a.x, a.z, hh.x, hh.z) / sp <= 22) return [goS(hh, `ir a dormir a lo de ${host!.name}`), S('dormir', `dormir en lo de ${host!.name}`, hh.id)];
+      // los primeros días, sin techo: todos alrededor del fuego del campamento
+      if (!home && land.campOn(s) && s.world.travel(a.x, a.z, s.camp!.x, s.camp!.z) < 160) {
+        const p = land.campSpot(s, a, true);
+        return [S('ir', 'volver al campamento', 0, 0, '', p.x, p.z), S('dormir', 'dormir junto al fuego', 0, 0, 'fuego')];
+      }
       const roof = s.nearestStruct(SKIND_LIST, a.x, a.z, st => st.built && !BUILD[st.kind].public && (fam(st.owner) || a.job?.at === st.id), sp * 8);
       if (roof) return [goS(roof, `dormir en ${la(roof)}`), S('dormir', `dormir en ${la(roof)}`, roof.id)];
       if (home && far <= 26) return [goS(home, 'volver a casa'), S('dormir', 'dormir', home.id)];
@@ -645,6 +652,7 @@ export const GOALS: GoalDef[] = [
     id: 'cobijo',
     urg: (a, s) => {
       if (!isAdult(a) || ownSite(a, s)?.kind === 'choza') return 0;
+      if (!a.home && s.tick < a.settle) return 0;                         // recién llegados: primero conocer la isla y juntar
       if (!a.home) return 1.15 + (isNight(s.tick) ? 0.2 : 0);
       if (a.plan?.goal === 'cobijo') return 0.6;                          // ya va en camino: no se arrepiente
       if ((s.tick + a.id) % 40 === 0 && nearWork(a, s)) return 0.6;          // el trabajo queda lejos y hay casa cerca
@@ -659,11 +667,47 @@ export const GOALS: GoalDef[] = [
       if (a.home) { const e = nearWork(a, s) ?? emptyHome(a, s); return e ? [goS(e, `mudarse a ${la(e)}`), S('ocupar', 'instalarse', e.id)] : null; }
       const free = s.vacantHome(a);
       if (free) return [goS(free, `ocupar ${la(free)}`), S('ocupar', 'instalarse', free.id)];
-      const d = s.pickDesign(a, 'choza');
+      const d = land.campOn(s) ? s.firstShelter(a) : s.pickDesign(a, 'choza');
       const ruin = ev.burnedOut(s, a.id);
       if (ruin) return [S('ir', 'ir a lo que quedó de su casa', 0, 0, '', ruin.x + 3, ruin.z + 3),
         S('fundar', `levantar ${art(d)} ${d.name.toLowerCase()} donde estaba la que se quemó`, d.id, 0, 'choza', ruin.x, ruin.z)];
       return [S('fundar', `marcar el solar de ${art(d)} ${d.name.toLowerCase()}`, d.id, 0, 'choza')];
+    },
+  },
+  {
+    // el primer día: salir a conocer la isla (agua, bosque, bayas, piedra, lo alto) y volver con algo
+    id: 'reconocer', urg: (a, s) => {
+      if (!land.scouting(s) || !isAdult(a) || a.home || bits(a.explored) >= 3) return 0;
+      return 0.95 + a.traits.curiosidad * 0.25;
+    },
+    plan: (a, s) => {
+      const t = land.scoutTarget(s, a);
+      if (!t) { a.explored = 31; return null; }
+      const go: Record<land.Scout, string> = { agua: 'buscar agua dulce', bosque: 'ir a ver el bosque', bayas: 'buscar algo de comer', piedra: 'buscar piedra', alto: 'subir a lo alto a mirar' };
+      const steps = [S('ir', go[t.kind], 0, 0, '', t.x, t.z), S('explorar', 'mirar el lugar', 0, 0, t.kind, t.x, t.z)];
+      // y de paso, algo para el fuego o para comer
+      if (t.kind === 'bosque' && t.res && armStrength(a) >= 0.35) steps.push(S('talar', 'juntar leña', t.res, (a.inv.madera ?? 0) + 2));
+      if (t.kind === 'bayas' && t.res) steps.push(S('forrajear', 'juntar bayas', t.res, (a.inv.baya ?? 0) + 3));
+      return steps;
+    },
+  },
+  {
+    // sin techo todavía: a la tarde, al fuego del campamento (a encenderlo, a echarle leña, a estar con los otros)
+    id: 'campamento', urg: (a, s) => {
+      if (!land.campOn(s) || a.home || !isAdult(a)) return 0;
+      const h = hourOf(s.tick);
+      if (h < 17.5 || h >= 22) return 0;
+      return 0.8 + (s.camp!.lit ? 0 : 0.2);
+    },
+    plan: (a, s) => {
+      const c = s.camp!, p = land.campSpot(s, a);
+      const go = S('ir', 'volver al fuego', 0, 0, '', p.x, p.z);
+      if (!c.lit || c.fuel < 12) {
+        if ((a.inv.madera ?? 0) >= 1) return [go, S('atizar', c.lit ? 'echar leña al fuego' : 'encender el fuego')];
+        const g = acquire(a, s, 'madera', 1);
+        if (g && g.length) return [...g, go, S('atizar', 'llevar leña al fuego')];
+      }
+      return [go, S('fogon', 'quedarse junto al fuego', 0, 10)];
     },
   },
   {
@@ -763,7 +807,7 @@ export const GOALS: GoalDef[] = [
       if (ageYears(a) < 10) return 0;
       const own = ownSite(a, s);
       return 0.5 + a.traits.industria * 0.55 + (a.coins < 6 ? 0.22 : 0) + (a.job ? 0.12 : 0) - a.needs.sueno * 0.3
-        + (own ? (own.kind === 'choza' && !a.home ? 0.8 : 0.45) : 0);
+        + (own ? (own.kind === 'choza' && !a.home ? 0.8 : 0.45) * (isNight(s.tick) ? 0.25 : 1) : 0);   // a oscuras no se levantan paredes
     },
     plan: (a, s) => {
       // 1) obras: la propia, la de la familia, la pública, la de los amigos
@@ -858,6 +902,7 @@ export const GOALS: GoalDef[] = [
       for (const b of s.agentsNear(a.x, a.z, 70, a.id)) {
         if (!isAdult(b) || b.partner || b.sex === a.sex || Math.abs(ageYears(a) - ageYears(b)) > 16 || ev.noThink(b)) continue;
         if (a.parents.includes(b.id) || a.children.includes(b.id)) continue;
+        if (!land.metLongEnough(s, a, b)) continue;                       // a quien recién conoce, no
         const o = opinion(a, b.id);
         const sc = o.aff * 2 + o.trust + b.status * 0.02 - dist(a.x, a.z, b.x, b.z) * 0.012;
         if (sc > bs) { bs = sc; best = b; }
@@ -948,7 +993,8 @@ export const GOALS: GoalDef[] = [
       const u = a.traits.codicia * 0.9 + (1 - a.traits.empatia) * 0.7 - 1.1 + poor + (a.needs.hambre > 0.55 ? 0.4 : 0)
         - a.needs.miedo * 0.6 - (a.crimes > 2 ? 0.3 : 0) - (s.gov.outlaws.size && s.gov.guards.length ? 0.25 : 0);
       const calm = clamp((s.tick - a.lastCrime) / (TICKS_PER_DAY * 14), 0, 1);   // después de robar, un tiempo quieto
-      return clamp(u, 0, 1.4) * calm;
+      const early = 0.2 + 0.8 * clamp((s.tick - land.LANDING) / (TICKS_PER_DAY * 30), 0, 1);   // al principio se necesitan todos
+      return clamp(u, 0, 1.4) * calm * early;
     },
     plan: (a, s) => {
       let best: Structure | null = null, bs = 0;
@@ -1207,7 +1253,7 @@ const OPS: Record<OpId, (a: Agent, st: Step, s: Sim) => Res> = {
     if (site.built) return 'ok';
     const cap = site.work * deliveredFrac(site);
     if (site.progress >= cap - 0.001 && cap < site.work - 0.001) return 'fail';   // falta material: a acarrear
-    const labor = (0.6 + a.skills.construccion * 1.6 + (has(a.inv, 'hacha') ? 0.5 : 0)) * (0.35 + 0.65 * armStrength(a));
+    const labor = (0.6 + a.skills.construccion * 1.6 + (has(a.inv, 'hacha') ? 0.5 : 0)) * (0.35 + 0.65 * armStrength(a)) * (isNight(s.tick) ? 0.5 : 1);
     site.progress = Math.min(cap, site.progress + labor);
     s.tryDiscover(a, 'construccion');
     if (BUILD[site.kind].public && (s.tick + a.id) % 4 === 0) payPublic(a, s, 1);   // jornal de obra pública
@@ -1339,7 +1385,7 @@ const OPS: Record<OpId, (a: Agent, st: Step, s: Sim) => Res> = {
     a.moving = 0;
     a.needs.sueno = clamp(a.needs.sueno - (st.a1 ? 0.012 : 0.009), 0, 1);       // bajo techo se descansa mejor
     for (const inj of a.body.injuries) inj.severity = clamp(inj.severity - (inj.treated ? 0.004 : 0.0016), 0, 1);
-    a.thought = a.needs.dolor > 0.2 ? 'Descansa, dolorido' : st.a1 ? 'Duerme' : 'Duerme al raso';
+    a.thought = a.needs.dolor > 0.2 ? 'Descansa, dolorido' : st.a1 ? 'Duerme' : st.s1 === 'fuego' ? 'Duerme junto al fuego' : 'Duerme al raso';
     if (st.a2 > 0) { if (a.opTimer <= 0) a.opTimer = st.a2; return --a.opTimer > 0 ? 'run' : 'ok'; }   // reposo de unas horas
     if (isNight(s.tick)) { const h = hourOf(s.tick); return a.needs.sueno <= 0 && h > 4 && h < 12 ? 'ok' : 'run'; }
     return a.needs.sueno <= 0.05 ? 'ok' : 'run';
@@ -1356,6 +1402,7 @@ const OPS: Record<OpId, (a: Agent, st: Step, s: Sim) => Res> = {
   cortejar: (a, st, s) => {
     const b = s.byId(st.a1);
     if (!b || !b.alive || b.partner || dist(a.x, a.z, b.x, b.z) > 5) return 'fail';
+    if (!land.metLongEnough(s, a, b)) return 'fail';
     const oa = opinion(a, b.id), ob = opinion(b, a.id);
     nudge(a, b.id, { aff: 0.07 }); nudge(b, a.id, { aff: 0.05 + a.traits.empatia * 0.04 });
     if (oa.aff > 0.34 && ob.aff > 0.3) {
@@ -1573,6 +1620,27 @@ const OPS: Record<OpId, (a: Agent, st: Step, s: Sim) => Res> = {
     return r && (r.kind === 'barro' || r.kind === 'arena') ? work(a, s, st, r.kind, r.kind, 'cantera', 7) : 'fail';
   },
   excavar: (a, st, s) => work(a, s, st, 'cueva', 'mineral', 'cantera', 4),
+  explorar: (a, st, s) => {
+    a.moving = 0;
+    if (a.opTimer <= 0) a.opTimer = 3;
+    a.thought = 'Mira el lugar';
+    if (--a.opTimer > 0) return 'run';
+    land.discover(s, a, st.s1 as land.Scout, st.x, st.z);
+    return 'ok';
+  },
+  atizar: (a, st, s) => (land.stoke(s, a) ? 'ok' : 'fail'),
+  fogon: (a, st, s) => {
+    const c = s.camp;
+    if (!c || c.out) return 'ok';
+    a.moving = 0; a.facing = Math.atan2(c.z - a.z, c.x - a.x);
+    if (a.opTimer <= 0) a.opTimer = st.a2 || 10;
+    a.thought = c.lit ? 'Junto al fuego' : 'Junto a las brasas';
+    if ((s.tick + a.id) % 5 === 0 && a.needs.social > 0.12) {      // alrededor del fuego se charla
+      const b = s.agentsNear(c.x, c.z, 6.5, a.id).find(q => q.plan?.steps[q.plan.i]?.op === 'fogon' && !ev.noThink(q));
+      if (b) s.converse(a, b, false);
+    }
+    return --a.opTimer <= 0 ? 'ok' : 'run';
+  },
   esperar: (a, st, s) => {
     a.moving = 0;
     if (a.opTimer <= 0) a.opTimer = st.a2 || 8;

@@ -1,5 +1,6 @@
 // Sociedad: palabra, rumor, mentira, violencia, conjura y poder.
 import type { Sim } from './sim';
+import { metLongEnough } from './landing';
 import { Agent, opinion, nudge, remember, injure, isAdult, ageYears, Part, PARTS, learnChance, armStrength, partName, partHurt, feel } from './agent';
 import { Know, KNOW, KNOW_LIST, BUILD, Item, ITEMS, add, SKind, canLearn } from './economy';
 import { Structure } from './structures';
@@ -75,7 +76,7 @@ export function converse(s: Sim, a: Agent, b: Agent, conspiring: boolean) {
   if (conspiring) recruit(s, a, b);
 
   // cortejo espontáneo entre afines
-  if (!a.partner && !b.partner && a.sex !== b.sex && isAdult(a) && isAdult(b)) {
+  if (!a.partner && !b.partner && a.sex !== b.sex && isAdult(a) && isAdult(b) && metLongEnough(s, a, b)) {
     const oa = opinion(a, b.id), ob = opinion(b, a.id);
     if (oa.aff > 0.4 && ob.aff > 0.35 && s.rng.chance(0.3)) {
       a.partner = b.id; b.partner = a.id;
