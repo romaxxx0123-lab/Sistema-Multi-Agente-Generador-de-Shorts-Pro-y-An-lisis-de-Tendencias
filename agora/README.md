@@ -10,9 +10,14 @@ Los agentes **no llaman a ningún LLM**: todo corre local, determinista y gratis
 
 ```bash
 npm install
-npm run dev            # abre el juego en el navegador
+npm run dev            # abre el juego en el navegador (http://localhost:5173)
 npm run build          # typecheck + build estático en dist/
+npm run pagina         # build para publicar como página: el juego en un archivo, three.js desde su CDN (dist-artifact/)
 ```
+
+Al abrir aparece la pantalla de inicio: el número de isla (cada número es una isla distinta, siempre igual) y desde
+cuándo verla: el desembarco, diez o veinticinco años después (esos años se viven completos, sin dibujar, con una
+barra de avance). En el teléfono, los paneles salen de a uno desde abajo (Alma y Pueblo) y se acerca con dos dedos.
 
 Prueba sin gráficos (¿la colonia sobrevive y progresa sola?):
 
@@ -21,7 +26,8 @@ Prueba sin gráficos (¿la colonia sobrevive y progresa sola?):
 node /tmp/h.cjs 150 7     # años, semilla
 ```
 
-Controles: arrastrar gira · rueda acerca · clic elige un alma · WASD mueve · F sigue · espacio pausa · 1–5 velocidad.
+Controles: arrastrar gira · rueda (o dos dedos) acerca · clic o toque elige un alma · WASD mueve · F sigue ·
+espacio pausa · 1–5 velocidad.
 
 **Tiempo:** cada paso son 15 minutos de la isla. Velocidad I = un paso cada 6,7 s (un día ≈ 11 min, al ritmo de
 RimWorld: se ve a cada uno caminar, trabajar, charlar); II = 1, III = 6, IV = 40 y V = 240 pasos por segundo para
@@ -29,7 +35,7 @@ dejar pasar años. Se camina a paso de persona: el pueblo se cruza en una hora, 
 nunca recorta detalle: cada paso se simula completo para cada habitante; si la compu no da abasto, el reloj va
 más lento. Un día de la isla tiene ritmo humano: se duerme de noche (unas 8 h), se trabaja por jornadas y
 quien vive lejos duerme en su taller o al raso antes que caminar media noche.
-`?warp=N` en la URL simula N años completos (mismo detalle, sin dibujar) antes de mostrar el pueblo.
+`?seed=S&warp=N` en la URL salta la pantalla de inicio: isla S, N años ya vividos (mismo detalle, sin dibujar).
 
 ## Cómo piensa un NPC (`src/mind.ts`)
 

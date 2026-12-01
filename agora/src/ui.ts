@@ -57,7 +57,8 @@ export class UI {
   root = document.getElementById('hud') as HTMLElement;
   top = el('div', 'panel', ''); dossier = el('div', 'panel'); chron = el('div', 'panel');
   town = el('div', 'panel'); foot = el('div', 'panel'); tag = el('div', '', '');
-  selected = 0;
+  tabs = el('div', '', '');                    // en pantallas chicas: un panel por vez, desde abajo
+  selected = 0; private lastSel = 0;
   onSpeed: (n: number) => void = () => {};
   onFollow: () => void = () => {};
   speed = 1; paused = false; followOn = false;
@@ -73,7 +74,13 @@ export class UI {
       <span><b>WASD</b> mover</span><span><b>F</b> seguir</span><span><b>espacio</b> pausa</span><span><b>1-5</b> tiempo</span></div>`;
     const right = el('div'); right.id = 'right';
     right.append(this.chron, this.town);
-    for (const p of [this.top, this.dossier, right, this.tag]) this.root.appendChild(p);
+    this.tabs.id = 'tabs';
+    this.tabs.innerHTML = `<span class="btn" data-tab="alma">Alma</span><span class="btn" data-tab="pueblo">Pueblo</span>`;
+    this.tabs.addEventListener('click', e => {
+      const t = (e.target as HTMLElement).closest('[data-tab]') as HTMLElement | null;
+      if (t) this.sheet(t.dataset.tab as 'alma' | 'pueblo');
+    });
+    for (const p of [this.top, this.dossier, right, this.tag, this.tabs]) this.root.appendChild(p);
     this.buildTop();
     this.root.addEventListener('click', e => {
       const t = (e.target as HTMLElement).closest('[data-aid]') as HTMLElement | null;
@@ -101,8 +108,19 @@ export class UI {
     mk('⌖', () => this.onFollow(), 'b-fol');
   }
 
+  /** Abre (o cierra, si ya estaba abierto) el panel de abajo en pantallas chicas. */
+  sheet(name: 'alma' | 'pueblo' | '') {
+    const b = document.body.classList, open = name && !b.contains(`sheet-${name}`);
+    b.remove('sheet-alma', 'sheet-pueblo');
+    if (open) b.add(`sheet-${name}`);
+    this.tabs.querySelectorAll('[data-tab]').forEach(x => x.classList.toggle('on', !!open && (x as HTMLElement).dataset.tab === name));
+  }
   update(renderer: { project: (x: number, y: number, z: number) => { x: number; y: number; vis: boolean } }) {
     const s = this.sim;
+    if (this.selected !== this.lastSel) {                // tocó a alguien: se abre su ficha
+      this.lastSel = this.selected;
+      if (this.selected && !document.body.classList.contains('sheet-alma')) this.sheet('alma');
+    }
     const d = fmtDate(s.tick);
     (document.getElementById('t-era') as HTMLElement).textContent = `${ROMAN[s.era]} · ${s.eraName()}`;
     (document.getElementById('t-date') as HTMLElement).textContent = d.label.replace('AÑO ', 'Año ').replace(' · DÍA', ' · Día');
