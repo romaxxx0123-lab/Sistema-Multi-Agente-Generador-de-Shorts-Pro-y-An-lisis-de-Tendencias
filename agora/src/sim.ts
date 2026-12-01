@@ -245,6 +245,21 @@ export class Sim {
     remember(a, this.tick, `Empecé a rehacer mi casa: ${d.name.toLowerCase()}`, 0.85);
     return st;
   }
+  /** El ayuntamiento rehace un edificio público en el mismo solar; sigue siendo de quien era. */
+  publicReform(by: Agent, old: Structure, d0: Design): Structure | null {
+    const cur = this.designById(old.design)?.prestige ?? 0;
+    if (d0.kind !== old.kind || d0.prestige <= cur + 1 || this.structs.some(x => !x.built && x.replaces === old.id)) return null;
+    const d = d0.id ? d0 : this.register(d0, by);
+    if (by.draft === d0) by.draft = null;
+    d.uses++;
+    const st = makeStructure(d, old.x, old.z, old.y, old.owner, this.tick, old.rot);
+    st.replaces = old.id;
+    this.structs.push(st); this.sidx.set(st.id, st);
+    const owner = this.byId(old.owner);
+    if (owner) owner.owns.push(st.id);
+    for (const a of this.agentsNear(st.x, st.z, 70)) a.seen.add(st.id);
+    return st;
+  }
   /** Sin solares libres, se derriba la casa abandonada más céntrica para levantar algo que el pueblo necesita. */
   private demolishFor(d: Design): { x: number; z: number } | null {
     const occupied = new Set<number>();
@@ -587,7 +602,8 @@ export class Sim {
     for (const id of g.guards) {
       const gu = this.byId(id);
       if (!gu || !gu.alive) continue;
-      if (g.treasury >= 2) { g.treasury -= 2; gu.coins += 2; }
+      const wage = g.treasury > 40 + 12 * this.living() ? 4 : 2;           // con el tesoro holgado, mejor paga
+      if (g.treasury >= wage) { g.treasury -= wage; gu.coins += wage; }
       else if (this.rng.chance(0.2)) { gu.role = 'plebeyo'; g.guards = g.guards.filter(x => x !== id); this.log(`${gu.name} deja la guardia: no le pagan`, 'gov'); }
     }
     // vivienda pública: un presidente con empatía y tesoro paga la reforma de la choza más pobre
@@ -671,7 +687,7 @@ export class Sim {
         else { nudge(a, own.id, { aff: -0.06, trust: -0.08 }); remember(a, this.tick, `${own.name} no me pagó la jornada`, 0.6, own.id); if (this.rng.chance(0.3)) { a.job = null; st.workers = st.workers.filter(w => w !== a.id); } }
       }
       // impuesto a las fortunas (la venta ya tributa en cada trato)
-      if (g.president && a.coins > 60 && a.id !== g.president) {
+      if (g.president && a.coins > 60 && a.id !== g.president && g.treasury < 40 + 12 * this.living()) {
         const t = Math.max(1, Math.round((a.coins - 60) * g.tax * 0.05));
         a.coins -= t; g.treasury += t;
         if (g.tax > 0.2) nudge(a, g.president, { aff: -0.03 });

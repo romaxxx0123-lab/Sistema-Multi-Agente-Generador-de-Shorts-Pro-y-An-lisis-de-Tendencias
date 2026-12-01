@@ -327,6 +327,11 @@ function dropoff(a: Agent, s: Sim): Step[] | null {
 export interface GoalDef { id: string; urg(a: Agent, s: Sim): number; plan(a: Agent, s: Sim): Step[] | null; }
 export const VITAL = new Set(['sed', 'hambre', 'dolor', 'sueno']);
 
+/** Una casa libre de verdad (nadie vive en ella) que le sirva: para independizarse. */
+function emptyHome(a: Agent, s: Sim): Structure | null {
+  const v = s.vacantHome(a);
+  return v && v.id !== a.home && !s.agents.some(x => x.alive && x.home === v.id) ? v : null;
+}
 const foodItems: Item[] = ['pan', 'baya', 'grano'];
 /** Críos propios (menores de 8) con hambre: los padres juntan comida para ellos. */
 const kidsOf = (a: Agent, s: Sim) => a.children.map(id => s.byId(id)).filter((c): c is Agent => !!c && c.alive && ageYears(c) < 8);
@@ -422,8 +427,18 @@ export const GOALS: GoalDef[] = [
   },
   {
     id: 'cobijo',
-    urg: (a, s) => (a.home || !isAdult(a) || ownSite(a, s)?.kind === 'choza' ? 0 : 1.15 + (isNight(s.tick) ? 0.2 : 0)),
+    urg: (a, s) => {
+      if (!isAdult(a) || ownSite(a, s)?.kind === 'choza') return 0;
+      if (!a.home) return 1.15 + (isNight(s.tick) ? 0.2 : 0);
+      // el hijo ya grande que vive en casa ajena se independiza si hay una casa libre
+      const h = s.structById(a.home);
+      const grown = ageYears(a) >= 18 && (a.partner !== 0 || ageYears(a) >= 24);
+      if (!grown || !h || h.owner === a.id || h.owner === a.partner) return 0;
+      if (a.plan?.goal === 'cobijo') return 0.55;                         // ya va en camino: no se arrepiente
+      return (s.tick + a.id) % 20 === 0 && emptyHome(a, s) ? 0.55 : 0;      // mira cada tanto si hay una casa libre
+    },
     plan: (a, s) => {
+      if (a.home) { const e = emptyHome(a, s); return e ? [goS(e, `mudarse a ${la(e)}`), S('ocupar', 'instalarse', e.id)] : null; }
       const free = s.vacantHome(a);
       if (free) return [goS(free, `ocupar ${la(free)}`), S('ocupar', 'instalarse', free.id)];
       const d = s.pickDesign(a, 'choza');
@@ -1085,8 +1100,10 @@ const OPS: Record<OpId, (a: Agent, st: Step, s: Sim) => Res> = {
     if (s.agents.some(x => x.alive && x.home === h.id && !kin(x))) return 'fail';
     const o = s.byId(h.owner);
     if (!o || !o.alive) { h.owner = a.id; a.owns.push(h.id); }
+    const prev = a.home;
     a.home = h.id;
-    const p = s.byId(a.partner); if (p && p.alive && !p.home) p.home = h.id;
+    const p = s.byId(a.partner); if (p && p.alive && (!p.home || p.home === prev)) p.home = h.id;
+    for (const c of a.children) { const k = s.byId(c); if (k && k.alive && ageYears(k) < 16 && k.home === prev) k.home = h.id; }
     remember(a, s.tick, `Me instalé en ${la(h)}${o && o.alive && o.id !== a.id ? ` de ${o.name}` : ''}`, 0.7, o && o.alive ? o.id : 0);
     if (o && o.alive && o.id !== a.id) nudge(a, o.id, { aff: 0.1, debt: 6 });
     return 'ok';

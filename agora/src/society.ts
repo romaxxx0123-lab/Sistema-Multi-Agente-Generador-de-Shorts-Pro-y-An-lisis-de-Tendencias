@@ -3,6 +3,7 @@ import type { Sim } from './sim';
 import { Agent, opinion, nudge, remember, injure, isAdult, ageYears, Part, PARTS, learnChance, armStrength } from './agent';
 import { Know, KNOW, KNOW_LIST, BUILD, Item, ITEMS, add, SKind } from './economy';
 import { Structure } from './structures';
+import { designValue } from './design';
 import { clamp, dist, TICKS_PER_DAY, TICKS_PER_YEAR } from './core';
 
 export interface Gov {
@@ -429,8 +430,8 @@ export function governAct(s: Sim, pres: Agent) {
   if (g.laws.length > 20) g.laws.splice(0, g.laws.length - 20);     // el registro guarda los últimos decretos
   // impuestos según el ánimo del pueblo
   const poor = s.agents.filter(a => a.alive && a.coins < 4).length / Math.max(1, s.living());
-  const flush = g.treasury > 40 + 12 * s.living();                    // con el tesoro lleno, se aflojan los impuestos
-  g.tax = clamp(0.06 + pres.traits.codicia * 0.18 - poor * 0.06 - (flush ? 0.06 : 0), 0.02, 0.3);
+  const comfy = 40 + 12 * s.living();                                 // con el tesoro lleno, se aflojan los impuestos
+  g.tax = g.treasury > comfy * 3 ? 0 : clamp(0.06 + pres.traits.codicia * 0.18 - poor * 0.06 - (g.treasury > comfy ? 0.06 : 0), 0.02, 0.3);
 
   // obra pública que falte
   const want: SKind[] = ['pozo', 'mercado', 'panaderia', 'botica', 'almacen', 'monumento'];
@@ -459,6 +460,32 @@ export function governAct(s: Sim, pres: Agent) {
         s.log(`${pres.name} manda cavar un pozo para el barrio de ${s.byId(core.owner)?.name ?? 'las afueras'}`, 'gov');
         g.laws.push('Pozo de barrio');
       }
+    }
+  }
+  // con el tesoro rebosante, la ciudad se embellece: se rehace lo público con lo mejor que se sabe hacer,
+  // o se levanta otro monumento (sobre el solar de una casa abandonada, si hace falta). Jornal y material se pagan.
+  if (g.treasury > 600 + 20 * s.living() && !s.structs.some(st => !st.built && BUILD[st.kind].public)) {
+    const keep = pres.draft;
+    let best: { st: Structure; d: ReturnType<Sim['pickDesign']>; gain: number } | null = null;
+    for (const st of s.structs) {
+      if (!st.built || !BUILD[st.kind].public || st.kind === 'pozo') continue;
+      const d = s.pickDesign(pres, st.kind);
+      const gain = d.prestige - (s.designById(st.design)?.prestige ?? 0);
+      if (gain > 2 && (!best || gain > best.gain)) best = { st, d, gain };
+    }
+    pres.draft = keep;
+    let site: Structure | null = null;
+    if (best) {
+      const old = best.st.name;
+      site = s.publicReform(pres, best.st, best.d);
+      if (site) s.log(`${pres.name} manda rehacer ${old.toLowerCase()}: será ${site.name.toLowerCase()}`, 'gov');
+    } else if (s.structs.filter(st => st.kind === 'monumento').length < 1 + Math.floor(s.living() / 80)) {
+      site = s.foundSite(pres, s.pickDesign(pres, 'monumento'), s.town);
+    }
+    if (site) {
+      for (const k of Object.keys(site.cost) as Item[]) add(site.delivered, k, Math.ceil((site.cost[k] ?? 0) * 0.5));
+      g.treasury -= Math.min(g.treasury - 200, Math.round(designValue(s.designById(site.design)!) * 0.6));
+      g.laws.push(`Obra: ${site.name}`);
     }
   }
   // guardia
