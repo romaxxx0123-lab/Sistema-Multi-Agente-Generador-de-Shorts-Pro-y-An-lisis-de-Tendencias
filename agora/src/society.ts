@@ -6,6 +6,8 @@ import { Structure } from './structures';
 import { designValue } from './design';
 import { guardDog } from './animals';
 import { clamp, dist, TICKS_PER_DAY, TICKS_PER_YEAR } from './core';
+import * as nw from './news';
+import * as cs from './conscience';
 
 export interface Gov {
   president: number; term: number; nextElection: number; electionOpen: boolean;
@@ -50,9 +52,8 @@ export function converse(s: Sim, a: Agent, b: Agent, conspiring: boolean) {
       const claim = lying ? -0.5 - a.traits.agresion * 0.3 : clamp(mine.aff, -1, 1);
       const credit = clamp(0.25 + opinion(b, a.id).trust * 0.9, 0, 1);
       nudge(b, third.id, { aff: claim * credit * 0.3, trust: claim < 0 ? -0.08 * credit : 0.04 * credit });
-      remember(b, s.tick, lying
-        ? `${a.name} me contó algo turbio de ${third.name}`
-        : `${a.name} me habló de ${third.name}: ${m.text.toLowerCase()}`, 0.45, third.id);
+      remember(b, s.tick, lying ? `${a.name} me contó algo turbio de ${third.name}`
+        : claim > 0.2 ? `${a.name} me habló bien de ${third.name}` : claim < -0.2 ? `${a.name} me habló mal de ${third.name}` : `${a.name} me habló de ${third.name}`, 0.45, third.id);
       if (lying) { s.counters.lies++; if (third.status > 15 && s.rng.chance(0.02)) s.log(`${a.name} difunde una calumnia sobre ${third.name}`, 'social'); }
       // la calumnia puede volver a oídos del calumniado (si el oyente le aprecia)
       if (lying && opinion(b, third.id).aff > 0.25 && s.rng.chance(0.35)) {
@@ -106,6 +107,8 @@ export function teachKnowledge(s: Sim, a: Agent, b: Agent): boolean {
   b.know.add(k);
   remember(b, s.tick, `${a.name} me enseñó ${KNOW[k].label.toLowerCase()}`, 0.7, a.id);
   nudge(b, a.id, { aff: 0.1, trust: 0.12, debt: 4 });
+  cs.grateful(s, b, a.id, `${a.name} le enseñó ${KNOW[k].label.toLowerCase()}`, 0.3);
+  cs.proud(s, a, `le enseñó ${KNOW[k].label.toLowerCase()} a ${b.name}`, 0.15, '');
   s.log(`${a.name} enseña ${KNOW[k].label.toLowerCase()} a ${b.name}`, 'tech');
   s.counters.taught++;
   return true;
@@ -131,7 +134,7 @@ export function fight(s: Sim, att: Agent, def: Agent, reason: string) {
   nudge(loser, winner.id, { aff: -0.55, trust: -0.4, fear: 0.45 });
   nudge(winner, loser.id, { aff: -0.2, fear: -0.05 });
   loser.needs.miedo = clamp(loser.needs.miedo + 0.6, 0, 1);
-  if (reason !== 'orden') feel(loser, 'enojo', 0.45, `${winner.name} le pegó`, winner.id);
+  if (reason !== 'orden') feel(loser, 'enojo', 0.45, loser === att ? `${winner.name} le ganó la pelea` : `${winner.name} le pegó`, winner.id);
   if (reason !== 'orden' || loser.traits.agresion > 0.8) { loser.grudge = winner.id; }   // al detenido le queda miedo, no sed de venganza
   // quien ajusta cuentas y gana, se queda en paz por un tiempo: la rabia se descargó
   if (reason !== 'orden') { att.lastCrime = s.tick; if (winner === att && att.grudge === def.id) { att.grudge = 0; nudge(att, def.id, { aff: 0.3 }); } }
@@ -140,6 +143,18 @@ export function fight(s: Sim, att: Agent, def: Agent, reason: string) {
   winner.fame += 1.5;
   if (reason !== 'orden') { att.crimes++; s.counters.fights++; }
 
+  // lo que queda adentro: el que pegó sin razón, culpa (si tiene corazón); el que perdió delante de todos, vergüenza
+  const watchers = s.agentsNear(def.x, def.z, 22, def.id).filter(w => w.id !== att.id);
+  if (reason !== 'orden') {
+    const hate = opinion(att, def.id).aff < -0.5;
+    cs.wrong(s, att, def.id, `le pegó a ${def.name}`, 'haberle pegado', (hate ? 0.25 : 0.5) + (sev > 0.55 ? 0.2 : 0),
+      `No tendría que haberle pegado a ${def.name}.`);
+    if (watchers.length >= 2) cs.shame(s, loser, loser === att ? `perdió delante de todos la pelea que buscó con ${winner.name}` : `${winner.name} le pegó delante de todos`, 0.4,
+      loser === att ? `Fui a buscar a ${winner.name} y me ganó, delante de todos.` : 'Me pegaron delante de todos. No quiero ni salir.');
+    if (winner === att && att.traits.agresion > 0.6) cs.proud(s, att, `le ganó la pelea a ${def.name}`, 0.15, '');
+    const n = nw.report(s, 'pelea', att.id, def.id, `${att.name} le pegó a ${def.name}`, 0.55, { tag: kind === 'fractura' ? 'grave' : '' });
+    for (const w of watchers) nw.learn(s, w, n, 0);
+  } else if (loser === def) cs.shame(s, def, 'lo detuvo la guardia', 0.5, 'Me detuvo la guardia, delante de todos.');
   const tone = reason === 'orden' ? 'gov' : 'war';
   s.log(`${att.name} agrede a ${def.name}${reason === 'orden' ? ' en nombre de la ley' : ''} — ${loser.name} queda con ${partHurt(part, kind === 'fractura' ? 'fracturado' : 'golpeado', kind === 'fractura' ? 'fracturada' : 'golpeada')}`, tone);
 
@@ -184,8 +199,12 @@ export function rob(s: Sim, thief: Agent, target: Structure) {
   thief.crimes++; thief.lastCrime = s.tick;
   s.counters.thefts++;
   remember(thief, s.tick, `Robé ${ITEMS[it].label.toLowerCase()} en ${target.name.toLowerCase()}`, 0.6, target.owner, true);
+  if (owner) cs.wrong(s, thief, owner.id, `le robó a ${owner.name}`, 'haberle robado', opinion(thief, owner.id).aff < -0.3 ? 0.2 : 0.45,
+    `Le robé a ${owner.name}. Si se entera...`);
   const seen = s.agentsNear(target.x, target.z, 18, thief.id);
   if (seen.length) {
+    cs.shame(s, thief, 'lo vieron robando', 0.55, 'Me vieron robar. Ahora todos van a saber.');
+    if (owner) { const n = nw.report(s, 'robo', thief.id, owner.id, `${thief.name} robó en ${target.name.toLowerCase()} de ${owner.name}`, 0.7); for (const w of seen) nw.learn(s, w, n, 0); }
     for (const w of seen) {
       nudge(w, thief.id, { aff: -0.3, trust: -0.35 });
       remember(w, s.tick, `Pillé a ${thief.name} robando en ${target.name.toLowerCase()}`, 0.85, thief.id);
@@ -423,10 +442,13 @@ export function closeElection(s: Sim) {
   s.gov.president = win; s.gov.term++; s.gov.scandals = 0;
   p.role = 'presidente'; p.fame += 8;
   feel(p, 'alegria', 0.7, p.sex === 'f' ? 'la eligieron presidenta' : 'lo eligieron presidente');
-  for (const c of s.gov.candidates) { const x = s.byId(c); if (x && x.alive && x.id !== win) feel(x, 'pena', 0.3, 'perdió la elección'); }
+  for (const c of s.gov.candidates) { const x = s.byId(c); if (x && x.alive && x.id !== win) { feel(x, 'pena', 0.3, 'perdió la elección'); cs.shame(s, x, 'perdió la elección', 0.25, `Perdí la elección contra ${p.name}.`); } }
+  cs.proud(s, p, p.sex === 'f' ? 'la eligieron presidenta' : 'lo eligieron presidente', 0.5, `Me eligieron. Ahora a cumplir.`);
+  const n = nw.report(s, 'eleccion', p.id, 0, `${p.name} es ${p.sex === 'f' ? 'la nueva presidenta' : 'el nuevo presidente'}`, 0.6, { tag: 'mando' });
   s.log(`${p.name} ${p.house} es elegido PRESIDENTE con ${wv}/${total} votos (mandato ${s.gov.term})`, 'epic');
   for (const a of s.agents) {
     if (!a.alive) continue;
+    if (a.votedFor) nw.learn(s, a, n, 0);                       // los que votaron se enteran en el recuento
     remember(a, s.tick, `${p.name} fue elegido presidente`, 0.8, win);
     if (a.votedFor === win) nudge(a, win, { aff: 0.1, trust: 0.08 });
     else if (a.votedFor) nudge(a, win, { aff: -0.05 });

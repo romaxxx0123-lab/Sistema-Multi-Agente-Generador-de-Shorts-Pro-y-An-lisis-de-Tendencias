@@ -47,13 +47,14 @@ export type OpId =
   | 'empleo' | 'usar' | 'favor' | 'golpear' | 'robar' | 'votar' | 'campana' | 'gobernar'
   | 'patrullar' | 'huir' | 'vagar' | 'esperar' | 'guardar' | 'retirar' | 'soltar' | 'cavar' | 'excavar' | 'ocupar' | 'reformar' | 'estudiar' | 'alimentar' | 'encargar' | 'recoger' | 'etapa'
   | 'cargar' | 'acoger' | 'atender' | 'avisar' | 'rastrear' | 'reunir' | 'devolver' | 'reclamar' | 'rebuscar' | 'reunirse' | 'visitar' | 'tumba'
-  | 'balde' | 'tirar' | 'regalar';
+  | 'balde' | 'tirar' | 'regalar' | 'disculparse';
 
 export interface Step { op: OpId; a1: number; a2: number; s1: string; x: number; z: number; label: string; }
 export interface Plan { goal: string; steps: Step[]; i: number; urg: number; duty?: Duty; }
 /** Lo que le toca hacer por otro: buscar a un chico perdido, cargar a un náufrago, atender a un convaleciente,
  *  devolver una bolsa, ir a un velorio o a una boda, visitar a un enfermo, llevarle flores a un muerto. */
-export type DutyKind = 'buscar' | 'llevar' | 'socorro' | 'avisar' | 'atender' | 'devolver' | 'bolsa' | 'reclamar' | 'reunion' | 'visita' | 'tumba' | 'apagar' | 'agradecer';
+export type DutyKind = 'buscar' | 'llevar' | 'socorro' | 'avisar' | 'atender' | 'devolver' | 'bolsa' | 'reclamar' | 'reunion' | 'visita' | 'tumba' | 'apagar' | 'agradecer'
+  | 'disculpa' | 'ayudar' | 'ensenar' | 'acompanar';
 export interface Duty {
   kind: DutyKind;
   who: number;      // por quién (el chico, el náufrago, el huésped, el dueño de la bolsa, el enfermo, el muerto)
@@ -66,19 +67,36 @@ export interface Duty {
   tries: number;    // cuántas veces le salió mal: a la cuarta, se rinde
 }
 // --- La mente reflexiva: ánimo, sueños, plan del día y lo que cree (ver cognition.ts) ---
-export type EmoKind = 'alegria' | 'pena' | 'enojo' | 'inquietud';
+export type EmoKind = 'alegria' | 'pena' | 'enojo' | 'inquietud' | 'culpa' | 'verguenza' | 'orgullo' | 'envidia' | 'gratitud' | 'esperanza';
+export const EMO_KINDS: EmoKind[] = ['alegria', 'pena', 'enojo', 'inquietud', 'culpa', 'verguenza', 'orgullo', 'envidia', 'gratitud', 'esperanza'];
 export interface Emo {
   alegria: number; pena: number; enojo: number; inquietud: number;
+  culpa: number;       // hizo algo que le pesa (pegó, robó, faltó, no cumplió)
+  verguenza: number;   // lo vieron en falta, perdió delante de todos
+  orgullo: number;     // logró algo con sus manos
+  envidia: number;     // otro tiene lo que él sueña
+  gratitud: number;    // alguien hizo algo por él
+  esperanza: number;   // le falta poco para lo que quiere
   why: Partial<Record<EmoKind, string>>;      // por qué está así (lo último que más lo movió)
   about: Partial<Record<EmoKind, number>>;    // con quién tiene que ver
 }
+/** Lo que prometió: ayudar con una obra, enseñar algo, pasar a ver a alguien. */
+export interface Promesa {
+  kind: 'ayudar' | 'ensenar' | 'acompanar'; to: number; ref: number;
+  what: string; what2: string;     // de qué se trata, dicho por quien promete ("su casa") y por quien espera ("mi casa")
+  from: number; until: number; made: number;
+}
+/** Algo que hizo y le pesa, con quién: de ahí puede salir el pedir perdón. */
+export interface Falta { to: number; why: string; t: number; w: number; asked: number; }   // why: "haberle pegado" (por qué pedir perdón)
+/** Un pensamiento, en primera persona. */
+export interface Thought { t: number; text: string; }
 export type AspKind = 'casa' | 'mejorCasa' | 'negocio' | 'familia' | 'aprender' | 'mando' | 'fortuna' | 'letrasHijos' | 'respeto';
 /** Un sueño de vida: lo orienta durante años; cumplirlo o abandonarlo lo marca. */
 export interface Aspiration { kind: AspKind; label: string; target: string; since: number; }
 /** Lo que piensa hacer hoy, y a qué hora. */
-export interface AgendaItem { from: number; to: number; goal: string; what: string; who: number; done: boolean; }
+export interface AgendaItem { from: number; to: number; goal: string; what: string; who: number; done: boolean; ref?: number; }   // ref: el velorio o la boda
 /** Una conclusión sacada de lo vivido. */
-export interface Belief { kind: 'amigo' | 'desconfio' | 'debo' | 'miedo' | 'falta' | 'lejos'; about: number; text: string; since: number; }
+export interface Belief { kind: 'amigo' | 'desconfio' | 'debo' | 'miedo' | 'falta' | 'lejos' | 'traba'; about: number; text: string; since: number; }
 /** Un viaje de días: preparar, (dejar el perro), ir, quedarse, volver y (recogerlo). */
 export interface Trip {
   stage: 'prep' | 'ida' | 'alla' | 'vuelta' | 'recoger';
@@ -109,6 +127,10 @@ export interface Agent {
   reason: string;                        // por qué hace lo que hace
   achieved: string[];                    // sueños cumplidos
   dreamAt: number;                       // cuándo cumplió (o eligió) su último sueño: no se sueña algo nuevo cada semana
+  heard: Map<number, number>;            // las noticias que sabe, y quién se las contó (0: lo vio o lo vivió)
+  promesas: Promesa[];                   // lo que prometió
+  faltas: Falta[];                       // lo que hizo y le pesa
+  inner: Thought[];                      // lo último que pensó
   traits: Traits; needs: Needs; health: number;
   body: { parts: Record<Part, number>; injuries: Injury[] };
   inv: Inv; coins: number;
@@ -177,8 +199,9 @@ export function makeAgent(rng: RNG, tick: number, x: number, z: number, y: numbe
     maxAge: clamp(rng.gauss(64, 9), 42, 94) * DAYS_PER_YEAR, deathTick: 0, cause: '',
     x, z, y, rx: x, rz: z, ry: y, facing: rng.range(0, 6.28), moving: 0, px: x, pz: z, py: y, trail: [], holdUntil: 0, pregnant: 0, pregFather: 0, trip: null,
     duties: [], stranded: 0, escort: 0, carrying: 0, guestOf: 0, lost: 0, lodged: 0,
-    emo: { alegria: 0, pena: 0, enojo: 0, inquietud: 0, why: {}, about: {} }, aspir: [], agenda: [], agendaDay: -1, reviewed: -1,
+    emo: { alegria: 0, pena: 0, enojo: 0, inquietud: 0, culpa: 0, verguenza: 0, orgullo: 0, envidia: 0, gratitud: 0, esperanza: 0, why: {}, about: {} }, aspir: [], agenda: [], agendaDay: -1, reviewed: -1,
     beliefs: [], lastReflect: tick + rng.int(0, 3 * 96), reason: '', achieved: [], dreamAt: -1e9,
+    heard: new Map(), promesas: [], faltas: [], inner: [],
     traits: {
       industria: inherit('industria'), ambicion: inherit('ambicion'), empatia: inherit('empatia'),
       agresion: inherit('agresion'), curiosidad: inherit('curiosidad'), codicia: inherit('codicia'), valor: inherit('valor'),

@@ -13,6 +13,7 @@ import * as soc from './society';
 import { Dog, dogOf, feedDog, askToKeep } from './animals';
 import * as ev from './events';
 import * as cg from './cognition';
+import * as cs from './conscience';
 
 const S = (op: OpId, label: string, a1 = 0, a2 = 0, s1 = '', x = 0, z = 0): Step => ({ op, label, a1, a2, s1, x, z });
 const goS = (st: Structure, what: string) => S('ir', what, st.id, 0, '', st.x, st.z);
@@ -511,6 +512,32 @@ function planDuty(a: Agent, s: Sim, d: Duty): Step[] | null {
       if (!giftFor(a) && a.coins >= 8) { const g = acquire(a, s, 'pan', 2); if (g && estCost(a, s, g) < 24) pre.push(...g); }
       return [...pre, S('irAg', `ir a ver a ${b.name}`, b.id), S('regalar', `agradecerle a ${b.name}`, b.id)];
     }
+    case 'disculpa': {
+      const b = s.byId(d.who);
+      if (!b || !b.alive || ev.noThink(b) || !a.faltas.some(f => f.to === b.id)) return dropD(a, d);
+      const f = a.faltas.find(x => x.to === b.id)!;
+      const pre: Step[] = [];
+      if (f.w > 0.4 && !giftFor(a) && a.coins >= 8) { const g = acquire(a, s, 'pan', 2); if (g && estCost(a, s, g) < 24) pre.push(...g); }   // no se va con las manos vacías
+      return [...pre, S('irAg', `ir a ver a ${b.name}`, b.id), S('disculparse', `pedirle perdón a ${b.name}`, b.id)];
+    }
+    case 'ayudar': {
+      const site = s.structById(d.ref), b = s.byId(d.who);
+      if (!site || site.built || !b || !b.alive) { a.promesas = a.promesas.filter(p => !(p.kind === 'ayudar' && p.to === d.who)); return dropD(a, d); }
+      const w = workSite(a, s, site);
+      if (w && w.length) return w;
+      return [goS(site, `ir a la obra de ${b.name}`), S('esperar', 'dar una mano en lo que haga falta', 0, 3)];
+    }
+    case 'ensenar': {
+      const b = s.byId(d.who);
+      const p = a.promesas.find(x => x.kind === 'ensenar' && x.to === d.who);
+      if (!b || !b.alive || ev.noThink(b) || !p) return dropD(a, d);
+      return [S('irAg', `ir a buscar a ${b.name}`, b.id), S('ensenar', `enseñarle ${p.what} a ${b.name}`, b.id)];
+    }
+    case 'acompanar': {
+      const b = s.byId(d.who);
+      if (!b || !b.alive || ev.noThink(b) || !a.promesas.some(x => x.kind === 'acompanar' && x.to === d.who)) return dropD(a, d);
+      return [S('irAg', `ir a ver a ${b.name}`, b.id), S('hablar', `acompañar a ${b.name}`, b.id)];
+    }
     case 'tumba': {
       const gr = s.graves.find(x => x.id === d.ref);
       if (!gr) return dropD(a, d);
@@ -817,7 +844,7 @@ export const GOALS: GoalDef[] = [
       for (const b of near) {
         const o = opinion(a, b.id);
         const sc = o.aff * 2 + (1 - o.known) * a.traits.curiosidad * 1.6 - o.fear * 3 - s.world.travel(a.x, a.z, b.x, b.z) * 0.05
-          + (a.partner === b.id ? 1.2 : 0) + cg.socialBias(a, b);
+          + (a.partner === b.id ? 1.2 : 0) + cg.socialBias(a, b, s);
         if (sc > bs) { bs = sc; best = b; }
       }
       return [S('irAg', `buscar a ${best.name}`, best.id), S('hablar', `hablar con ${best.name}`, best.id)];
@@ -1009,7 +1036,7 @@ export function act(a: Agent, s: Sim) {
   const r = OPS[st.op](a, st, s);
   if (r === 'ok') {
     p.i++; a.opTimer = 0; a.fails = 0;
-    if (p.i >= p.steps.length) { a.plan = null; cg.planDone(a, s, p.goal, p.duty?.who ?? 0); }
+    if (p.i >= p.steps.length) { a.plan = null; cg.planDone(a, s, p.goal, p.duty?.who ?? 0, p.duty?.kind ?? ''); }
   } else if (r === 'fail') {
     a.failWhy = `${p.goal}: falló ${st.op}`;
     if (st.a1) a.blocked.set(`${st.op}:${st.a1}`, s.tick + 36);          // no insistir en lo mismo, en el mismo sitio
@@ -1606,9 +1633,25 @@ const OPS: Record<OpId, (a: Agent, st: Step, s: Sim) => Res> = {
     remember(a, s.tick, what ? `Le llevé ${what} a ${b.name} para agradecerle lo que hizo por mí` : `Fui a darle una mano a ${b.name} para agradecerle`, 0.55, b.id);
     remember(b, s.tick, what ? `${a.name} vino a agradecerme y me trajo ${what}` : `${a.name} vino a darme una mano, en agradecimiento`, 0.6, a.id);
     feel(b, 'alegria', 0.15, `${a.name} vino a agradecerle`, a.id);
+    cg.think(b, s, what ? `${a.name} vino a agradecerme y me trajo ${what}. No hacía falta.` : `${a.name} vino a agradecerme. No hacía falta.`);
     if (debt > 32)                                                       // en la crónica, sólo las gratitudes grandes
       s.log(what ? `${a.name} le lleva ${what} a ${b.name} para agradecerle lo que hizo por ${a.sex === 'f' ? 'ella' : 'él'}`
         : `${a.name} va a darle una mano a ${b.name}, en agradecimiento`, 'social');
+    return 'ok';
+  },
+  disculparse: (a, st, s) => {
+    const b = s.byId(st.a1);
+    if (!b || !b.alive || dist(a.x, a.z, b.x, b.z) > 6) return 'fail';
+    a.moving = 0; a.facing = Math.atan2(b.z - a.z, b.x - a.x);
+    b.holdUntil = Math.max(b.holdUntil, s.tick + 2);
+    if (a.opTimer <= 0) a.opTimer = 3;                                   // cuesta arrancar
+    if (--a.opTimer > 0) return 'run';
+    const f = a.faltas.find(x => x.to === b.id);
+    let what = '';
+    const gift = f && f.w > 0.4 ? giftFor(a) : null;                     // si le pesa mucho, va con algo en la mano
+    if (gift) { const n = gift === 'grano' || gift === 'baya' ? 3 : gift === 'pan' ? 2 : 1; add(a.inv, gift, -n); add(b.inv, gift, n); what = GIFT_NAME[gift] ?? ITEMS[gift].label.toLowerCase(); }
+    a.needs.social = clamp(a.needs.social - 0.25, 0, 1);
+    cs.apologize(s, a, b, what);
     return 'ok';
   },
   balde: (a, st, s) => {

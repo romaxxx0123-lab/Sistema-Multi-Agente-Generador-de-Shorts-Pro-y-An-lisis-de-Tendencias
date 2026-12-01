@@ -42,9 +42,26 @@ quien vive lejos duerme en su taller o al raso antes que caminar media noche.
 - **La mente reflexiva** (`src/cognition.ts`), encima de las metas:
   - *Ánimo con causa*: alegría, pena, enojo e inquietud, cada uno con su porqué ("de luto: murió Kael", "enojada
     con Dara: Dara le robó"). Cambia lo que hace: con pena trabaja menos y busca compañía; con enojo, la revancha.
+  - *Conciencia* (`src/conscience.ts`): también culpa, vergüenza, orgullo, envidia, gratitud y esperanza, según el
+    carácter. El que pegó, robó, se quedó con una bolsa ajena, faltó al velorio de alguien querido o no cumplió lo
+    prometido carga culpa, y un día va a pedir perdón (con algo en la mano si le pesa mucho); el otro perdona o no,
+    según su corazón y lo grave que fue. Al que lo vieron robar o perdió una pelea delante de todos le da vergüenza
+    y evita a la gente. El que levanta su casa o abre su negocio queda orgulloso y lo cuenta. La envidia, según el
+    carácter, empuja a progresar ("si Alda pudo, yo también puedo") o a resentir y hablar mal del otro ("como si
+    fuera gran cosa").
+  - *Lo que sabe* (`src/news.ts`): las noticias no se saben solas. Quien estaba ahí lo vio, la familia se entera
+    enseguida y el resto, de boca en boca: en cada charla se cuenta primero lo que más le importa al que escucha.
+    Una muerte la sabe la mitad del pueblo a los tres días y casi todos a los diez. Cada uno actúa con lo que sabe:
+    el amigo siente la pena cuando se entera (si llega a tiempo, va al velorio; si no, lleva flores a la tumba); se
+    visita al enfermo del que uno se enteró; el robado se entera por otro de quién le robó; se desconfía del que
+    dicen que robó, y se admira al que encontró al chico perdido.
+  - *Promesas*: en una charla puede salir "mañana voy a ayudarte con la casa", "te enseño carpintería" o "paso a
+    verte". Se cumplen (más confianza, gratitud) o se rompen (culpa; el otro no lo olvida), salvo que haya excusa.
   - *Sueños de vida*: casa propia, una casa de piedra, abrir un negocio, formar familia, aprender a leer o medicina,
     llegar a presidente, juntar una fortuna, que sus hijos aprendan a leer. Lo orientan durante años (qué levanta,
-    con quién habla, cuánto trabaja); cumplirlos alegra, renunciar duele.
+    con quién habla, cuánto trabaja); cumplirlos alegra, renunciar duele. Cada sueño se parte en pasos (aprender
+    mampostería → rehacer la casa en piedra; conocer a alguien → formar pareja → tener un hijo): sabe qué le falta,
+    cuánto avanzó, y pone el próximo paso en su día. Si algo lo traba ("no queda tierra libre"), lo concluye.
   - *Plan del día*: a la mañana decide qué piensa hacer y a qué hora (el velorio a las 13, trabajar en el taller,
     llevarle un regalo a quien le debe un favor, ir a aprender con quien sabe). Lo sigue salvo que algo urja más; a
     la noche hace el balance ("hoy no pude ir a ver a Noa").
@@ -55,6 +72,9 @@ quien vive lejos duerme en su taller o al raso antes que caminar media noche.
     pensado para hoy: charlar con Osmo"; "hay que trabajar; sueña con juntar una fortuna").
   - *Charlas con tema*: al que está de luto se lo acompaña; el preocupado se desahoga; quien quiere aprender algo
     le pregunta al que sabe; la alegría se contagia y el enojo se comenta.
+  - *Voz interior*: lo que piensa, en primera persona, en los momentos que importan ("Hoy: trabajar en la obra de
+    mi casa; a la tarde ir a la boda de Yara y Nilo", "Le robé a Osmo. Si se entera...", "Me enteré tarde de que
+    murió Haro. Voy a llevarle flores", "Me falta poco para tener una casa de piedra: aprender mampostería").
 - **Creencias, no omnisciencia**: sólo usa edificios que vio o le contaron.
 - **Teoría de la mente**: sospechas sobre otros; las calumnias pueden volver al calumniado.
 - **Cuerpo**: lesiones por parte (codo, mano, espalda…), dolor que frena, fiebre, curación.
@@ -129,7 +149,9 @@ construye en ladera sobre terrazas, y para lo esencial se derriba una casa aband
 | `structures.ts` | obras que se levantan viaje a viaje |
 | `mind.ts` | metas, planificador y primitivas de acción |
 | `animals.ts` | perros: callejeros, adopción, comida, compañía, cuidado en los viajes |
-| `cognition.ts` | ánimo, sueños de vida, plan del día, reflexión, el porqué de cada decisión, charlas con tema |
+| `cognition.ts` | ánimo, sueños de vida y su proyecto en pasos, plan del día, reflexión, voz interior, el porqué de cada decisión, charlas con tema |
+| `conscience.ts` | culpa y perdón, vergüenza, orgullo, envidia, gratitud, esperanza; cómo le cae lo que se entera; promesas |
+| `news.ts` | lo que cada uno sabe: noticias que se ven o corren de boca en boca, por relevancia y confianza |
 | `events.ts` | náufragos, perdidos, bolsas, velorios, bodas, cementerio, visitas al enfermo, incendios |
 | `society.ts` | charla, rumor, mentira, peleas, conjuras, elecciones, gobierno |
 | `sim.ts` | ciclo diario, nacimientos, muertes, herencias, eras |
