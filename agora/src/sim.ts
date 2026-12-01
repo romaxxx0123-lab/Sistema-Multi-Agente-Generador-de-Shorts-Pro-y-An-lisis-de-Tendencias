@@ -630,7 +630,9 @@ export class Sim {
     const hungry = this.agents.filter(x => x.alive && x.coins < 4 && x.needs.hambre > 0.5);
     if (!hungry.length || g.treasury < 30) return;
     if (pres.traits.empatia > 0.35) {
-      const each = 4, budget = Math.floor(g.treasury * 0.3);
+      // se reparte de lo que sobra: primero se guarda para pagarle a la guardia diez días
+      const reserve = g.guards.length * 4 * 10;
+      const each = 4, budget = Math.floor(Math.max(0, g.treasury - reserve) * 0.15);
       const n = Math.min(hungry.length, Math.floor(budget / each));
       for (const x of hungry.slice(0, n)) { x.coins += each; g.treasury -= each; nudge(x, pres.id, { aff: 0.05, trust: 0.03 }); }
       if (n && this.day % 6 === 0) this.log(`${pres.name} reparte ${n * each} monedas del tesoro entre los que pasan hambre`, 'gov');

@@ -464,7 +464,7 @@ export function governAct(s: Sim, pres: Agent) {
   }
   // con el tesoro rebosante, la ciudad se embellece: se rehace lo público con lo mejor que se sabe hacer,
   // o se levanta otro monumento (sobre el solar de una casa abandonada, si hace falta). Jornal y material se pagan.
-  if (g.treasury > 600 + 20 * s.living() && !s.structs.some(st => !st.built && BUILD[st.kind].public)) {
+  if (g.treasury > comfy && !s.structs.some(st => !st.built && BUILD[st.kind].public)) {
     const keep = pres.draft;
     let best: { st: Structure; d: ReturnType<Sim['pickDesign']>; gain: number } | null = null;
     for (const st of s.structs) {
