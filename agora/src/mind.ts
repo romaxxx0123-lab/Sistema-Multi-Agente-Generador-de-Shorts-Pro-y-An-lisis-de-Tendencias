@@ -10,6 +10,7 @@ import { Structure, needsOf, materialsReady, deliveredFrac } from './structures'
 import type { ResKind } from './world';
 import { clamp, dist, isNight, hourOf, TICKS_PER_DAY, DAYS_PER_YEAR } from './core';
 import * as soc from './society';
+import { Dog, dogOf, feedDog, askToKeep } from './animals';
 
 const S = (op: OpId, label: string, a1 = 0, a2 = 0, s1 = '', x = 0, z = 0): Step => ({ op, label, a1, a2, s1, x, z });
 const goS = (st: Structure, what: string) => S('ir', what, st.id, 0, '', st.x, st.z);
@@ -339,6 +340,30 @@ function nearWork(a: Agent, s: Sim): Structure | null {
   for (const st of s.emptyHomesFor(a)) { const d = s.world.travel(st.x, st.z, w.x, w.z); if (d < bd) { bd = d; best = st; } }
   return best;
 }
+/** Perros a su cargo: el propio (si no lo está cuidando otro) y los que le dejaron; primero el más hambriento. */
+function dogsInCare(a: Agent, s: Sim): Dog[] {
+  return s.dogs.filter(d => d.alive && (d.keeper === a.id || (d.owner === a.id && !d.keeper))).sort((x, y) => y.hunger - x.hunger);
+}
+/** A quién pedirle que cuide al perro: alguien de confianza, cerca, que no esté de viaje y al que no se le pidió ya. */
+function keeperFor(a: Agent, s: Sim, t: NonNullable<Agent['trip']>): Agent | null {
+  let best: Agent | null = null, bs = 0.35;
+  for (const [id, o] of a.op) {
+    if (t.asked.includes(id) || t.asked.length >= 3) continue;
+    const b = s.byId(id);
+    if (!b || !b.alive || !isAdult(b) || !b.home || b.trip || s.world.travel(a.x, a.z, b.x, b.z) > 70) continue;
+    const sc = o.aff + o.trust * 0.5 + b.traits.empatia * 0.3;
+    if (sc > bs) { bs = sc; best = b; }
+  }
+  return best;
+}
+/** "al bosque", "a la costa", "a las montañas". */
+const aPlace = (p: string) => (p.startsWith('el ') ? `al ${p.slice(3)}` : `a ${p}`);
+function endTrip(a: Agent, s: Sim) {
+  const t = a.trip; if (!t) return;
+  const dog = dogOf(s, a);
+  if (dog && dog.keeper && dog.keeper === t.keeper) dog.keeper = 0;
+  a.trip = null;
+}
 /** Una casa libre de verdad (nadie vive en ella) que le sirva: para independizarse. */
 function emptyHome(a: Agent, s: Sim): Structure | null {
   const v = s.vacantHome(a);
@@ -460,6 +485,64 @@ export const GOALS: GoalDef[] = [
       if (free) return [goS(free, `ocupar ${la(free)}`), S('ocupar', 'instalarse', free.id)];
       const d = s.pickDesign(a, 'choza');
       return [S('fundar', `marcar el solar de ${art(d)} ${d.name.toLowerCase()}`, d.id, 0, 'choza')];
+    },
+  },
+  {
+    // el perro (el propio, o el que le dejaron cuidar) tiene hambre: hay que darle de comer
+    id: 'perro', urg: (a, s) => {
+      const d = dogsInCare(a, s)[0];
+      return d && d.hunger >= 0.45 ? 0.3 + d.hunger * 1.1 + a.traits.empatia * 0.3 : 0;
+    },
+    plan: (a, s) => {
+      const d = dogsInCare(a, s)[0]; if (!d) return null;
+      if (foodItems.reduce((n, i) => n + (a.inv[i] ?? 0), 0) < 1) {
+        const g = acquire(a, s, 'grano', 3) ?? acquire(a, s, 'baya', 3);
+        return g && g.length ? [...g, S('alimentar', `darle de comer a ${d.name}`, d.id)] : null;
+      }
+      return [S('alimentar', `darle de comer a ${d.name}`, d.id)];
+    },
+  },
+  {
+    // un viaje de días: preparar comida, dejar el perro (a la familia o a un amigo), ir, quedarse, volver y recogerlo
+    id: 'viaje', urg: a => (a.trip ? 1.0 : 0),
+    plan: (a, s) => {
+      const t = a.trip!, home = s.structById(a.home);
+      if (!home || s.tick - t.started > TICKS_PER_DAY * 12) { endTrip(a, s); return null; }    // algo salió mal: se suspende
+      const dog = dogOf(s, a);
+      if (t.stage === 'prep') {
+        if (foodItems.reduce((n, i) => n + (a.inv[i] ?? 0), 0) < 6) {
+          const g = acquire(a, s, 'baya', 6) ?? acquire(a, s, 'grano', 6);
+          if (g && g.length) return g;
+        }
+        if (dog && !t.keeper && !t.withDog) {
+          const fam = [s.byId(a.partner), ...a.children.map(c => s.byId(c))].find(x => !!x && x.alive && isAdult(x) && x.home === a.home && !x.trip);
+          if (fam) {
+            t.keeper = fam.id; dog.keeper = fam.id;
+            remember(fam, s.tick, `${a.name} se fue de viaje y me dejó a ${dog.name}`, 0.5, a.id);
+            return [S('etapa', `dejarle ${dog.name} a ${fam.name}`, 0, 0, 'ida')];
+          }
+          const friend = keeperFor(a, s, t);
+          if (friend) return [S('irAg', `ir a ver a ${friend.name}`, friend.id), S('encargar', `pedirle a ${friend.name} que cuide a ${dog.name}`, friend.id)];
+          t.withDog = true;                                                   // nadie puede: se lo lleva
+        }
+        return [S('etapa', 'emprender el viaje', 0, 0, 'ida')];
+      }
+      if (t.stage === 'ida') return [S('ir', `viajar ${aPlace(t.place)}`, 0, 0, '', t.x, t.z), S('etapa', `llegar ${aPlace(t.place)}`, 0, 0, 'alla')];
+      if (t.stage === 'alla') {
+        if (s.tick >= t.until) return [S('etapa', 'emprender la vuelta', 0, 0, 'vuelta')];
+        if (t.what && load(a) < CARRY - 6) {
+          const g = acquire(a, s, t.what as Item, Math.min(CARRY - 6, (a.inv[t.what as Item] ?? 0) + 8));
+          if (g && g.length) return g;
+        }
+        return [S('esperar', `recorrer ${t.place}`, 0, 8)];
+      }
+      if (t.stage === 'vuelta') {
+        const pick = !!dog && !!t.keeper && dog.keeper === t.keeper && s.byId(t.keeper)?.home !== a.home;
+        return [goS(home, 'volver del viaje'), S('etapa', 'llegar a casa', 0, 0, pick ? 'recoger' : 'fin')];
+      }
+      const k = s.byId(t.keeper);
+      if (!dog || !k || !k.alive || dog.keeper !== k.id) { endTrip(a, s); return null; }
+      return [S('irAg', `buscar a ${dog.name} en lo de ${k.name}`, k.id), S('recoger', `recoger a ${dog.name}`, k.id)];
     },
   },
   {
@@ -1133,6 +1216,65 @@ const OPS: Record<OpId, (a: Agent, st: Step, s: Sim) => Res> = {
     const d = a.draft && a.draft.kind === home.kind ? a.draft : s.pickDesign(a, home.kind);
     if (!s.foundReform(a, home, d)) { a.reformGap = 0; return 'fail'; }
     a.replan = 1;
+    return 'ok';
+  },
+  alimentar: (a, st, s) => {
+    const d = s.dogs.find(x => x.id === st.a1 && x.alive); if (!d) return 'fail';
+    if (dist(a.x, a.z, d.x, d.z) > 3.5) { goto(a, s, d.x, d.z, 3); return a.stuck > 24 ? 'fail' : 'run'; }
+    a.facing = Math.atan2(d.z - a.z, d.x - a.x);
+    return feedDog(s, d, a, 2) ? 'ok' : 'fail';
+  },
+  encargar: (a, st, s) => {
+    const b = s.byId(st.a1), t = a.trip, d = dogOf(s, a);
+    if (!b || !b.alive || !t || !d || dist(a.x, a.z, b.x, b.z) > 6) return 'fail';
+    t.asked.push(b.id);
+    if (askToKeep(s, a, b, d)) {
+      t.keeper = b.id; d.keeper = b.id; t.stage = 'ida';
+      nudge(a, b.id, { aff: 0.08, debt: 4 }); nudge(b, a.id, { aff: 0.04 });
+      remember(a, s.tick, `Le dejé ${d.name} a ${b.name} mientras estoy de viaje`, 0.6, b.id);
+      remember(b, s.tick, `${a.name} me pidió que cuide a ${d.name} mientras viaja`, 0.6, a.id);
+      s.log(`${a.name} le pide a ${b.name} que le cuide a ${d.name} mientras viaja ${aPlace(t.place)}; ${b.name} acepta`, 'social');
+    } else {
+      nudge(a, b.id, { aff: -0.05 });
+      remember(a, s.tick, `${b.name} no quiso cuidarme a ${d.name}`, 0.5, b.id);
+      if (t.asked.length === 1) s.log(`${b.name} no puede cuidarle el perro a ${a.name}`, 'social');
+    }
+    return 'ok';
+  },
+  recoger: (a, st, s) => {
+    const k = s.byId(st.a1), d = dogOf(s, a), t = a.trip;
+    if (!k || !d || dist(a.x, a.z, k.x, k.z) > 6) return 'fail';
+    d.keeper = 0;
+    const well = d.hunger < 0.6;
+    if (well) {
+      nudge(a, k.id, { aff: 0.15, trust: 0.1, debt: 4 }); nudge(k, a.id, { aff: 0.06 });
+      const gift = t && t.what && (a.inv[t.what as Item] ?? 0) >= 4 ? t.what as Item : null;
+      if (gift) { add(a.inv, gift, -3); add(k.inv, gift, 3); }
+      remember(a, s.tick, `${k.name} me cuidó bien a ${d.name}`, 0.6, k.id);
+      s.log(`${a.name} vuelve de su viaje y pasa a buscar a ${d.name} por lo de ${k.name}${gift ? `; le lleva ${ITEMS[gift].label.toLowerCase()} de regalo` : ''}`, 'social');
+    } else {
+      nudge(a, k.id, { aff: -0.2, trust: -0.2 });
+      remember(a, s.tick, `${k.name} no le dio de comer a ${d.name} mientras no estaba`, 0.8, k.id);
+      s.log(`${a.name} vuelve de viaje y encuentra a ${d.name} flaco: ${k.name} no le daba de comer`, 'bad');
+    }
+    a.trip = null;
+    return 'ok';
+  },
+  etapa: (a, st, s) => {
+    const t = a.trip; if (!t) return 'ok';
+    const next = st.s1 as string;
+    if (next === 'ida' && t.stage === 'prep') {
+      const d = dogOf(s, a);
+      s.log(`${a.name} parte de viaje hacia ${t.place}${d && t.withDog ? ` con ${d.name}` : ''}`, 'neutral');
+    }
+    if (next === 'alla') t.until = s.tick + t.stay * TICKS_PER_DAY;
+    if (next === 'fin') {
+      const got = t.what ? a.inv[t.what as Item] ?? 0 : 0;
+      remember(a, s.tick, `Volví de ${t.place}${got ? ` con ${got} de ${ITEMS[t.what as Item].label.toLowerCase()}` : ''}`, 0.6);
+      endTrip(a, s);
+      return 'ok';
+    }
+    t.stage = next as typeof t.stage;
     return 'ok';
   },
   estudiar: (a, st, s) => {

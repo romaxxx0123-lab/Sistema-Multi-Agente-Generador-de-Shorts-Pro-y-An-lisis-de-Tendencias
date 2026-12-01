@@ -4,6 +4,7 @@ import { Agent, opinion, nudge, remember, injure, isAdult, ageYears, Part, PARTS
 import { Know, KNOW, KNOW_LIST, BUILD, Item, ITEMS, add, SKind, canLearn } from './economy';
 import { Structure } from './structures';
 import { designValue } from './design';
+import { guardDog } from './animals';
 import { clamp, dist, TICKS_PER_DAY, TICKS_PER_YEAR } from './core';
 
 export interface Gov {
@@ -86,7 +87,9 @@ export function converse(s: Sim, a: Agent, b: Agent, conspiring: boolean) {
 /** El saber se contagia, pero de a poco: un oficio se aprende en varias lecciones, y los críos
  *  lo dominan recién a partir de los doce años. Nadie nace sabiendo hacer remedios. */
 export function teachKnowledge(s: Sim, a: Agent, b: Agent): boolean {
-  const teachable = KNOW_LIST.filter(k => a.know.has(k) && !b.know.has(k) && canLearn(b.know, k));
+  // a leer se aprende de chico: en la escuela o con los padres; entre adultos, en una charla, no
+  const teachable = KNOW_LIST.filter(k => a.know.has(k) && !b.know.has(k) && canLearn(b.know, k)
+    && (k !== 'escritura' || (b.parents.includes(a.id) && ageYears(b) < 16)));
   if (!teachable.length) return false;
   const started = teachable.filter(k => b.learning.has(k));
   const k = started.length ? s.rng.pick(started) : s.rng.pick(teachable);   // se sigue con lo que ya venía aprendiendo
@@ -161,6 +164,14 @@ export function fight(s: Sim, att: Agent, def: Agent, reason: string) {
 
 export function rob(s: Sim, thief: Agent, target: Structure) {
   const owner = s.byId(target.owner);
+  const dog = guardDog(s, target.x, target.z, target.owner);
+  if (dog && s.rng.chance(0.6)) {
+    thief.needs.miedo = clamp(thief.needs.miedo + 0.4, 0, 1);
+    remember(thief, s.tick, `Me ladró ${dog.name}, el perro de ${owner ? owner.name : '?'}, y salí corriendo`, 0.6, target.owner);
+    if (owner) remember(owner, s.tick, `${dog.name} espantó a alguien que rondaba ${target.name.toLowerCase()}`, 0.5);
+    s.log(`${dog.name}, el perro de ${owner ? owner.name : '?'}, ladra y espanta a ${thief.name}, que quería robar`, 'social');
+    return;
+  }
   const items = (Object.keys(target.stock) as Item[]).filter(i => (target.stock[i] ?? 0) > 0);
   if (!items.length) return;
   const it = s.rng.pick(items);

@@ -110,6 +110,7 @@ export class UI {
       <div class="kv"><span>Tesoro · impuesto</span><b>${g.treasury} ⦿ · ${Math.round(g.tax * 100)}%</b></div>
       <div class="kv"><span>Guardias · proscritos</span><b>${g.guards.length} · ${g.outlaws.size}</b></div>
       <div class="kv"><span>Conjuras activas</span><b>${s.plots.filter(p => !p.done).length}</b></div>
+      <div class="kv"><span>Perros · sueltos</span><b>${s.dogs.filter(d => d.alive && d.owner).length} · ${s.dogs.filter(d => d.alive && !d.owner).length}</b></div>
       <div class="sub">Edificado${sites ? ` · ${sites} en obra` : ''}</div>
       <div class="grid">${counts.map(([k, n]) => `<div class="kv"><span>${BUILD[k].label}</span><b>${n}</b></div>`).join('') || '<div class="kv"><span>nada todavía</span><b>—</b></div>'}</div>
       <div class="sub">Arquitectura · ${s.designs.length} diseños</div>
@@ -216,6 +217,7 @@ export class UI {
 
         <div class="sub">Haber y saber</div>
         <div>${inv.map(i => `<span class="pill">${ITEMS[i].glyph} ${ITEMS[i].label} ${a.inv[i]}</span>`).join('') || ''}</div>
+        <div>${s.dogs.filter(d => d.alive && (d.owner === a.id || d.keeper === a.id)).map(d => `<span class="pill">🐕 ${esc(d.name)}${d.owner !== a.id ? ` de ${esc(s.byId(d.owner)?.name ?? '?')}` : d.keeper ? ` con ${esc(s.byId(d.keeper)?.name ?? '?')}` : ''} · hambre ${pct(d.hunger)}</span>`).join('')}${a.trip ? `<span class="pill y">De viaje: ${esc(a.trip.place)}</span>` : ''}</div>
         <div>${[...a.know].map(k => `<span class="pill y">${KNOW[k as Know].label}</span>`).join('')}${[...a.learning].map(([k, v]) => `<span class="pill">${KNOW[k].label} ${pct(v)}</span>`).join('')}</div>
         <div>${skills.map(([k, v]) => `<span class="pill ${v > 0.5 ? 'g' : ''}">${SKILL_LABEL[k]} ${pct(v)}</span>`).join('')}</div>
       </div>`;

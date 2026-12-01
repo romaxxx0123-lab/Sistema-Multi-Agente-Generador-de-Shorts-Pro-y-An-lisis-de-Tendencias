@@ -9,6 +9,7 @@ import { Item, ITEMS, Know, KNOW, KNOW_LIST, Skill, SKind, SKIND_LIST, BUILD, RE
 import { Structure, makeStructure, resetSid, needsOf, materialsReady } from './structures';
 import { Design, WALL, allowed, feasible, hasNewTech, finalize, mutate, baseDesign, designValue, art, foundersDesign } from './design';
 import { think, act } from './mind';
+import { Dog, tickDogs, dailyDogs, ownerDied, resetDogIds } from './animals';
 import * as soc from './society';
 import { Gov, newGov, Plot } from './society';
 
@@ -53,7 +54,8 @@ export class Sim {
   private didx = new Map<number, Design>();
   private DID = 1;
   knownEver = new Set<Know>();
-  knownAlive = new Set<Know>();   // lo que hoy sabe al menos alguien vivo (se rehace cada día)
+  knownAlive = new Set<Know>();
+  dogs: Dog[] = [];   // lo que hoy sabe al menos alguien vivo (se rehace cada día)
   stats = { hungry: 0, hurt: 0, homeless: 0, loadAvg: 0 };
   landFull = false;
   siteDemand: Partial<Record<Item, number>> = {};   // lo que piden las obras abiertas                 // ya no queda solar libre al alcance del pueblo
@@ -63,7 +65,7 @@ export class Sim {
   constructor(seed = 7) {
     this.seed = seed;
     this.rng = new RNG(seed);
-    resetIds(); resetSid(); soc.resetPid();
+    resetIds(); resetSid(); soc.resetPid(); resetDogIds();
     this.world = new World(seed);
     this.town = this.world.findFoundingSite();
     this.world.clearArea(this.town.x, this.town.z, 11);             // la plaza: el primer claro
@@ -129,6 +131,47 @@ export class Sim {
     }
   }
 
+  // ------------------------------------------------------------------ viajes
+  /** De vez en cuando alguien decide irse unos días: a traer de lejos lo que falta, o a conocer la isla. */
+  private planTrips() {
+    for (const a of this.agents) {
+      if (!a.alive || a.trip || !isAdult(a) || ageYears(a) > 62 || a.health < 0.8 || !a.home || a.pregnant) continue;
+      if (a.role === 'presidente' || a.role === 'guardia' || this.gov.outlaws.has(a.id)) continue;
+      if (a.sex === 'f' && a.children.some(c => { const k = this.byId(c); return !!k && k.alive && ageYears(k) < 7; })) continue;
+      if (!this.rng.chance(0.001 + a.traits.curiosidad * 0.003)) continue;
+      const d = this.tripDestination(a); if (!d) continue;
+      a.trip = { stage: 'prep', ...d, stay: this.rng.int(1, 2), until: 0, started: this.tick, asked: [], keeper: 0, withDog: false };
+      remember(a, this.tick, `Decidí viajar a ${d.place}`, 0.5);
+    }
+  }
+  private tripDestination(a: Agent): { x: number; z: number; place: string; what: Item | '' } | null {
+    const home = this.structById(a.home); if (!home) return null;
+    const far = (x: number, z: number) => { const d = this.world.travel(home.x, home.z, x, z); return d >= 60 && d <= 150; };
+    const wants: [ResKind, Item][] = [['arbol', 'madera']];
+    if (a.know.has('mineria')) wants.push(['cueva', 'mineral']);
+    if (a.know.has('vidrieria')) wants.push(['arena', 'arena']);
+    if (a.know.has('herboristeria')) wants.push(['hierba', 'hierba']);
+    for (const [kind, it] of this.rng.shuffle(wants)) {
+      if (this.rng.chance(0.4)) continue;
+      const rs = this.world.res.filter(r => r.kind === kind && !r.dead && r.amount > 8 && far(r.x, r.z));
+      if (rs.length) { const r = this.rng.pick(rs); return { x: r.x, z: r.z, place: this.placeName(r.x, r.z), what: it }; }
+    }
+    for (let k = 0; k < 30; k++) {
+      const x = this.town.x + this.rng.range(-90, 90), z = this.town.z + this.rng.range(-90, 90);
+      if (this.world.walkable(x, z) && this.world.compAt(x, z) === this.world.mainComp && far(x, z)) return { x, z, place: this.placeName(x, z), what: '' };
+    }
+    return null;
+  }
+  /** Cómo llama la gente a un lugar: qué es y hacia dónde queda del pueblo. */
+  placeName(x: number, z: number): string {
+    const ang = Math.atan2(z - this.town.z, x - this.town.x);
+    const dirs = ['el este', 'el sureste', 'el sur', 'el suroeste', 'el oeste', 'el noroeste', 'el norte', 'el noreste'];
+    const dir = dirs[((Math.round(ang / (Math.PI / 4)) % 8) + 8) % 8];
+    const h = this.world.heightAt(x, z), wd = this.world.waterDist(x, z);
+    const what = h > 9 ? 'las montañas' : wd <= 3 ? 'la costa' : this.world.res.some(r => r.kind === 'arbol' && !r.dead && dist(r.x, r.z, x, z) < 10) ? 'el bosque' : 'el llano';
+    return `${what} ${dir.replace(/^el /, 'del ')}`;
+  }
+
   /** ¿Puede quedar embarazada? Pareja, casa, salud, comida y la lactancia del anterior ya pasada. */
   canConceive(m: Agent): boolean {
     if (!m.alive || m.sex !== 'f' || m.pregnant || !m.partner || !m.home || fertility(m) <= 0) return false;
@@ -185,6 +228,7 @@ export class Sim {
     if (!a.alive) return;
     a.alive = false; a.deathTick = this.tick; a.cause = cause; a.plan = null; a.draft = null;
     this.counters.deaths++;
+    ownerDied(this, a);
     if (cause === 'hambre' && ageYears(a) < 10) this.counters.childHunger++;
     const age = Math.floor(ageYears(a));
     this.log(`Muere ${a.name} ${a.house} ${age < 1 ? 'a los pocos meses' : age === 1 ? 'con un año' : `a los ${age} años`} — ${cause}`, 'bad');
@@ -654,6 +698,7 @@ export class Sim {
       }
       if (a.health <= 0) this.kill(a, a.needs.hambre > 0.85 ? 'hambre' : a.needs.dolor > 0.5 ? 'sus heridas' : 'enfermedad');
     }
+    tickDogs(this);
 
     if (this.tick % TICKS_PER_DAY === 0) this.daily();
     if (this.tick % 12 === 0) { const n = this.world.res.length; this.world.regrow(this.rng); if (this.world.res.length !== n) this.ridx = null; }
@@ -745,6 +790,8 @@ export class Sim {
     this.knownAlive = new Set();
     for (const a of this.agents) if (a.alive) for (const k of a.know) this.knownAlive.add(k);
     this.discover();
+    dailyDogs(this);
+    this.planTrips();
     for (const a of this.agents) {
       if (!a.alive) continue;
       a.ageDays += 1;

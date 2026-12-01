@@ -115,3 +115,4 @@ requestAnimationFrame(loop);
 // consola: para fisgonear
 (window as any).sim = sim;
 (window as any).rend = rend;
+(window as any).ui = ui;

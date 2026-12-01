@@ -31,10 +31,16 @@ export type OpId =
   | 'fabricar' | 'entregar' | 'obrar' | 'fundar' | 'comprar' | 'vender' | 'abastecer'
   | 'turno' | 'dormir' | 'hablar' | 'ensenar' | 'cortejar' | 'engendrar' | 'contratar'
   | 'empleo' | 'usar' | 'favor' | 'golpear' | 'robar' | 'votar' | 'campana' | 'gobernar'
-  | 'patrullar' | 'huir' | 'vagar' | 'esperar' | 'guardar' | 'retirar' | 'soltar' | 'cavar' | 'excavar' | 'ocupar' | 'reformar' | 'estudiar';
+  | 'patrullar' | 'huir' | 'vagar' | 'esperar' | 'guardar' | 'retirar' | 'soltar' | 'cavar' | 'excavar' | 'ocupar' | 'reformar' | 'estudiar' | 'alimentar' | 'encargar' | 'recoger' | 'etapa';
 
 export interface Step { op: OpId; a1: number; a2: number; s1: string; x: number; z: number; label: string; }
 export interface Plan { goal: string; steps: Step[]; i: number; urg: number; }
+/** Un viaje de días: preparar, (dejar el perro), ir, quedarse, volver y (recogerlo). */
+export interface Trip {
+  stage: 'prep' | 'ida' | 'alla' | 'vuelta' | 'recoger';
+  x: number; z: number; place: string; what: Item | ''; stay: number; until: number; started: number;
+  asked: number[]; keeper: number; withDog: boolean;
+}
 
 export interface Agent {
   id: number; name: string; house: string; sex: 'f' | 'm'; alive: boolean;
@@ -44,6 +50,7 @@ export interface Agent {
   trail: number[];                      // por dónde pasó en este paso (x,z,x,z…): se lo dibuja doblando las esquinas
   holdUntil: number;                    // alguien le habla o le agarra: se queda quieto hasta este paso
   pregnant: number; pregFather: number;  // embarazo: desde qué paso y de quién
+  trip: Trip | null;                     // de viaje (o preparándolo)
   traits: Traits; needs: Needs; health: number;
   body: { parts: Record<Part, number>; injuries: Injury[] };
   inv: Inv; coins: number;
@@ -110,7 +117,7 @@ export function makeAgent(rng: RNG, tick: number, x: number, z: number, y: numbe
     house: parents ? parents[1].house : rng.pick(HOUSES),
     sex, alive: true, bornTick: tick, ageDays: parents ? 0 : rng.range(17, 34) * DAYS_PER_YEAR,
     maxAge: clamp(rng.gauss(64, 9), 42, 94) * DAYS_PER_YEAR, deathTick: 0, cause: '',
-    x, z, y, rx: x, rz: z, ry: y, facing: rng.range(0, 6.28), moving: 0, px: x, pz: z, py: y, trail: [], holdUntil: 0, pregnant: 0, pregFather: 0,
+    x, z, y, rx: x, rz: z, ry: y, facing: rng.range(0, 6.28), moving: 0, px: x, pz: z, py: y, trail: [], holdUntil: 0, pregnant: 0, pregFather: 0, trip: null,
     traits: {
       industria: inherit('industria'), ambicion: inherit('ambicion'), empatia: inherit('empatia'),
       agresion: inherit('agresion'), curiosidad: inherit('curiosidad'), codicia: inherit('codicia'), valor: inherit('valor'),

@@ -44,6 +44,12 @@ quien vive lejos duerme en su taller o al raso antes que caminar media noche.
 - **Cuerpo**: lesiones por parte (codo, mano, espalda…), dolor que frena, fiebre, curación.
 - **Sociedad**: rumores y calumnias, rencores que se descargan (quien ajusta cuentas se calma), conjuras que
   suman a quienes odian a la misma persona, guardia que detiene a los proscritos, fiado para el que tiene hambre.
+- **Encuentros y vínculos**: por el pueblo andan perros sueltos; quien se cruza con uno puede quedárselo y ponerle
+  nombre (según su corazón, si está solo, si tiene críos o comida). Hay que darle de comer todos los días; lo sigue,
+  duerme en su casa, le hace compañía y le ladra a los ladrones. Cuando se va de viaje unos días (a traer mineral,
+  arena o madera de lejos, o a conocer la isla), se lo deja a la familia o le pide a un amigo que se lo cuide; al
+  volver lo pasa a buscar, le agradece y le trae algo. Si se lo descuidaron, se acuerda. El perro envejece y muere;
+  si muere el dueño, pasa a la familia o lo espera en la puerta.
 - **Política**: se vota por lo que cada uno piensa del candidato; los años en el poder desgastan; los escándalos
   adelantan elecciones; un golpe exitoso pone al golpista en el poder hasta que el pueblo vuelva a votar.
 

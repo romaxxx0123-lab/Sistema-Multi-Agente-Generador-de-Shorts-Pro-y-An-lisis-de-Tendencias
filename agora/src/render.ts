@@ -2,7 +2,8 @@
 // Cada diseño que inventan los agentes se convierte en un modelo la primera vez que alguien lo construye.
 import * as THREE from 'three';
 import { mergeGeometries } from 'three/examples/jsm/utils/BufferGeometryUtils.js';
-import { MAP, WORLD, clamp, lerp, hourOf } from './core';
+import { MAP, WORLD, clamp, lerp, hourOf, TICKS_PER_DAY } from './core';
+import { COATS } from './animals';
 import { Sim } from './sim';
 import { ageYears } from './agent';
 import { Structure, deliveredFrac } from './structures';
@@ -276,6 +277,7 @@ export class Renderer {
   stars!: THREE.Points;
   water!: THREE.Mesh;
   bodies!: THREE.InstancedMesh;
+  dogMesh!: THREE.InstancedMesh;
   heads!: THREE.InstancedMesh;
   trees!: THREE.InstancedMesh; leaves!: THREE.InstancedMesh;
   rocks!: THREE.InstancedMesh; bushes!: THREE.InstancedMesh; herbs!: THREE.InstancedMesh;
@@ -476,6 +478,16 @@ export class Renderer {
 
   // ----------------------------------------------------------------- figuras
   private buildAgents() {
+    // perros: cuerpo, cabeza, hocico, orejas, patas y cola, en una sola malla instanciada (el color va por perro)
+    const dparts: THREE.BufferGeometry[] = [];
+    const db = (w: number, h: number, dd: number, x: number, y: number, z: number) => { const g = new THREE.BoxGeometry(w, h, dd); g.translate(x, y, z); return g.toNonIndexed(); };
+    dparts.push(db(0.62, 0.26, 0.24, 0, 0.42, 0), db(0.24, 0.22, 0.2, 0.38, 0.58, 0), db(0.14, 0.1, 0.12, 0.55, 0.52, 0));
+    for (const [lx, lz] of [[0.22, 0.08], [0.22, -0.08], [-0.22, 0.08], [-0.22, -0.08]]) dparts.push(db(0.07, 0.3, 0.07, lx, 0.15, lz));
+    const tail = new THREE.BoxGeometry(0.24, 0.05, 0.05); tail.rotateZ(0.7); tail.translate(-0.38, 0.58, 0); dparts.push(tail.toNonIndexed());
+    for (const ez of [0.06, -0.06]) { const ear = new THREE.ConeGeometry(0.05, 0.12, 4); ear.translate(0.36, 0.74, ez); dparts.push(ear.toNonIndexed()); }
+    this.dogMesh = new THREE.InstancedMesh(mergeGeometries(dparts, false)!, new THREE.MeshLambertMaterial({ flatShading: true }), 96);
+    this.dogMesh.castShadow = true; this.dogMesh.count = 0;
+    this.scene.add(this.dogMesh);
     this.bodies = new THREE.InstancedMesh(new THREE.CapsuleGeometry(0.3, 0.62, 3, 7), new THREE.MeshLambertMaterial(), this.MAXA);
     this.heads = new THREE.InstancedMesh(new THREE.SphereGeometry(0.235, 8, 6), new THREE.MeshLambertMaterial(), this.MAXA);
     for (const m of [this.bodies, this.heads]) {
@@ -597,14 +609,7 @@ export class Renderer {
     for (const a of s.agents) {
       if (!a.alive || i >= this.MAXA) continue;
       if (this.fastForward) { a.rx = lerp(a.rx, a.x, 0.5); a.rz = lerp(a.rz, a.z, 0.5); a.ry = lerp(a.ry, a.y, 0.5); }
-      else if (a.trail.length >= 4) {
-        // a lo largo del camino que hizo en este paso: doblando las esquinas, sin cruzar el agua
-        const tr = a.trail; let total = 0;
-        for (let i = 2; i < tr.length; i += 2) total += Math.hypot(tr[i] - tr[i - 2], tr[i + 1] - tr[i - 1]);
-        let left = total * this.alpha, i = 2;
-        for (; i < tr.length; i += 2) { const seg = Math.hypot(tr[i] - tr[i - 2], tr[i + 1] - tr[i - 1]); if (left <= seg || i === tr.length - 2) { const f = seg > 0 ? Math.min(1, left / seg) : 1; a.rx = tr[i - 2] + (tr[i] - tr[i - 2]) * f; a.rz = tr[i - 1] + (tr[i + 1] - tr[i - 1]) * f; break; } left -= seg; }
-        a.ry = this.sim.world.heightAt(a.rx, a.rz);
-      } else { const t = this.alpha; a.rx = a.px + (a.x - a.px) * t; a.rz = a.pz + (a.z - a.pz) * t; a.ry = a.py + (a.y - a.py) * t; }
+      else this.alongTrail(a);
       const y = ageYears(a);
       const sc = (y < 16 ? lerp(0.52, 1, clamp(y / 16, 0, 1)) : 1) * a.height;
       const bob = a.moving > 0.1 ? Math.abs(Math.sin(this.time * 7 + a.id)) * 0.09 : 0;
@@ -627,11 +632,45 @@ export class Renderer {
     if (this.bodies.instanceColor) this.bodies.instanceColor.needsUpdate = true;
     if (this.heads.instanceColor) this.heads.instanceColor.needsUpdate = true;
 
+    let nd = 0;
+    for (const dg of s.dogs) {
+      if (!dg.alive || nd >= 96) continue;
+      if (this.fastForward) { dg.rx = lerp(dg.rx, dg.x, 0.5); dg.rz = lerp(dg.rz, dg.z, 0.5); dg.ry = lerp(dg.ry, dg.y, 0.5); }
+      else this.alongTrail(dg);
+      const pup = Math.min(1, (s.tick - dg.born) / (TICKS_PER_DAY * 72 * 1.2));
+      const sc = dg.size * (0.55 + 0.45 * pup);
+      const bob = dg.moving > 0.1 ? Math.abs(Math.sin(this.time * 11 + dg.id)) * 0.05 : 0;
+      d.position.set(dg.rx, dg.ry + bob, dg.rz); d.rotation.set(0, -dg.facing, 0); d.scale.set(sc, sc, sc); d.updateMatrix();
+      this.dogMesh.setMatrixAt(nd, d.matrix);
+      this.col.setHex(COATS[dg.coat]);
+      if (dg.hunger > 0.8) this.col.lerp(new THREE.Color(0x4a4038), 0.25);
+      this.dogMesh.setColorAt(nd, this.col);
+      nd++;
+    }
+    this.dogMesh.count = nd;
+    this.dogMesh.instanceMatrix.needsUpdate = true;
+    if (this.dogMesh.instanceColor) this.dogMesh.instanceColor.needsUpdate = true;
+
     const sel = selected ? s.byId(selected) : undefined;
     if (sel && sel.alive) { this.ring.visible = true; this.ring.position.set(sel.rx, sel.ry + 0.06, sel.rz); }
     else this.ring.visible = false;
 
     this.rr.render(this.scene, this.cam);
+  }
+
+  /** Dónde dibujarlo entre un paso y el siguiente: a lo largo del camino que hizo, doblando las esquinas. */
+  private alongTrail(o: { px: number; pz: number; py: number; x: number; z: number; y: number; trail: number[]; rx: number; rz: number; ry: number }) {
+    const tr = o.trail;
+    if (tr.length < 4) { const t = this.alpha; o.rx = o.px + (o.x - o.px) * t; o.rz = o.pz + (o.z - o.pz) * t; o.ry = o.py + (o.y - o.py) * t; return; }
+    let total = 0;
+    for (let i = 2; i < tr.length; i += 2) total += Math.hypot(tr[i] - tr[i - 2], tr[i + 1] - tr[i - 1]);
+    let left = total * this.alpha;
+    for (let i = 2; i < tr.length; i += 2) {
+      const seg = Math.hypot(tr[i] - tr[i - 2], tr[i + 1] - tr[i - 1]);
+      if (left <= seg || i === tr.length - 2) { const f = seg > 0 ? Math.min(1, left / seg) : 1; o.rx = tr[i - 2] + (tr[i] - tr[i - 2]) * f; o.rz = tr[i - 1] + (tr[i + 1] - tr[i - 1]) * f; break; }
+      left -= seg;
+    }
+    o.ry = this.sim.world.heightAt(o.rx, o.rz);
   }
 
   maybeSyncResources(force = false) { if (force) this.syncResources(); }
