@@ -11,7 +11,7 @@ import { Design, WALL, allowed, feasible, hasNewTech, finalize, mutate, baseDesi
 import { think, act } from './mind';
 import { Dog, tickDogs, dailyDogs, ownerDied, resetDogIds } from './animals';
 import * as ev from './events';
-import type { Purse, Gathering, Grave, Wreck, Castaway, Lost } from './events';
+import type { Purse, Gathering, Grave, Wreck, Castaway, Lost, Fire, Ruin } from './events';
 import * as soc from './society';
 import { Gov, newGov, Plot } from './society';
 
@@ -60,7 +60,7 @@ export class Sim {
   dogs: Dog[] = [];   // lo que hoy sabe al menos alguien vivo (se rehace cada día)
   // encuentros y ritos: bolsas caídas, velorios y bodas, tumbas, restos de naufragios, náufragos y perdidos
   purses: Purse[] = []; gatherings: Gathering[] = []; graves: Grave[] = []; wrecks: Wreck[] = [];
-  castaways: Castaway[] = []; lost: Lost[] = [];
+  castaways: Castaway[] = []; lost: Lost[] = []; fires: Fire[] = []; ruins: Ruin[] = [];
   cemetery: { x: number; z: number; rot: number } | null = null;
   visits = new Map<number, number>();
   lastLost = new Map<number, number>();
@@ -596,8 +596,12 @@ export class Sim {
       || st.owner === a.partner || a.parents.includes(st.owner) || a.children.includes(st.owner);
   }
   /** Marca el terreno y empieza la obra; lo que ya lleva encima lo deja allí. */
-  foundSite(a: Agent, d0: Design, at?: { x: number; z: number }): Structure | null {
-    let spot = this.findSpot(at ? at.x : a.x, at ? at.z : a.z, d0.kind === 'choza' ? 5 + d0.size * 0.5 : d0.kind === 'granja' ? 11 : 7.5 + d0.size);
+  foundSite(a: Agent, d0: Design, at?: { x: number; z: number }, exact = false): Structure | null {
+    const minD = d0.kind === 'choza' ? 5 + d0.size * 0.5 : d0.kind === 'granja' ? 11 : 7.5 + d0.size;
+    // en el mismo lugar (levantar la casa donde estaba la que se quemó), si está libre
+    const free = exact && at && this.world.walkable(at.x, at.z) && this.world.compAt(at.x, at.z) === this.world.compAt(this.town.x, this.town.z)
+      && !this.structs.some(x => dist(x.x, x.z, at.x, at.z) < Math.max(minD * 0.8, x.kind === 'granja' ? 11 : 0));
+    let spot = free ? { x: at!.x, z: at!.z } : this.findSpot(at ? at.x : a.x, at ? at.z : a.z, minD);
     const essential = d0.kind !== 'choza' && (BUILD[d0.kind].public || !this.structs.some(x => x.kind === d0.kind));
     if (!spot && essential) spot = this.demolishFor(d0);
     if (!spot && essential) spot = this.findSpot(a.x, a.z, 3.5);            // ciudad llena: lo esencial se levanta apretado

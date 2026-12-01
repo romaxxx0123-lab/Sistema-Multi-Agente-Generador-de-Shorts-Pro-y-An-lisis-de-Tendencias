@@ -46,13 +46,14 @@ export type OpId =
   | 'turno' | 'dormir' | 'hablar' | 'ensenar' | 'cortejar' | 'engendrar' | 'contratar'
   | 'empleo' | 'usar' | 'favor' | 'golpear' | 'robar' | 'votar' | 'campana' | 'gobernar'
   | 'patrullar' | 'huir' | 'vagar' | 'esperar' | 'guardar' | 'retirar' | 'soltar' | 'cavar' | 'excavar' | 'ocupar' | 'reformar' | 'estudiar' | 'alimentar' | 'encargar' | 'recoger' | 'etapa'
-  | 'cargar' | 'acoger' | 'atender' | 'avisar' | 'rastrear' | 'reunir' | 'devolver' | 'reclamar' | 'rebuscar' | 'reunirse' | 'visitar' | 'tumba';
+  | 'cargar' | 'acoger' | 'atender' | 'avisar' | 'rastrear' | 'reunir' | 'devolver' | 'reclamar' | 'rebuscar' | 'reunirse' | 'visitar' | 'tumba'
+  | 'balde' | 'tirar';
 
 export interface Step { op: OpId; a1: number; a2: number; s1: string; x: number; z: number; label: string; }
 export interface Plan { goal: string; steps: Step[]; i: number; urg: number; duty?: Duty; }
 /** Lo que le toca hacer por otro: buscar a un chico perdido, cargar a un náufrago, atender a un convaleciente,
  *  devolver una bolsa, ir a un velorio o a una boda, visitar a un enfermo, llevarle flores a un muerto. */
-export type DutyKind = 'buscar' | 'llevar' | 'socorro' | 'avisar' | 'atender' | 'devolver' | 'bolsa' | 'reclamar' | 'reunion' | 'visita' | 'tumba';
+export type DutyKind = 'buscar' | 'llevar' | 'socorro' | 'avisar' | 'atender' | 'devolver' | 'bolsa' | 'reclamar' | 'reunion' | 'visita' | 'tumba' | 'apagar';
 export interface Duty {
   kind: DutyKind;
   who: number;      // por quién (el chico, el náufrago, el huésped, el dueño de la bolsa, el enfermo, el muerto)
@@ -86,6 +87,7 @@ export interface Agent {
   carrying: number;                      // a quién lleva en brazos
   guestOf: number;                       // convaleciente en la casa de…
   lost: number;                          // chico perdido desde este paso
+  lodged: number;                        // se le quemó la casa: duerme en lo de…
   traits: Traits; needs: Needs; health: number;
   body: { parts: Record<Part, number>; injuries: Injury[] };
   inv: Inv; coins: number;
@@ -153,7 +155,7 @@ export function makeAgent(rng: RNG, tick: number, x: number, z: number, y: numbe
     sex, alive: true, bornTick: tick, ageDays: parents ? 0 : rng.range(17, 34) * DAYS_PER_YEAR,
     maxAge: clamp(rng.gauss(64, 9), 42, 94) * DAYS_PER_YEAR, deathTick: 0, cause: '',
     x, z, y, rx: x, rz: z, ry: y, facing: rng.range(0, 6.28), moving: 0, px: x, pz: z, py: y, trail: [], holdUntil: 0, pregnant: 0, pregFather: 0, trip: null,
-    duties: [], stranded: 0, escort: 0, carrying: 0, guestOf: 0, lost: 0,
+    duties: [], stranded: 0, escort: 0, carrying: 0, guestOf: 0, lost: 0, lodged: 0,
     traits: {
       industria: inherit('industria'), ambicion: inherit('ambicion'), empatia: inherit('empatia'),
       agresion: inherit('agresion'), curiosidad: inherit('curiosidad'), codicia: inherit('codicia'), valor: inherit('valor'),

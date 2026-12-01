@@ -5,7 +5,7 @@
 // de cómo está ese día. Y todo se recuerda: quién ayudó, quién siguió de largo, quién no fue al velorio.
 import type { Sim } from './sim';
 import {
-  Agent, Duty, DutyKind, Step, makeAgent, isAdult, ageYears, opinion, nudge, remember, injure, worstInjury, armStrength, speedOf, Part, partHurt,
+  Agent, Duty, DutyKind, Step, makeAgent, isAdult, ageYears, opinion, nudge, remember, injure, worstInjury, armStrength, speedOf, Part, partHurt, partName,
 } from './agent';
 import { Item, ITEMS, KNOW, KNOW_LIST, Know, add } from './economy';
 import { TICKS_PER_DAY, DAYS_PER_YEAR, MAP, clamp, dist, isNight, hourOf } from './core';
@@ -25,6 +25,12 @@ export interface Grave { id: number; x: number; z: number; rot: number; name: st
 export interface Wreck { x: number; z: number; t: number; seed: number; }
 export interface Castaway { id: number; t: number; place: string; met: Set<number>; ignored: number[]; rescuer: number; rare: Know | ''; }
 export type LostKind = 'chico' | 'anciano' | 'tobillo';
+export interface Fire {
+  id: number; sid: number; x: number; z: number; owner: number; t: number; heat: number; cause: string;
+  water: number;                   // qué tan lejos está el agua (el pozo o la orilla): de eso depende la cadena de baldes
+  noticed: Set<number>; fighters: Set<number>; refused: number[]; done: boolean;
+}
+export interface Ruin { x: number; z: number; rot: number; w: number; t: number; owner: number; }
 export interface Lost {
   id: number; kind: LostKind; t: number; x: number; z: number; place: string; lure: string;
   home: number; noticed: number; asked: number[]; helpers: number[]; returning: boolean; scared: boolean;
@@ -97,6 +103,7 @@ export function dutyUrg(s: Sim, a: Agent, d: Duty): number {
       return need > 0.45 ? 0.55 + need * 1.3 : 0;
     }
     case 'tumba': case 'visita': case 'reclamar': return h >= 8 && h <= 19.5 ? d.urg : 0;
+    case 'apagar': { const f = s.fires.find(x => x.id === d.ref); return f && !f.done ? d.urg : 0; }
     default: return d.urg;
   }
 }
@@ -109,7 +116,7 @@ export function topDuty(s: Sim, a: Agent): { d: Duty; u: number } | null {
 // ----------------------------------------------------------------- cada paso
 export function tickEvents(s: Sim) {
   // el mar trae, muy de vez en cuando, a alguien (a cualquier hora)
-  if (s.tick % 4 === 0 && s.era >= 2 && s.living() < s.maxPop && s.rng.chance(0.0045 / 24) && !s.castaways.some(c => s.byId(c.id)?.stranded)) spawnCastaway(s);
+  if (s.tick % 4 === 0 && s.era >= 2 && s.living() < s.maxPop && s.rng.chance(0.0035 / 24) && !s.castaways.some(c => s.byId(c.id)?.stranded)) spawnCastaway(s);
   followEscorts(s);
   if (s.tick % 2 === 0) for (const c of s.castaways) watchCastaway(s, c);
   for (const L of [...s.lost]) watchLost(s, L);
@@ -119,6 +126,8 @@ export function tickEvents(s: Sim) {
   purses(s);
   for (const g of s.gatherings) if (!g.done) tickGathering(s, g);
   if (s.tick % 4 === 0) tendGuests(s);
+  if (s.tick % 4 === 0) maybeFire(s);
+  for (const f of s.fires) if (!f.done) tickFire(s, f);
 }
 
 /** Quien va en brazos, o de la mano, va donde va quien lo lleva. */
@@ -1033,6 +1042,17 @@ export function dailyEvents(s: Sim) {
       if (b && b.alive && !noThink(b) && ageYears(b) >= 8 && !b.trip) addDuty(s, b, 'tumba', gr.who, gr.id, gr.x, gr.z, 20, 0.75);
     }
   }
+  // el techo prestado: hasta que tengan casa otra vez
+  for (const a of s.agents) {
+    if (!a.alive || !a.lodged) continue;
+    const host = s.byId(a.lodged);
+    if (a.home || !host || !host.alive || !host.home) {
+      if (a.home && host && host.alive && isAdult(a)) { nudge(a, host.id, { aff: 0.15, debt: 4 }); remember(a, s.tick, `Ya tenemos casa otra vez; ${host.name} nos dio techo mientras tanto`, 0.7, host.id); }
+      a.lodged = 0;
+    }
+  }
+  s.fires = s.fires.filter(f => !f.done || s.tick - f.t < TICKS_PER_DAY * 3);
+  s.ruins = s.ruins.filter(r => s.tick - r.t < TICKS_PER_DAY * 50);
   // limpieza
   if (s.day % 10 === 0) for (const [k, t] of s.visits) if (s.tick - t > TICKS_PER_DAY * 12) s.visits.delete(k);
   s.purses = s.purses.filter(p => s.tick - p.t < TICKS_PER_DAY * (p.gone ? 10 : 40));
@@ -1056,6 +1076,155 @@ function getUp(s: Sim, a: Agent) {
   } else s.log(`${a.name}, ${naufrago(a, true)}, se levanta después de ${days(n)} en cama en la casa de ${host.name}; se queda a vivir en la isla`, 'good');
 }
 
+// ------------------------------------------------------------------ el fuego
+/** Arde lo que es de madera o tiene techo de ramas, paja o tablas (la piedra, el adobe, la teja y la losa, no). */
+function flammable(s: Sim, st: { kind: string; built: boolean; design: number }): boolean {
+  const d = s.designById(st.design);
+  return !!d && st.built && st.kind === 'choza' && (d.wall === 'madera' || d.wall === 'tabla' || d.roof === 'ramas' || d.roof === 'paja' || d.roof === 'tablas');
+}
+/** De noche, con gente en casa: una brasa del fogón, una vela, una chispa. */
+function maybeFire(s: Sim) {
+  const h = hourOf(s.tick);
+  if (!(h >= 19 || h < 5) || s.fires.some(f => !f.done)) return;
+  for (const st of s.structs) {
+    if (!flammable(s, st) || !s.rng.chance(0.00003)) continue;
+    if (!s.agents.some(x => x.alive && x.home === st.id && dist(x.x, x.z, st.x, st.z) < 6)) continue;
+    const cause = s.rng.pick(['una brasa del fogón', 'una vela', 'una chispa del hogar']);
+    startFire(s, st, cause);
+    s.log(`De noche, ${cause} prende fuego la casa de ${s.byId(st.owner)?.name ?? '?'}`, 'bad');
+    return;
+  }
+}
+export function startFire(s: Sim, st: { id: number; x: number; z: number; owner: number }, cause: string) {
+  if (s.fires.some(f => !f.done && f.sid === st.id)) return;
+  const well = s.nearestStruct(['pozo'], st.x, st.z, x => x.built, 70);
+  const shore = s.world.nearestWater(st.x, st.z);
+  const water = Math.min(well ? dist(well.x, well.z, st.x, st.z) : Infinity, shore ? dist(shore.x, shore.z, st.x, st.z) : Infinity);
+  s.fires.push({ id: EID++, sid: st.id, x: st.x, z: st.z, owner: st.owner, t: s.tick, heat: 0.12, cause, water: Math.min(water, 120),
+    noticed: new Set(), fighters: new Set(), refused: [], done: false });
+}
+/** El fuego crece; quien lo ve decide si va con un balde; dormido no se ve, pero despiertan el humo, el perro o los gritos. */
+function tickFire(s: Sim, f: Fire) {
+  const st = s.structById(f.sid);
+  if (!st) { f.done = true; return; }
+  const d = s.designById(st.design);
+  const wood = !!d && (d.wall === 'madera' || d.wall === 'tabla');
+  f.heat = Math.min(1.2, f.heat + (wood ? 0.07 : 0.045));          // una choza de madera sola se quema en unas tres horas
+  const o = s.byId(f.owner);
+  // en cuanto los de la casa se dan cuenta, gritan: los gritos despiertan a los de al lado
+  const shouting = [...f.noticed].some(id => s.byId(id)?.home === st.id);
+  for (const a of s.agentsNear(f.x, f.z, 32)) {
+    if (f.noticed.has(a.id) || noThink(a) || ageYears(a) < 8) continue;
+    const mine = a.home === st.id, dd = dist(a.x, a.z, f.x, f.z);
+    if (asleep(a)) {
+      const dog = dogOf(s, a);
+      const barks = mine && !!dog && dist(dog.x, dog.z, st.x, st.z) < 8;
+      if (!(mine && (f.heat > 0.22 || barks)) && !(dd < 15 && f.heat > 0.35) && !(shouting && dd < 26)) continue;
+      if (barks && f.heat <= 0.22) s.log(`${dog!.name} ladra en la noche y despierta a ${a.name}: ¡la casa se está quemando!`, 'social');
+    }
+    f.noticed.add(a.id);
+    if (mine) {
+      if (asleep(a) && f.heat > 0.4 && s.rng.chance(0.3)) {        // salió tarde, entre el humo
+        const part: Part = s.rng.pick(['brazo der', 'mano der', 'espalda', 'pierna izq'] as Part[]);
+        injure(a, 'quemadura', part, s.rng.range(0.15, 0.35), s.day);
+        remember(a, s.tick, `Me quemé ${partName(part)} saliendo de la casa en llamas`, 0.8);
+      }
+      a.plan = null; a.replan = 1;
+      remember(a, s.tick, `Se prendió fuego nuestra casa (${f.cause})`, 0.95, f.owner);
+      if (ageYears(a) >= 13) addDuty(s, a, 'apagar', f.owner, f.id, f.x, f.z, 12, 3.3);
+      continue;
+    }
+    if (ageYears(a) < 14) continue;                                // los chicos miran de lejos
+    const op = o ? opinion(a, o.id) : null, kin = !!o && kinOf(a, o);
+    const will = a.traits.empatia + (op ? op.aff * 0.8 + op.trust * 0.2 : 0) + a.traits.valor * 0.35 - a.needs.miedo * 0.5
+      - (a.needs.sueno > 0.85 ? 0.2 : 0) + (kin ? 0.8 : 0) + s.rng.range(-0.2, 0.2);
+    // quien se suma a la cadena de baldes no vuelve a la cama hasta que se apague
+    if (will > 0.45) { addDuty(s, a, 'apagar', f.owner, f.id, f.x, f.z, 12, kin ? 3.2 : 2.95); if (asleep(a)) { a.plan = null; a.replan = 1; } }
+    else { f.refused.push(a.id); remember(a, s.tick, `Vi arder la casa de ${o?.name ?? '?'} y no fui a ayudar`, 0.4, f.owner, true); }
+  }
+  if (f.heat >= 1) { burnDown(s, f, st, wood); return; }
+  // y puede pasar a la casa de al lado
+  if (f.heat > 0.55 && s.rng.chance(0.012)) {
+    const next = s.structs.find(x => x.id !== st.id && flammable(s, x) && dist(x.x, x.z, st.x, st.z) < 7.5 && !s.fires.some(g => !g.done && g.sid === x.id));
+    if (next) { startFire(s, next, 'el fuego de al lado'); s.log(`El fuego salta de la casa de ${o?.name ?? '?'} a la de ${s.byId(next.owner)?.name ?? '?'}`, 'bad'); }
+  }
+}
+/** Un balde de agua: baja el fuego; a veces quema la mano. */
+export function throwWater(s: Sim, a: Agent, fid: number) {
+  const f = s.fires.find(x => x.id === fid);
+  if (!f || f.done) return;
+  f.heat -= 0.17 * (0.7 + armStrength(a) * 0.5) / (1 + f.water / 60);   // un cuarto de hora de baldes: rinde más con el agua cerca
+  f.fighters.add(a.id);
+  if (s.rng.chance(0.015)) {
+    const part: Part = s.rng.pick(['mano der', 'brazo der', 'brazo izq'] as Part[]);
+    injure(a, 'quemadura', part, s.rng.range(0.12, 0.28), s.day);
+    remember(a, s.tick, `Me quemé apagando el fuego en lo de ${s.byId(f.owner)?.name ?? '?'}`, 0.6, f.owner);
+  }
+  if (f.heat <= 0) extinguish(s, f);
+}
+function endFireDuties(s: Sim, f: Fire) { for (const x of s.agents) if (x.alive && x.duties.length) x.duties = x.duties.filter(d => !(d.kind === 'apagar' && d.ref === f.id)); }
+function thank(s: Sim, f: Fire, st: { id: number }): Agent[] {
+  const fam = s.agents.filter(x => x.alive && x.home === st.id);
+  const helpers = [...f.fighters].map(id => s.byId(id)).filter((h): h is Agent => !!h && h.alive && !fam.includes(h));
+  for (const k of fam) {
+    if (!isAdult(k)) continue;
+    for (const h of helpers) { nudge(k, h.id, { aff: 0.25, trust: 0.15, debt: 6 }); remember(k, s.tick, `${h.name} vino con baldes cuando se quemaba la casa`, 0.75, h.id); }
+    // los vecinos que lo vieron arder y no vinieron: si son de los suyos, no se olvida
+    for (const id of f.refused) { const b = s.byId(id); if (b && b.alive && (kinOf(k, b) || (k.op.get(b.id)?.aff ?? 0) > 0.4)) { nudge(k, b.id, { aff: -0.2 }); remember(k, s.tick, `${b.name} vio arder la casa y no vino`, 0.6, b.id); } }
+  }
+  for (const h of helpers) remember(h, s.tick, `Ayudé a apagar el fuego en la casa de ${s.byId(f.owner)?.name ?? '?'}`, 0.5, f.owner);
+  return helpers;
+}
+function extinguish(s: Sim, f: Fire) {
+  f.done = true;
+  const st = s.structById(f.sid);
+  endFireDuties(s, f);
+  if (!st) return;
+  st.integrity = Math.min(st.integrity, 0.6);
+  const helpers = thank(s, f, st);
+  const o = s.byId(f.owner);
+  s.log(`Apagan el fuego en la casa de ${o?.name ?? '?'}${helpers.length ? `: ${helpers.length === 1 ? `${helpers[0].name} vino` : `${helpers.length} vecinos vinieron`} con baldes` : '; lo apagan los de la casa solos'}`, 'good');
+}
+/** Se quemó: de madera, no queda nada; de piedra, se va el techo. La familia queda sin techo y alguien le ofrece el suyo. */
+function burnDown(s: Sim, f: Fire, st: { id: number; x: number; z: number; rot: number; design: number; owner: number; integrity: number; stock: Record<string, number | undefined> }, wood: boolean) {
+  f.done = true;
+  endFireDuties(s, f);
+  const o = s.byId(f.owner);
+  const helpers = thank(s, f, st);
+  const fam = s.agents.filter(x => x.alive && x.home === st.id);
+  if (!wood) {
+    st.integrity = 0.3;
+    for (const k of fam) remember(k, s.tick, 'Se nos quemó el techo; las paredes de piedra aguantaron', 0.8);
+    s.log(`Se quema el techo de la casa de ${o?.name ?? '?'}; las paredes de piedra quedan en pie`, 'bad');
+    return;
+  }
+  const d = s.designById(st.design);
+  s.ruins.push({ x: st.x, z: st.z, rot: st.rot, w: d ? SIZE_W[d.size] : 3, t: s.tick, owner: st.owner });
+  for (const k of fam) { k.home = 0; k.needs.social = clamp(k.needs.social + 0.3, 0, 1); remember(k, s.tick, 'Se nos quemó la casa: no quedó nada', 1, f.owner); }
+  const real = s.structById(st.id);
+  if (real) s.removeStruct(real);
+  s.log(`Se quema entera la casa de ${o?.name ?? '?'}${helpers.length ? `; ${helpers.length === 1 ? `${helpers[0].name} no pudo` : `${helpers.length} vecinos no pudieron`} apagarla` : '; nadie llegó a tiempo'}`, 'bad');
+  // un techo prestado: el amigo (o el pariente) que más los quiere
+  const adults = fam.filter(isAdult);
+  if (!o || !adults.length) return;
+  let best: Agent | null = null, bs = 0.45;
+  for (const b of s.agents) {
+    if (!b.alive || !isAdult(b) || !b.home || fam.includes(b) || noThink(b)) continue;
+    const crowd = s.agents.filter(x => x.alive && x.home === b.home).length;
+    const sc = (b.op.get(o.id)?.aff ?? 0) + b.traits.empatia * 0.6 + (adults.some(x => kinOf(x, b)) ? 0.8 : 0) - (crowd > 5 ? 0.4 : 0);
+    if (sc > bs) { bs = sc; best = b; }
+  }
+  if (!best) return;
+  for (const k of fam) { k.lodged = best.id; if (isAdult(k)) nudge(k, best.id, { aff: 0.3, trust: 0.2, debt: 10 }); }
+  remember(best, s.tick, `Les ofrecí mi casa a ${o.name} y los suyos: se les quemó la suya`, 0.7, o.id);
+  remember(o, s.tick, `${best.name} nos dio techo cuando se nos quemó la casa`, 0.9, best.id);
+  s.log(`${best.name} les ofrece su casa a ${o.name} y los suyos mientras levantan otra`, 'social');
+}
+/** ¿Se le quemó la casa hace poco? (para levantarla en el mismo lugar, y para que los vecinos ayuden). */
+export function burnedOut(s: Sim, ownerId: number): Ruin | undefined {
+  return s.ruins.find(r => r.owner === ownerId && s.tick - r.t < TICKS_PER_DAY * 50);
+}
+
 // ------------------------------------------------------------------ para leer
 /** Qué le pasa ahora (para el alma del aldeano). */
 export function stateText(s: Sim, a: Agent): string {
@@ -1065,6 +1234,7 @@ export function stateText(s: Sim, a: Agent): string {
   if (a.lost) { const L = s.lost.find(x => x.id === a.id); return L?.kind === 'tobillo' ? 'Tobillo torcido, lejos de casa' : gx(a, 'Perdido', 'Perdida'); }
   if (bedridden(a)) return `En cama en casa de ${s.byId(a.guestOf)?.name ?? '?'}`;
   if (a.carrying) return `Carga a ${s.byId(a.carrying)?.name ?? '?'}`;
+  if (a.lodged && !a.home) return `Duerme en lo de ${s.byId(a.lodged)?.name ?? '?'}`;
   return '';
 }
 /** Su compromiso más urgente, dicho en pocas palabras. */
@@ -1084,6 +1254,7 @@ export function dutyText(s: Sim, a: Agent): string {
     case 'reunion': { const g = s.gatherings.find(x => x.id === d.ref); return g ? (g.kind === 'velorio' ? `Velorio de ${g.names[0]}` : `Boda de ${g.names[0]} y ${g.names[1]}`) : ''; }
     case 'visita': return `Visitar a ${w}`;
     case 'tumba': return `Flores para ${s.graves.find(x => x.id === d.ref)?.name ?? w}`;
+    case 'apagar': return `Apaga el fuego en lo de ${w}`;
   }
   return '';
 }

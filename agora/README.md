@@ -70,6 +70,12 @@ quien vive lejos duerme en su taller o al raso antes que caminar media noche.
     novios, banderines y farolitos. Cada año los suyos le llevan flores a la tumba.
   - *Visitar al enfermo*: familia y amigos van a ver al que está lastimado o con fiebre; le llevan pan, bayas o un
     remedio, y la compañía también ayuda a curarse.
+  - *El incendio*: de noche una brasa o una vela prende una casa de madera o con techo de paja o tablas. Los de la
+    casa se despiertan con el humo (antes, si el perro ladra) y gritan; los vecinos que oyen o ven deciden si van, y
+    hacen cadena de baldes desde el pozo o la orilla (rinde más con el agua cerca). Si lo apagan, la familia queda
+    agradecida con cada uno; si no, la casa se quema (de piedra, sólo el techo), quedan los escombros, un amigo les
+    da techo para dormir y la vuelven a levantar en el mismo lugar con ayuda de los vecinos. El fuego puede saltar a
+    la casa de al lado. Con las casas de piedra, teja y ladrillo, los incendios se vuelven raros.
 - **Política**: se vota por lo que cada uno piensa del candidato; los años en el poder desgastan; los escándalos
   adelantan elecciones; un golpe exitoso pone al golpista en el poder hasta que el pueblo vuelva a votar.
 
@@ -107,7 +113,7 @@ construye en ladera sobre terrazas, y para lo esencial se derriba una casa aband
 | `structures.ts` | obras que se levantan viaje a viaje |
 | `mind.ts` | metas, planificador y primitivas de acción |
 | `animals.ts` | perros: callejeros, adopción, comida, compañía, cuidado en los viajes |
-| `events.ts` | náufragos, perdidos, bolsas, velorios, bodas, cementerio, visitas al enfermo |
+| `events.ts` | náufragos, perdidos, bolsas, velorios, bodas, cementerio, visitas al enfermo, incendios |
 | `society.ts` | charla, rumor, mentira, peleas, conjuras, elecciones, gobierno |
 | `sim.ts` | ciclo diario, nacimientos, muertes, herencias, eras |
 | `render.ts` / `ui.ts` / `style.css` | 3D con Three.js y HUD de juego (no web) |

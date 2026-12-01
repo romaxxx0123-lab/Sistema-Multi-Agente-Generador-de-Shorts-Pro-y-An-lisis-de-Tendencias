@@ -282,6 +282,9 @@ export class Renderer {
   heads!: THREE.InstancedMesh;
   props!: THREE.InstancedMesh;   // lo chico del mundo: tumbas, cruces, flores, bolsas caídas, tablas de un naufragio, velas, banderines
   glow!: THREE.InstancedMesh;    // llamitas de vela y farolitos
+  flames!: THREE.InstancedMesh;  // un incendio: llamas que se mueven en cada cuadro
+  smoke!: THREE.InstancedMesh;
+  fireLights: THREE.PointLight[] = [];   // el resplandor del fuego (siempre en escena, apagadas si no hay fuego)
   private propsTick = -1;
   trees!: THREE.InstancedMesh; leaves!: THREE.InstancedMesh;
   rocks!: THREE.InstancedMesh; bushes!: THREE.InstancedMesh; herbs!: THREE.InstancedMesh;
@@ -507,8 +510,62 @@ export class Renderer {
     this.props.castShadow = true; this.props.receiveShadow = true; this.props.count = 0; this.props.frustumCulled = false;
     this.glow = new THREE.InstancedMesh(new THREE.BoxGeometry(1, 1, 1), new THREE.MeshBasicMaterial(), 160);
     this.glow.count = 0; this.glow.frustumCulled = false;
-    this.scene.add(this.props, this.glow);
+    this.flames = new THREE.InstancedMesh(new THREE.OctahedronGeometry(0.5, 0), new THREE.MeshBasicMaterial(), 96);
+    this.flames.count = 0; this.flames.frustumCulled = false;
+    this.smoke = new THREE.InstancedMesh(new THREE.IcosahedronGeometry(0.5, 0), new THREE.MeshLambertMaterial({ flatShading: true }), 64);
+    this.smoke.count = 0; this.smoke.frustumCulled = false;
+    this.scene.add(this.props, this.glow, this.flames, this.smoke);
+    for (let k = 0; k < 2; k++) { const l = new THREE.PointLight(0xff7a2a, 0, 24, 1.8); this.fireLights.push(l); this.scene.add(l); }
   }
+  /** Un incendio: llamas que bailan y humo que sube (se mueve en cada cuadro). */
+  private syncFire() {
+    const s = this.sim, d = this.dummy;
+    let nf = 0, ns = 0, nl = 0;
+    for (const f of s.fires) {
+      if (f.done) continue;
+      const st = s.structById(f.sid);
+      if (!st) continue;
+      const des = s.designById(st.design);
+      const W = des ? [0, 3.0, 4.4, 6.0][des.size] : 3, D = des ? [0, 2.6, 3.6, 4.8][des.size] : 2.6, Hh = des ? 2.1 * des.floors : 2.1;
+      const heat = clamp(f.heat, 0.1, 1);
+      // el resplandor: ilumina las paredes de al lado y a la gente con baldes
+      if (nl < this.fireLights.length) {
+        const l = this.fireLights[nl++];
+        l.position.set(st.x, st.y + Hh + 1.2, st.z);
+        l.intensity = (18 + heat * 70) * (0.8 + 0.2 * Math.sin(this.time * 13) * Math.sin(this.time * 7.3));
+      }
+      const n = Math.round(5 + heat * 12);
+      for (let k = 0; k < n && nf < 96; k++) {
+        const ph = this.time * (3.2 + (k % 3)) + k * 1.7;
+        // por el techo (y, con el fuego fuerte, también por los costados), en el sentido de la casa
+        const roof = k % 3 !== 2 || heat < 0.4;
+        const lx = roof ? Math.sin(k * 2.3) * W * 0.4 : (k % 2 ? 1 : -1) * (W / 2 + 0.15);
+        const lz = roof ? Math.cos(k * 1.7) * D * 0.4 : Math.sin(k * 1.1) * D * 0.4;
+        const ox = Math.cos(st.rot) * lx + Math.sin(st.rot) * lz, oz = -Math.sin(st.rot) * lx + Math.cos(st.rot) * lz;
+        const sz = (0.5 + 0.45 * Math.abs(Math.sin(ph))) * (0.7 + heat * 1.1);
+        const yy = roof ? st.y + Hh + 0.35 + Math.abs(Math.sin(ph * 0.7)) * 0.9 * (0.5 + heat) : st.y + Hh * (0.3 + 0.5 * Math.abs(Math.sin(k))) + Math.abs(Math.sin(ph * 0.7)) * 0.4;
+        d.position.set(st.x + ox, yy, st.z + oz);
+        d.rotation.set(0, ph, 0); d.scale.set(sz, sz * 1.8, sz); d.updateMatrix();
+        this.flames.setMatrixAt(nf, d.matrix);
+        this.col.setHex(k % 3 === 0 ? 0xffd04a : k % 3 === 1 ? 0xff8a2a : 0xff5a1a);
+        this.flames.setColorAt(nf, this.col); nf++;
+      }
+      for (let k = 0; k < 8 && ns < 64; k++) {
+        const t = (this.time * 0.35 + k / 8) % 1;
+        d.position.set(st.x + Math.sin(k * 1.9 + this.time * 0.3) * 0.9 + t * 2.2, st.y + Hh + 0.8 + t * 7, st.z + Math.cos(k * 1.3) * 0.9 + t * 0.8);
+        const sz = (0.7 + t * 2.2) * (0.5 + heat * 0.6);
+        d.rotation.set(t * 2, k, 0); d.scale.set(sz, sz * 0.8, sz); d.updateMatrix();
+        this.smoke.setMatrixAt(ns, d.matrix);
+        this.col.setHex(0x2f2c2a).lerp(this.smokeLight, t * 0.8);
+        this.smoke.setColorAt(ns, this.col); ns++;
+      }
+    }
+    this.flames.count = nf; this.smoke.count = ns;
+    for (let k = nl; k < this.fireLights.length; k++) this.fireLights[k].intensity = 0;
+    if (nf) { this.flames.instanceMatrix.needsUpdate = true; if (this.flames.instanceColor) this.flames.instanceColor.needsUpdate = true; }
+    if (ns) { this.smoke.instanceMatrix.needsUpdate = true; if (this.smoke.instanceColor) this.smoke.instanceColor.needsUpdate = true; }
+  }
+  private smokeLight = new THREE.Color(0x8a8580);
   /** Rehace lo chico del mundo cuando avanza el tiempo: no hace falta en cada cuadro. */
   private syncProps(night: boolean) {
     const s = this.sim;
@@ -556,6 +613,22 @@ export class Renderer {
       if (s.tick - gr.flowers < TICKS_PER_DAY * 4 && gr.flowers) {
         const cols = [0xd94f5c, 0xf2d06b, 0xf4f1ea];
         for (let k = 0; k < 3; k++) { const [fx, fz] = loc(gr.x, gr.z, gr.rot, (k - 1) * 0.16, -0.4 + (k % 2) * 0.1); put(fx, y + 0.2, fz, 0.12, 0.12, 0.12, gr.rot + k, cols[k]); }
+      }
+    }
+    // lo que queda de una casa quemada: el piso negro y vigas caídas
+    for (const ru of s.ruins) {
+      const y = H(ru.x, ru.z), age = (s.tick - ru.t) / (TICKS_PER_DAY * 50);
+      put(ru.x, y + 0.04, ru.z, ru.w, 0.08, ru.w * 0.85, ru.rot, 0x1f1b18);
+      let r = Math.floor(ru.x * 131 + ru.z * 71) & 0x7fffffff;
+      const rnd = () => { r = (r * 1103515245 + 12345) & 0x7fffffff; return r / 0x7fffffff; };
+      const beams = Math.max(2, Math.round(7 * (1 - age)));
+      for (let k = 0; k < beams; k++) {
+        const [bx, bz] = loc(ru.x, ru.z, ru.rot, (rnd() - 0.5) * ru.w * 0.8, (rnd() - 0.5) * ru.w * 0.7);
+        put(bx, y + 0.15 + rnd() * 0.3, bz, ru.w * (0.4 + rnd() * 0.5), 0.16, 0.16, ru.rot + rnd() * 3, k % 2 ? 0x2a2420 : 0x3b302a, (rnd() - 0.5) * 0.8);
+      }
+      if (age < 0.5) for (let k = 0; k < 2; k++) {                          // un pedazo de pared que quedó en pie
+        const [bx, bz] = loc(ru.x, ru.z, ru.rot, (k ? 1 : -1) * ru.w * 0.42, -ru.w * 0.3);
+        put(bx, y + 0.6, bz, 0.25, 1.2, ru.w * 0.35, ru.rot, 0x2e2722);
       }
     }
     // bolsas caídas en el camino
@@ -763,6 +836,7 @@ export class Renderer {
     if (this.heads.instanceColor) this.heads.instanceColor.needsUpdate = true;
 
     this.syncProps(night);
+    this.syncFire();
 
     let nd = 0;
     for (const dg of s.dogs) {

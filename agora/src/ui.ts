@@ -18,7 +18,7 @@ const GOAL_NAME: Record<string, string> = {
 };
 const DUTY_NAME: Record<string, string> = {
   socorro: 'Socorro', avisar: 'Aviso', atender: 'Cuidar', buscar: 'Búsqueda', llevar: 'De vuelta a casa', devolver: 'La bolsa ajena',
-  bolsa: 'La bolsa perdida', reclamar: 'Reclamo', visita: 'Visita', tumba: 'Cementerio',
+  bolsa: 'La bolsa perdida', reclamar: 'Reclamo', visita: 'Visita', tumba: 'Cementerio', apagar: 'Fuego',
 };
 function goalName(s: Sim, a: Agent): string {
   const g = a.plan ? a.plan.goal : a.lastGoal;

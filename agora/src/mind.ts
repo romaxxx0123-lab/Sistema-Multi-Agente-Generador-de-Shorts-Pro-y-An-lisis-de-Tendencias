@@ -291,6 +291,7 @@ function bestSite(a: Agent, s: Sim): { st: Structure; sc: number } | null {
     const fam = st.owner === a.partner || a.parents.includes(st.owner) || a.children.includes(st.owner);
     const o = st.owner === a.id ? null : opinion(a, st.owner);
     let sc = st.owner === a.id ? 3 : fam ? 2 : BUILD[st.kind].public ? 1.5 : o && o.aff > 0.3 ? 0.9 : 0.25 * a.traits.empatia;
+    if (o && st.kind === 'choza' && ev.burnedOut(s, st.owner)) sc += 0.5 * a.traits.empatia + (o.aff > 0.2 ? 0.3 : 0);   // se les quemó la casa: una mano
     if (o) sc -= o.fear;
     sc -= s.world.travel(a.x, a.z, st.x, st.z) * 0.01;
     if (sc > bs) { bs = sc; best = st; }
@@ -482,6 +483,17 @@ function planDuty(a: Agent, s: Sim, d: Duty): Step[] | null {
       }
       return [...pre, S('irAg', `ir a ver a ${b.name}`, b.id), S('visitar', `acompañar a ${b.name}`, b.id)];
     }
+    case 'apagar': {
+      const f = s.fires.find(x => x.id === d.ref);
+      if (!f || f.done) return dropD(a, d);
+      const well = s.nearestStruct(['pozo'], f.x, f.z, st => st.built, 70);
+      const w = well ?? s.world.nearestWater(f.x, f.z);
+      if (!w) return dropD(a, d);
+      const ang = a.id * 2.39996, fx = f.x + Math.cos(ang) * 3.6, fz = f.z + Math.sin(ang) * 3.6;
+      const toFire = s.world.walkable(fx, fz) ? { x: fx, z: fz } : { x: f.x, z: f.z };
+      return [well ? goS(well, 'correr al pozo') : S('ir', 'correr a la orilla', 0, 0, '', w.x, w.z), S('balde', 'llenar un balde', f.id),
+        S('ir', 'correr al fuego', 0, 0, '', toFire.x, toFire.z), S('tirar', 'echarle agua al fuego', f.id)];
+    }
     case 'tumba': {
       const gr = s.graves.find(x => x.id === d.ref);
       if (!gr) return dropD(a, d);
@@ -564,6 +576,10 @@ export const GOALS: GoalDef[] = [
       if (home && far <= 14) return [goS(home, 'volver a casa'), S('dormir', 'dormir', home.id)];
       // lejos de casa: en su taller, en su empleo o en lo de la familia, si queda a mano; si no, al raso
       const fam = (o: number) => o === a.id || o === a.partner || a.parents.includes(o) || a.children.includes(o);
+      // sin casa (se les quemó): en lo de quien les dio techo
+      const host = !home && a.lodged ? s.byId(a.lodged) : undefined;
+      const hh = host && host.alive ? s.structById(host.home) : undefined;
+      if (hh && s.world.travel(a.x, a.z, hh.x, hh.z) / sp <= 22) return [goS(hh, `ir a dormir a lo de ${host!.name}`), S('dormir', `dormir en lo de ${host!.name}`, hh.id)];
       const roof = s.nearestStruct(SKIND_LIST, a.x, a.z, st => st.built && !BUILD[st.kind].public && (fam(st.owner) || a.job?.at === st.id), sp * 8);
       if (roof) return [goS(roof, `dormir en ${la(roof)}`), S('dormir', `dormir en ${la(roof)}`, roof.id)];
       if (home && far <= 26) return [goS(home, 'volver a casa'), S('dormir', 'dormir', home.id)];
@@ -599,6 +615,9 @@ export const GOALS: GoalDef[] = [
       const free = s.vacantHome(a);
       if (free) return [goS(free, `ocupar ${la(free)}`), S('ocupar', 'instalarse', free.id)];
       const d = s.pickDesign(a, 'choza');
+      const ruin = ev.burnedOut(s, a.id);
+      if (ruin) return [S('ir', 'ir a lo que quedó de su casa', 0, 0, '', ruin.x + 3, ruin.z + 3),
+        S('fundar', `levantar ${art(d)} ${d.name.toLowerCase()} donde estaba la que se quemó`, d.id, 0, 'choza', ruin.x, ruin.z)];
       return [S('fundar', `marcar el solar de ${art(d)} ${d.name.toLowerCase()}`, d.id, 0, 'choza')];
     },
   },
@@ -1105,7 +1124,7 @@ const OPS: Record<OpId, (a: Agent, st: Step, s: Sim) => Res> = {
   fundar: (a, st, s) => {
     const kind = st.s1 as SKind;
     const d = (st.a1 ? s.designById(st.a1) : undefined) ?? (a.draft && a.draft.kind === kind ? a.draft : s.pickDesign(a, kind));
-    if (!s.foundSite(a, d)) return 'fail';
+    if (!s.foundSite(a, d, st.x || st.z ? { x: st.x, z: st.z } : undefined, !!(st.x || st.z))) return 'fail';
     a.replan = 1;
     return 'ok';
   },
@@ -1542,6 +1561,20 @@ const OPS: Record<OpId, (a: Agent, st: Step, s: Sim) => Res> = {
     if (a.opTimer <= 0) a.opTimer = 5;                                   // una hora larga de charla
     if (--a.opTimer > 0) return 'run';
     ev.visitSick(s, a, b);
+    return 'ok';
+  },
+  balde: (a, st, s) => {
+    const f = s.fires.find(x => x.id === st.a1);
+    if (!f || f.done) return 'ok';
+    a.moving = 0; a.thought = 'Llena un balde';
+    return 'ok';
+  },
+  tirar: (a, st, s) => {
+    const f = s.fires.find(x => x.id === st.a1);
+    if (!f || f.done) return 'ok';
+    if (dist(a.x, a.z, f.x, f.z) > 6) { goto(a, s, f.x, f.z, 4.5); return a.stuck > 24 ? 'fail' : 'run'; }
+    a.moving = 0; a.facing = Math.atan2(f.z - a.z, f.x - a.x); a.thought = 'Le echa agua al fuego';
+    ev.throwWater(s, a, f.id);
     return 'ok';
   },
   tumba: (a, st, s) => {
