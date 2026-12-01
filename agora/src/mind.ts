@@ -1123,7 +1123,8 @@ const OPS: Record<OpId, (a: Agent, st: Step, s: Sim) => Res> = {
 /** El tesoro paga a quien trabaja en la obra pública (si le sobra): así la moneda vuelve a la calle. */
 function payPublic(a: Agent, s: Sim, amount: number) {
   const g = s.gov;
-  const pay = Math.min(Math.round(amount), Math.max(0, g.treasury - 60));
+  const reserve = Math.max(60, g.guards.length * 4 * 10);                 // la paga de la guardia no se toca
+  const pay = Math.min(Math.round(amount), Math.max(0, g.treasury - reserve));
   if (pay <= 0 || !g.president || a.id === g.president) return;
   g.treasury -= pay; a.coins += pay;
   nudge(a, g.president, { aff: 0.02, trust: 0.02 });
