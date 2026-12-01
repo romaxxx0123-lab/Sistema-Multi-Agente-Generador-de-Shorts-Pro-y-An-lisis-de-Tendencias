@@ -3,7 +3,7 @@ import { RNG, Chronicle, Tone, clamp, dist, TICKS_PER_DAY, DAYS_PER_YEAR, TICKS_
 import { World, ResKind } from './world';
 import {
   Agent, makeAgent, resetIds, updateBody, isAdult, ageYears, opinion, nudge, remember,
-  injure, Part, CARRY,
+  injure, Part, CARRY, fertility,
 } from './agent';
 import { Item, ITEMS, Know, KNOW, KNOW_LIST, Skill, SKind, SKIND_LIST, BUILD, RECIPES, NATURAL, add, count, foodValue } from './economy';
 import { Structure, makeStructure, resetSid, needsOf, materialsReady } from './structures';
@@ -17,9 +17,11 @@ export interface Counters {
   crafted: number; healed: number; gathered: number; taught: number; births: number; deaths: number; childHunger: number;
 }
 
-const ERAS = ['Supervivencia', 'Asentamiento', 'Oficios', 'Labranza', 'Comercio', 'República', 'República avanzada', 'Imperio'];
+/** Oficios que cualquier forastero puede traer de su tierra. */
+const COMMON: Know[] = ['tala', 'carpinteria', 'mamposteria', 'agricultura', 'herboristeria', 'comercio'];
+const ERAS = ['Supervivencia', 'Asentamiento', 'Oficios', 'Labranza', 'Comercio', 'República', 'República avanzada', 'Imperio', 'Edad de oro', 'Edad de las letras'];
 const MAX_STRUCT: Partial<Record<SKind, number>> = {
-  taller: 3, granja: 7, panaderia: 3, botica: 2, mercado: 2, almacen: 3, pozo: 2, ayuntamiento: 1, monumento: 1, horno: 2, fragua: 2,
+  taller: 3, granja: 7, panaderia: 3, botica: 2, mercado: 2, almacen: 3, pozo: 2, ayuntamiento: 1, monumento: 1, horno: 2, fragua: 2, escuela: 2,
 };
 
 export class Sim {
@@ -40,6 +42,7 @@ export class Sim {
   private didx = new Map<number, Design>();
   private DID = 1;
   knownEver = new Set<Know>();
+  knownAlive = new Set<Know>();   // lo que hoy sabe al menos alguien vivo (se rehace cada día)
   stats = { hungry: 0, hurt: 0, homeless: 0, loadAvg: 0 };
   landFull = false;
   siteDemand: Partial<Record<Item, number>> = {};   // lo que piden las obras abiertas                 // ya no queda solar libre al alcance del pueblo
@@ -55,7 +58,7 @@ export class Sim {
     this.world.clearArea(this.town.x, this.town.z, 11);             // la plaza: el primer claro
     this.register(foundersDesign(), null);
     this.spawnFounders(14);
-    for (const a of this.agents) for (const k of a.know) this.knownEver.add(k);
+    for (const a of this.agents) for (const k of a.know) { this.knownEver.add(k); this.knownAlive.add(k); }
     this.log(`Catorce personas desembarcan en una isla sin nombre`, 'epic');
   }
 
@@ -115,15 +118,47 @@ export class Sim {
     }
   }
 
+  /** ¿Puede quedar embarazada? Pareja, casa, salud, comida y la lactancia del anterior ya pasada. */
+  canConceive(m: Agent): boolean {
+    if (!m.alive || m.sex !== 'f' || m.pregnant || !m.partner || !m.home || fertility(m) <= 0) return false;
+    const p = this.byId(m.partner);
+    if (!p || !p.alive || this.tick - m.lastBaby < TICKS_PER_YEAR * 1.5) return false;
+    if (m.health < 0.5 || m.needs.hambre > 0.7 || this.living() >= this.maxPop) return false;
+    const home = this.structById(m.home);
+    return foodValue(m.inv) + foodValue(p.inv) * 0.5 + (home ? foodValue(home.stock) : 0) >= 0.6;
+  }
+  conceive(m: Agent, f: Agent) {
+    m.pregnant = this.tick; m.pregFather = f.id;
+    remember(m, this.tick, `Espero un hijo de ${f.name}`, 0.9, f.id); remember(f, this.tick, `${m.name} espera un hijo mío`, 0.9, m.id);
+    nudge(m, f.id, { aff: 0.1 }); nudge(f, m.id, { aff: 0.1 });
+  }
+  /** El parto: nueve meses después. Sin botica ni quien sepa de medicina, a veces la madre no sobrevive. */
+  private deliver(m: Agent) {
+    const f = this.byId(m.pregFather) ?? m;
+    m.pregnant = 0; m.pregFather = 0;
+    if (!this.birth(m, f)) return;
+    const healer = this.structs.some(st => st.built && st.kind === 'botica');
+    const risk = 0.008 * (healer ? 0.4 : 1) * (m.know.has('medicina') || f.know.has('medicina') ? 0.6 : 1);
+    if (this.rng.chance(risk)) this.kill(m, 'el parto');
+  }
+  /** Riesgo diario de que un crío se lleve una fiebre: la botica y la medicina lo bajan mucho. */
+  private childRisk(a: Agent): number {
+    let r = 0.0008;
+    if (this.structs.some(st => st.built && st.kind === 'botica')) r *= 0.6;
+    if (a.parents.some(id => this.byId(id)?.know.has('medicina'))) r *= 0.7;
+    if (a.needs.hambre > 0.6) r *= 2;
+    return r;
+  }
+
   birth(mother: Agent, father: Agent): boolean {
-    if (this.living() >= this.maxPop) return false;
+    if (this.living() >= this.maxPop + 10) return false;
     const home = this.structById(mother.home);
     const x = home ? home.x + this.rng.range(-2, 2) : mother.x;
     const z = home ? home.z + this.rng.range(-2, 2) : mother.z;
     const baby = makeAgent(this.rng, this.tick, x, z, this.world.heightAt(x, z), [father, mother], this.takenNames());
     baby.home = mother.home;
-    // transmisión cultural: el hijo hereda parte del saber de sus padres
-    for (const k of KNOW_LIST) if ((mother.know.has(k) || father.know.has(k)) && this.rng.chance(0.55)) baby.know.add(k);
+    // transmisión cultural: lo que se oye en casa es una ventaja, pero el oficio se aprende creciendo
+    for (const k of KNOW_LIST) if (mother.know.has(k) || father.know.has(k)) baby.learning.set(k, this.rng.range(0.25, 0.45));
     baby.know.add('tala');
     mother.children.push(baby.id); father.children.push(baby.id);
     mother.lastBaby = this.tick;
@@ -140,7 +175,8 @@ export class Sim {
     a.alive = false; a.deathTick = this.tick; a.cause = cause; a.plan = null; a.draft = null;
     this.counters.deaths++;
     if (cause === 'hambre' && ageYears(a) < 10) this.counters.childHunger++;
-    this.log(`Muere ${a.name} ${a.house} a los ${Math.floor(ageYears(a))} años — ${cause}`, 'bad');
+    const age = Math.floor(ageYears(a));
+    this.log(`Muere ${a.name} ${a.house} ${age < 1 ? 'a los pocos meses' : age === 1 ? 'con un año' : `a los ${age} años`} — ${cause}`, 'bad');
     // herencia: pareja, hijos, o el vecino de más confianza
     const heirs: Agent[] = [];
     const p = this.byId(a.partner); if (p && p.alive) heirs.push(p);
@@ -383,6 +419,7 @@ export class Sim {
       if (kind === 'almacen') sc += 0.2 + loadAvg * 1.4;
       if (kind === 'horno') sc += 0.6 + (a.know.has('vidrieria') ? 0.3 : 0);
       if (kind === 'fragua') sc += 0.5;
+      if (kind === 'escuela') sc += 0.4 + this.agents.filter(x => x.alive && ageYears(x) >= 6 && ageYears(x) < 14).length / pop * 3;
       if (kind === 'ayuntamiento') sc += a.traits.ambicion * 2 + (pop > 24 ? 1.2 : -1);
       if (kind === 'monumento') sc += a.traits.ambicion * 1.5 + (this.gov.president === a.id ? 2 : 0) - 1;
       sc += this.rng.range(-0.2, 0.2);
@@ -549,18 +586,19 @@ export class Sim {
       agricultura: ['agricultura', 'panaderia', 'alfareria'],
       cocina: ['panaderia'],
       herboristeria: ['herboristeria', 'medicina'],
-      comercio: ['comercio', 'moneda', 'gobierno'],
-      retorica: ['gobierno'],
+      comercio: ['comercio', 'moneda', 'gobierno', 'escritura'],
+      retorica: ['gobierno', 'escritura'],
       alfareria: ['alfareria', 'vidrieria'],
       herreria: ['herreria'],
     };
-    const cands = (map[skill] ?? []).filter(k => !a.know.has(k) && KNOW[k].req.every(r => a.know.has(r)));
-    if (!cands.length) return;
-    const p = 0.0016 * (1 + a.traits.curiosidad * 2.4) * (0.3 + a.skills[skill]);
+    // se descubre lo que nadie en la isla sabe; lo que ya sabe alguien, se aprende de él
+    const cands = (map[skill] ?? []).filter(k => !this.knownAlive.has(k) && KNOW[k].req.every(r => a.know.has(r)));
+    if (!cands.length || ageYears(a) < 16) return;
+    const p = 0.00003 * (1 + a.traits.curiosidad * 2.4) * (0.3 + a.skills[skill]);
     if (!this.rng.chance(p)) return;
     const k = this.rng.pick(cands);
-    a.know.add(k);
-    a.fame += 2;
+    a.know.add(k); this.knownAlive.add(k);
+    a.fame += 4;
     if (!this.knownEver.has(k)) { this.knownEver.add(k); this.onFirstKnow(k, a); }
     remember(a, this.tick, `Descubrí ${KNOW[k].label.toLowerCase()}`, 1);
     this.log(`${a.name} descubre ${KNOW[k].label.toUpperCase()}`, 'tech');
@@ -677,6 +715,8 @@ export class Sim {
 
   private daily() {
     const g = this.gov;
+    this.knownAlive = new Set();
+    for (const a of this.agents) if (a.alive) for (const k of a.know) this.knownAlive.add(k);
     for (const a of this.agents) {
       if (!a.alive) continue;
       a.ageDays += 1;
@@ -707,8 +747,9 @@ export class Sim {
       a.fame *= 0.999;
       if (a.grudge && this.rng.chance(0.02) && opinion(a, a.grudge).aff > -0.3) a.grudge = 0;
 
-      // vejez
+      // vejez y fiebres de la infancia
       const y = ageYears(a);
+      if (y < 5 && this.rng.chance(this.childRisk(a))) { this.kill(a, 'fiebres de la infancia'); continue; }
       if (a.ageDays > a.maxAge * 0.82 && this.rng.chance(0.004 * (1 + (a.ageDays / a.maxAge - 0.82) * 14))) this.kill(a, 'vejez');
       // huérfanos
       if (y < 15 && !a.home) {
@@ -720,18 +761,11 @@ export class Sim {
       }
     }
 
-    // la vida encuentra su camino: parejas con casa y comida tienen hijos
+    // embarazos y partos: nueve meses, y la fertilidad según la edad
     for (const m of this.agents) {
-      if (!m.alive || m.sex !== 'f' || !m.partner || !m.home) continue;
-      const y = ageYears(m);
-      if (y < 17 || y > 43) continue;
-      if (this.tick - m.lastBaby < TICKS_PER_DAY * DAYS_PER_YEAR * 2.2) continue;
-      const p = this.byId(m.partner);
-      if (!p || !p.alive) continue;
-      const home = this.structById(m.home);
-      const food = foodValue(m.inv) + foodValue(p.inv) * 0.5 + (home ? foodValue(home.stock) : 0);
-      if (food < 0.6 || m.health < 0.5 || m.needs.hambre > 0.7 || this.living() >= this.maxPop) continue;
-      if (this.rng.chance(0.02)) this.birth(m, p);
+      if (!m.alive || m.sex !== 'f') continue;
+      if (m.pregnant) { if (this.tick - m.pregnant >= TICKS_PER_DAY * 54) this.deliver(m); continue; }
+      if (this.canConceive(m) && this.rng.chance(0.012 * fertility(m))) this.conceive(m, this.byId(m.partner)!);
     }
 
     // mercado: el comercio acuña moneda
@@ -753,11 +787,11 @@ export class Sim {
     this.updateEra();
 
     // forasteros: la noticia de la isla corre
-    if (this.era >= 3 && this.living() < this.maxPop && this.rng.chance(0.05)) {
+    if (this.era >= 3 && this.living() < this.maxPop && this.rng.chance(this.era >= 6 ? 0.012 : 0.006)) {
       const spot = this.findSpot(this.town.x, this.town.z, 4) ?? this.town;
       const a = makeAgent(this.rng, this.tick, spot.x, spot.z, this.world.heightAt(spot.x, spot.z), undefined, this.takenNames());
       a.coins = this.rng.int(2, 14);
-      for (const k of KNOW_LIST) if (this.rng.chance(0.25) && KNOW[k].req.every(r => a.know.has(r))) a.know.add(k);
+      for (const k of KNOW_LIST) if ((COMMON.includes(k) || this.knownEver.has(k)) && this.rng.chance(0.25) && KNOW[k].req.every(r => a.know.has(r))) a.know.add(k);
       for (const k of a.know) if (!this.knownEver.has(k)) { this.knownEver.add(k); this.onFirstKnow(k, a); }
       this.agents.push(a); this.idx.set(a.id, a);
       this.log(`Llega ${a.name} ${a.house} desde el mar`, 'social');
@@ -782,6 +816,11 @@ export class Sim {
     const stable = this.gov.president !== 0 && this.tick - this.gov.since >= TICKS_PER_YEAR;
     if (e === 5 && stable && solid >= 0.3 && b('horno') && this.living() >= 70) e = 6;
     if (e === 6 && b('monumento') && this.living() >= 120 && solid >= 0.5 && has(d => d.wall === 'ladrillo') && has(d => d.glass)) e = 7;
+    // después del imperio: una edad de oro (escuela, monumentos, casas sólidas, nadie con hambre) y una de las letras
+    const adults = this.agents.filter(a => a.alive && isAdult(a));
+    const share = (k: Know) => adults.filter(a => a.know.has(k)).length / Math.max(1, adults.length);
+    if (e === 7 && b('escuela') && n('monumento') >= 3 && solid >= 0.75 && this.stats.hungry < 0.05 && this.living() >= 160) e = 8;
+    if (e === 8 && share('escritura') >= 0.6 && share('medicina') >= 0.5 && stable && this.living() >= 180) e = 9;
     if (e > this.era) {
       this.era = e;
       this.log(`— EDAD DE ${ERAS[e].toUpperCase()} —`, 'epic');

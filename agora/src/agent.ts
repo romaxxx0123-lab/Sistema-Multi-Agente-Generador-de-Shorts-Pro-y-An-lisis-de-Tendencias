@@ -31,7 +31,7 @@ export type OpId =
   | 'fabricar' | 'entregar' | 'obrar' | 'fundar' | 'comprar' | 'vender' | 'abastecer'
   | 'turno' | 'dormir' | 'hablar' | 'ensenar' | 'cortejar' | 'engendrar' | 'contratar'
   | 'empleo' | 'usar' | 'favor' | 'golpear' | 'robar' | 'votar' | 'campana' | 'gobernar'
-  | 'patrullar' | 'huir' | 'vagar' | 'esperar' | 'guardar' | 'retirar' | 'soltar' | 'cavar' | 'excavar' | 'ocupar' | 'reformar';
+  | 'patrullar' | 'huir' | 'vagar' | 'esperar' | 'guardar' | 'retirar' | 'soltar' | 'cavar' | 'excavar' | 'ocupar' | 'reformar' | 'estudiar';
 
 export interface Step { op: OpId; a1: number; a2: number; s1: string; x: number; z: number; label: string; }
 export interface Plan { goal: string; steps: Step[]; i: number; urg: number; }
@@ -42,11 +42,13 @@ export interface Agent {
   x: number; z: number; y: number; rx: number; rz: number; ry: number; facing: number; moving: number;
   px: number; pz: number; py: number;   // dónde estaba al empezar el paso: para dibujarlo andando sin saltos
   holdUntil: number;                    // alguien le habla o le agarra: se queda quieto hasta este paso
+  pregnant: number; pregFather: number;  // embarazo: desde qué paso y de quién
   traits: Traits; needs: Needs; health: number;
   body: { parts: Record<Part, number>; injuries: Injury[] };
   inv: Inv; coins: number;
   skills: Record<Skill, number>;
   know: Set<Know>;
+  learning: Map<Know, number>;   // lo que está aprendiendo: cuánto le falta para dominarlo (0..1)
   op: Map<number, Opinion>;
   mem: Memory[];
   partner: number; parents: number[]; children: number[];
@@ -106,7 +108,7 @@ export function makeAgent(rng: RNG, tick: number, x: number, z: number, y: numbe
     house: parents ? parents[1].house : rng.pick(HOUSES),
     sex, alive: true, bornTick: tick, ageDays: parents ? 0 : rng.range(17, 34) * DAYS_PER_YEAR,
     maxAge: clamp(rng.gauss(64, 9), 42, 94) * DAYS_PER_YEAR, deathTick: 0, cause: '',
-    x, z, y, rx: x, rz: z, ry: y, facing: rng.range(0, 6.28), moving: 0, px: x, pz: z, py: y, holdUntil: 0,
+    x, z, y, rx: x, rz: z, ry: y, facing: rng.range(0, 6.28), moving: 0, px: x, pz: z, py: y, holdUntil: 0, pregnant: 0, pregFather: 0,
     traits: {
       industria: inherit('industria'), ambicion: inherit('ambicion'), empatia: inherit('empatia'),
       agresion: inherit('agresion'), curiosidad: inherit('curiosidad'), codicia: inherit('codicia'), valor: inherit('valor'),
@@ -115,7 +117,7 @@ export function makeAgent(rng: RNG, tick: number, x: number, z: number, y: numbe
     health: 1,
     body: { parts, injuries: [] },
     inv: {}, coins: parents ? 0 : 0,
-    skills, know: new Set<Know>(),
+    skills, know: new Set<Know>(), learning: new Map<Know, number>(),
     op: new Map(), mem: [],
     partner: 0, parents: parents ? [parents[0].id, parents[1].id] : [], children: [],
     home: 0, job: null, owns: [],
@@ -222,6 +224,12 @@ export function speedOf(a: Agent): number {
   const y = ageYears(a);
   const ageF = y < 8 ? 0.6 : y < 16 ? 0.9 : y > 62 ? lerp(0.95, 0.5, clamp((y - 62) / 25, 0, 1)) : 1;
   return 8 * ageF * (0.45 + 0.55 * legs) * (1 - a.needs.dolor * 0.35) * (1 - a.needs.sueno * 0.18) * (0.75 + 0.25 * a.health);
+}
+
+/** Fertilidad según la edad: plena a los veintipico, cae después de los treinta y cinco. */
+export function fertility(a: Agent): number {
+  const y = ageYears(a);
+  return y < 17 || y > 45 ? 0 : y < 20 ? 0.7 : y < 30 ? 1 : y < 35 ? 0.85 : y < 40 ? 0.55 : 0.25;
 }
 
 export function learnChance(a: Agent, s: Skill) {

@@ -4,7 +4,7 @@ import { Agent, ageYears, isAdult, Part, PARTS, INJ_LABEL, worstInjury } from '.
 import { ITEMS, Item, KNOW, Know, SKILL_LABEL, Skill, SKILL_LIST, BUILD, SKind, SKIND_LIST, askPrice } from './economy';
 import { fmtDate, clamp, TICKS_PER_DAY } from './core';
 
-const ROMAN = ['0', 'I', 'II', 'III', 'IV', 'V', 'VI', 'VII'];
+const ROMAN = ['0', 'I', 'II', 'III', 'IV', 'V', 'VI', 'VII', 'VIII', 'IX'];
 const el = (tag: string, cls = '', html = '') => { const e = document.createElement(tag); if (cls) e.className = cls; if (html) e.innerHTML = html; return e; };
 const esc = (s: string) => s.replace(/[&<>]/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;' }[c] as string));
 const pct = (v: number) => Math.round(clamp(v, 0, 1) * 100);
@@ -156,7 +156,7 @@ export class UI {
     };
 
     this.dossier.innerHTML = `
-      <div class="hd"><span class="dot"></span>Alma nº${a.id}<span class="r">${a.sex === 'f' ? '♀' : '♂'} ${y} años</span></div>
+      <div class="hd"><span class="dot"></span>Alma nº${a.id}<span class="r">${a.pregnant ? '🤰 ' : ''}${a.sex === 'f' ? '♀' : '♂'} ${y} años</span></div>
       <div class="bd">
         <div class="who">
           ${this.portrait(a)}
@@ -216,7 +216,7 @@ export class UI {
 
         <div class="sub">Haber y saber</div>
         <div>${inv.map(i => `<span class="pill">${ITEMS[i].glyph} ${ITEMS[i].label} ${a.inv[i]}</span>`).join('') || ''}</div>
-        <div>${[...a.know].map(k => `<span class="pill y">${KNOW[k as Know].label}</span>`).join('')}</div>
+        <div>${[...a.know].map(k => `<span class="pill y">${KNOW[k as Know].label}</span>`).join('')}${[...a.learning].map(([k, v]) => `<span class="pill">${KNOW[k].label} ${pct(v)}</span>`).join('')}</div>
         <div>${skills.map(([k, v]) => `<span class="pill ${v > 0.5 ? 'g' : ''}">${SKILL_LABEL[k]} ${pct(v)}</span>`).join('')}</div>
       </div>`;
   }

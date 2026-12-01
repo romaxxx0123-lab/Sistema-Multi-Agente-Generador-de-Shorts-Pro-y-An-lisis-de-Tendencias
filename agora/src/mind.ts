@@ -2,10 +2,10 @@
 import type { Sim } from './sim';
 import {
   Agent, Step, Plan, OpId, isAdult, ageYears, opinion, nudge, remember, speedOf,
-  injure, learnChance, eat, worstInjury, Part, CARRY, armStrength, worstArm,
+  injure, learnChance, eat, worstInjury, Part, CARRY, armStrength, worstArm, fertility,
 } from './agent';
 import { art } from './design';
-import { Item, ITEMS, ITEM_LIST, Know, KNOW, SKind, SKIND_LIST, BUILD, RECIPES, NATURAL, Recipe, Inv, add, has, askPrice, canPay, payFrom, count, invValue, foodValue } from './economy';
+import { Item, ITEMS, ITEM_LIST, Know, KNOW, KNOW_LIST, canLearn, SKind, SKIND_LIST, BUILD, RECIPES, NATURAL, Recipe, Inv, add, has, askPrice, canPay, payFrom, count, invValue, foodValue } from './economy';
 import { Structure, needsOf, materialsReady, deliveredFrac } from './structures';
 import type { ResKind } from './world';
 import { clamp, dist, isNight, hourOf, TICKS_PER_DAY, DAYS_PER_YEAR } from './core';
@@ -446,6 +446,18 @@ export const GOALS: GoalDef[] = [
     },
   },
   {
+    // los críos de siete a trece años van a la escuela por la mañana, si el pueblo tiene una
+    id: 'escuela', urg: (a, s) => {
+      const y = ageYears(a), h = hourOf(s.tick);
+      if (y < 7 || y >= 14 || h < 8 || h > 13) return 0;
+      return s.structs.some(st => st.built && st.kind === 'escuela') ? 1.05 : 0;
+    },
+    plan: (a, s) => {
+      const sch = s.nearestStruct(['escuela'], a.x, a.z, st => st.built, 200);
+      return sch ? [goS(sch, 'ir a la escuela'), S('estudiar', 'aprender en la escuela', sch.id, 16)] : null;
+    },
+  },
+  {
     id: 'guardar', urg: (a, s) => {
       if (load(a) <= CARRY * 0.8) return 0;
       const own = ownSite(a, s);
@@ -559,16 +571,8 @@ export const GOALS: GoalDef[] = [
     },
   },
   {
-    id: 'hijo', urg: (a, s) => {
-      if (!a.partner || !a.home || a.sex !== 'f') return 0;
-      const y = ageYears(a);
-      if (y < 18 || y > 42) return 0;
-      if (s.tick - a.lastBaby < 3 * DAYS_PER_YEAR * TICKS_PER_DAY) return 0;
-      const home = s.structById(a.home);
-      const food = foodValue(a.inv) + (home ? foodValue(home.stock) : 0);
-      if (food < 0.8 || s.living() >= s.maxPop) return 0;
-      return 1.7;
-    },
+    // el deseo de formar familia: juntarse en casa; quedar embarazada no es seguro ni inmediato
+    id: 'hijo', urg: (a, s) => (s.canConceive(a) && ageYears(a) >= 18 ? 0.55 + a.traits.empatia * 0.4 : 0),
     plan: (a, s) => {
       const p = s.byId(a.partner); const home = s.structById(a.home);
       if (!p || !home) return null;
@@ -993,7 +997,9 @@ const OPS: Record<OpId, (a: Agent, st: Step, s: Sim) => Res> = {
   engendrar: (a, st, s) => {
     const p = s.byId(st.a1);
     if (!p || !p.alive || dist(a.x, a.z, p.x, p.z) > 6) return 'fail';
-    return s.birth(a, p) ? 'ok' : 'fail';
+    if (s.canConceive(a) && s.rng.chance(0.2 * fertility(a))) s.conceive(a, p);
+    a.blocked.set('hijo', s.tick + TICKS_PER_DAY * 5);                  // y unos días sin pensar en eso
+    return 'ok';
   },
   contratar: (a, st, s) => {
     const b = s.byId(st.a1); const sh = s.structById(st.a2);
@@ -1092,6 +1098,23 @@ const OPS: Record<OpId, (a: Agent, st: Step, s: Sim) => Res> = {
     const d = a.draft && a.draft.kind === home.kind ? a.draft : s.pickDesign(a, home.kind);
     if (!s.foundReform(a, home, d)) { a.reformGap = 0; return 'fail'; }
     a.replan = 1;
+    return 'ok';
+  },
+  estudiar: (a, st, s) => {
+    const sch = nearStruct(a, s, st.a1); if (!sch || !sch.built) return 'fail';
+    a.moving = 0;
+    if (a.opTimer <= 0) a.opTimer = st.a2 || 16;
+    // primero las letras, después los oficios que se saben en el pueblo; los críos lo dominan a los doce
+    const opts = KNOW_LIST.filter(k => !a.know.has(k) && s.knownAlive.has(k) && canLearn(a.know, k));
+    const k = opts.includes('escritura') ? 'escritura' : opts.find(x => a.learning.has(x)) ?? opts[0];
+    if (k) {
+      const got = Math.min(1, (a.learning.get(k) ?? 0) + 0.004 * (0.6 + a.traits.curiosidad));
+      if (got >= 1 && ageYears(a) >= 12) { a.learning.delete(k); a.know.add(k); remember(a, s.tick, `En la escuela aprendí ${KNOW[k].label.toLowerCase()}`, 0.7); }
+      else a.learning.set(k, got);
+    }
+    a.needs.social = clamp(a.needs.social - 0.01, 0, 1);              // en clase también se hacen amigos
+    if (--a.opTimer > 0) return 'run';
+    a.blocked.set('escuela', s.tick + 60);                             // hasta mañana
     return 'ok';
   },
   ocupar: (a, st, s) => {

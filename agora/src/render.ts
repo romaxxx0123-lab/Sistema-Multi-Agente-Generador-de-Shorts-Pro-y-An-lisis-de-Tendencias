@@ -174,6 +174,14 @@ function functional(k: Kit, d: Design, W: number, D: number, top: number) {
       k.add(new THREE.CylinderGeometry(0.28, 0.32, 0.5, 8), WOOD, 'troncos', fx + 1.1, 0.25, fz + 1.0);
       k.add(box(0.55, 0.24, 0.26, 1), IRON, 'liso', fx + 1.1, 0.62, fz + 1.0);
       break;
+    case 'escuela':
+      // campana en el techo y pizarrón junto a la puerta: se reconoce de lejos
+      for (const sx of [-0.45, 0.45]) k.add(box(0.12, 1.3, 0.12, 1), WOOD, 'liso', sx, top + 0.65, 0);
+      k.add(box(1.1, 0.14, 0.18, 1), WOOD, 'liso', 0, top + 1.32, 0);
+      k.add(new THREE.ConeGeometry(0.32, 0.5, 12, 1, true), 0xb08a3c, 'liso', 0, top + 1.0, 0);
+      k.add(box(1.2, 0.8, 0.06, 1), 0x2f4a3a, 'liso', -W * 0.28, 1.5, fz + 0.05);
+      k.add(box(1.32, 0.08, 0.08, 1), WOOD, 'liso', -W * 0.28, 1.08, fz + 0.08);
+      break;
     case 'choza':
       if (d.size === 1) for (let i = 0; i < 4; i++) {
         k.add(new THREE.CylinderGeometry(0.12, 0.12, 1.3, 6), WOOD, 'troncos', fx + 0.4, 0.14 + (i % 2) * 0.22, -fz + 0.4 + Math.floor(i / 2) * 0.26, 0, 0, Math.PI / 2);

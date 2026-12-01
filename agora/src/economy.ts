@@ -31,9 +31,9 @@ export const ITEMS: Record<Item, { label: string; value: number; food: number; g
 };
 
 export type Know = 'tala' | 'carpinteria' | 'mamposteria' | 'agricultura' | 'panaderia' | 'herboristeria' | 'medicina'
-  | 'comercio' | 'moneda' | 'gobierno' | 'arquitectura' | 'alfareria' | 'mineria' | 'vidrieria' | 'herreria';
+  | 'comercio' | 'moneda' | 'gobierno' | 'arquitectura' | 'alfareria' | 'mineria' | 'vidrieria' | 'herreria' | 'escritura';
 export const KNOW_LIST: Know[] = ['tala', 'carpinteria', 'mamposteria', 'agricultura', 'panaderia', 'herboristeria', 'medicina',
-  'comercio', 'moneda', 'gobierno', 'arquitectura', 'alfareria', 'mineria', 'vidrieria', 'herreria'];
+  'comercio', 'moneda', 'gobierno', 'arquitectura', 'alfareria', 'mineria', 'vidrieria', 'herreria', 'escritura'];
 export const KNOW: Record<Know, { label: string; req: Know[] }> = {
   tala:          { label: 'Tala',          req: [] },
   carpinteria:   { label: 'Carpintería',   req: ['tala'] },
@@ -50,7 +50,10 @@ export const KNOW: Record<Know, { label: string; req: Know[] }> = {
   mineria:       { label: 'Minería',       req: ['mamposteria'] },
   vidrieria:     { label: 'Vidriería',     req: ['alfareria'] },
   herreria:      { label: 'Herrería',      req: ['mineria', 'carpinteria'] },
+  escritura:     { label: 'Escritura',     req: ['comercio', 'gobierno'] },
 };
+/** ¿Puede aprenderlo de otro? Hace falta lo previo; a leer y escribir, en cambio, se le enseña a cualquiera. */
+export const canLearn = (know: Set<Know>, k: Know) => k === 'escritura' || KNOW[k].req.every(r => know.has(r));
 
 export type Skill = 'tala' | 'cantera' | 'carpinteria' | 'construccion' | 'agricultura' | 'cocina' | 'herboristeria'
   | 'comercio' | 'retorica' | 'lucha' | 'alfareria' | 'herreria';
@@ -63,9 +66,9 @@ export const SKILL_LABEL: Record<Skill, string> = {
 };
 
 export type SKind = 'choza' | 'almacen' | 'taller' | 'granja' | 'panaderia' | 'botica' | 'mercado' | 'pozo'
-  | 'ayuntamiento' | 'monumento' | 'horno' | 'fragua';
+  | 'ayuntamiento' | 'monumento' | 'horno' | 'fragua' | 'escuela';
 export const SKIND_LIST: SKind[] = ['choza', 'almacen', 'taller', 'granja', 'panaderia', 'botica', 'mercado', 'pozo',
-  'ayuntamiento', 'monumento', 'horno', 'fragua'];
+  'ayuntamiento', 'monumento', 'horno', 'fragua', 'escuela'];
 
 export interface BuildSpec {
   label: string;
@@ -80,18 +83,19 @@ export interface BuildSpec {
 }
 
 export const BUILD: Record<SKind, BuildSpec> = {
-  choza:        { label: 'Vivienda',     fem: true,  cost: {},                       know: null,          work: 40,  sells: [], prestige: 1 },
-  almacen:      { label: 'Almacén',      fem: false, cost: { madera: 6 },            know: 'carpinteria', work: 60,  sells: [], prestige: 3 },
-  taller:       { label: 'Taller',       fem: false, cost: { piedra: 4, madera: 2 }, know: 'carpinteria', work: 70,  sells: ['tabla', 'hacha', 'pico'], prestige: 4, produce: { in: { madera: 2 }, out: 'tabla', qty: 1, skill: 'carpinteria' } },
-  granja:       { label: 'Granja',       fem: true,  cost: { madera: 8 },            know: 'agricultura', work: 60,  sells: ['grano', 'paja'], prestige: 3, produce: { in: {}, out: 'grano', qty: 2, skill: 'agricultura' } },
-  panaderia:    { label: 'Panadería',    fem: true,  cost: { piedra: 8 },            know: 'panaderia',   work: 90,  sells: ['pan'], prestige: 6, produce: { in: { grano: 2 }, out: 'pan', qty: 1, skill: 'cocina' } },
-  botica:       { label: 'Botica',       fem: true,  cost: { tabla: 2 },             know: 'medicina',    work: 80,  sells: ['remedio'], prestige: 7, produce: { in: { hierba: 2 }, out: 'remedio', qty: 1, skill: 'herboristeria' } },
-  mercado:      { label: 'Mercado',      fem: false, cost: { madera: 10 },           know: 'comercio',    work: 100, sells: ITEM_LIST, prestige: 8, public: true },
-  pozo:         { label: 'Pozo',         fem: false, cost: {},                       know: 'mamposteria', work: 80,  sells: [], prestige: 5, public: true },
-  ayuntamiento: { label: 'Ayuntamiento', fem: false, cost: { madera: 10 },           know: 'gobierno',    work: 220, sells: [], prestige: 14, public: true },
-  monumento:    { label: 'Monumento',    fem: false, cost: { piedra: 20 },           know: 'arquitectura', work: 300, sells: [], prestige: 22, public: true },
-  horno:        { label: 'Horno',        fem: false, cost: { piedra: 10 },           know: 'alfareria',   work: 90,  sells: ['ladrillo', 'teja', 'vidrio'], prestige: 5, produce: { in: { barro: 2 }, out: 'ladrillo', qty: 2, skill: 'alfareria' } },
-  fragua:       { label: 'Fragua',       fem: true,  cost: { piedra: 12 },           know: 'herreria',    work: 110, sells: ['hierro', 'hacha', 'pico'], prestige: 7, produce: { in: { mineral: 2 }, out: 'hierro', qty: 1, skill: 'herreria' } },
+  choza:        { label: 'Vivienda',     fem: true,  cost: {},                       know: null,          work: 80,  sells: [], prestige: 1 },
+  almacen:      { label: 'Almacén',      fem: false, cost: { madera: 6 },            know: 'carpinteria', work: 120, sells: [], prestige: 3 },
+  taller:       { label: 'Taller',       fem: false, cost: { piedra: 4, madera: 2 }, know: 'carpinteria', work: 140, sells: ['tabla', 'hacha', 'pico'], prestige: 4, produce: { in: { madera: 2 }, out: 'tabla', qty: 1, skill: 'carpinteria' } },
+  granja:       { label: 'Granja',       fem: true,  cost: { madera: 8 },            know: 'agricultura', work: 120, sells: ['grano', 'paja'], prestige: 3, produce: { in: {}, out: 'grano', qty: 2, skill: 'agricultura' } },
+  panaderia:    { label: 'Panadería',    fem: true,  cost: { piedra: 8 },            know: 'panaderia',   work: 180, sells: ['pan'], prestige: 6, produce: { in: { grano: 2 }, out: 'pan', qty: 1, skill: 'cocina' } },
+  botica:       { label: 'Botica',       fem: true,  cost: { tabla: 2 },             know: 'medicina',    work: 160, sells: ['remedio'], prestige: 7, produce: { in: { hierba: 2 }, out: 'remedio', qty: 1, skill: 'herboristeria' } },
+  mercado:      { label: 'Mercado',      fem: false, cost: { madera: 10 },           know: 'comercio',    work: 300, sells: ITEM_LIST, prestige: 8, public: true },
+  pozo:         { label: 'Pozo',         fem: false, cost: {},                       know: 'mamposteria', work: 240, sells: [], prestige: 5, public: true },
+  ayuntamiento: { label: 'Ayuntamiento', fem: false, cost: { madera: 10 },           know: 'gobierno',    work: 660, sells: [], prestige: 14, public: true },
+  monumento:    { label: 'Monumento',    fem: false, cost: { piedra: 20 },           know: 'arquitectura', work: 900, sells: [], prestige: 22, public: true },
+  horno:        { label: 'Horno',        fem: false, cost: { piedra: 10 },           know: 'alfareria',   work: 180, sells: ['ladrillo', 'teja', 'vidrio'], prestige: 5, produce: { in: { barro: 2 }, out: 'ladrillo', qty: 2, skill: 'alfareria' } },
+  fragua:       { label: 'Fragua',       fem: true,  cost: { piedra: 12 },           know: 'herreria',    work: 220, sells: ['hierro', 'hacha', 'pico'], prestige: 7, produce: { in: { mineral: 2 }, out: 'hierro', qty: 1, skill: 'herreria' } },
+  escuela:      { label: 'Escuela',      fem: true,  cost: { tabla: 6, piedra: 8 },  know: 'escritura',   work: 700, sells: [], prestige: 12, public: true },
 };
 
 /** Recetas: qué entra, qué sale, dónde se hace (null = a mano, en cualquier sitio) y qué saber pide. */

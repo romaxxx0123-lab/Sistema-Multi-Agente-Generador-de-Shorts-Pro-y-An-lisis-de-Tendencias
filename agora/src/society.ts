@@ -1,7 +1,7 @@
 // Sociedad: palabra, rumor, mentira, violencia, conjura y poder.
 import type { Sim } from './sim';
 import { Agent, opinion, nudge, remember, injure, isAdult, ageYears, Part, PARTS, learnChance, armStrength } from './agent';
-import { Know, KNOW, KNOW_LIST, BUILD, Item, ITEMS, add, SKind } from './economy';
+import { Know, KNOW, KNOW_LIST, BUILD, Item, ITEMS, add, SKind, canLearn } from './economy';
 import { Structure } from './structures';
 import { designValue } from './design';
 import { clamp, dist, TICKS_PER_DAY, TICKS_PER_YEAR } from './core';
@@ -83,15 +83,19 @@ export function converse(s: Sim, a: Agent, b: Agent, conspiring: boolean) {
   if (opinion(a, b.id).aff < -0.6 && (!a.grudge || s.rng.chance(0.3))) { a.grudge = b.id; }
 }
 
-/** El saber se contagia: nadie nace sabiendo hacer remedios. */
+/** El saber se contagia, pero de a poco: un oficio se aprende en varias lecciones, y los críos
+ *  lo dominan recién a partir de los doce años. Nadie nace sabiendo hacer remedios. */
 export function teachKnowledge(s: Sim, a: Agent, b: Agent): boolean {
-  const teachable = KNOW_LIST.filter(k => a.know.has(k) && !b.know.has(k) && KNOW[k].req.every(r => b.know.has(r)));
+  const teachable = KNOW_LIST.filter(k => a.know.has(k) && !b.know.has(k) && canLearn(b.know, k));
   if (!teachable.length) return false;
-  const k = s.rng.pick(teachable);
-  const p = 0.12 + a.skills.retorica * 0.4 + opinion(b, a.id).trust * 0.3 + b.traits.curiosidad * 0.25;
-  if (!s.rng.chance(p)) return false;
-  b.know.add(k);
+  const started = teachable.filter(k => b.learning.has(k));
+  const k = started.length ? s.rng.pick(started) : s.rng.pick(teachable);   // se sigue con lo que ya venía aprendiendo
+  const lesson = (0.12 + a.skills.retorica * 0.4 + opinion(b, a.id).trust * 0.3 + b.traits.curiosidad * 0.25) * 0.25 * (a.know.has('escritura') ? 1.4 : 1);   // quien sabe escribir enseña mejor
+  const got = Math.min(1, (b.learning.get(k) ?? 0) + lesson);
   learnChance(a, 'retorica');
+  if (got < 1 || ageYears(b) < 12) { b.learning.set(k, got); return false; }
+  b.learning.delete(k);
+  b.know.add(k);
   remember(b, s.tick, `${a.name} me enseñó ${KNOW[k].label.toLowerCase()}`, 0.7, a.id);
   nudge(b, a.id, { aff: 0.1, trust: 0.12, debt: 4 });
   s.log(`${a.name} enseña ${KNOW[k].label.toLowerCase()} a ${b.name}`, 'tech');
@@ -434,8 +438,8 @@ export function governAct(s: Sim, pres: Agent) {
   g.tax = g.treasury > comfy * 3 ? 0 : clamp(0.06 + pres.traits.codicia * 0.18 - poor * 0.06 - (g.treasury > comfy ? 0.06 : 0), 0.02, 0.3);
 
   // obra pública que falte
-  const want: SKind[] = ['pozo', 'mercado', 'panaderia', 'botica', 'almacen', 'monumento'];
-  const missing = want.find(k => !s.structs.some(st => st.kind === k));
+  const want: SKind[] = ['pozo', 'mercado', 'panaderia', 'botica', 'almacen', 'monumento', 'escuela'];
+  const missing = want.find(k => !s.structs.some(st => st.kind === k) && (!BUILD[k].know || s.knownAlive.has(BUILD[k].know)));   // sólo lo que alguien sabe levantar
   if (missing && g.treasury >= 40 && !s.structs.some(st => !st.built && BUILD[st.kind].public)) {
     const site = s.foundSite(pres, s.pickDesign(pres, missing));
     if (site) {

@@ -169,11 +169,11 @@ export function baseDesign(kind: SKind, a: Agent, born: number): Design {
     arr.filter(x => tier(x) <= cap).sort((x, y) => tier(y) - tier(x))[0] ?? arr[0];
   d.wall = pick(o.walls, w => WALL[w].tier);
   d.roof = pick(o.roofs, r => ROOF[r].tier);
-  d.size = kind === 'choza' ? 1 : kind === 'ayuntamiento' ? 3 : kind === 'mercado' || kind === 'almacen' ? 2 : 1;
+  d.size = kind === 'choza' ? 1 : kind === 'ayuntamiento' ? 3 : kind === 'mercado' || kind === 'almacen' || kind === 'escuela' ? 2 : 1;
   const nonCone = o.shapes.find(x => x === 'dosaguas') ?? o.shapes.find(x => x !== 'conico');
   d.shape = kind === 'ayuntamiento' && o.shapes.includes('cupula') ? 'cupula' : (nonCone ?? 'conico');
   if (d.shape === 'conico') d.size = 1;
-  d.floors = kind === 'ayuntamiento' ? Math.min(2, o.maxFloors) : 1;
+  d.floors = kind === 'ayuntamiento' || kind === 'escuela' ? Math.min(2, o.maxFloors) : 1;
   d.columns = kind === 'ayuntamiento' || kind === 'monumento' ? o.maxCols : 0;
   d.chimney = o.chimney && (kind === 'taller' || kind === 'panaderia' || kind === 'horno' || kind === 'fragua');
   return d;
