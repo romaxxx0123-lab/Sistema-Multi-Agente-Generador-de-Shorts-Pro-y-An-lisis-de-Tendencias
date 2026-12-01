@@ -4,6 +4,8 @@ import { Agent, ageYears, isAdult, Part, PARTS, INJ_LABEL, worstInjury } from '.
 import { ITEMS, Item, KNOW, Know, SKILL_LABEL, Skill, SKILL_LIST, BUILD, SKind, SKIND_LIST, askPrice } from './economy';
 import { fmtDate, clamp, TICKS_PER_DAY } from './core';
 import { stateText, dutyText } from './events';
+import { moodText } from './cognition';
+import { hourOf } from './core';
 
 const ROMAN = ['0', 'I', 'II', 'III', 'IV', 'V', 'VI', 'VII', 'VIII', 'IX'];
 const el = (tag: string, cls = '', html = '') => { const e = document.createElement(tag); if (cls) e.className = cls; if (html) e.innerHTML = html; return e; };
@@ -18,7 +20,7 @@ const GOAL_NAME: Record<string, string> = {
 };
 const DUTY_NAME: Record<string, string> = {
   socorro: 'Socorro', avisar: 'Aviso', atender: 'Cuidar', buscar: 'Búsqueda', llevar: 'De vuelta a casa', devolver: 'La bolsa ajena',
-  bolsa: 'La bolsa perdida', reclamar: 'Reclamo', visita: 'Visita', tumba: 'Cementerio', apagar: 'Fuego',
+  bolsa: 'La bolsa perdida', reclamar: 'Reclamo', visita: 'Visita', tumba: 'Cementerio', apagar: 'Fuego', agradecer: 'Gratitud',
 };
 function goalName(s: Sim, a: Agent): string {
   const g = a.plan ? a.plan.goal : a.lastGoal;
@@ -30,6 +32,10 @@ function goalName(s: Sim, a: Agent): string {
   }
   return GOAL_NAME[g] ?? g;
 }
+
+const hhmm = (h: number) => { const m = Math.round(h * 60); return `${String(Math.floor(m / 60) % 24).padStart(2, '0')}:${String(m % 60).padStart(2, '0')}`; };
+const beliefText = (text: string, kind: string) => kind === 'falta' && (BUILD as Record<string, { fem: boolean; label: string }>)[text]
+  ? `hace falta ${BUILD[text as SKind].fem ? 'una' : 'un'} ${BUILD[text as SKind].label.toLowerCase()}` : text;
 
 const BODY_XY: Record<Part, [number, number]> = {
   'cabeza': [50, 15], 'torso': [50, 46], 'espalda': [50, 58], 'brazo izq': [27, 42], 'brazo der': [73, 42],
@@ -207,6 +213,17 @@ export class UI {
         <ul class="plan">${(a.plan ? a.plan.steps : []).map((st, i) =>
           `<li class="${i === (a.plan?.i ?? -1) ? 'now' : i < (a.plan?.i ?? 0) ? 'done' : ''}">${esc(st.label)}</li>`).join('') ||
           `<li class="now">${esc(a.thought)}</li>`}</ul>
+        ${a.reason ? `<div class="why">${esc(a.reason)}</div>` : ''}
+
+        <div class="sub">Ánimo</div>
+        <div class="mood">${esc(moodText(a, s))}</div>
+        ${a.agenda.length ? `<div class="sub">Hoy</div><ul class="plan">${a.agenda.map(it => {
+          const h = hourOf(s.tick);
+          return `<li class="${it.done ? 'done' : h >= it.from && h < it.to ? 'now' : ''}">${hhmm(it.from)} · ${esc(it.what)}</li>`;
+        }).join('')}</ul>` : ''}
+        ${a.aspir.length || a.achieved.length ? `<div class="sub">Sueños</div><div>${a.aspir.map(x => `<span class="pill y">${esc(x.label)}</span>`).join('')}${a.achieved.slice(-2).map(x => `<span class="pill g">✓ ${esc(x)}</span>`).join('')}</div>` : ''}
+        ${a.beliefs.length ? `<div class="sub">Lo que concluyó</div><div>${a.beliefs.slice(0, 5).map(b =>
+          `<span class="pill ${b.kind === 'desconfio' || b.kind === 'miedo' ? 'r' : b.kind === 'amigo' || b.kind === 'debo' ? 'g' : ''}">${esc(beliefText(b.text, b.kind))}</span>`).join('')}</div>` : ''}
 
         <div class="sub">Estado</div>
         ${bar('hambre', a.needs.hambre)}${bar('sed', a.needs.sed)}${bar('sueño', a.needs.sueno)}

@@ -10,6 +10,8 @@ export interface Res {
 
 export const WATER_LEVEL = 0;
 
+const DI8 = [1, -1, 0, 0, 1, 1, -1, -1], DJ8 = [0, 0, 1, -1, 1, -1, 1, -1];
+
 export class World {
   rng: RNG;
   seed: number;
@@ -22,7 +24,7 @@ export class World {
   nav!: Uint8Array;            // 1 = transitable
   comp!: Int32Array;           // componente conexa por casilla
   mainComp = 0;
-  private g!: Float32Array; private came!: Int32Array; private stamp!: Int32Array; private gen = 0;
+  private g!: Float32Array; private came!: Int32Array; private stamp!: Int32Array; private shut!: Int32Array; private gen = 0;
   private heap!: Int32Array; private heapK!: Float32Array; private hn = 0;
   drinkFrom!: Int32Array;      // casilla de orilla a la que ir desde aquí
   drinkDist!: Float32Array;    // pasos hasta beber
@@ -126,10 +128,56 @@ export class World {
       if (size > bestSize) { bestSize = size; this.mainComp = cid; }
       cid++;
     }
-    this.g = new Float32Array(n); this.came = new Int32Array(n); this.stamp = new Int32Array(n);
-    this.heap = new Int32Array(n + 1); this.heapK = new Float32Array(n + 1);
+    this.g = new Float32Array(n); this.came = new Int32Array(n); this.stamp = new Int32Array(n); this.shut = new Int32Array(n);
+    this.heap = new Int32Array(n * 8 + 1); this.heapK = new Float32Array(n * 8 + 1);
     this.buildDrinkField();
     this.buildTravel();
+    this.buildLandmarks();
+  }
+
+  // ------------------------------------------------------- referencias del caminante
+  /** Lo que cuesta de verdad (rodeos y cuestas incluidos) llegar a cada casilla desde unos pocos puntos alejados entre
+   *  sí, que se calcula una sola vez al nacer la isla. Con eso el buscador de caminos sabe cuánto falta COMO MÍNIMO
+   *  (desigualdad del triángulo) y no tantea cada ladera en vano: los caminos salen iguales de buenos, pero se
+   *  encuentran abriendo muchas menos casillas. */
+  private lm: Float32Array[] = [];
+  private lmAct = new Int32Array(4); private lmGoal = new Float32Array(4);
+  private dijkstra(src: number): Float32Array {
+    const n = MAP * MAP, out = new Float32Array(n).fill(Infinity);
+    this.hn = 0; out[src] = 0; this.push(src, 0);
+    while (this.hn > 0) {
+      const k0 = this.heapK[1], t = this.pop();
+      if (k0 > out[t]) continue;   // entrada vieja: ya se llegó por menos
+      const i = t % MAP, j = (t - i) / MAP, hc = this.heights[j * (MAP + 1) + i];
+      for (let k = 0; k < 8; k++) {
+        const di = DI8[k], dj = DJ8[k], ni = i + di, nj = j + dj;
+        if (ni < 0 || nj < 0 || ni >= MAP || nj >= MAP) continue;
+        const nt = nj * MAP + ni;
+        if (this.nav[nt] !== 1) continue;
+        if (di && dj && (this.nav[j * MAP + ni] !== 1 || this.nav[nj * MAP + i] !== 1)) continue;
+        const nd = out[t] + (di && dj ? 1.41 : 1) + Math.abs(this.heights[nj * (MAP + 1) + ni] - hc) * 0.22;
+        if (nd < out[nt]) { out[nt] = nd; this.push(nt, nd); }
+      }
+    }
+    return out;
+  }
+  private buildLandmarks(count = 10) {
+    const n = MAP * MAP;
+    let first = -1;
+    for (let t = 0; t < n && first < 0; t++) if (this.nav[t] === 1 && this.comp[t] === this.mainComp) first = t;
+    if (first < 0) return;
+    // el primero, lo más lejos posible de un lugar cualquiera; cada siguiente, lo más lejos de todos los anteriores
+    const near = this.dijkstra(first);
+    const farthest = (d: Float32Array) => { let best = -1, bv = -1; for (let t = 0; t < n; t++) if (d[t] < Infinity && d[t] > bv) { bv = d[t]; best = t; } return best; };
+    let next = farthest(near);
+    near.fill(Infinity);
+    for (let k = 0; k < count && next >= 0; k++) {
+      const d = this.dijkstra(next);
+      this.lm.push(d);
+      for (let t = 0; t < n; t++) if (d[t] < near[t]) near[t] = d[t];
+      next = farthest(near);
+      if (next >= 0 && near[next] < 6) break;   // isla chica: ya no hay rincones lejos
+    }
   }
 
   // --------------------------------------------------------- mapa mental
@@ -264,18 +312,43 @@ export class World {
     this.gen++; this.hn = 0;
     const gi = this.gen;
     const gx = goal % MAP, gz = (goal - gx) / MAP;
-    const h = (t: number) => { const i = t % MAP, j = (t - i) / MAP; const dx = Math.abs(i - gx), dz = Math.abs(j - gz); return (dx + dz) * 0.42 + Math.min(dx, dz) * 0.17; };
+    // las referencias que mejor acotan este viaje (las que, vistas desde la salida, más dicen de lo que falta)
+    const act = this.lmAct, gd = this.lmGoal, lms = this.lm;
+    let na = 0;
+    for (let k = 0; k < lms.length; k++) {
+      const dg = lms[k][goal], ds = lms[k][start];
+      if (dg === Infinity || ds === Infinity) continue;
+      const v = Math.abs(dg - ds);
+      let p = na < 4 ? na++ : 4;
+      if (p === 4) { if (v <= Math.abs(gd[3] - lms[act[3]][start])) continue; p = 3; }
+      while (p > 0 && v > Math.abs(gd[p - 1] - lms[act[p - 1]][start])) { act[p] = act[p - 1]; gd[p] = gd[p - 1]; p--; }
+      act[p] = k; gd[p] = dg;
+    }
+    const l0 = na > 0 ? lms[act[0]] : null, l1 = na > 1 ? lms[act[1]] : null, l2 = na > 2 ? lms[act[2]] : null, l3 = na > 3 ? lms[act[3]] : null;
+    const g0 = gd[0], g1 = gd[1], g2 = gd[2], g3 = gd[3];
+    // lo mínimo que puede costar llegar: la distancia octil (recto 1, en diagonal 1.41) o lo que dicen las referencias
+    const h = (t: number) => {
+      const i = t % MAP, j = (t - i) / MAP; const dx = Math.abs(i - gx), dz = Math.abs(j - gz);
+      let b = Math.max(dx, dz) + 0.41 * Math.min(dx, dz), v: number;
+      if (l0) { v = Math.abs(l0[t] - g0); if (v > b) b = v;
+        if (l1) { v = Math.abs(l1[t] - g1); if (v > b) b = v;
+          if (l2) { v = Math.abs(l2[t] - g2); if (v > b) b = v;
+            if (l3) { v = Math.abs(l3[t] - g3); if (v > b) b = v; } } } }
+      return b;
+    };
     this.stamp[start] = gi; this.g[start] = 0; this.came[start] = -1;
     this.push(start, h(start));
     let expansions = 0;
     while (this.hn > 0) {
       const t = this.pop();
       if (t === goal) break;
+      if (this.shut[t] === gi) continue;   // ya abierta antes por un camino mejor
+      this.shut[t] = gi;
       if (++expansions > 9000) return null;
       const i = t % MAP, j = (t - i) / MAP;
       const hc = this.heights[j * (MAP + 1) + i];
       for (let k = 0; k < 8; k++) {
-        const di = [1, -1, 0, 0, 1, 1, -1, -1][k], dj = [0, 0, 1, -1, 1, -1, 1, -1][k];
+        const di = DI8[k], dj = DJ8[k];
         const ni = i + di, nj = j + dj;
         if (ni < 0 || nj < 0 || ni >= MAP || nj >= MAP) continue;
         const nt = nj * MAP + ni;
@@ -284,7 +357,7 @@ export class World {
         const dh = Math.abs(this.heights[nj * (MAP + 1) + ni] - hc);
         const cost = (di && dj ? 1.41 : 1) + dh * 0.22;
         const ng = this.g[t] + cost;
-        if (this.stamp[nt] === gi && this.g[nt] <= ng) continue;
+        if (this.stamp[nt] === gi && (this.g[nt] <= ng || this.shut[nt] === gi)) continue;
         this.stamp[nt] = gi; this.g[nt] = ng; this.came[nt] = t;
         this.push(nt, ng + h(nt) * 1.08);
       }
@@ -369,11 +442,14 @@ export class World {
     let best: Res | null = null, bd = maxR * maxR;
     const myComp = this.compAt(x, z);
     for (const r of this.res) {
-      if (r.kind !== kind || r.cleared || (skip && skip(r))) continue;
+      if (r.kind !== kind || r.cleared) continue;
       if (!includeEmpty && (r.dead || r.amount <= 0)) continue;
-      if (myComp >= 0 && this.compAt(r.x, r.z) !== myComp) continue;
+      // primero lo barato (¿está más cerca que el mejor hasta ahora?); lo caro, sólo para los que podrían ganar
       const d = (r.x - x) * (r.x - x) + (r.z - z) * (r.z - z);
-      if (d < bd) { bd = d; best = r; }
+      if (d >= bd) continue;
+      if (myComp >= 0 && this.compAt(r.x, r.z) !== myComp) continue;
+      if (skip && skip(r)) continue;
+      bd = d; best = r;
     }
     return best;
   }

@@ -3,7 +3,7 @@ import { RNG, Chronicle, Tone, clamp, dist, TICKS_PER_DAY, DAYS_PER_YEAR, TICKS_
 import { World, ResKind } from './world';
 import {
   Agent, makeAgent, resetIds, updateBody, isAdult, ageYears, opinion, nudge, remember,
-  injure, Part, CARRY, fertility, speedOf,
+  injure, Part, CARRY, fertility, speedOf, feel,
 } from './agent';
 import { Item, ITEMS, Know, KNOW, KNOW_LIST, Skill, SKind, SKIND_LIST, BUILD, RECIPES, NATURAL, add, count, foodValue } from './economy';
 import { Structure, makeStructure, resetSid, needsOf, materialsReady } from './structures';
@@ -11,6 +11,7 @@ import { Design, WALL, allowed, feasible, hasNewTech, finalize, mutate, baseDesi
 import { think, act } from './mind';
 import { Dog, tickDogs, dailyDogs, ownerDied, resetDogIds } from './animals';
 import * as ev from './events';
+import * as cg from './cognition';
 import type { Purse, Gathering, Grave, Wreck, Castaway, Lost, Fire, Ruin } from './events';
 import * as soc from './society';
 import { Gov, newGov, Plot } from './society';
@@ -64,6 +65,7 @@ export class Sim {
   cemetery: { x: number; z: number; rot: number } | null = null;
   visits = new Map<number, number>();
   lastLost = new Map<number, number>();
+  gifts = new Map<number, number>();             // cuándo le llevó alguien un regalo de agradecimiento a otro (y a cualquiera)
   shore: { x: number; z: number }[] | null = null;  // las playas de la isla grande (adonde el mar trae náufragos)          // cuándo se perdió (o se torció el tobillo) cada uno por última vez
   stats = { hungry: 0, hurt: 0, homeless: 0, loadAvg: 0 };
   landFull = false;
@@ -102,7 +104,12 @@ export class Sim {
     for (const k of a.know) if (!this.knownEver.has(k)) { this.knownEver.add(k); this.onFirstKnow(k, a); }
   }
   /** Se formó una pareja: habrá boda. */
-  coupled(a: Agent, b: Agent) { ev.onCouple(this, a, b); }
+  coupled(a: Agent, b: Agent) {
+    ev.onCouple(this, a, b);
+    feel(a, 'alegria', 0.5, `se unió a ${b.name}`, b.id); feel(b, 'alegria', 0.5, `se unió a ${a.name}`, a.id);
+  }
+  /** De qué hablan dos que se encuentran (consolar, desahogarse, pedir consejo…). */
+  talkTopic(a: Agent, b: Agent) { cg.talk(this, a, b); }
 
   agentsNear(x: number, z: number, r: number, except = 0): Agent[] {
     const out: Agent[] = [];
@@ -234,7 +241,8 @@ export class Sim {
     mother.children.push(baby.id); father.children.push(baby.id);
     mother.lastBaby = this.tick;
     this.agents.push(baby); this.idx.set(baby.id, baby);
-    for (const p of [mother, father]) { nudge(p, baby.id, { aff: 0.85, trust: 0.7 }); remember(p, this.tick, `Nació ${baby.name}`, 1, baby.id); }
+    for (const p of [mother, father]) { nudge(p, baby.id, { aff: 0.85, trust: 0.7 }); remember(p, this.tick, `Nació ${baby.name}`, 1, baby.id); feel(p, 'alegria', 0.65, `nació ${baby.name}`, baby.id); }
+    for (const gp of [...mother.parents, ...father.parents]) { const g = this.byId(gp); if (g && g.alive) feel(g, 'alegria', 0.35, `nació su ${baby.sex === 'f' ? 'nieta' : 'nieto'} ${baby.name}`, baby.id); }
     nudge(baby, mother.id, { aff: 0.7, trust: 0.6 }); nudge(baby, father.id, { aff: 0.6, trust: 0.5 });
     this.counters.births++;
     this.log(`Nace ${baby.name} ${baby.house}, de ${mother.name} y ${father.name}`, 'good');
@@ -276,13 +284,14 @@ export class Sim {
     }
     a.inv = {}; a.coins = 0; a.owns = []; a.job = null;
     for (const st of this.structs) if (st.workers.includes(a.id)) st.workers = st.workers.filter(w => w !== a.id);
-    if (p && p.alive) { p.partner = 0; p.needs.social = 1; remember(p, this.tick, `Perdí a ${a.name}`, 1, a.id); }
+    if (p && p.alive) { p.partner = 0; p.needs.social = 1; remember(p, this.tick, `Perdí a ${a.name}`, 1, a.id); feel(p, 'pena', 0.95, `murió ${a.name}`, a.id); }
+    for (const id of [...a.children, ...a.parents]) { const k = this.byId(id); if (k && k.alive) feel(k, 'pena', ageYears(a) < 5 && a.parents.includes(k.id) ? 0.95 : 0.8, `murió ${a.name}`, a.id); }
     if (this.gov.president === a.id) { this.gov.president = 0; this.gov.nextElection = this.tick + TICKS_PER_DAY * 3; this.log('El cargo de presidente queda vacante', 'gov'); }
     this.gov.guards = this.gov.guards.filter(g => g !== a.id);
     for (const b of this.agents) {
       if (!b.alive || b.id === a.id) continue;
       const o = b.op.get(a.id);
-      if (o && o.aff > 0.4) { b.needs.social = clamp(b.needs.social + 0.3, 0, 1); remember(b, this.tick, `Murió ${a.name}, que me importaba`, 0.8, a.id); }
+      if (o && o.aff > 0.4) { b.needs.social = clamp(b.needs.social + 0.3, 0, 1); remember(b, this.tick, `Murió ${a.name}, que me importaba`, 0.8, a.id); feel(b, 'pena', 0.25 + o.aff * 0.35, `murió ${a.name}`, a.id); }
       if (b.grudge === a.id) b.grudge = 0;
     }
   }
@@ -441,6 +450,7 @@ export class Sim {
     for (const w of st.workers) { const a = this.byId(w); if (a) { a.fame += 0.4; remember(a, this.tick, `Ayudé a levantar ${la} ${st.name.toLowerCase()}`, 0.5, st.owner); } }
     if (owner) {
       owner.fame += spec.prestige * 0.3; remember(owner, this.tick, `Levanté ${la} ${st.name.toLowerCase()}`, 0.9);
+      feel(owner, 'alegria', st.kind === 'choza' ? 0.5 : 0.4, `terminó ${la} ${st.name.toLowerCase()}`);
       for (const w of st.workers) if (w !== owner.id) { nudge(owner, w, { aff: 0.08, trust: 0.06, debt: 3 }); const wa = this.byId(w); if (wa) nudge(wa, owner.id, { aff: 0.04 }); }
     }
     for (const a of this.agentsNear(st.x, st.z, 70)) a.seen.add(st.id);
@@ -506,6 +516,7 @@ export class Sim {
       if (kind === 'escuela') sc += 0.4 + this.agents.filter(x => x.alive && ageYears(x) >= 6 && ageYears(x) < 14).length / pop * 3;
       if (kind === 'ayuntamiento') sc += a.traits.ambicion * 2 + (pop > 24 ? 1.2 : -1);
       if (kind === 'monumento') sc += a.traits.ambicion * 1.5 + (this.gov.president === a.id ? 2 : 0) - 1;
+      sc += cg.buildWish(a, kind);                                    // lo que sueña abrir, o lo que concluyó que hace falta
       sc += this.rng.range(-0.2, 0.2);
       if (sc > bs) { bs = sc; best = kind; }
     }
@@ -685,6 +696,7 @@ export class Sim {
         a.fame += 4;
         if (!this.knownEver.has(k)) { this.knownEver.add(k); this.onFirstKnow(k, a); }
         remember(a, this.tick, `Descubrí ${KNOW[k].label.toLowerCase()}`, 1);
+        feel(a, 'alegria', 0.6, `descubrió ${KNOW[k].label.toLowerCase()}`);
         this.log(`${a.name} descubre ${KNOW[k].label.toUpperCase()}`, 'tech');
         break;
       }
@@ -723,6 +735,7 @@ export class Sim {
       if (a.health <= 0) this.kill(a, a.stranded ? 'el naufragio' : a.needs.sed > 0.9 ? 'sed' : a.needs.hambre > 0.85 ? 'hambre' : a.needs.dolor > 0.5 ? 'sus heridas' : 'enfermedad');
     }
     ev.tickEvents(this);
+    cg.tickMind(this);
     tickDogs(this);
 
     if (this.tick % TICKS_PER_DAY === 0) this.daily();
@@ -817,6 +830,7 @@ export class Sim {
     this.discover();
     dailyDogs(this);
     ev.dailyEvents(this);
+    cg.dailyMind(this);
     this.planTrips();
     for (const a of this.agents) {
       if (!a.alive) continue;

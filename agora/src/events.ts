@@ -5,7 +5,7 @@
 // de cómo está ese día. Y todo se recuerda: quién ayudó, quién siguió de largo, quién no fue al velorio.
 import type { Sim } from './sim';
 import {
-  Agent, Duty, DutyKind, Step, makeAgent, isAdult, ageYears, opinion, nudge, remember, injure, worstInjury, armStrength, speedOf, Part, partHurt, partName,
+  Agent, Duty, DutyKind, Step, makeAgent, isAdult, ageYears, opinion, nudge, remember, injure, worstInjury, armStrength, speedOf, Part, partHurt, partName, feel,
 } from './agent';
 import { Item, ITEMS, KNOW, KNOW_LIST, Know, add } from './economy';
 import { TICKS_PER_DAY, DAYS_PER_YEAR, MAP, clamp, dist, isNight, hourOf } from './core';
@@ -278,6 +278,7 @@ function robCastaway(s: Sim, c: Castaway, a: Agent, p: Agent, seen: Agent[]) {
   remember(p, s.tick, `Le saqué la bolsa a ${naufrago(a)} que estaba tirad${o_(a)} en la playa: ${n} monedas`, 0.6, a.id, true);
   nudge(a, p.id, { aff: -0.8, trust: -0.9 });
   remember(a, s.tick, `Mientras estaba tirad${o_(a)} en la playa, ${p.name} me robó la bolsa`, 0.95, p.id);
+  feel(a, 'enojo', 0.6, `${p.name} le robó en la playa`, p.id);
   a.grudge = p.id;
   for (const w of seen) { nudge(w, p.id, { aff: -0.35, trust: -0.4 }); remember(w, s.tick, `Vi a ${p.name} robarle a ${naufrago(a)} en la playa`, 0.85, p.id); }
   s.log(seen.length ? `${p.name} le roba la bolsa a ${naufrago(a)} tirad${o_(a)} en ${c.place}, y ${seen[0].name} lo ve`
@@ -494,6 +495,7 @@ function notice(s: Sim, L: Lost, a: Agent) {
     const ask = i === fam.length - 1 ? (fam.length > 1 ? -2 : -1) : 0;
     addDuty(s, p, 'buscar', a.id, 0, home.x, home.z, 30, L.kind === 'chico' ? 2.4 : 2.1, ask, ang);
     remember(p, s.tick, `${a.name} no volvió a casa`, 0.9, a.id);
+    feel(p, 'inquietud', 0.8, `${a.name} no volvió a casa`, a.id);
   });
   const who = fam.map(p => p.name).join(' y ');
   s.log(L.kind === 'chico' ? `${a.name}, de ${Math.floor(ageYears(a))} años, no vuelve a casa: ${who} ${fam.length > 1 ? 'salen' : 'sale'} a buscar${lo(a)}`
@@ -543,6 +545,7 @@ export function reunite(s: Sim, a: Agent, p: Agent | null) {
   if (p) { if (p.carrying === a.id) p.carrying = 0; dropDuty(p, 'llevar', a.id); }
   const kin = s.agents.filter(x => x.alive && x !== a && kinOf(a, x));
   for (const k of kin) {
+    if (L?.noticed) { k.emo.inquietud = Math.max(0, k.emo.inquietud - 0.6); feel(k, 'alegria', 0.45, `volvió ${a.name}`, a.id); }
     if (p && p !== k) { nudge(k, p.id, { aff: 0.4, trust: 0.3, debt: 10 }); remember(k, s.tick, `${p.name} encontró a ${a.name} cuando se perdió`, 0.9, p.id); }
     for (const hid of L?.helpers ?? []) {
       const hh = s.byId(hid);
@@ -580,6 +583,7 @@ function purses(s: Sim) {
     if (!p.noticed && s.tick >= p.noticeAt && o && o.alive) {
       p.noticed = true;
       remember(o, s.tick, `Perdí mi bolsa con ${p.coins} monedas`, 0.75);
+      feel(o, 'inquietud', 0.3, 'perdió la bolsa');
       addDuty(s, o, 'bolsa', 0, p.id, p.x + s.rng.range(-8, 8), p.z + s.rng.range(-8, 8), 16, 1.0);   // se acuerda más o menos por dónde
       s.log(`${o.name} se da cuenta de que perdió su bolsa: ${p.coins} monedas`, 'bad');
     }
@@ -624,6 +628,7 @@ function keepPurse(s: Sim, f: Agent, p: Purse, o: Agent, seen: Agent[]) {
       told = true;
       nudge(o, f.id, { aff: -0.4, trust: -0.5 });
       remember(o, s.tick, `${w.name} vio a ${f.name} quedarse con mi bolsa`, 0.85, f.id);
+      feel(o, 'enojo', 0.45, `${f.name} se quedó con su bolsa`, f.id);
       addDuty(s, o, 'reclamar', f.id, p.id, f.x, f.z, 48, 0.7 + o.traits.agresion * 0.5 + o.traits.ambicion * 0.2);
       s.log(`${w.name} ve a ${f.name} quedarse con la bolsa que perdió ${o.name}, y se lo cuenta`, 'bad');
     }
@@ -641,6 +646,7 @@ export function giveBack(s: Sim, f: Agent, o: Agent, pid: number) {
   nudge(o, f.id, { aff: 0.35, trust: 0.45, debt: 6 }); nudge(f, o.id, { aff: 0.08 });
   f.fame += 0.8;
   remember(o, s.tick, `${f.name} encontró mi bolsa y me la devolvió entera`, 0.9, f.id);
+  feel(o, 'alegria', 0.3, `${f.name} le devolvió la bolsa`, f.id);
   remember(f, s.tick, `Le devolví la bolsa a ${o.name}${reward ? ` y me dio ${reward} de recompensa` : ''}`, 0.6, o.id);
   for (const w of s.agentsNear(f.x, f.z, 12, f.id)) if (w !== o) nudge(w, f.id, { aff: 0.04, trust: 0.06 });
   s.log(p.noticed ? `${f.name} le devuelve a ${o.name} la bolsa que había perdido, con las ${p.coins} monedas${reward ? `; ${o.name} le regala ${reward}` : ''}`
@@ -841,6 +847,7 @@ function closeGathering(s: Sim, g: Gathering) {
   } else {
     for (const h of hosts) {
       remember(h, s.tick, `Nos casamos en ${g.place}: vinieron ${n}`, 0.9, g.who.find(x => x !== h.id) ?? 0);
+      feel(h, 'alegria', 0.45, `su boda (vinieron ${n})`);
       for (const b of absent) { nudge(h, b.id, { aff: -0.1 }); remember(h, s.tick, `${b.name} no vino a nuestra boda`, 0.5, b.id); }
     }
     for (const [id] of g.came) {
@@ -936,6 +943,7 @@ export function visitGrave(s: Sim, a: Agent, gid: number) {
   gr.flowers = s.tick;
   a.needs.social = clamp(a.needs.social - 0.15, 0, 1);
   remember(a, s.tick, `Le llevé flores a ${gr.name} al cementerio`, 0.4, gr.who);
+  feel(a, 'pena', 0.12, `se acordó de ${gr.name}`, gr.who);
   if (first && (years <= 3 || years % 5 === 0)) s.log(`${a.name} le lleva flores a ${gr.name} al cementerio: hace ${years === 1 ? 'un año' : `${years} años`} que murió`, 'social');
 }
 
@@ -964,6 +972,7 @@ export function visitSick(s: Sim, v: Agent, b: Agent) {
   v.needs.social = clamp(v.needs.social - 0.4, 0, 1);
   nudge(b, v.id, { aff: 0.14, trust: 0.08, debt: gift ? 4 : 2 }); nudge(v, b.id, { aff: 0.04 });
   remember(b, s.tick, `${v.name} vino a verme cuando estaba ${how}${gift ? ` y me trajo ${gift}` : ''}`, 0.65, v.id);
+  feel(b, "alegria", 0.12, `${v.name} vino a ver${lo(b)}`, v.id);
   remember(v, s.tick, `Fui a ver a ${b.name}, que estaba enferm${o_(b)}`, 0.4, b.id);
   const key = -b.id;
   if (gift === 'un remedio' || s.tick - (s.visits.get(key) ?? -1e9) > TICKS_PER_DAY * 3) {
@@ -1131,6 +1140,7 @@ function tickFire(s: Sim, f: Fire) {
       }
       a.plan = null; a.replan = 1;
       remember(a, s.tick, `Se prendió fuego nuestra casa (${f.cause})`, 0.95, f.owner);
+      feel(a, 'inquietud', 0.75, 'se le prendió fuego la casa');
       if (ageYears(a) >= 13) addDuty(s, a, 'apagar', f.owner, f.id, f.x, f.z, 12, 3.3);
       continue;
     }
@@ -1183,6 +1193,7 @@ function extinguish(s: Sim, f: Fire) {
   st.integrity = Math.min(st.integrity, 0.6);
   const helpers = thank(s, f, st);
   const o = s.byId(f.owner);
+  for (const k of s.agents) if (k.alive && k.home === st.id) { k.emo.inquietud = Math.max(0, k.emo.inquietud - 0.5); feel(k, 'alegria', 0.2, 'los vecinos apagaron el fuego'); }
   s.log(`Apagan el fuego en la casa de ${o?.name ?? '?'}${helpers.length ? `: ${helpers.length === 1 ? `${helpers[0].name} vino` : `${helpers.length} vecinos vinieron`} con baldes` : '; lo apagan los de la casa solos'}`, 'good');
 }
 /** Se quemó: de madera, no queda nada; de piedra, se va el techo. La familia queda sin techo y alguien le ofrece el suyo. */
@@ -1200,7 +1211,7 @@ function burnDown(s: Sim, f: Fire, st: { id: number; x: number; z: number; rot: 
   }
   const d = s.designById(st.design);
   s.ruins.push({ x: st.x, z: st.z, rot: st.rot, w: d ? SIZE_W[d.size] : 3, t: s.tick, owner: st.owner });
-  for (const k of fam) { k.home = 0; k.needs.social = clamp(k.needs.social + 0.3, 0, 1); remember(k, s.tick, 'Se nos quemó la casa: no quedó nada', 1, f.owner); }
+  for (const k of fam) { k.home = 0; k.needs.social = clamp(k.needs.social + 0.3, 0, 1); remember(k, s.tick, 'Se nos quemó la casa: no quedó nada', 1, f.owner); feel(k, 'pena', 0.6, 'se le quemó la casa'); }
   const real = s.structById(st.id);
   if (real) s.removeStruct(real);
   s.log(`Se quema entera la casa de ${o?.name ?? '?'}${helpers.length ? `; ${helpers.length === 1 ? `${helpers[0].name} no pudo` : `${helpers.length} vecinos no pudieron`} apagarla` : '; nadie llegó a tiempo'}`, 'bad');
@@ -1255,6 +1266,7 @@ export function dutyText(s: Sim, a: Agent): string {
     case 'visita': return `Visitar a ${w}`;
     case 'tumba': return `Flores para ${s.graves.find(x => x.id === d.ref)?.name ?? w}`;
     case 'apagar': return `Apaga el fuego en lo de ${w}`;
+    case 'agradecer': return `Agradecerle a ${w}`;
   }
   return '';
 }

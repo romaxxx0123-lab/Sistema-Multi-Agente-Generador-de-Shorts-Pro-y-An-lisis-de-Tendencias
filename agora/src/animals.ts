@@ -2,7 +2,7 @@
 // comer todos los días; siguen a su dueño, duermen en su casa, le hacen compañía y le ladran a los ladrones. Cuando
 // el dueño se va de viaje, se lo deja a alguien de confianza. Envejecen y mueren; si muere el dueño, lo esperan.
 import type { Sim } from './sim';
-import { Agent, isAdult, ageYears, opinion, nudge, remember } from './agent';
+import { Agent, isAdult, ageYears, opinion, nudge, remember, feel } from './agent';
 import { Item, ITEMS, add } from './economy';
 import { TICKS_PER_DAY, TICKS_PER_YEAR, clamp, dist, isNight } from './core';
 
@@ -72,7 +72,7 @@ export function feedDog(s: Sim, d: Dog, a: Agent, max = 2): number {
 /** Caminar como camina un perro: por el camino, sin cruzar el agua. */
 function moveTo(d: Dog, s: Sim, tx: number, tz: number, speed: number, arrive = 1.6): boolean {
   if (dist(d.x, d.z, tx, tz) <= arrive) { d.moving = Math.max(0, d.moving - 0.3); return true; }
-  if (!d.path || dist(tx, tz, d.ptx, d.ptz) > 4 || d.pi >= d.path.length) {
+  if (!d.path || dist(tx, tz, d.ptx, d.ptz) > Math.max(4, dist(d.x, d.z, tx, tz) * 0.3) || d.pi >= d.path.length) {
     d.path = s.world.path(d.x, d.z, tx, tz); d.pi = 0; d.ptx = tx; d.ptz = tz;
     if (!d.path) { d.moving = 0; return false; }
   }
@@ -166,6 +166,8 @@ function adopt(s: Sim, d: Dog, a: Agent, child: Agent | null) {
   d.owner = a.id; d.keeper = 0; d.since = s.tick; d.waitHome = 0;
   d.trust.set(a.id, Math.max(0.5, d.trust.get(a.id) ?? 0));
   feedDog(s, d, a, 2);
+  feel(a, 'alegria', 0.3, `tiene perro nuevo: ${d.name}`);
+  if (child) feel(child, 'alegria', 0.5, `le dejaron quedarse con ${d.name}`);
   remember(a, s.tick, child ? `${child.name} encontró un perro en el camino y nos lo quedamos: ${d.name}` : `Encontré un perro en el camino y me lo quedé: le puse ${d.name}`, 0.9);
   if (child) remember(child, s.tick, `Encontré un perro y en casa me dejaron quedármelo: ${d.name}`, 1);
   s.log(child ? `${child.name} encuentra un perro y ${a.name} deja que se lo queden: lo llaman ${d.name}`
@@ -207,6 +209,7 @@ function dogDies(s: Sim, d: Dog, cause: string) {
   if (!o || !o.alive) return;
   remember(o, s.tick, cause === 'vejez' ? `Murió ${d.name}, mi perro, de viejo` : `Se me murió ${d.name} de hambre`, 1);
   o.needs.social = clamp(o.needs.social + 0.4, 0, 1);
+  feel(o, 'pena', 0.45, `murió ${d.name}, su perro`);
   for (const k of [o.partner, ...o.children]) { const x = s.byId(k); if (x && x.alive && x.home === o.home) remember(x, s.tick, `Murió ${d.name}`, 0.7); }
   s.log(cause === 'vejez' ? `Muere ${d.name}, el perro de ${o.name}; lo entierra junto a su casa` : `Muere de hambre ${d.name}, el perro de ${o.name}`, cause === 'vejez' ? 'neutral' : 'bad');
 }

@@ -1,6 +1,6 @@
 // Sociedad: palabra, rumor, mentira, violencia, conjura y poder.
 import type { Sim } from './sim';
-import { Agent, opinion, nudge, remember, injure, isAdult, ageYears, Part, PARTS, learnChance, armStrength, partName, partHurt } from './agent';
+import { Agent, opinion, nudge, remember, injure, isAdult, ageYears, Part, PARTS, learnChance, armStrength, partName, partHurt, feel } from './agent';
 import { Know, KNOW, KNOW_LIST, BUILD, Item, ITEMS, add, SKind, canLearn } from './economy';
 import { Structure } from './structures';
 import { designValue } from './design';
@@ -31,6 +31,7 @@ export function converse(s: Sim, a: Agent, b: Agent, conspiring: boolean) {
   a.needs.social = clamp(a.needs.social - 0.75, 0, 1);
   b.needs.social = clamp(b.needs.social - 0.55, 0, 1);
   a.lastTalk = s.tick; b.lastTalk = s.tick; a.lastTalkWith = b.id; b.lastTalkWith = a.id;
+  s.talkTopic(a, b);                                                     // de qué hablan: la pena, la preocupación, un consejo
 
   const sim = 1 - (Math.abs(a.traits.empatia - b.traits.empatia) + Math.abs(a.traits.ambicion - b.traits.ambicion)) / 2;
   const warmth = 0.03 + sim * 0.05 + a.traits.empatia * 0.03;
@@ -59,6 +60,7 @@ export function converse(s: Sim, a: Agent, b: Agent, conspiring: boolean) {
         nudge(third, a.id, { aff: -0.22, trust: -0.3 });
         nudge(third, b.id, { aff: 0.08, trust: 0.1 });
         remember(third, s.tick, `${b.name} me avisó: ${a.name} va hablando mal de mí`, 0.85, a.id);
+        feel(third, 'enojo', 0.4, `${a.name} anda hablando mal de ${third.sex === 'f' ? 'ella' : 'él'}`, a.id);
         if (opinion(third, a.id).aff < -0.4) { third.grudge = a.id; }
       }
       // filtración de conjuras
@@ -129,6 +131,7 @@ export function fight(s: Sim, att: Agent, def: Agent, reason: string) {
   nudge(loser, winner.id, { aff: -0.55, trust: -0.4, fear: 0.45 });
   nudge(winner, loser.id, { aff: -0.2, fear: -0.05 });
   loser.needs.miedo = clamp(loser.needs.miedo + 0.6, 0, 1);
+  if (reason !== 'orden') feel(loser, 'enojo', 0.45, `${winner.name} le pegó`, winner.id);
   if (reason !== 'orden' || loser.traits.agresion > 0.8) { loser.grudge = winner.id; }   // al detenido le queda miedo, no sed de venganza
   // quien ajusta cuentas y gana, se queda en paz por un tiempo: la rabia se descargó
   if (reason !== 'orden') { att.lastCrime = s.tick; if (winner === att && att.grudge === def.id) { att.grudge = 0; nudge(att, def.id, { aff: 0.3 }); } }
@@ -188,7 +191,7 @@ export function rob(s: Sim, thief: Agent, target: Structure) {
       remember(w, s.tick, `Pillé a ${thief.name} robando en ${target.name.toLowerCase()}`, 0.85, thief.id);
     }
     s.log(`${thief.name} es visto robando en ${target.name.toLowerCase()} de ${owner ? owner.name : '?'}`, 'bad');
-    if (owner) { nudge(owner, thief.id, { aff: -0.6, trust: -0.5 }); owner.grudge = thief.id; }
+    if (owner) { nudge(owner, thief.id, { aff: -0.6, trust: -0.5 }); owner.grudge = thief.id; feel(owner, 'enojo', 0.5, `${thief.name} le robó`, thief.id); }
   } else {
     s.log(`Desaparece mercancía de ${target.name.toLowerCase()}`, 'bad');
     if (owner && s.rng.chance(0.4)) owner.suspects.set(thief.id, (owner.suspects.get(thief.id) ?? 0) + 0.25);
@@ -419,6 +422,8 @@ export function closeElection(s: Sim) {
   if (s.gov.president !== win) s.gov.since = s.tick;
   s.gov.president = win; s.gov.term++; s.gov.scandals = 0;
   p.role = 'presidente'; p.fame += 8;
+  feel(p, 'alegria', 0.7, p.sex === 'f' ? 'la eligieron presidenta' : 'lo eligieron presidente');
+  for (const c of s.gov.candidates) { const x = s.byId(c); if (x && x.alive && x.id !== win) feel(x, 'pena', 0.3, 'perdió la elección'); }
   s.log(`${p.name} ${p.house} es elegido PRESIDENTE con ${wv}/${total} votos (mandato ${s.gov.term})`, 'epic');
   for (const a of s.agents) {
     if (!a.alive) continue;

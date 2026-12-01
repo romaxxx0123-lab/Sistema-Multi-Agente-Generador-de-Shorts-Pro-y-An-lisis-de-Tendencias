@@ -2,7 +2,7 @@
 import type { Sim } from './sim';
 import {
   Agent, Step, Plan, OpId, Duty, isAdult, ageYears, opinion, nudge, remember, speedOf,
-  injure, learnChance, eat, worstInjury, Part, CARRY, armStrength, worstArm, fertility, partName, dePart, injName,
+  injure, learnChance, eat, worstInjury, Part, CARRY, armStrength, worstArm, fertility, partName, dePart, injName, feel,
 } from './agent';
 import { art } from './design';
 import { Item, ITEMS, ITEM_LIST, Know, KNOW, KNOW_LIST, canLearn, SKind, SKIND_LIST, BUILD, RECIPES, NATURAL, Recipe, Inv, add, has, askPrice, canPay, payFrom, count, invValue, foodValue } from './economy';
@@ -12,6 +12,7 @@ import { clamp, dist, isNight, hourOf, TICKS_PER_DAY, DAYS_PER_YEAR } from './co
 import * as soc from './society';
 import { Dog, dogOf, feedDog, askToKeep } from './animals';
 import * as ev from './events';
+import * as cg from './cognition';
 
 const S = (op: OpId, label: string, a1 = 0, a2 = 0, s1 = '', x = 0, z = 0): Step => ({ op, label, a1, a2, s1, x, z });
 const goS = (st: Structure, what: string) => S('ir', what, st.id, 0, '', st.x, st.z);
@@ -21,8 +22,9 @@ export function goto(a: Agent, s: Sim, x: number, z: number, arrive = 1.9): bool
   const d = dist(a.x, a.z, x, z);
   if (d <= arrive) { a.path = null; a.stuck = 0; a.moving = Math.max(0, a.moving - 0.34); return true; }
 
-  // (re)calcular ruta si no hay, si el destino cambió o si se agotó
-  const moved = dist(x, z, a.ptx, a.ptz) > 4;
+  // (re)calcular ruta si no hay, si el destino cambió o si se agotó. Si el destino es alguien que camina y está lejos,
+  // no hace falta rehacer el camino por unos pasos suyos: se corrige al acercarse
+  const moved = dist(x, z, a.ptx, a.ptz) > Math.max(4, d * 0.3);
   if (!a.path || moved || a.pi >= a.path.length) {
     a.path = s.world.path(a.x, a.z, x, z);
     a.pi = 0; a.ptx = x; a.ptz = z;
@@ -79,7 +81,8 @@ function bestShop(a: Agent, s: Sim, it: Item): Structure | null {
     const op = opinion(a, o.id);
     const price = askPrice(o, it, st.stock[it] ?? 0);
     if (price > budgetFor(a, it)) continue;
-    const sc = op.aff * 3.2 + op.trust * 1.4 - op.fear * 2 - price * 0.22 - s.world.travel(a.x, a.z, st.x, st.z) * 0.022;
+    const sc = op.aff * 3.2 + op.trust * 1.4 - op.fear * 2 - price * 0.22 - s.world.travel(a.x, a.z, st.x, st.z) * 0.022
+      - (cg.believes(a, 'desconfio', o.id) ? 2.5 : 0);                    // de quien no se fía, compra sólo si no hay otro
     if (sc > bs) { bs = sc; best = st; }
   }
   return best;
@@ -379,6 +382,13 @@ const kidsHunger = (a: Agent, s: Sim) => Math.max(0, ...kidsOf(a, s).map(c => c.
 const bestFood = (a: Agent) => foodItems.find(i => (a.inv[i] ?? 0) > 0);
 
 // ------------------------------------------------------------------ deberes
+/** Qué regalar: algo de valor que le sobre (no las herramientas, ni el último pan). */
+function giftFor(a: Agent): Item | null {
+  for (const it of ['remedio', 'pan', 'grano', 'baya'] as Item[])
+    if ((a.inv[it] ?? 0) >= (it === 'pan' ? 2 : it === 'grano' || it === 'baya' ? 4 : 1)) return it;
+  return null;
+}
+const GIFT_NAME: Partial<Record<Item, string>> = { remedio: 'un remedio', pan: 'pan', grano: 'grano', baya: 'bayas' };
 let planned: Duty | undefined;             // el compromiso para el que se armó el último plan de 'deber'
 function dropD(a: Agent, d: Duty): null { a.duties = a.duties.filter(x => x !== d); return null; }
 /** Cómo cumplir con lo que le toca: socorrer, avisar, atender, buscar, llevar, devolver, ir a un velorio… */
@@ -493,6 +503,13 @@ function planDuty(a: Agent, s: Sim, d: Duty): Step[] | null {
       const toFire = s.world.walkable(fx, fz) ? { x: fx, z: fz } : { x: f.x, z: f.z };
       return [well ? goS(well, 'correr al pozo') : S('ir', 'correr a la orilla', 0, 0, '', w.x, w.z), S('balde', 'llenar un balde', f.id),
         S('ir', 'correr al fuego', 0, 0, '', toFire.x, toFire.z), S('tirar', 'echarle agua al fuego', f.id)];
+    }
+    case 'agradecer': {
+      const b = s.byId(d.who);
+      if (!b || !b.alive || ev.noThink(b)) return dropD(a, d);
+      const pre: Step[] = [];
+      if (!giftFor(a) && a.coins >= 8) { const g = acquire(a, s, 'pan', 2); if (g && estCost(a, s, g) < 24) pre.push(...g); }
+      return [...pre, S('irAg', `ir a ver a ${b.name}`, b.id), S('regalar', `agradecerle a ${b.name}`, b.id)];
     }
     case 'tumba': {
       const gr = s.graves.find(x => x.id === d.ref);
@@ -764,14 +781,14 @@ export const GOALS: GoalDef[] = [
   {
     id: 'fundar', urg: (a, s) => {
       if (!isAdult(a) || !a.home || ownSite(a, s) || !s.canFoundMore()) return 0;
-      const reform = a.reformGap >= 2.5 ? 0.25 + a.reformGap * 0.06 : 0;
+      const reform = a.reformGap >= cg.reformThreshold(a) ? 0.25 + a.reformGap * 0.06 : 0;
       if (s.landFull && !reform) return 0;
       const n = a.owns.filter(id => { const st = s.structById(id); return st && BUILD[st.kind].sells.length > 0; }).length;
       return (0.35 + a.traits.ambicion * 1.15) * (n ? 0.35 : 1) + 0.35 * clamp(load(a) / CARRY, 0, 1) + reform;
     },
     plan: (a, s) => {
       // rehacer la casa propia cuando sabe hacer algo bastante mejor
-      if (a.reformGap >= 2.5) {
+      if (a.reformGap >= cg.reformThreshold(a)) {
         const home = s.structById(a.home);
         const cur = home ? s.designById(home.design)?.prestige ?? 0 : 0;
         if (home && home.built && home.owner === a.id) {
@@ -791,13 +808,16 @@ export const GOALS: GoalDef[] = [
     id: 'compania', urg: a => Math.pow(a.needs.social, 1.3) * 1.25 + (a.needs.social > 0.2 ? a.traits.empatia * 0.25 : 0),
     plan: (a, s) => {
       const recent = s.tick - a.lastTalk < 12 ? a.lastTalkWith : 0;          // con quien acaba de hablar, después
+      const want = s.byId(cg.intentWho(a, s, 'compania'));                   // a quien pensaba ver hoy
+      if (want && want.alive && want.id !== recent && !ev.noThink(want) && s.world.travel(a.x, a.z, want.x, want.z) < 150)
+        return [S('irAg', `ir a ver a ${want.name}`, want.id), S('hablar', `hablar con ${want.name}`, want.id)];
       const near = s.agentsNear(a.x, a.z, 42, a.id).filter(b => (isAdult(b) || ageYears(b) > 6) && b.id !== recent && !ev.noThink(b));
       if (!near.length) return null;
       let best = near[0], bs = -Infinity;
       for (const b of near) {
         const o = opinion(a, b.id);
         const sc = o.aff * 2 + (1 - o.known) * a.traits.curiosidad * 1.6 - o.fear * 3 - s.world.travel(a.x, a.z, b.x, b.z) * 0.05
-          + (a.partner === b.id ? 1.2 : 0);
+          + (a.partner === b.id ? 1.2 : 0) + cg.socialBias(a, b);
         if (sc > bs) { bs = sc; best = b; }
       }
       return [S('irAg', `buscar a ${best.name}`, best.id), S('hablar', `hablar con ${best.name}`, best.id)];
@@ -879,7 +899,8 @@ export const GOALS: GoalDef[] = [
         }
         return [goS(hall, 'ir a votar'), S('votar', 'votar', hall.id)];
       }
-      return [goS(hall, 'hacerse ver en el ayuntamiento'), S('esperar', 'tejer influencias', 0, 10)];
+      a.blocked.set('poder', s.tick + Math.round(TICKS_PER_DAY * 0.6));    // un rato por día: después, a lo suyo
+      return [goS(hall, 'hacerse ver en el ayuntamiento'), S('esperar', 'tejer influencias', 0, 6)];
     },
   },
   {
@@ -940,9 +961,10 @@ export function think(a: Agent, s: Sim) {
   const scored: [GoalDef, number][] = [];
   let curU = -1;
   for (const g of GOALS) {
-    if (!VITAL.has(g.id) && (a.blocked.get(g.id) ?? 0) > s.tick) continue;
+    if (!VITAL.has(g.id) && g.id !== cur?.goal && (a.blocked.get(g.id) ?? 0) > s.tick) continue;   // lo que ya está haciendo, lo termina
     let u = g.urg(a, s);
     if (u <= 0) continue;
+    u = Math.max(0.01, u + cg.bias(a, s, g.id));                       // el ánimo, los sueños y lo que tenía pensado
     if (cur && cur.goal === g.id) { curU = u; u += 0.26; }       // compromiso: no cambiar de idea sin motivo
     scored.push([g, u]);
   }
@@ -961,6 +983,7 @@ export function think(a: Agent, s: Sim) {
     const steps = g.plan(a, s);
     if (steps && steps.length) {
       a.plan = { goal: g.id, steps, i: 0, urg: u, duty: g.id === 'deber' ? planned : undefined };
+      a.reason = cg.explain(a, s, g.id);
       a.opTimer = 0; a.path = null; a.stuck = 0; a.lastGoal = g.id;
       return;
     }
@@ -986,7 +1009,7 @@ export function act(a: Agent, s: Sim) {
   const r = OPS[st.op](a, st, s);
   if (r === 'ok') {
     p.i++; a.opTimer = 0; a.fails = 0;
-    if (p.i >= p.steps.length) a.plan = null;
+    if (p.i >= p.steps.length) { a.plan = null; cg.planDone(a, s, p.goal, p.duty?.who ?? 0); }
   } else if (r === 'fail') {
     a.failWhy = `${p.goal}: falló ${st.op}`;
     if (st.a1) a.blocked.set(`${st.op}:${st.a1}`, s.tick + 36);          // no insistir en lo mismo, en el mismo sitio
@@ -1561,6 +1584,31 @@ const OPS: Record<OpId, (a: Agent, st: Step, s: Sim) => Res> = {
     if (a.opTimer <= 0) a.opTimer = 5;                                   // una hora larga de charla
     if (--a.opTimer > 0) return 'run';
     ev.visitSick(s, a, b);
+    return 'ok';
+  },
+  regalar: (a, st, s) => {
+    const b = s.byId(st.a1);
+    if (!b || !b.alive || dist(a.x, a.z, b.x, b.z) > 6) return 'fail';
+    a.moving = 0; a.facing = Math.atan2(b.z - a.z, b.x - a.x);
+    b.holdUntil = Math.max(b.holdUntil, s.tick + 2);
+    if (a.opTimer <= 0) a.opTimer = 3;                                   // un rato de charla
+    if (--a.opTimer > 0) return 'run';
+    const gift = giftFor(a);
+    const n = gift === 'grano' || gift === 'baya' ? 3 : gift === 'pan' ? 2 : 1;
+    if (gift) { add(a.inv, gift, -n); add(b.inv, gift, n); }
+    const what = gift ? GIFT_NAME[gift] ?? ITEMS[gift].label.toLowerCase() : '';
+    const debt = opinion(a, b.id).debt;
+    nudge(b, a.id, { aff: 0.12, trust: 0.06, debt: gift ? 3 : 1 });
+    nudge(a, b.id, { aff: 0.05, debt: -15 });                            // la deuda de gratitud se siente saldada
+    a.duties = a.duties.filter(d => !(d.kind === 'agradecer' && d.who === b.id));
+    a.needs.social = clamp(a.needs.social - 0.3, 0, 1);
+    s.gifts.set(a.id, s.tick); s.gifts.set(a.id * 100000 + b.id, s.tick);
+    remember(a, s.tick, what ? `Le llevé ${what} a ${b.name} para agradecerle lo que hizo por mí` : `Fui a darle una mano a ${b.name} para agradecerle`, 0.55, b.id);
+    remember(b, s.tick, what ? `${a.name} vino a agradecerme y me trajo ${what}` : `${a.name} vino a darme una mano, en agradecimiento`, 0.6, a.id);
+    feel(b, 'alegria', 0.15, `${a.name} vino a agradecerle`, a.id);
+    if (debt > 32)                                                       // en la crónica, sólo las gratitudes grandes
+      s.log(what ? `${a.name} le lleva ${what} a ${b.name} para agradecerle lo que hizo por ${a.sex === 'f' ? 'ella' : 'él'}`
+        : `${a.name} va a darle una mano a ${b.name}, en agradecimiento`, 'social');
     return 'ok';
   },
   balde: (a, st, s) => {

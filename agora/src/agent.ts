@@ -47,13 +47,13 @@ export type OpId =
   | 'empleo' | 'usar' | 'favor' | 'golpear' | 'robar' | 'votar' | 'campana' | 'gobernar'
   | 'patrullar' | 'huir' | 'vagar' | 'esperar' | 'guardar' | 'retirar' | 'soltar' | 'cavar' | 'excavar' | 'ocupar' | 'reformar' | 'estudiar' | 'alimentar' | 'encargar' | 'recoger' | 'etapa'
   | 'cargar' | 'acoger' | 'atender' | 'avisar' | 'rastrear' | 'reunir' | 'devolver' | 'reclamar' | 'rebuscar' | 'reunirse' | 'visitar' | 'tumba'
-  | 'balde' | 'tirar';
+  | 'balde' | 'tirar' | 'regalar';
 
 export interface Step { op: OpId; a1: number; a2: number; s1: string; x: number; z: number; label: string; }
 export interface Plan { goal: string; steps: Step[]; i: number; urg: number; duty?: Duty; }
 /** Lo que le toca hacer por otro: buscar a un chico perdido, cargar a un náufrago, atender a un convaleciente,
  *  devolver una bolsa, ir a un velorio o a una boda, visitar a un enfermo, llevarle flores a un muerto. */
-export type DutyKind = 'buscar' | 'llevar' | 'socorro' | 'avisar' | 'atender' | 'devolver' | 'bolsa' | 'reclamar' | 'reunion' | 'visita' | 'tumba' | 'apagar';
+export type DutyKind = 'buscar' | 'llevar' | 'socorro' | 'avisar' | 'atender' | 'devolver' | 'bolsa' | 'reclamar' | 'reunion' | 'visita' | 'tumba' | 'apagar' | 'agradecer';
 export interface Duty {
   kind: DutyKind;
   who: number;      // por quién (el chico, el náufrago, el huésped, el dueño de la bolsa, el enfermo, el muerto)
@@ -65,6 +65,20 @@ export interface Duty {
   ang: number;      // hacia dónde busca
   tries: number;    // cuántas veces le salió mal: a la cuarta, se rinde
 }
+// --- La mente reflexiva: ánimo, sueños, plan del día y lo que cree (ver cognition.ts) ---
+export type EmoKind = 'alegria' | 'pena' | 'enojo' | 'inquietud';
+export interface Emo {
+  alegria: number; pena: number; enojo: number; inquietud: number;
+  why: Partial<Record<EmoKind, string>>;      // por qué está así (lo último que más lo movió)
+  about: Partial<Record<EmoKind, number>>;    // con quién tiene que ver
+}
+export type AspKind = 'casa' | 'mejorCasa' | 'negocio' | 'familia' | 'aprender' | 'mando' | 'fortuna' | 'letrasHijos' | 'respeto';
+/** Un sueño de vida: lo orienta durante años; cumplirlo o abandonarlo lo marca. */
+export interface Aspiration { kind: AspKind; label: string; target: string; since: number; }
+/** Lo que piensa hacer hoy, y a qué hora. */
+export interface AgendaItem { from: number; to: number; goal: string; what: string; who: number; done: boolean; }
+/** Una conclusión sacada de lo vivido. */
+export interface Belief { kind: 'amigo' | 'desconfio' | 'debo' | 'miedo' | 'falta' | 'lejos'; about: number; text: string; since: number; }
 /** Un viaje de días: preparar, (dejar el perro), ir, quedarse, volver y (recogerlo). */
 export interface Trip {
   stage: 'prep' | 'ida' | 'alla' | 'vuelta' | 'recoger';
@@ -88,6 +102,13 @@ export interface Agent {
   guestOf: number;                       // convaleciente en la casa de…
   lost: number;                          // chico perdido desde este paso
   lodged: number;                        // se le quemó la casa: duerme en lo de…
+  emo: Emo;                              // el ánimo, con su causa
+  aspir: Aspiration[];                   // sus sueños de vida
+  agenda: AgendaItem[]; agendaDay: number; reviewed: number;   // lo que piensa hacer hoy (y si ya hizo el balance)
+  beliefs: Belief[]; lastReflect: number;                      // lo que concluyó de lo vivido
+  reason: string;                        // por qué hace lo que hace
+  achieved: string[];                    // sueños cumplidos
+  dreamAt: number;                       // cuándo cumplió (o eligió) su último sueño: no se sueña algo nuevo cada semana
   traits: Traits; needs: Needs; health: number;
   body: { parts: Record<Part, number>; injuries: Injury[] };
   inv: Inv; coins: number;
@@ -156,6 +177,8 @@ export function makeAgent(rng: RNG, tick: number, x: number, z: number, y: numbe
     maxAge: clamp(rng.gauss(64, 9), 42, 94) * DAYS_PER_YEAR, deathTick: 0, cause: '',
     x, z, y, rx: x, rz: z, ry: y, facing: rng.range(0, 6.28), moving: 0, px: x, pz: z, py: y, trail: [], holdUntil: 0, pregnant: 0, pregFather: 0, trip: null,
     duties: [], stranded: 0, escort: 0, carrying: 0, guestOf: 0, lost: 0, lodged: 0,
+    emo: { alegria: 0, pena: 0, enojo: 0, inquietud: 0, why: {}, about: {} }, aspir: [], agenda: [], agendaDay: -1, reviewed: -1,
+    beliefs: [], lastReflect: tick + rng.int(0, 3 * 96), reason: '', achieved: [], dreamAt: -1e9,
     traits: {
       industria: inherit('industria'), ambicion: inherit('ambicion'), empatia: inherit('empatia'),
       agresion: inherit('agresion'), curiosidad: inherit('curiosidad'), codicia: inherit('codicia'), valor: inherit('valor'),
@@ -204,6 +227,13 @@ export function remember(a: Agent, t: number, text: string, weight: number, othe
     a.mem.splice(0, 8);
     a.mem.sort((x, y) => x.t - y.t);
   }
+}
+
+/** Sentir: lo que le pasa mueve el ánimo; queda anotado el porqué (lo último que más lo movió) y con quién. */
+export function feel(a: Agent, k: EmoKind, amount: number, why: string, about = 0) {
+  const e = a.emo;
+  e[k] = clamp(e[k] + amount, 0, 1);
+  if (amount >= 0.12 || !e.why[k]) { e.why[k] = why; if (about) e.about[k] = about; else delete e.about[k]; }
 }
 
 /** Una lesión concreta, en una parte concreta: después duele. */

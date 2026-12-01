@@ -39,6 +39,22 @@ quien vive lejos duerme en su taller o al raso antes que caminar media noche.
 - **Planificación medio-fin**: `acquire()` encadena hacia atrás. *Me duele el codo → necesito
   remedio → no tengo monedas → vendo tablas → necesito madera → talo.* Elige tienda pesando
   amistad, precio y distancia (va a la botica del amigo).
+- **La mente reflexiva** (`src/cognition.ts`), encima de las metas:
+  - *Ánimo con causa*: alegría, pena, enojo e inquietud, cada uno con su porqué ("de luto: murió Kael", "enojada
+    con Dara: Dara le robó"). Cambia lo que hace: con pena trabaja menos y busca compañía; con enojo, la revancha.
+  - *Sueños de vida*: casa propia, una casa de piedra, abrir un negocio, formar familia, aprender a leer o medicina,
+    llegar a presidente, juntar una fortuna, que sus hijos aprendan a leer. Lo orientan durante años (qué levanta,
+    con quién habla, cuánto trabaja); cumplirlos alegra, renunciar duele.
+  - *Plan del día*: a la mañana decide qué piensa hacer y a qué hora (el velorio a las 13, trabajar en el taller,
+    llevarle un regalo a quien le debe un favor, ir a aprender con quien sabe). Lo sigue salvo que algo urja más; a
+    la noche hace el balance ("hoy no pude ir a ver a Noa").
+  - *Reflexión*: cada tantos días repasa lo vivido y concluye: quién es un amigo de verdad, de quién no se fía, a
+    quién le tiene miedo, a quién le debe mucho (y entonces le lleva un regalo), qué le falta al pueblo (una botica,
+    una escuela). Esas conclusiones cambian a quién le compra, con quién charla y qué quiere abrir.
+  - *El porqué*: cada decisión queda dicha en palabras ("iba a atender su fragua, pero tiene sed"; "lo tenía
+    pensado para hoy: charlar con Osmo"; "hay que trabajar; sueña con juntar una fortuna").
+  - *Charlas con tema*: al que está de luto se lo acompaña; el preocupado se desahoga; quien quiere aprender algo
+    le pregunta al que sabe; la alegría se contagia y el enojo se comenta.
 - **Creencias, no omnisciencia**: sólo usa edificios que vio o le contaron.
 - **Teoría de la mente**: sospechas sobre otros; las calumnias pueden volver al calumniado.
 - **Cuerpo**: lesiones por parte (codo, mano, espalda…), dolor que frena, fiebre, curación.
@@ -106,13 +122,14 @@ construye en ladera sobre terrazas, y para lo esencial se derriba una casa aband
 | Archivo | Qué hace |
 |---|---|
 | `core.ts` | tiempo, azar determinista, ruido, crónica |
-| `world.ts` | isla, recursos, A* y campo de distancia al agua |
+| `world.ts` | isla, recursos, campo de distancia al agua y A* con referencias precalculadas (caminos casi óptimos abriendo ~25 veces menos casillas) |
 | `agent.ts` | el NPC: rasgos, necesidades, cuerpo, memoria, opiniones |
 | `economy.ts` | bienes, saberes, recetas, edificios, precios |
 | `design.ts` | diseños: piezas, invención, costo, prestigio, nombres |
 | `structures.ts` | obras que se levantan viaje a viaje |
 | `mind.ts` | metas, planificador y primitivas de acción |
 | `animals.ts` | perros: callejeros, adopción, comida, compañía, cuidado en los viajes |
+| `cognition.ts` | ánimo, sueños de vida, plan del día, reflexión, el porqué de cada decisión, charlas con tema |
 | `events.ts` | náufragos, perdidos, bolsas, velorios, bodas, cementerio, visitas al enfermo, incendios |
 | `society.ts` | charla, rumor, mentira, peleas, conjuras, elecciones, gobierno |
 | `sim.ts` | ciclo diario, nacimientos, muertes, herencias, eras |
