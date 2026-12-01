@@ -14,6 +14,8 @@ for (let i = 0; i < warp * TICKS_PER_YEAR; i++) sim.step();
 const rend = new Renderer(canvas, sim);
 const ui = new UI(sim);
 
+// pasos de 15 min por segundo en cada velocidad: en la I se ve caminar a la gente; en la V pasan los años
+const TPS = [0, 0.6, 3, 12, 48, 240];
 let speed = 1, paused = false;
 ui.onSpeed = n => { if (n === 0) { paused = true; } else { paused = false; speed = n; } };
 ui.onFollow = () => { ui.followOn = !ui.followOn; rend.follow = ui.followOn ? ui.selected : 0; };
@@ -61,14 +63,13 @@ addEventListener('keydown', e => {
   if (k === ' ') { paused = !paused; ui.paused = paused; e.preventDefault(); }
   if (k === 'escape') { ui.selected = 0; rend.follow = 0; ui.followOn = false; }
   if (k === 'f') { ui.followOn = !ui.followOn; rend.follow = ui.followOn ? ui.selected : 0; }
-  const map: Record<string, number> = { '1': 1, '2': 3, '3': 10, '4': 30, '5': 120 };
-  if (map[k]) { speed = map[k]; paused = false; ui.speed = speed; ui.paused = false; }
+  const lv = Number(k);
+  if (lv >= 1 && lv <= 5) { speed = lv; paused = false; ui.speed = speed; ui.paused = false; }
 });
 addEventListener('keyup', e => keys.delete(e.key.toLowerCase()));
 addEventListener('resize', () => rend.resize());
 
 // -------------------------------------------------------------------- bucle
-const TICK_HZ = 2;                       // velocidad I: 2 pasos de 15 min por segundo
 let acc = 0, last = performance.now(), frame = 0;
 
 function loop(now: number) {
@@ -92,14 +93,15 @@ function loop(now: number) {
   }
 
   if (!paused) {
-    acc += dt * TICK_HZ * speed;
-    let n = Math.min(Math.floor(acc), 64 * speed);
+    acc += dt * TPS[speed];
+    let n = Math.min(Math.floor(acc), 400);
     acc -= Math.floor(acc);
     const budget = performance.now() + 22;          // nunca bloquear el cuadro
     while (n-- > 0) { sim.step(); if (performance.now() > budget) break; }
   }
 
-  rend.fastForward = !paused && speed * TICK_HZ > 40;
+  rend.fastForward = !paused && TPS[speed] > 40;
+  rend.alpha = Math.min(1, acc);
   rend.frame(dt, ui.selected);
   if (frame % 10 === 0) { rend.syncStructures(); rend.maybeSyncResources(true); }
   if (frame % 6 === 0) ui.update(rend);

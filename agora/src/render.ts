@@ -288,6 +288,7 @@ export class Renderer {
   follow = 0;
   time = 0;
   fastForward = false;
+  alpha = 1;                 // cuánto del paso en curso ya transcurrió: se dibuja a la gente entre un paso y el siguiente
   private MAXA = 440;
 
   constructor(canvas: HTMLCanvasElement, private sim: Sim) {
@@ -587,7 +588,8 @@ export class Renderer {
     let i = 0;
     for (const a of s.agents) {
       if (!a.alive || i >= this.MAXA) continue;
-      a.rx = lerp(a.rx, a.x, 0.22); a.rz = lerp(a.rz, a.z, 0.22); a.ry = lerp(a.ry, a.y, 0.22);
+      if (this.fastForward) { a.rx = lerp(a.rx, a.x, 0.5); a.rz = lerp(a.rz, a.z, 0.5); a.ry = lerp(a.ry, a.y, 0.5); }
+      else { const t = this.alpha; a.rx = a.px + (a.x - a.px) * t; a.rz = a.pz + (a.z - a.pz) * t; a.ry = a.py + (a.y - a.py) * t; }
       const y = ageYears(a);
       const sc = (y < 16 ? lerp(0.52, 1, clamp(y / 16, 0, 1)) : 1) * a.height;
       const bob = a.moving > 0.1 ? Math.abs(Math.sin(this.time * 7 + a.id)) * 0.09 : 0;

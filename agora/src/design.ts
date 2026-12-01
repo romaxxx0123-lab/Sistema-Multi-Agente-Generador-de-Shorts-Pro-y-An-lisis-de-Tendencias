@@ -102,6 +102,7 @@ function legalize(d: Design) {
   }
   if (d.shape === 'conico') { d.size = 1; d.floors = 1; }
   if (d.shape === 'cupula' && d.size < 2) d.size = 2;
+  if (d.shape === 'cupula' && d.kind === 'choza' && d.size < 3) d.shape = 'cuatroaguas';
 }
 
 function nameOf(d: Design): string {
@@ -137,6 +138,7 @@ export function finalize(d: Design): Design {
     if (d.columns) add(c, 'piedra', 2 * d.columns);
     if (d.porch) add(c, 'tabla', 3);
     if (d.chimney) add(c, 'piedra', 3);
+    if (d.shape === 'cupula') add(c, 'piedra', 6 * d.size);
     if (d.glass) add(c, 'vidrio', d.floors * d.size);
     if (d.orn === 'tallas') add(c, 'tabla', 2);
     if (d.orn === 'rejas') add(c, 'hierro', d.floors + 1);

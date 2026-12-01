@@ -23,9 +23,11 @@ node /tmp/h.cjs 150 7     # años, semilla
 
 Controles: arrastrar gira · rueda acerca · clic elige un alma · WASD mueve · F sigue · espacio pausa · 1–5 velocidad.
 
-**Tiempo:** cada paso son 15 minutos de la isla. Velocidad I = 2 pasos por segundo (un día ≈ 48 s, se ve
-caminar a cada uno); II = 3×, III = 10×, IV = 30×, V = 120× para dejar pasar años. La velocidad nunca recorta
-detalle: cada paso se simula completo para cada habitante; si la compu no da abasto, el reloj va más lento.
+**Tiempo:** cada paso son 15 minutos de la isla. Velocidad I = 0,6 pasos por segundo (un día ≈ 2,7 min, se ve
+caminar a cada uno); II = 3, III = 12, IV = 48 y V = 240 pasos por segundo para dejar pasar años. La velocidad
+nunca recorta detalle: cada paso se simula completo para cada habitante; si la compu no da abasto, el reloj va
+más lento. Un día de la isla tiene ritmo humano: se duerme de noche (unas 8 h), se trabaja por jornadas y
+quien vive lejos duerme en su taller o al raso antes que caminar media noche.
 `?warp=N` en la URL simula N años completos (mismo detalle, sin dibujar) antes de mostrar el pueblo.
 
 ## Cómo piensa un NPC (`src/mind.ts`)

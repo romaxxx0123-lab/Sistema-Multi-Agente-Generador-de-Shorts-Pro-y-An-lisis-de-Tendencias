@@ -239,6 +239,20 @@ export class World {
     out.push({ x: bx, z: bz });
     return out;
   }
+  /** La casilla de tierra firme (la isla grande) más cercana: para quien quedó varado en un islote. */
+  mainlandNear(x: number, z: number, radius: number): { x: number; z: number } | null {
+    const i0 = Math.floor((x + WORLD / 2) / TILE), j0 = Math.floor((z + WORLD / 2) / TILE);
+    for (let r = 1; r <= radius; r++) {
+      for (let di = -r; di <= r; di++) for (let dj = -r; dj <= r; dj++) {
+        if (Math.max(Math.abs(di), Math.abs(dj)) !== r) continue;
+        const i = i0 + di, j = j0 + dj;
+        if (i < 0 || j < 0 || i >= MAP || j >= MAP) continue;
+        const t = j * MAP + i;
+        if (this.nav[t] === 1 && this.comp[t] === this.mainComp) return this.tileCenter(t);
+      }
+    }
+    return null;
+  }
   private nearestNav(x: number, z: number, radius: number): number {
     const t0 = this.tileOf(x, z);
     if (t0 >= 0 && this.nav[t0] === 1) return t0;
@@ -365,43 +379,61 @@ export class World {
     return wood;
   }
 
-  /** El mundo crece cuando la gente lo necesita: vetas, arenales y cuevas donde tendría sentido que estén. */
-  ensure(kind: ResKind): number {
-    const place = (loose: boolean) => {
-      const cands: { x: number; z: number; rot: number }[] = [];
-      for (let t = 0; t < MAP * MAP; t++) {
-        if (this.nav[t] !== 1 || this.comp[t] !== this.mainComp) continue;
-        const c = this.tileCenter(t);
-        const h = this.heightAt(c.x, c.z), sl = this.slopeAt(c.x, c.z);
-        if (kind === 'barro' && this.drinkDist[t] <= (loose ? 3 : 1) && h < 5 && sl < 0.4) cands.push({ ...c, rot: 0 });
-        else if (kind === 'arena' && this.drinkDist[t] <= (loose ? 4 : 2) && h < (loose ? 3 : 1.6) && sl < 0.3) cands.push({ ...c, rot: 0 });
-        else if (kind === 'cueva' && h > (loose ? 4 : 8)) {
-          let best = 0, ang = 0;
-          for (let k = 0; k < 8; k++) {
-            const a = (k / 8) * Math.PI * 2;
-            const dh = this.heightAt(c.x + Math.cos(a) * 4, c.z + Math.sin(a) * 4) - h;
-            if (dh > best) { best = dh; ang = a; }
-          }
-          if (best > (loose ? 1.8 : 3.2)) cands.push({ ...c, rot: ang });
+  /** El mundo crece cuando la gente lo necesita: vetas, arenales y cuevas donde tendría sentido que estén.
+   *  Cada casilla se puntúa (cerca del agua, baja, llana) en vez de exigir el lugar perfecto: siempre aparece algo. */
+  ensure(kind: ResKind, want = kind === 'barro' ? 14 : kind === 'arena' ? 10 : 4, avoid?: (x: number, z: number) => boolean): number {
+    const cands: { x: number; z: number; rot: number; sc: number }[] = [];
+    for (let t = 0; t < MAP * MAP; t++) {
+      if (this.nav[t] !== 1 || this.comp[t] !== this.mainComp) continue;
+      const c = this.tileCenter(t);
+      const h = this.heightAt(c.x, c.z), sl = this.slopeAt(c.x, c.z), dd = this.drinkDist[t];
+      let sc = Infinity, rot = 0;
+      if (kind === 'barro') { if (dd <= 6 && h < 8) sc = dd + sl * 3 + Math.max(0, h - 3) * 0.6; }
+      else if (kind === 'arena') { if (dd <= 6 && h < 5) sc = dd * 0.8 + h * 0.9 + sl * 3; }
+      else if (kind === 'cueva' && h > 4) {
+        let best = 0;
+        for (let k = 0; k < 8; k++) {
+          const a = (k / 8) * Math.PI * 2;
+          const dh = this.heightAt(c.x + Math.cos(a) * 4, c.z + Math.sin(a) * 4) - h;
+          if (dh > best) { best = dh; rot = a; }
         }
+        if (best > 1.8) sc = -best - h * 0.05;
       }
-      return this.rng.shuffle(cands);
-    };
-    let cands = place(false);
-    if (!cands.length) cands = place(true);
-    const want = kind === 'barro' ? 14 : kind === 'arena' ? 10 : 4;
-    const minD = kind === 'cueva' ? 26 : 12;
-    const placed: { x: number; z: number }[] = [];
-    for (const c of cands) {
-      if (placed.length >= want) break;
-      if (placed.some(p => dist(p.x, p.z, c.x, c.z) < minD) || this.near(c.x, c.z, 2)) continue;
-      placed.push(c);
-      const max = kind === 'barro' ? 40 : kind === 'arena' ? 60 : 420;
-      const r: Res = { id: this.nextId++, kind, x: c.x, z: c.z, y: this.heightAt(c.x, c.z), amount: max, max,
-        scale: this.rng.range(0.85, 1.2), variant: this.rng.int(0, 2), dead: false, rot: c.rot };
-      this.res.push(r); this.put(r);
+      if (sc < Infinity) cands.push({ x: c.x, z: c.z, rot, sc: sc + this.rng.range(0, 1.2) });
     }
-    return placed.length;
+    cands.sort((p, q) => p.sc - q.sc);
+    const minD = kind === 'cueva' ? 26 : 12;
+    const placedAt = this.res.filter(r => r.kind === kind && !r.cleared);
+    let placed = 0;
+    for (const spacing of [minD, minD * 0.5]) {          // si no entran bien separadas, se aprietan
+      for (const c of cands) {
+        if (placed >= want) break;
+        if (placedAt.some(p => dist(p.x, p.z, c.x, c.z) < spacing)) continue;
+        if ((avoid && avoid(c.x, c.z)) || this.mineralNear(c.x, c.z, 2.4)) continue;
+        this.clearPlants(c.x, c.z, 1.9);                  // el matorral del lugar se aparta: la veta tiene que verse
+        const max = kind === 'barro' ? 40 : kind === 'arena' ? 60 : 420;
+        const r: Res = { id: this.nextId++, kind, x: c.x, z: c.z, y: this.heightAt(c.x, c.z), amount: max, max,
+          scale: this.rng.range(0.85, 1.2), variant: this.rng.int(0, 2), dead: false, rot: c.rot };
+        this.res.push(r); this.put(r); placedAt.push(r); placed++;
+      }
+    }
+    return placed;
+  }
+  private mineralNear(x: number, z: number, d: number) {
+    const c = this.cell;
+    for (let dx = -c; dx <= c; dx += c) for (let dz = -c; dz <= c; dz += c) {
+      const l = this.grid.get(this.key(x + dx, z + dz));
+      if (l) for (const r of l) if (!r.cleared && r.kind !== 'arbol' && r.kind !== 'arbusto' && r.kind !== 'hierba' && dist(r.x, r.z, x, z) < d) return true;
+    }
+    return false;
+  }
+  private clearPlants(x: number, z: number, d: number) {
+    const c = this.cell;
+    for (let dx = -c; dx <= c; dx += c) for (let dz = -c; dz <= c; dz += c) {
+      const l = this.grid.get(this.key(x + dx, z + dz));
+      if (l) for (const r of l) if ((r.kind === 'arbol' || r.kind === 'arbusto' || r.kind === 'hierba') && dist(r.x, r.z, x, z) < d) { r.cleared = true; r.dead = true; r.amount = 0; }
+    }
+    this.noGrow.push({ x, z, r: d + 0.6 });
   }
 
   /** Crecimiento natural: lo talado vuelve, despacio. */

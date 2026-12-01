@@ -56,7 +56,7 @@ export class UI {
       b.addEventListener('click', fn); spd.appendChild(b); return b;
     };
     mk('❙❙', () => { this.paused = !this.paused; this.onSpeed(this.paused ? 0 : this.speed); }, 'b-pause');
-    for (const [lab, v] of [['I', 1], ['II', 3], ['III', 10], ['IV', 30], ['V', 120]] as [string, number][]) {
+    for (const [lab, v] of [['I', 1], ['II', 2], ['III', 3], ['IV', 4], ['V', 5]] as [string, number][]) {
       mk(lab, () => { this.speed = v; this.paused = false; this.onSpeed(v); }, `b-s${v}`);
     }
     mk('⌖', () => this.onFollow(), 'b-fol');
@@ -69,7 +69,7 @@ export class UI {
     (document.getElementById('t-date') as HTMLElement).textContent = d.label.replace('AÑO ', 'Año ').replace(' · DÍA', ' · Día');
     (document.getElementById('t-pop') as HTMLElement).textContent = String(s.living());
     (document.getElementById('t-bld') as HTMLElement).textContent = String(s.structs.filter(x => x.built).length);
-    for (const v of [1, 3, 10, 30, 120]) document.getElementById(`b-s${v}`)?.classList.toggle('on', !this.paused && this.speed === v);
+    for (const v of [1, 2, 3, 4, 5]) document.getElementById(`b-s${v}`)?.classList.toggle('on', !this.paused && this.speed === v);
     document.getElementById('b-pause')?.classList.toggle('on', this.paused);
     document.getElementById('b-fol')?.classList.toggle('on', this.followOn);
 

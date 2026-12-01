@@ -43,7 +43,7 @@ export class Sim {
   stats = { hungry: 0, hurt: 0, homeless: 0, loadAvg: 0 };
   landFull = false;
   siteDemand: Partial<Record<Item, number>> = {};   // lo que piden las obras abiertas                 // ya no queda solar libre al alcance del pueblo
-  ensured = new Set<string>();
+  ensuredAt = new Map<string, number>();
   seed: number;
 
   constructor(seed = 7) {
@@ -373,16 +373,16 @@ export class Sim {
       sc += this.rng.range(-0.2, 0.2);
       if (sc > bs) { bs = sc; best = kind; }
     }
-    // casa propia, o una mejor: quien prospera quiere vivir a su altura
+    // casa propia para quien todavía vive en la de sus padres (o en la de otro). Quien ya es dueño de la suya,
+    // si prospera, la rehace en el mismo solar: nadie se hace casas para dejarlas vacías
     const home = a.home ? this.structById(a.home) : undefined;
     const hd = home ? this.designById(home.design) : undefined;
-    const known = this.designs.filter(d => d.kind === 'choza' && feasible(d, a.know));
-    const reach = Math.max(0, ...known.map(d => d.prestige)) + (hasNewTech(allowed(a.know), known) ? 3 : 0);
-    const gap = reach - (hd?.prestige ?? 0);
     const grown = ageYears(a) >= 18 && (a.partner !== 0 || ageYears(a) >= 24);
-    const notMine = home && home.owner !== a.id && grown && !this.vacantHome(a) ? 0.7 : 0;
-    if (!this.landFull && ((gap > 3.5 && a.traits.ambicion > 0.5) || notMine)) {
-      const sc = 0.45 + a.traits.ambicion * 1.1 + Math.max(0, gap) * 0.1 + notMine + this.rng.range(-0.2, 0.2);
+    const ownsHouse = a.owns.some(id => this.structById(id)?.kind === 'choza');
+    if (!this.landFull && home && home.owner !== a.id && grown && !ownsHouse && !this.vacantHome(a)) {
+      const known = this.designs.filter(d => d.kind === 'choza' && feasible(d, a.know));
+      const gap = Math.max(0, ...known.map(d => d.prestige)) - (hd?.prestige ?? 0);
+      const sc = 1.15 + a.traits.ambicion * 1.1 + Math.max(0, gap) * 0.1 + this.rng.range(-0.2, 0.2);
       if (sc > bs) { bs = sc; best = 'choza'; }
     }
     return best;
@@ -418,10 +418,14 @@ export class Sim {
     if (a.draft && a.draft.kind === kind) return a.draft;
     const o = allowed(a.know);
     const known = this.designs.filter(d => d.kind === kind && feasible(d, a.know) && this.knowsDesign(a, d));
+    const top = Math.max(1, ...known.map(d => d.uses));
     const score = (d: Design) => d.prestige * (0.2 + a.traits.ambicion * 0.5) - designValue(d) * (0.02 + a.traits.codicia * 0.04)
-      + (d.house === a.house ? 0.8 : 0) + Math.log1p(d.uses) * 0.25 + this.rng.range(-0.3, 0.3);
+      + (d.house === a.house ? 0.8 : 0)
+      + Math.log1p(d.uses) * 0.3 * (1 - a.traits.curiosidad)            // los conservadores copian lo que se lleva
+      - (d.uses / top) * a.traits.curiosidad * 1.2                        // los curiosos quieren distinguirse
+      + this.rng.range(-0.3, 0.3);
     const ranked = known.map(d => [d, score(d)] as [Design, number]).sort((x, y) => y[1] - x[1]).map(x => x[0]);
-    const innov = clamp(0.04 + a.traits.curiosidad * 0.18 + a.traits.ambicion * 0.08 + (hasNewTech(o, known) ? 0.32 : 0), 0, 0.75)
+    const innov = clamp(0.04 + a.traits.curiosidad * 0.18 + a.traits.ambicion * 0.08 + (hasNewTech(o, known) ? 0.32 : 0) + (top > 20 ? 0.12 : 0), 0, 0.75)
       * (this.designs.length > 90 ? 0.2 : 1);
     const cands: Design[] = [];
     if (!ranked.length || this.rng.chance(innov)) {
@@ -456,8 +460,8 @@ export class Sim {
       || st.owner === a.partner || a.parents.includes(st.owner) || a.children.includes(st.owner);
   }
   /** Marca el terreno y empieza la obra; lo que ya lleva encima lo deja allí. */
-  foundSite(a: Agent, d0: Design): Structure | null {
-    let spot = this.findSpot(a.x, a.z, d0.kind === 'choza' ? 5 + d0.size * 0.5 : d0.kind === 'granja' ? 11 : 7.5 + d0.size);
+  foundSite(a: Agent, d0: Design, at?: { x: number; z: number }): Structure | null {
+    let spot = this.findSpot(at ? at.x : a.x, at ? at.z : a.z, d0.kind === 'choza' ? 5 + d0.size * 0.5 : d0.kind === 'granja' ? 11 : 7.5 + d0.size);
     const essential = d0.kind !== 'choza' && (BUILD[d0.kind].public || !this.structs.some(x => x.kind === d0.kind));
     if (!spot && essential) spot = this.demolishFor(d0);
     if (!spot && essential) spot = this.findSpot(a.x, a.z, 3.5);            // ciudad llena: lo esencial se levanta apretado
@@ -481,17 +485,21 @@ export class Sim {
   }
 
   // ------------------------------------------------- el mundo se amplía solo
+  /** Si alguien necesita barro, arena o una cueva y no queda ninguna viva, el mundo la crea: sí o sí (con mesura). */
   ensureResource(kind: ResKind, by?: Agent): boolean {
-    if (this.world.res.some(r => r.kind === kind)) return true;
-    if (this.ensured.has(kind)) return false;
-    this.ensured.add(kind);
-    const n = this.world.ensure(kind);
+    const mine = this.world.res.filter(r => r.kind === kind && !r.cleared);
+    const live = mine.filter(r => !r.dead && r.amount > 0).length;
+    if (live >= 2) return true;
+    if (this.tick - (this.ensuredAt.get(kind) ?? -1e9) < TICKS_PER_DAY * 3) return live > 0;
+    this.ensuredAt.set(kind, this.tick);
+    if (mine.length >= (kind === 'cueva' ? 12 : kind === 'barro' ? 40 : 30)) return live > 0;
+    const n = this.world.ensure(kind, kind === 'cueva' ? 2 : 6, (x, z) => this.structs.some(st => dist(st.x, st.z, x, z) < 7));
     this.ridx = null;
     const who = by ? `${by.name} encuentra` : 'Aparecen';
     if (n) this.log(kind === 'barro' ? `${who} vetas de barro en las orillas (${n})`
       : kind === 'arena' ? `${who} arenales finos en la costa (${n})`
       : kind === 'cueva' ? `${who} ${n} cuevas con mineral en la montaña` : `Aparece ${kind}`, 'tech');
-    return n > 0;
+    return n > 0 || live > 0;
   }
   private onFirstKnow(k: Know, a: Agent) {
     if (k === 'alfareria') this.ensureResource('barro', a);
@@ -552,6 +560,7 @@ export class Sim {
     this.day = Math.floor(this.tick / TICKS_PER_DAY);
     const night = isNight(this.tick);
 
+    for (const a of this.agents) { a.px = a.x; a.pz = a.z; a.py = a.y; }
     for (const a of this.agents) {
       if (!a.alive) continue;
       updateBody(a, this.tick, night);
@@ -580,6 +589,27 @@ export class Sim {
       if (!gu || !gu.alive) continue;
       if (g.treasury >= 2) { g.treasury -= 2; gu.coins += 2; }
       else if (this.rng.chance(0.2)) { gu.role = 'plebeyo'; g.guards = g.guards.filter(x => x !== id); this.log(`${gu.name} deja la guardia: no le pagan`, 'gov'); }
+    }
+    // vivienda pública: un presidente con empatía y tesoro paga la reforma de la choza más pobre
+    if (pres.traits.empatia > 0.4 && g.treasury > 600 && this.day % 10 === 0 && this.canFoundMore()) {
+      const hut = this.structs.find(st => {
+        if (!st.built || st.kind !== 'choza' || (this.designById(st.design)?.prestige ?? 0) >= 2) return false;
+        if (this.structs.some(x => !x.built && x.replaces === st.id)) return false;
+        const o = this.byId(st.owner);
+        return !!o && o.alive && o.coins < 30;
+      });
+      const stone = this.designs.filter(d => d.kind === 'choza' && d.wall === 'piedra' && d.size <= 2).sort((x, y) => y.uses - x.uses)[0];
+      const owner = hut ? this.byId(hut.owner) : undefined;
+      if (hut && owner && stone) {
+        const site = this.foundReform(owner, hut, stone);
+        if (site) {
+          for (const k of Object.keys(site.cost) as Item[]) add(site.delivered, k, Math.ceil((site.cost[k] ?? 0) * 0.6));
+          g.treasury -= Math.min(g.treasury, Math.round(designValue(stone) * 1.5));
+          nudge(owner, pres.id, { aff: 0.25, trust: 0.15, debt: 8 });
+          this.log(`El ayuntamiento de ${pres.name} paga la casa nueva de ${owner.name}`, 'gov');
+          g.laws.push(`Vivienda para ${owner.name}`);
+        }
+      }
     }
     const hungry = this.agents.filter(x => x.alive && x.coins < 4 && x.needs.hambre > 0.5);
     if (!hungry.length || g.treasury < 30) return;
@@ -726,14 +756,14 @@ export class Sim {
     if (e === 1 && b('taller')) e = 2;
     if (e === 2 && (b('granja') || b('panaderia'))) e = 3;
     if (e === 3 && b('mercado')) e = 4;
-    if (e === 4 && this.gov.president) e = 5;
+    if (e === 4 && this.gov.president && this.living() >= 40) e = 5;            // una aldea de veinte no es una república
     // república avanzada e imperio exigen hechos: gobierno estable y una ciudad de piedra, ladrillo y vidrio
     const houses = this.structs.filter(s => s.built && s.kind === 'choza');
     const solid = houses.length ? houses.filter(s => { const d = this.designById(s.design); return !!d && WALL[d.wall].tier >= 2.4; }).length / houses.length : 0;
     const has = (f: (d: Design) => boolean) => this.structs.some(s => { const d = s.built ? this.designById(s.design) : undefined; return !!d && f(d); });
     const stable = this.gov.president !== 0 && this.tick - this.gov.since >= TICKS_PER_YEAR;
-    if (e === 5 && stable && solid >= 0.3 && b('horno')) e = 6;
-    if (e === 6 && b('monumento') && this.living() >= 80 && solid >= 0.5 && has(d => d.wall === 'ladrillo') && has(d => d.glass)) e = 7;
+    if (e === 5 && stable && solid >= 0.3 && b('horno') && this.living() >= 70) e = 6;
+    if (e === 6 && b('monumento') && this.living() >= 120 && solid >= 0.5 && has(d => d.wall === 'ladrillo') && has(d => d.glass)) e = 7;
     if (e > this.era) {
       this.era = e;
       this.log(`— EDAD DE ${ERAS[e].toUpperCase()} —`, 'epic');

@@ -40,6 +40,8 @@ export interface Agent {
   id: number; name: string; house: string; sex: 'f' | 'm'; alive: boolean;
   bornTick: number; ageDays: number; maxAge: number; deathTick: number; cause: string;
   x: number; z: number; y: number; rx: number; rz: number; ry: number; facing: number; moving: number;
+  px: number; pz: number; py: number;   // dónde estaba al empezar el paso: para dibujarlo andando sin saltos
+  holdUntil: number;                    // alguien le habla o le agarra: se queda quieto hasta este paso
   traits: Traits; needs: Needs; health: number;
   body: { parts: Record<Part, number>; injuries: Injury[] };
   inv: Inv; coins: number;
@@ -104,7 +106,7 @@ export function makeAgent(rng: RNG, tick: number, x: number, z: number, y: numbe
     house: parents ? parents[1].house : rng.pick(HOUSES),
     sex, alive: true, bornTick: tick, ageDays: parents ? 0 : rng.range(17, 34) * DAYS_PER_YEAR,
     maxAge: clamp(rng.gauss(64, 9), 42, 94) * DAYS_PER_YEAR, deathTick: 0, cause: '',
-    x, z, y, rx: x, rz: z, ry: y, facing: rng.range(0, 6.28), moving: 0,
+    x, z, y, rx: x, rz: z, ry: y, facing: rng.range(0, 6.28), moving: 0, px: x, pz: z, py: y, holdUntil: 0,
     traits: {
       industria: inherit('industria'), ambicion: inherit('ambicion'), empatia: inherit('empatia'),
       agresion: inherit('agresion'), curiosidad: inherit('curiosidad'), codicia: inherit('codicia'), valor: inherit('valor'),
@@ -219,7 +221,7 @@ export function speedOf(a: Agent): number {
   const legs = (a.body.parts['pierna izq'] + a.body.parts['pierna der']) / 2;
   const y = ageYears(a);
   const ageF = y < 8 ? 0.6 : y < 16 ? 0.9 : y > 62 ? lerp(0.95, 0.5, clamp((y - 62) / 25, 0, 1)) : 1;
-  return 1.6 * ageF * (0.45 + 0.55 * legs) * (1 - a.needs.dolor * 0.35) * (1 - a.needs.sueno * 0.18) * (0.75 + 0.25 * a.health);
+  return 8 * ageF * (0.45 + 0.55 * legs) * (1 - a.needs.dolor * 0.35) * (1 - a.needs.sueno * 0.18) * (0.75 + 0.25 * a.health);
 }
 
 export function learnChance(a: Agent, s: Skill) {

@@ -5,10 +5,10 @@ import {
   injure, learnChance, eat, worstInjury, Part, CARRY, armStrength, worstArm,
 } from './agent';
 import { art } from './design';
-import { Item, ITEMS, ITEM_LIST, Know, KNOW, SKind, BUILD, RECIPES, NATURAL, Recipe, Inv, add, has, askPrice, canPay, payFrom, count, invValue, foodValue } from './economy';
+import { Item, ITEMS, ITEM_LIST, Know, KNOW, SKind, SKIND_LIST, BUILD, RECIPES, NATURAL, Recipe, Inv, add, has, askPrice, canPay, payFrom, count, invValue, foodValue } from './economy';
 import { Structure, needsOf, materialsReady, deliveredFrac } from './structures';
 import type { ResKind } from './world';
-import { clamp, dist, isNight, TICKS_PER_DAY, DAYS_PER_YEAR } from './core';
+import { clamp, dist, isNight, hourOf, TICKS_PER_DAY, DAYS_PER_YEAR } from './core';
 import * as soc from './society';
 
 const S = (op: OpId, label: string, a1 = 0, a2 = 0, s1 = '', x = 0, z = 0): Step => ({ op, label, a1, a2, s1, x, z });
@@ -24,23 +24,37 @@ export function goto(a: Agent, s: Sim, x: number, z: number, arrive = 1.9): bool
   if (!a.path || moved || a.pi >= a.path.length) {
     a.path = s.world.path(a.x, a.z, x, z);
     a.pi = 0; a.ptx = x; a.ptz = z;
-    if (!a.path) { a.stuck += 12; return false; }     // inalcanzable: quien llamó abandona
-  }
-  // avanzar por los puntos de paso
-  while (a.pi < a.path.length - 1 && dist(a.x, a.z, a.path[a.pi].x, a.path[a.pi].z) < 1.5) a.pi++;
-  const wp = a.path[Math.min(a.pi, a.path.length - 1)];
-  const sp = Math.min(speedOf(a), Math.max(0.2, dist(a.x, a.z, wp.x, wp.z)));
-  const base = Math.atan2(wp.z - a.z, wp.x - a.x);
-  const px = a.x, pz = a.z;
-  const offNav = !s.world.walkable(a.x, a.z);          // si quedó en mal sitio, puede salir
-  for (let k = 0; k < 5; k++) {
-    const ang = base + (k === 0 ? 0 : (k % 2 ? 1 : -1) * 0.5 * Math.ceil(k / 2));
-    const nx = a.x + Math.cos(ang) * sp, nz = a.z + Math.sin(ang) * sp;
-    if (offNav || s.world.walkable(nx, nz)) {
-      a.x = nx; a.z = nz; a.facing = ang; a.moving = 1; a.y = s.world.heightAt(nx, nz);
-      break;
+    if (!a.path) {
+      // varado en un islote (o del otro lado de un arroyo): cruza a nado hasta tierra firme
+      const here = s.world.compAt(a.x, a.z);
+      const land = here >= 0 && here !== s.world.mainComp ? s.world.mainlandNear(a.x, a.z, 12) : null;
+      if (land) { a.x = land.x; a.z = land.z; a.y = s.world.heightAt(a.x, a.z); a.moving = 1; remember(a, s.tick, 'Crucé el agua a nado', 0.4); return false; }
+      a.stuck += 12; return false;                       // inalcanzable: quien llamó abandona
     }
   }
+  // avanzar por los puntos de paso: lo que da el paso en un turno, doblando las esquinas que haga falta
+  const px = a.x, pz = a.z;
+  let budget = speedOf(a);
+  for (let hop = 0; hop < 8 && budget > 0.05; hop++) {
+    while (a.pi < a.path.length - 1 && dist(a.x, a.z, a.path[a.pi].x, a.path[a.pi].z) < 1.5) a.pi++;
+    const wp = a.path[Math.min(a.pi, a.path.length - 1)];
+    const dw = dist(a.x, a.z, wp.x, wp.z);
+    const sp = Math.min(budget, Math.max(0.2, dw));
+    const base = Math.atan2(wp.z - a.z, wp.x - a.x);
+    const offNav = !s.world.walkable(a.x, a.z);          // si quedó en mal sitio, puede salir
+    const c0 = s.world.compAt(a.x, a.z);
+    let stepped = 0;
+    for (let k = 0; k < 5; k++) {
+      const ang = base + (k === 0 ? 0 : (k % 2 ? 1 : -1) * 0.5 * Math.ceil(k / 2));
+      const d = k === 0 ? sp : Math.min(sp, 1.4);         // al esquivar, pasos cortos: nada de saltar un arroyo
+      const nx = a.x + Math.cos(ang) * d, nz = a.z + Math.sin(ang) * d;
+      if (offNav || (s.world.walkable(nx, nz) && s.world.compAt(nx, nz) === c0)) { a.x = nx; a.z = nz; a.facing = ang; a.moving = 1; stepped = d; break; }
+    }
+    if (!stepped) break;
+    budget -= stepped;
+    if (dist(a.x, a.z, x, z) <= arrive || (a.pi >= a.path.length - 1 && dw <= sp + 0.01)) break;
+  }
+  a.y = s.world.heightAt(a.x, a.z);
   if (dist(a.x, a.z, px, pz) < 0.05) { a.stuck++; if (a.stuck % 8 === 0) a.path = null; }
   else a.stuck = 0;
   return false;
@@ -116,12 +130,17 @@ function planMoney(a: Agent, s: Sim, need: number, depth: number): Step[] | null
   }
   const job = workplace(a, s);
   const spec = job ? BUILD[job.kind].produce : undefined;
-  if (job && spec && !tried(a, s, 'turno', job.id) && (canPay(job.stock, spec.in) || canPay(a.inv, spec.in)))
+  if (job && spec && !tried(a, s, 'turno', job.id) && (canPay(job.stock, spec.in) || canPay(a.inv, spec.in)) && (job.stock[spec.out] ?? 0) < (s.siteDemand[spec.out] ?? 0) + 30)
     return [goS(job, `cumplir su turno en ${BUILD[job.kind].label.toLowerCase()}`), S('turno', 'trabajar la jornada', job.id)];
-  const hiring = s.structs.find(st => st.built && BUILD[st.kind].produce && st.owner !== a.id && st.workers.length < 3 && knows(a, st) && !tried(a, s, 'empleo', st.id));
+  const hiring = s.nearestStruct(SKIND_LIST, a.x, a.z, st => st.built && !!BUILD[st.kind].produce && st.owner !== a.id && st.workers.length < 3 && knows(a, st) && !tried(a, s, 'empleo', st.id) && (s.byId(st.owner)?.coins ?? 0) >= 3);
   if (hiring) {
     const own = s.byId(hiring.owner);
     return [goS(hiring, `pedir trabajo a ${own ? own.name : '?'}`), S('empleo', 'pedir empleo', hiring.id)];
+  }
+  if (depth === 0 && s.gov.treasury >= 100) {
+    const pub = s.sites().filter(st => BUILD[st.kind].public && knows(a, st)).sort((x, y) => dist(a.x, a.z, x.x, x.z) - dist(a.x, a.z, y.x, y.z))[0];
+    const st = pub ? workSite(a, s, pub) : null;
+    if (st && st.length) return st;
   }
   if (depth < 2) {
     const wood = acquire(a, s, 'madera', 6, depth + 1);
@@ -232,7 +251,8 @@ function pickRecipe(a: Agent, s: Sim, w: Structure): { it: Item; rc: Recipe } | 
     const rc = RECIPES[it];
     if (!rc || rc.at !== w.kind) continue;
     if (BUILD[w.kind].produce?.out !== it && !a.know.has(rc.know)) continue;   // lo de siempre lo hace cualquiera; lo demás, quien sabe
-    const base = ITEMS[it].food > 0 || it === 'remedio' ? 30 : 12;
+    const townHas = s.structs.some(x => (x.stock[it] ?? 0) > 0);
+    const base = (ITEMS[it].food > 0 || it === 'remedio' ? 30 : 12) + (townHas ? 0 : 10);
     const sc = (s.siteDemand[it] ?? 0) + base - (w.stock[it] ?? 0);
     if (sc > bs) { bs = sc; best = { it, rc }; }
   }
@@ -248,7 +268,7 @@ function bestWorkplace(a: Agent, s: Sim): { w: Structure; it: Item; rc: Recipe }
     if (tried(a, s, 'turno', w.id)) continue;
     const p = pickRecipe(a, s, w);
     if (!p) continue;
-    const sc = (s.siteDemand[p.it] ?? 0) + 12 - (w.stock[p.it] ?? 0);
+    const sc = (s.siteDemand[p.it] ?? 0) + 12 - (w.stock[p.it] ?? 0) - dist(a.x, a.z, w.x, w.z) * 0.1;   // el viaje también cuenta
     if (sc > bs) { bs = sc; best = { w, ...p }; }
   }
   return best;
@@ -260,7 +280,7 @@ function ownSite(a: Agent, s: Sim): Structure | null {
   return null;
 }
 /** A qué obra arrimar el hombro: la propia, la de la familia, la pública, la de los amigos. */
-function bestSite(a: Agent, s: Sim): Structure | null {
+function bestSite(a: Agent, s: Sim): { st: Structure; sc: number } | null {
   let best: Structure | null = null, bs = 0.25;
   for (const st of s.sites()) {
     if (st.owner !== a.id && !knows(a, st)) continue;
@@ -271,7 +291,7 @@ function bestSite(a: Agent, s: Sim): Structure | null {
     sc -= dist(a.x, a.z, st.x, st.z) * 0.01;
     if (sc > bs) { bs = sc; best = st; }
   }
-  return best;
+  return best ? { st: best, sc: bs } : null;
 }
 /** Trabajo en obra: entregar lo que lleva, poner el lomo si hay material apilado, o ir a buscar lo que falta. */
 function workSite(a: Agent, s: Sim, site: Structure): Step[] | null {
@@ -318,9 +338,11 @@ export const GOALS: GoalDef[] = [
   {
     id: 'sed', urg: a => a.needs.sed * a.needs.sed * 2.9 + (a.needs.sed > 0.6 ? 0.9 : 0) + (a.needs.sed > 0.85 ? 1.6 : 0),
     plan: (a, s) => {
+      // al pozo, salvo que la orilla quede bastante más cerca
       const well = s.nearestStruct(['pozo'], a.x, a.z, st => st.built, 70);
-      if (well) return [goS(well, 'ir al pozo'), S('beber', 'beber del pozo', well.id)];
       const w = s.world.nearestWater(a.x, a.z);
+      const dWell = well ? dist(a.x, a.z, well.x, well.z) : Infinity, dShore = w ? dist(a.x, a.z, w.x, w.z) : Infinity;
+      if (well && dWell <= dShore + 6) return [goS(well, 'ir al pozo'), S('beber', 'beber del pozo', well.id)];
       if (!w) return null;
       return [S('ir', 'ir a la orilla', 0, 0, '', w.x, w.z), S('beber', 'beber agua')];
     },
@@ -365,15 +387,26 @@ export const GOALS: GoalDef[] = [
       const got = acquire(a, s, 'remedio', 1);
       if (got) return [...got, S('usar', `curarse el ${note}`, 0, 0, 'remedio')];
       const home = s.structById(a.home);
-      if (home) return [goS(home, 'volver a casa a reposar'), S('dormir', 'reposar la herida', home.id)];
+      if (home) return [goS(home, 'volver a casa a reposar'), S('dormir', 'reposar la herida', home.id, 8)];
       return [S('esperar', 'aguantar el dolor', 0, 8)];
     },
   },
   {
-    id: 'sueno', urg: (a, s) => a.needs.sueno * a.needs.sueno * 2 + (isNight(s.tick) ? 0.5 : 0) * a.needs.sueno,
+    // de noche se duerme: pesa el cansancio y pesa la oscuridad; ya dormido, cuesta despertar
+    id: 'sueno', urg: (a, s) => {
+      const asleep = a.plan?.goal === 'sueno' && a.plan.steps[a.plan.i]?.op === 'dormir';
+      return a.needs.sueno * a.needs.sueno * 2 + (isNight(s.tick) ? 0.75 + a.needs.sueno + (asleep ? 0.4 : 0) : 0);
+    },
     plan: (a, s) => {
       const home = s.structById(a.home);
-      if (home) return [goS(home, 'volver a casa'), S('dormir', 'dormir', home.id)];
+      const sp = Math.max(0.3, speedOf(a));
+      const far = home ? dist(a.x, a.z, home.x, home.z) / sp : Infinity;
+      if (home && far <= 14) return [goS(home, 'volver a casa'), S('dormir', 'dormir', home.id)];
+      // lejos de casa: en su taller, en su empleo o en lo de la familia, si queda a mano; si no, al raso
+      const fam = (o: number) => o === a.id || o === a.partner || a.parents.includes(o) || a.children.includes(o);
+      const roof = s.nearestStruct(SKIND_LIST, a.x, a.z, st => st.built && !BUILD[st.kind].public && (fam(st.owner) || a.job?.at === st.id), sp * 8);
+      if (roof) return [goS(roof, `dormir en ${la(roof)}`), S('dormir', `dormir en ${la(roof)}`, roof.id)];
+      if (home && far <= 26) return [goS(home, 'volver a casa'), S('dormir', 'dormir', home.id)];
       return [S('dormir', 'dormir a la intemperie')];
     },
   },
@@ -415,24 +448,25 @@ export const GOALS: GoalDef[] = [
     },
     plan: (a, s) => {
       // 1) obras: la propia, la de la familia, la pública, la de los amigos
-      const site = bestSite(a, s);
-      if (site) { const st = workSite(a, s, site); if (st) return st; }
+      const bs = bestSite(a, s);
+      const wp = bestWorkplace(a, s);
+      if (bs && (bs.sc >= 1.5 || !wp)) { const st = workSite(a, s, bs.st); if (st) return st; }   // la propia, la familiar o la pública
       // 2) poner a la venta lo que lleva; producir en su negocio o empleo
       const shop = myShop(a, s);
       if (shop && BUILD[shop.kind].sells.some(i => (a.inv[i] ?? 0) >= 2))
         return [goS(shop, `abastecer ${la(shop)}`), S('abastecer', 'poner precio', shop.id)];
-      const wp = bestWorkplace(a, s);
       if (wp) {
         const pre: Step[] = [];
         let ok = true;
         for (const k of Object.keys(wp.rc.in) as Item[]) {
           if (canPay(wp.w.stock, { [k]: wp.rc.in[k] })) continue;            // la materia prima ya está en el taller
-          const sub = acquire(a, s, k, (wp.rc.in[k] ?? 0) * 2);
+          const sub = acquire(a, s, k, (wp.rc.in[k] ?? 0) * 4);
           if (!sub) { ok = false; break; }
           pre.push(...sub);
         }
         if (ok) return [...pre, goS(wp.w, `ir ${alla(wp.w)}`), S('turno', `hacer ${ITEMS[wp.it].label.toLowerCase()}`, wp.w.id, 0, wp.it)];
       }
+      if (bs) { const st = workSite(a, s, bs.st); if (st) return st; }              // con el negocio atendido, ayudar a otros
       // 3) acopio, sólo si va liviano: cargar sin destino no tiene sentido
       if (load(a) < CARRY * 0.6) {
         const scarce = s.scarcest();
@@ -482,12 +516,12 @@ export const GOALS: GoalDef[] = [
   {
     id: 'compania', urg: a => Math.pow(a.needs.social, 1.3) * 1.25 + a.traits.empatia * 0.25,
     plan: (a, s) => {
-      const near = s.agentsNear(a.x, a.z, 55, a.id).filter(b => isAdult(b) || ageYears(b) > 6);
+      const near = s.agentsNear(a.x, a.z, 42, a.id).filter(b => isAdult(b) || ageYears(b) > 6);
       if (!near.length) return null;
       let best = near[0], bs = -Infinity;
       for (const b of near) {
         const o = opinion(a, b.id);
-        const sc = o.aff * 2 + (1 - o.known) * a.traits.curiosidad * 1.6 - o.fear * 3 - dist(a.x, a.z, b.x, b.z) * 0.02
+        const sc = o.aff * 2 + (1 - o.known) * a.traits.curiosidad * 1.6 - o.fear * 3 - dist(a.x, a.z, b.x, b.z) * 0.05
           + (a.partner === b.id ? 1.2 : 0);
         if (sc > bs) { bs = sc; best = b; }
       }
@@ -529,10 +563,12 @@ export const GOALS: GoalDef[] = [
   {
     id: 'venganza', urg: (a, s) => {
       const t = s.byId(a.grudge);
-      if (!t || !t.alive) return 0;
+      if (!t || !t.alive || t.id === a.id) return 0;
       const o = opinion(a, a.grudge);
       if (o.aff > -0.35) return 0;
-      return clamp((-o.aff - 0.35) * (0.55 + a.traits.agresion * 1.3) * 1.5 - o.fear * 0.9, 0, 1.45);
+      // nadie sale a ajustar cuentas con el cuerpo roto, ni vuelve a pegar apenas pegó
+      const calm = clamp((s.tick - a.lastCrime) / (TICKS_PER_DAY * 6), 0, 1);
+      return clamp((-o.aff - 0.35) * (0.55 + a.traits.agresion * 1.3) * 1.5 - o.fear * 0.9 - (a.health < 0.6 ? 0.6 : 0) - a.needs.dolor * 0.8, 0, 1.45) * calm;
     },
     plan: (a, s) => {
       const t = s.byId(a.grudge); if (!t) return null;
@@ -549,6 +585,7 @@ export const GOALS: GoalDef[] = [
       if (a.traits.agresion > 0.62 && a.needs.miedo < 0.3 && opinion(a, t.id).fear < 0.45) {
         return [S('irAg', `encarar a ${t.name}`, t.id), S('golpear', `golpear a ${t.name}`, t.id)];
       }
+      if (opinion(a, t.id).aff > -0.55) return null;                    // rabia, sí; tanto como para conspirar, no
       s.foundPlot(a, t.id);
       return [S('esperar', `urdir algo contra ${t.name}`, 0, 6)];
     },
@@ -583,7 +620,7 @@ export const GOALS: GoalDef[] = [
     plan: (a, s) => {
       for (const id of s.gov.outlaws) {
         const t = s.byId(id);
-        if (t && t.alive) return [S('irAg', `perseguir a ${t.name}`, t.id), S('golpear', 'prender al proscrito', t.id, 1)];
+        if (t && t.alive && t.id !== a.id) return [S('irAg', `perseguir a ${t.name}`, t.id), S('golpear', 'prender al proscrito', t.id, 1)];
       }
       return [S('patrullar', 'patrullar el pueblo', 0, 14)];
     },
@@ -658,6 +695,7 @@ export function act(a: Agent, s: Sim) {
   if (p.i >= p.steps.length) { a.plan = null; return; }
   const st = p.steps[p.i];
   a.thought = st.label;
+  if (a.holdUntil > s.tick && !VITAL.has(p.goal) && HELD.has(st.op)) { a.moving = 0; return; }   // le están hablando: espera
   const r = OPS[st.op](a, st, s);
   if (r === 'ok') {
     p.i++; a.opTimer = 0; a.fails = 0;
@@ -671,6 +709,7 @@ export function act(a: Agent, s: Sim) {
 }
 
 type Res = 'run' | 'ok' | 'fail';
+const HELD = new Set<OpId>(['ir', 'irRec', 'irAg', 'vagar', 'huir']);
 
 function nearStruct(a: Agent, s: Sim, id: number): Structure | null {
   const st = s.structById(id);
@@ -690,7 +729,7 @@ const OPS: Record<OpId, (a: Agent, st: Step, s: Sim) => Res> = {
   irAg: (a, st, s) => {
     const b = s.byId(st.a1);
     if (!b || !b.alive) return 'fail';
-    if (goto(a, s, b.x, b.z, 2.6)) return 'ok';
+    if (goto(a, s, b.x, b.z, 2.6)) { b.holdUntil = Math.max(b.holdUntil, s.tick + 4); return 'ok'; }
     return a.stuck > 24 ? 'fail' : 'run';
   },
   irRec: (a, st, s) => {
@@ -764,12 +803,13 @@ const OPS: Record<OpId, (a: Agent, st: Step, s: Sim) => Res> = {
   entregar: (a, st, s) => {
     const site = nearStruct(a, s, st.a1); if (!site || site.built) return 'fail';
     const need = needsOf(site);
-    let moved = false;
+    let moved = false, worth = 0;
     for (const k of Object.keys(need) as Item[]) {
       const n = Math.min(need[k] ?? 0, a.inv[k] ?? 0);
-      if (n > 0) { add(a.inv, k, -n); add(site.delivered, k, n); moved = true; }
+      if (n > 0) { add(a.inv, k, -n); add(site.delivered, k, n); moved = true; worth += ITEMS[k].value * n; }
     }
     if (moved && site.owner !== a.id) { nudge(s.byId(site.owner)!, a.id, { aff: 0.06, trust: 0.05, debt: 2 }); }
+    if (moved && BUILD[site.kind].public) payPublic(a, s, worth * 0.5);            // el ayuntamiento paga el material
     return moved ? 'ok' : 'fail';
   },
   obrar: (a, st, s) => {
@@ -779,6 +819,7 @@ const OPS: Record<OpId, (a: Agent, st: Step, s: Sim) => Res> = {
     if (site.progress >= cap - 0.001 && cap < site.work - 0.001) return 'fail';   // falta material: a acarrear
     const labor = (0.6 + a.skills.construccion * 1.6 + (has(a.inv, 'hacha') ? 0.5 : 0)) * (0.35 + 0.65 * armStrength(a));
     site.progress = Math.min(cap, site.progress + labor);
+    if (BUILD[site.kind].public && (s.tick + a.id) % 4 === 0) payPublic(a, s, 1);   // jornal de obra pública
     learnChance(a, 'construccion');
     if (!site.workers.includes(a.id)) site.workers.push(a.id);
     if (s.rng.chance(0.0016 * (1 - a.skills.construccion))) {
@@ -803,9 +844,15 @@ const OPS: Record<OpId, (a: Agent, st: Step, s: Sim) => Res> = {
     if (!own || (sh.stock[it] ?? 0) <= 0) return 'fail';
     const price = askPrice(own, it, sh.stock[it] ?? 0);
     const keep: Item[] = ['pan', 'baya', 'remedio', it];
-    let bought = 0, swapped = '';
+    let bought = 0, swapped = '', credit = 0;
+    // si no le alcanza y tiene hambre (o dolor), quien tiene de sobra le fía: pesa el corazón, el aprecio y cuánto le sobra
+    const fam = own.partner === a.id || own.parents.includes(a.id) || own.children.includes(a.id);
+    const needy = (ITEMS[it].food > 0 && a.needs.hambre > 0.45) || (it === 'remedio' && a.needs.dolor > 0.3);
+    const will = own.traits.empatia * 0.6 + opinion(own, a.id).aff * 0.5 + ((sh.stock[it] ?? 0) >= 30 ? 0.45 : 0)
+      - own.traits.codicia * 0.4 - Math.max(0, opinion(a, own.id).debt) * 0.02 + (fam ? 1 : 0);
     while (bought < Math.max(1, st.a2) && (sh.stock[it] ?? 0) > 0) {
       if (a.coins >= price) { a.coins -= price; own.coins += price; }
+      else if (needy && will >= 0.3 && credit < 4 && a.coins + invValue(a.inv) < price * 2) { credit++; }
       else {
         // paga lo que tenga en monedas y completa en trueque, de lo más valioso a lo menos
         let owed = price - a.coins;
@@ -825,6 +872,12 @@ const OPS: Record<OpId, (a: Agent, st: Step, s: Sim) => Res> = {
       add(sh.stock, it, -1); add(a.inv, it, 1); bought++;
     }
     if (!bought) return 'fail';
+    if (credit) {
+      nudge(a, own.id, { aff: 0.1, trust: 0.06, debt: price * credit }); nudge(own, a.id, { debt: -price * credit });
+      remember(a, s.tick, `${own.name} me fió ${ITEMS[it].label.toLowerCase()} cuando no tenía con qué pagar`, 0.6, own.id);
+      if (credit === bought && s.rng.chance(0.08)) s.log(`${own.name} le fía ${ITEMS[it].label.toLowerCase()} a ${a.name}`, 'social');
+      if (credit === bought) return 'ok';
+    }
     if (s.gov.president && own.id !== s.gov.president) {
       const tx = Math.min(own.coins, Math.round(price * bought * s.gov.tax));
       own.coins -= tx; s.gov.treasury += tx;
@@ -873,7 +926,7 @@ const OPS: Record<OpId, (a: Agent, st: Step, s: Sim) => Res> = {
     if (a.opTimer <= 0) a.opTimer = 6;
     const mine = sh.owner === a.id;
     const src = canPay(a.inv, rc.in) ? a.inv : canPay(sh.stock, rc.in) ? sh.stock : null;
-    if (!src) return 'fail';
+    if (!src) return st.a2 > 0 ? 'ok' : 'fail';              // se acabó la materia prima: termina la jornada
     if (--a.opTimer > 0) return 'run';
     payFrom(src, rc.in);
     const qty = Math.max(1, Math.round(rc.qty * (0.6 + a.skills[rc.skill]) * (0.4 + 0.6 * armStrength(a))));
@@ -883,14 +936,19 @@ const OPS: Record<OpId, (a: Agent, st: Step, s: Sim) => Res> = {
     s.tryDiscover(a, rc.skill);
     s.counters.crafted++;
     if (!mine && a.job) a.job.wage = Math.max(1, Math.round(ITEMS[out].value * qty * 0.4));
-    return 'ok';
+    st.a2++;
+    const stocked = (sh.stock[out] ?? 0) + (mine ? a.inv[out] ?? 0 : 0);
+    const more = st.a2 < 4 && !isNight(s.tick) && (canPay(a.inv, rc.in) || canPay(sh.stock, rc.in)) && stocked < (s.siteDemand[out] ?? 0) + 14;
+    return more ? 'run' : 'ok';
   },
   dormir: (a, st, s) => {
     a.moving = 0;
-    a.needs.sueno = clamp(a.needs.sueno - 0.04, 0, 1);
+    a.needs.sueno = clamp(a.needs.sueno - (st.a1 ? 0.012 : 0.009), 0, 1);       // bajo techo se descansa mejor
     for (const inj of a.body.injuries) inj.severity = clamp(inj.severity - (inj.treated ? 0.004 : 0.0016), 0, 1);
-    a.thought = a.needs.dolor > 0.2 ? 'Descansa, dolorido' : 'Duerme';
-    return a.needs.sueno <= 0.06 ? 'ok' : 'run';
+    a.thought = a.needs.dolor > 0.2 ? 'Descansa, dolorido' : st.a1 ? 'Duerme' : 'Duerme al raso';
+    if (st.a2 > 0) { if (a.opTimer <= 0) a.opTimer = st.a2; return --a.opTimer > 0 ? 'run' : 'ok'; }   // reposo de unas horas
+    if (isNight(s.tick)) { const h = hourOf(s.tick); return a.needs.sueno <= 0 && h > 4 && h < 12 ? 'ok' : 'run'; }
+    return a.needs.sueno <= 0.05 ? 'ok' : 'run';
   },
   hablar: (a, st, s) => {
     const b = s.byId(st.a1);
@@ -1045,10 +1103,27 @@ const OPS: Record<OpId, (a: Agent, st: Step, s: Sim) => Res> = {
   },
 };
 
+/** El tesoro paga a quien trabaja en la obra pública (si le sobra): así la moneda vuelve a la calle. */
+function payPublic(a: Agent, s: Sim, amount: number) {
+  const g = s.gov;
+  const pay = Math.min(Math.round(amount), Math.max(0, g.treasury - 60));
+  if (pay <= 0 || !g.president || a.id === g.president) return;
+  g.treasury -= pay; a.coins += pay;
+  nudge(a, g.president, { aff: 0.02, trust: 0.02 });
+}
+/** Se agotó el árbol (o la veta) antes de juntar lo que quería: al de al lado, como haría cualquiera. */
+function nextRes(a: Agent, s: Sim, st: Step, kind: ResKind, out: Item): Res {
+  const r2 = load(a) < CARRY && a.plan ? s.world.nearestRes(kind, a.x, a.z, 16, false, q => q.id === st.a1 || tried(a, s, st.op, q.id)) : null;
+  if (r2 && a.plan) {
+    a.plan.steps.splice(a.plan.i + 1, 0, S('irRec', st.label, r2.id, 0, '', r2.x, r2.z), S(st.op, st.label, r2.id, st.a2));
+    return 'ok';
+  }
+  return (a.inv[out] ?? 0) > 0 ? 'ok' : 'fail';           // con lo que juntó, sigue adelante
+}
 /** Trabajo sobre un recurso natural: rinde, enseña y a veces lastima. */
 function work(a: Agent, s: Sim, st: Step, kind: ResKind, out: Item, skill: any, per: number): Res {
   const r = s.resById(st.a1);
-  if (!r || r.amount <= 0) return 'fail';
+  if (!r || r.amount <= 0) return nextRes(a, s, st, kind, out);
   if (dist(a.x, a.z, r.x, r.z) > 4) return 'fail';
   if (load(a) >= CARRY) return 'fail';
   const arm = armStrength(a);
@@ -1080,5 +1155,6 @@ function work(a: Agent, s: Sim, st: Step, kind: ResKind, out: Item, skill: any, 
     remember(a, s.tick, `Me hice daño en el ${part} ${where}`, 0.6);
     s.log(`${a.name} se hirió el ${part} ${where}`, 'bad');
   }
-  return (a.inv[out] ?? 0) >= (st.a2 || 1) ? 'ok' : 'run';
+  if ((a.inv[out] ?? 0) >= (st.a2 || 1)) return 'ok';
+  return r.amount > 0 ? 'run' : nextRes(a, s, st, kind, out);
 }
