@@ -75,6 +75,27 @@ quien vive lejos duerme en su taller o al raso antes que caminar media noche.
   - *Voz interior*: lo que piensa, en primera persona, en los momentos que importan ("Hoy: trabajar en la obra de
     mi casa; a la tarde ir a la boda de Yara y Nilo", "Le robé a Osmo. Si se entera...", "Me enteré tarde de que
     murió Haro. Voy a llevarle flores", "Me falta poco para tener una casa de piedra: aprender mampostería").
+    Cuando duda entre dos cosas que pesan casi lo mismo, lo dice: "Dudé entre ir al velorio de Ladis y trabajar.
+    Me decidí por ir al velorio de Ladis: Ladis era de los míos".
+- **Una vida en cada uno** (`src/life.ts`):
+  - *Biografía*: lo que le pasó y a qué edad (nacer, su amigo de la infancia, perderse de chico y que lo
+    encontraran, quedar huérfano, aprender un oficio, juntarse, casarse, los hijos, la casa, el negocio, la
+    presidencia, las pérdidas, cómo murió). De ahí sale quién es: "albañil · padre de Gimania · huérfano de chico",
+    "granjero · abuelo de 3 · de los fundadores · el que rescató a Falk".
+  - *Infancia*: los chicos juegan entre ellos (y a veces se pelean y se amigan); así nace el amigo de la infancia,
+    que dura toda la vida. Admiran a un grande y quieren ser como él: esa vocación pesa en lo que sueñan de grandes.
+  - *El carácter cambia con lo vivido*: al que rescataron se vuelve más compasivo, al que le pegaron le queda miedo,
+    el viudo se cierra, el que cumplió su sueño se anima a más, el perdonado se ablanda, los años aplacan la
+    ambición; en la mesa familiar los hijos se van pareciendo a los padres.
+  - *Lugares con memoria*: donde se casó, donde levantó su casa, donde se le quemó, donde se perdió o encontró a
+    alguien. Al pasar, se acuerda ("Por acá encontré a Yara cuando se perdió. Qué lindo recuerdo").
+  - *Ratos libres con sentido*: cada uno tiene lo suyo y su lugar (mirar el mar desde la costa, tallar en la puerta
+    de casa, cantar en la plaza, jugar a los dados con los amigos, caminar hasta un alto, jugar con el perro). Los
+    viejos les cuentan a los chicos su vida, y así la historia del pueblo pasa de una generación a otra.
+  - *Familia*: la cena en casa, donde se cuentan el día; el cariño de pareja que se cuida o se enfría; las
+    discusiones cuando el día fue malo y la reconciliación; los aniversarios ("Hoy hace dos años que nos casamos").
+  - *Cómo ve su vida*: feliz, conforme, con altibajos o desencantado, y por qué ("conforme con su vida: Tilde y sus
+    amigos; le pesa no haber podido abrir una granja"). Si siente que no llegó a nada, busca un cambio.
 - **Creencias, no omnisciencia**: sólo usa edificios que vio o le contaron.
 - **Teoría de la mente**: sospechas sobre otros; las calumnias pueden volver al calumniado.
 - **Cuerpo**: lesiones por parte (codo, mano, espalda…), dolor que frena, fiebre, curación.
@@ -152,6 +173,7 @@ construye en ladera sobre terrazas, y para lo esencial se derriba una casa aband
 | `cognition.ts` | ánimo, sueños de vida y su proyecto en pasos, plan del día, reflexión, voz interior, el porqué de cada decisión, charlas con tema |
 | `conscience.ts` | culpa y perdón, vergüenza, orgullo, envidia, gratitud, esperanza; cómo le cae lo que se entera; promesas |
 | `news.ts` | lo que cada uno sabe: noticias que se ven o corren de boca en boca, por relevancia y confianza |
+| `life.ts` | una vida en cada uno: biografía e identidad, infancia, carácter que cambia, lugares con memoria, ratos libres, cena y pareja, balance de vida, dudas en voz alta |
 | `events.ts` | náufragos, perdidos, bolsas, velorios, bodas, cementerio, visitas al enfermo, incendios |
 | `society.ts` | charla, rumor, mentira, peleas, conjuras, elecciones, gobierno |
 | `sim.ts` | ciclo diario, nacimientos, muertes, herencias, eras |

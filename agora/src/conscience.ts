@@ -12,6 +12,7 @@ import { addDuty, dropDuty, kinOf, noThink, isSick } from './events';
 import { BUILD, KNOW, Know } from './economy';
 import { TICKS_PER_DAY, clamp, hourOf } from './core';
 import { think, MIND } from './cognition';
+import * as life from './life';
 
 const gx = (a: Agent, m: string, f: string) => (a.sex === 'f' ? f : m);
 const lo = (a: Agent) => (a.sex === 'f' ? 'la' : 'lo');
@@ -297,6 +298,8 @@ export function apologize(s: Sim, a: Agent, b: Agent, gift: string) {
     remember(a, s.tick, `Le pedí perdón a ${b.name} por ${f.why}, y me perdonó`, 0.7, b.id);
     remember(b, s.tick, `${a.name} vino a pedirme perdón${what}; ${gx(a, 'lo', 'la')} perdoné`, 0.65, a.id);
     think(a, s, `${b.name} me perdonó. Me saqué un peso de encima.`);
+    life.shape(s, a, 'agresion', -0.03, `desde que ${b.name} ${lo(a)} perdonó`, false, `desde que ${b.name} me perdonó`);
+    life.shape(s, b, 'empatia', 0.01, '', true);
     think(b, s, `${a.name} vino a pedirme perdón. Está bien: cualquiera se equivoca.`);
   } else {
     a.emo.culpa *= 0.6;
@@ -314,7 +317,7 @@ export function apologize(s: Sim, a: Agent, b: Agent, gift: string) {
 /** En la charla puede salir una promesa: una mano con la obra, enseñar lo que el otro sueña aprender, pasar a verlo. */
 export function maybePromise(s: Sim, a: Agent, b: Agent) {
   if (!MIND.on || !isAdult(a) || !isAdult(b) || a.promesas.length >= 2 || noThink(a) || a.trip) return;
-  if (a.promesas.some(p => p.to === b.id) || (a.home && a.home === b.home)) return;   // a los de la casa no se les promete: se hace
+  if (a.promesas.some(p => p.to === b.id) || (a.home && a.home === b.home) || a.partner === b.id) return;   // a los de la casa (y a la pareja) no se les promete: se hace
   const o = opinion(a, b.id), t = a.traits, fam = kinOf(a, b);
   if (o.aff < 0.2 && !fam) return;
   const day0 = s.tick - (s.tick % TICKS_PER_DAY), tomorrow = day0 + TICKS_PER_DAY;

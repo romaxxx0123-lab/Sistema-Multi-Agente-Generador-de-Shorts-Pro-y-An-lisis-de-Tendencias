@@ -5,6 +5,7 @@ import type { Sim } from './sim';
 import { Agent, isAdult, ageYears, opinion, nudge, remember, feel } from './agent';
 import { Item, ITEMS, add } from './economy';
 import { TICKS_PER_DAY, TICKS_PER_YEAR, clamp, dist, isNight } from './core';
+import * as life from './life';
 
 export interface Dog {
   id: number; name: string; sex: 'f' | 'm'; born: number; maxAge: number;
@@ -170,6 +171,7 @@ function adopt(s: Sim, d: Dog, a: Agent, child: Agent | null) {
   if (child) feel(child, 'alegria', 0.5, `le dejaron quedarse con ${d.name}`);
   remember(a, s.tick, child ? `${child.name} encontró un perro en el camino y nos lo quedamos: ${d.name}` : `Encontré un perro en el camino y me lo quedé: le puse ${d.name}`, 0.9);
   if (child) remember(child, s.tick, `Encontré un perro y en casa me dejaron quedármelo: ${d.name}`, 1);
+  life.chapter(s, child ?? a, child ? `encontró un perro y en casa le dejaron quedárselo: ${d.name}` : `adoptó a ${d.name}, un perro que encontró en el camino`, child ? 0.75 : 0.55, 'perro');
   s.log(child ? `${child.name} encuentra un perro y ${a.name} deja que se lo queden: lo llaman ${d.name}`
     : `${a.name} encuentra un perro en el camino y se lo queda: le pone ${d.name}`, 'social');
 }
@@ -210,6 +212,7 @@ function dogDies(s: Sim, d: Dog, cause: string) {
   remember(o, s.tick, cause === 'vejez' ? `Murió ${d.name}, mi perro, de viejo` : `Se me murió ${d.name} de hambre`, 1);
   o.needs.social = clamp(o.needs.social + 0.4, 0, 1);
   feel(o, 'pena', 0.45, `murió ${d.name}, su perro`);
+  life.chapter(s, o, `murió ${d.name}, su perro${cause === 'vejez' ? ', de viejo' : ''}`, 0.5, 'perroMuerte');
   for (const k of [o.partner, ...o.children]) { const x = s.byId(k); if (x && x.alive && x.home === o.home) remember(x, s.tick, `Murió ${d.name}`, 0.7); }
   s.log(cause === 'vejez' ? `Muere ${d.name}, el perro de ${o.name}; lo entierra junto a su casa` : `Muere de hambre ${d.name}, el perro de ${o.name}`, cause === 'vejez' ? 'neutral' : 'bad');
 }

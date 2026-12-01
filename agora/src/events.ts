@@ -14,6 +14,7 @@ import { teachKnowledge } from './society';
 import * as nw from './news';
 import * as cs from './conscience';
 import { think } from './cognition';
+import * as life from './life';
 
 export interface Purse { id: number; x: number; z: number; owner: number; coins: number; t: number; noticeAt: number; noticed: boolean; heldBy: number; gone: boolean; }
 export interface Gathering {
@@ -198,6 +199,7 @@ export function spawnCastaway(s: Sim) {
   a.thought = gx(a, 'Tendido en la arena', 'Tendida en la arena');
   s.newcomer(a);
   const place = s.placeName(p.x, p.z);
+  life.chapter(s, a, `llegó a la isla por el mar, ${gx(a, 'náufrago', 'náufraga')}, a ${place}`, 1, 'naufrago');
   s.castaways.push({ id: a.id, t: s.tick, place, met: new Set(), ignored: [], rescuer: 0, rare });
   s.wrecks.push({ x: p.x, z: p.z, t: s.tick, seed: s.rng.int(1, 1e6) });
   s.log(`El mar deja restos de un naufragio en ${place}`, 'neutral');
@@ -317,6 +319,9 @@ export function shelter(s: Sim, p: Agent, a: Agent) {
   const c = s.castaways.find(x => x.id === a.id); if (c) c.rescuer = p.id;
   s.log(`${p.name} acuesta en su casa ${gx(a, 'al náufrago', 'a la náufraga')}: se llama ${a.name} ${a.house} y viene de más allá del mar`, 'good');
   cs.grateful(s, a, p.id, `${p.name} ${lo(a)} rescató de la playa`, 0.7);
+  life.chapter(s, a, `${p.name} ${lo(a)} encontró tirad${o_(a)} en la playa y ${lo(a)} llevó a su casa`, 0.9, 'rescatado');
+  life.chapter(s, p, `encontró a ${a.name} tirad${o_(a)} en la playa y ${lo(a)} llevó a su casa`, 0.75, 'rescate');
+  life.shape(s, a, 'empatia', 0.06, `desde que ${p.name} ${lo(a)} salvó`, false, `desde que ${p.name} me salvó`);
   cs.proud(s, p, `salvó a ${naufrago(a)}`, 0.3, `Traje a casa a ${a.name}. Si no pasaba yo, quién sabe.`);
   const n = nw.report(s, 'rescate', p.id, a.id, `${p.name} encontró a ${naufrago(a, true)} tirad${o_(a)} en la playa y ${lo(a)} llevó a su casa`, 0.55);
   nw.tellKin(s, n, p);
@@ -552,7 +557,12 @@ function found(s: Sim, L: Lost, a: Agent, p: Agent, sniff: string, bark: string)
     : `${p.name} encuentra a ${a.name}, que estaba perdid${o_(a)} en ${L.place}, y ${how}`;
   s.log(text, 'good');
   cs.grateful(s, a, p.id, `${p.name} ${lo(a)} encontró`, 0.5);
+  life.chapter(s, a, `se perdió en ${L.place} y ${p.name} ${lo(a)} encontró`, 0.8, 'perdido');
+  life.addPlace(s, a, a.x, a.z, L.kind === 'tobillo' ? 'me torcí el tobillo y no podía volver' : 'me perdí', -0.6);
   if (!fam) {
+    life.chapter(s, p, `encontró a ${a.name} cuando se perdió`, 0.7, 'rescate');
+    life.addPlace(s, p, a.x, a.z, `encontré a ${a.name} cuando se perdió`, 0.5);
+    life.shape(s, a, 'empatia', 0.03, `desde que ${p.name} ${lo(a)} encontró`, false, `desde que ${p.name} me encontró`);
     cs.proud(s, p, `encontró a ${a.name}`, 0.3, `Encontré a ${a.name}. Menos mal que pasé por ahí.`);
     nw.report(s, 'rescate', p.id, a.id, `${p.name} encontró a ${a.name}, que estaba perdid${o_(a)} en ${L.place}`, 0.55);
   }
@@ -891,6 +901,10 @@ function closeGathering(s: Sim, g: Gathering) {
       + `${absent.length && hosts.length ? `; ${hosts[0].name} no olvida que ${absent[0].name} no fue` : ''}. ${g.sex === 'f' ? 'La' : 'Lo'} entierran en el cementerio`, 'neutral');
   } else {
     for (const h of hosts) {
+      const other = s.byId(g.who.find(x => x !== h.id) ?? 0);
+      life.chapter(s, h, `se casó con ${other?.name ?? '?'} en ${g.place}; vinieron ${n}`, 0.95, 'boda');
+      life.addPlace(s, h, g.x, g.z, `nos casamos con ${other?.name ?? '?'}`, 0.7);
+      h.wed = s.tick;
       remember(h, s.tick, `Nos casamos en ${g.place}: vinieron ${n}`, 0.9, g.who.find(x => x !== h.id) ?? 0);
       feel(h, 'alegria', 0.45, `su boda (vinieron ${n})`);
       for (const b of absent) { nudge(h, b.id, { aff: -0.1 }); remember(h, s.tick, `${b.name} no vino a nuestra boda`, 0.5, b.id); }
@@ -1270,7 +1284,11 @@ function burnDown(s: Sim, f: Fire, st: { id: number; x: number; z: number; rot: 
   }
   const d = s.designById(st.design);
   s.ruins.push({ x: st.x, z: st.z, rot: st.rot, w: d ? SIZE_W[d.size] : 3, t: s.tick, owner: st.owner });
-  for (const k of fam) { k.home = 0; k.needs.social = clamp(k.needs.social + 0.3, 0, 1); remember(k, s.tick, 'Se nos quemó la casa: no quedó nada', 1, f.owner); feel(k, 'pena', 0.6, 'se le quemó la casa'); }
+  for (const k of fam) {
+    k.home = 0; k.needs.social = clamp(k.needs.social + 0.3, 0, 1); remember(k, s.tick, 'Se nos quemó la casa: no quedó nada', 1, f.owner); feel(k, 'pena', 0.6, 'se le quemó la casa');
+    life.chapter(s, k, 'se le quemó la casa', 0.85, 'incendio');
+    life.addPlace(s, k, st.x, st.z, 'se nos quemó la casa', -0.8);
+  }
   const real = s.structById(st.id);
   if (real) s.removeStruct(real);
   if (o) {
@@ -1292,6 +1310,7 @@ function burnDown(s: Sim, f: Fire, st: { id: number; x: number; z: number; rot: 
   if (!best) return;
   for (const k of fam) { k.lodged = best.id; if (isAdult(k)) { nudge(k, best.id, { aff: 0.3, trust: 0.2, debt: 10 }); cs.grateful(s, k, best.id, `${best.name} les dio techo`, 0.55); } }
   remember(best, s.tick, `Les ofrecí mi casa a ${o.name} y los suyos: se les quemó la suya`, 0.7, o.id);
+  life.chapter(s, best, `les dio techo a ${o.name} y los suyos cuando se les quemó la casa`, 0.6, 'techo');
   remember(o, s.tick, `${best.name} nos dio techo cuando se nos quemó la casa`, 0.9, best.id);
   s.log(`${best.name} les ofrece su casa a ${o.name} y los suyos mientras levantan otra`, 'social');
 }

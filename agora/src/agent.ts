@@ -47,7 +47,7 @@ export type OpId =
   | 'empleo' | 'usar' | 'favor' | 'golpear' | 'robar' | 'votar' | 'campana' | 'gobernar'
   | 'patrullar' | 'huir' | 'vagar' | 'esperar' | 'guardar' | 'retirar' | 'soltar' | 'cavar' | 'excavar' | 'ocupar' | 'reformar' | 'estudiar' | 'alimentar' | 'encargar' | 'recoger' | 'etapa'
   | 'cargar' | 'acoger' | 'atender' | 'avisar' | 'rastrear' | 'reunir' | 'devolver' | 'reclamar' | 'rebuscar' | 'reunirse' | 'visitar' | 'tumba'
-  | 'balde' | 'tirar' | 'regalar' | 'disculparse';
+  | 'balde' | 'tirar' | 'regalar' | 'disculparse' | 'jugar' | 'pasatiempo' | 'cenar';
 
 export interface Step { op: OpId; a1: number; a2: number; s1: string; x: number; z: number; label: string; }
 export interface Plan { goal: string; steps: Step[]; i: number; urg: number; duty?: Duty; }
@@ -90,6 +90,12 @@ export interface Promesa {
 export interface Falta { to: number; why: string; t: number; w: number; asked: number; }   // why: "haberle pegado" (por qué pedir perdón)
 /** Un pensamiento, en primera persona. */
 export interface Thought { t: number; text: string; }
+/** Un hecho de su vida, para su biografía: a qué edad, qué pasó, cuánto lo marcó. */
+export interface LifeEvent { t: number; age: number; text: string; w: number; kind: string; kind2?: string; }
+/** Un lugar que significa algo para él: lo lindo y lo feo que pasó ahí, y su lugar de los ratos libres. */
+export interface Place { x: number; z: number; why: string; feel: number; t: number; seen: number; mine: boolean; }
+/** Lo que le gusta hacer en sus ratos libres. */
+export type Pastime = 'mar' | 'tallar' | 'cantar' | 'historias' | 'dados' | 'pasear' | 'perro';
 export type AspKind = 'casa' | 'mejorCasa' | 'negocio' | 'familia' | 'aprender' | 'mando' | 'fortuna' | 'letrasHijos' | 'respeto';
 /** Un sueño de vida: lo orienta durante años; cumplirlo o abandonarlo lo marca. */
 export interface Aspiration { kind: AspKind; label: string; target: string; since: number; }
@@ -131,6 +137,15 @@ export interface Agent {
   promesas: Promesa[];                   // lo que prometió
   faltas: Falta[];                       // lo que hizo y le pesa
   inner: Thought[];                      // lo último que pensó
+  // --- su vida (ver life.ts)
+  bio: LifeEvent[];                      // lo que le pasó, a qué edad
+  base: Traits;                          // cómo nació: el carácter cambia con lo vivido, esto es el punto de partida
+  places: Place[];                       // los lugares que significan algo para él
+  pastime: Pastime | '';                 // lo que le gusta hacer en sus ratos libres
+  idol: number; vocation: string;        // de chico: a quién admira y qué quiere ser de grande
+  childFriend: number;                   // su amigo de la infancia
+  lifeSat: number; lifeWhy: string;      // cómo ve su vida (0..1) y por qué
+  recallAt: number; delibAt: number; delibLast: string; dinnerDay: number; wed: number;   // último recuerdo de un lugar, última duda dicha, última cena en familia, cuándo se casó
   traits: Traits; needs: Needs; health: number;
   body: { parts: Record<Part, number>; injuries: Injury[] };
   inv: Inv; coins: number;
@@ -202,6 +217,8 @@ export function makeAgent(rng: RNG, tick: number, x: number, z: number, y: numbe
     emo: { alegria: 0, pena: 0, enojo: 0, inquietud: 0, culpa: 0, verguenza: 0, orgullo: 0, envidia: 0, gratitud: 0, esperanza: 0, why: {}, about: {} }, aspir: [], agenda: [], agendaDay: -1, reviewed: -1,
     beliefs: [], lastReflect: tick + rng.int(0, 3 * 96), reason: '', achieved: [], dreamAt: -1e9,
     heard: new Map(), promesas: [], faltas: [], inner: [],
+    bio: [], base: null as unknown as Traits, places: [], pastime: '', idol: 0, vocation: '', childFriend: 0, lifeSat: 0.5, lifeWhy: '',
+    recallAt: -1e9, delibAt: -1e9, delibLast: '', dinnerDay: -1, wed: 0,
     traits: {
       industria: inherit('industria'), ambicion: inherit('ambicion'), empatia: inherit('empatia'),
       agresion: inherit('agresion'), curiosidad: inherit('curiosidad'), codicia: inherit('codicia'), valor: inherit('valor'),
@@ -223,6 +240,7 @@ export function makeAgent(rng: RNG, tick: number, x: number, z: number, y: numbe
     votedFor: 0, crimes: 0, kills: 0,
   };
   if (!parents) { a.know.add('tala'); if (rng.chance(0.4)) a.know.add('herboristeria'); }
+  a.base = { ...a.traits };
   return a;
 }
 

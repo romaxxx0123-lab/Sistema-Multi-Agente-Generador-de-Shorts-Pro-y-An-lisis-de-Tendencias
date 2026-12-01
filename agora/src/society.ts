@@ -8,6 +8,7 @@ import { guardDog } from './animals';
 import { clamp, dist, TICKS_PER_DAY, TICKS_PER_YEAR } from './core';
 import * as nw from './news';
 import * as cs from './conscience';
+import * as life from './life';
 
 export interface Gov {
   president: number; term: number; nextElection: number; electionOpen: boolean;
@@ -108,6 +109,7 @@ export function teachKnowledge(s: Sim, a: Agent, b: Agent): boolean {
   remember(b, s.tick, `${a.name} me enseñó ${KNOW[k].label.toLowerCase()}`, 0.7, a.id);
   nudge(b, a.id, { aff: 0.1, trust: 0.12, debt: 4 });
   cs.grateful(s, b, a.id, `${a.name} le enseñó ${KNOW[k].label.toLowerCase()}`, 0.3);
+  life.learned(s, b, KNOW[k].label.toLowerCase(), a.name);
   cs.proud(s, a, `le enseñó ${KNOW[k].label.toLowerCase()} a ${b.name}`, 0.15, '');
   s.log(`${a.name} enseña ${KNOW[k].label.toLowerCase()} a ${b.name}`, 'tech');
   s.counters.taught++;
@@ -154,6 +156,9 @@ export function fight(s: Sim, att: Agent, def: Agent, reason: string) {
     if (winner === att && att.traits.agresion > 0.6) cs.proud(s, att, `le ganó la pelea a ${def.name}`, 0.15, '');
     const n = nw.report(s, 'pelea', att.id, def.id, `${att.name} le pegó a ${def.name}`, 0.55, { tag: kind === 'fractura' ? 'grave' : '' });
     for (const w of watchers) nw.learn(s, w, n, 0);
+    if (kind === 'fractura') { life.chapter(s, loser, `${winner.name} le fracturó ${partName(part)}`, 0.75, 'fractura'); life.addPlace(s, loser, loser.x, loser.z, `me pegó ${winner.name}`, -0.5); }
+    life.shape(s, loser, 'valor', -0.03, `desde que ${winner.name} le pegó`, false, `desde que ${winner.name} me pegó`);
+    life.shape(s, loser, 'agresion', 0.02, '', true);
   } else if (loser === def) cs.shame(s, def, 'lo detuvo la guardia', 0.5, 'Me detuvo la guardia, delante de todos.');
   const tone = reason === 'orden' ? 'gov' : 'war';
   s.log(`${att.name} agrede a ${def.name}${reason === 'orden' ? ' en nombre de la ley' : ''} — ${loser.name} queda con ${partHurt(part, kind === 'fractura' ? 'fracturado' : 'golpeado', kind === 'fractura' ? 'fracturada' : 'golpeada')}`, tone);
@@ -204,6 +209,11 @@ export function rob(s: Sim, thief: Agent, target: Structure) {
   const seen = s.agentsNear(target.x, target.z, 18, thief.id);
   if (seen.length) {
     cs.shame(s, thief, 'lo vieron robando', 0.55, 'Me vieron robar. Ahora todos van a saber.');
+    if (owner) {
+      life.chapter(s, thief, `lo vieron robar en lo de ${owner.name}`, 0.6, 'primerRobo');
+      life.chapter(s, owner, `${thief.name} le robó`, 0.5, 'robado');
+      life.shape(s, owner, 'codicia', 0.03, 'desde que le robaron', false, 'desde que me robaron');
+    }
     if (owner) { const n = nw.report(s, 'robo', thief.id, owner.id, `${thief.name} robó en ${target.name.toLowerCase()} de ${owner.name}`, 0.7); for (const w of seen) nw.learn(s, w, n, 0); }
     for (const w of seen) {
       nudge(w, thief.id, { aff: -0.3, trust: -0.35 });
@@ -444,6 +454,7 @@ export function closeElection(s: Sim) {
   feel(p, 'alegria', 0.7, p.sex === 'f' ? 'la eligieron presidenta' : 'lo eligieron presidente');
   for (const c of s.gov.candidates) { const x = s.byId(c); if (x && x.alive && x.id !== win) { feel(x, 'pena', 0.3, 'perdió la elección'); cs.shame(s, x, 'perdió la elección', 0.25, `Perdí la elección contra ${p.name}.`); } }
   cs.proud(s, p, p.sex === 'f' ? 'la eligieron presidenta' : 'lo eligieron presidente', 0.5, `Me eligieron. Ahora a cumplir.`);
+  life.chapter(s, p, `${p.sex === 'f' ? 'la eligieron presidenta' : 'lo eligieron presidente'}, con ${wv} de ${total} votos`, 0.9, 'presidencia');
   const n = nw.report(s, 'eleccion', p.id, 0, `${p.name} es ${p.sex === 'f' ? 'la nueva presidenta' : 'el nuevo presidente'}`, 0.6, { tag: 'mando' });
   s.log(`${p.name} ${p.house} es elegido PRESIDENTE con ${wv}/${total} votos (mandato ${s.gov.term})`, 'epic');
   for (const a of s.agents) {

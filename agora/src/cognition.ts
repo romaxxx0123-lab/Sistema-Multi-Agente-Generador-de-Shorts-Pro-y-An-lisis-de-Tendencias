@@ -18,6 +18,7 @@ import { TICKS_PER_DAY, DAYS_PER_YEAR, clamp, hourOf, isNight } from './core';
 import { addDuty, dutyText, kinOf } from './events';
 import * as nw from './news';
 import * as cs from './conscience';
+import * as life from './life';
 
 /** Para experimentar: con la mente reflexiva apagada, los aldeanos sólo reaccionan (como antes). */
 export const MIND = { on: true };
@@ -31,7 +32,7 @@ const delArt = (k: SKind) => `${BUILD[k].fem ? 'de la' : 'del'} ${BUILD[k].label
 // ------------------------------------------------------------------- voz interior
 /** Un pensamiento suyo, en primera persona: lo último que pensó queda a la vista en la ficha. */
 export function think(a: Agent, s: Sim, text: string) {
-  if (!MIND.on) return;
+  if (!MIND.on || a.ageDays < DAYS_PER_YEAR * 3) return;                 // los bebés no piensan en palabras
   const last = a.inner[a.inner.length - 1];
   if (last && last.text === text) return;
   a.inner.push({ t: s.tick, text });
@@ -83,7 +84,8 @@ export function moodText(a: Agent, s: Sim): string {
   const ks = EMO_KINDS.filter(k => e[k] >= 0.22).sort((p, q) => e[q] - e[p]);
   if (!ks.length) return gx(a, 'tranquilo', 'tranquila');
   const one = (k: EmoKind) => `${emoWord(a, s, k)}${e.why[k] ? `: ${e.why[k]}` : ''}`;
-  return ks.length > 1 && e[ks[1]] >= 0.3 ? `${one(ks[0])} · ${one(ks[1])}` : one(ks[0]);
+  if (ks.length > 1 && e[ks[1]] >= 0.3) return e.why[ks[1]] && e.why[ks[1]] === e.why[ks[0]] ? `${emoWord(a, s, ks[0])} y ${emoWord(a, s, ks[1])}: ${e.why[ks[0]]}` : `${one(ks[0])} · ${one(ks[1])}`;
+  return one(ks[0]);
 }
 /** Cuánto empuja el ánimo cada meta: con pena se trabaja menos y se busca compañía; con vergüenza, se evita a la
  *  gente; la envidia empuja a progresar (o a la revancha, según el carácter); la culpa frena el robo y la venganza. */
@@ -111,6 +113,8 @@ function toLearn(a: Agent, s: Sim): Know | null {
 }
 function businessFor(a: Agent, s: Sim): SKind | null {
   const ok = SKIND_LIST.filter(k => BUILD[k].sells.length > 0 && !BUILD[k].public && k !== 'choza' && (!BUILD[k].know || a.know.has(BUILD[k].know!)));
+  const voc = life.vocationShop(a);
+  if (voc && ok.includes(voc)) return voc;                                  // lo que quiso ser de chico
   if (!ok.length) return null;
   const n = (k: SKind) => s.structs.filter(st => st.kind === k).length;
   // lo que hace falta en el pueblo (si lo concluyó), si no lo que menos hay
@@ -137,7 +141,9 @@ function candidates(a: Agent, s: Sim): (Aspiration & { sc: number })[] {
     if (d && WALL[d.wall].tier < 2.4 && t.ambicion > 0.4 && s.knownAlive.has('mamposteria')) add('mejorCasa', 'una casa de piedra', '', t.ambicion);
   }
   const shops = a.owns.filter(id => { const st = s.structById(id); return !!st && BUILD[st.kind].sells.length > 0; }).length;
-  if (!shops && t.ambicion + t.industria > 1.0) { const k = businessFor(a, s); if (k) add('negocio', `abrir ${unArt(k)}`, k, (t.ambicion + t.industria) * 0.6); }
+  const voc = life.vocationShop(a);
+  if (!shops && (t.ambicion + t.industria > 1.0 || voc)) { const k = businessFor(a, s); if (k) add('negocio', `abrir ${unArt(k)}`, k, (t.ambicion + t.industria) * 0.6 + (k === voc ? 0.35 : 0)); }
+  if (voc && BUILD[voc]?.know && !a.know.has(BUILD[voc].know!) && s.knownAlive.has(BUILD[voc].know!)) add('aprender', `aprender ${KNOW[BUILD[voc].know!].label.toLowerCase()}`, BUILD[voc].know!, 0.6 + t.curiosidad * 0.3);
   if (y < 42 && (!a.partner || !a.children.length)) add('familia', 'formar una familia', '', 0.5 + t.empatia * 0.5 - Math.max(0, y - 30) * 0.03);
   if (t.curiosidad > 0.5) { const k = toLearn(a, s); if (k) add('aprender', `aprender ${KNOW[k].label.toLowerCase()}`, k, t.curiosidad * 0.9); }
   if (t.ambicion > 0.7 && y >= 25 && s.structs.some(st => st.built && st.kind === 'ayuntamiento') && a.role !== 'presidente') add('mando', 'llegar a presidente', '', t.ambicion * 0.9 + a.status * 0.004);
@@ -179,6 +185,8 @@ export function reviewDreams(a: Agent, s: Sim) {
       feel(a, 'alegria', 0.6, `cumplió su sueño: ${asp.label}`);
       cs.proud(s, a, `cumplió su sueño: ${asp.label}`, 0.45, `Lo logré: ${firstPerson(dreamDo(asp.label))}. Tanto tiempo detrás de esto.`);
       remember(a, s.tick, `Cumplí lo que tanto quería: ${asp.label}`, 1);
+      life.chapter(s, a, `cumplió su sueño: ${dreamDo(asp.label)}`, 0.8, 'sueno');
+      life.shape(s, a, 'ambicion', 0.03, 'desde que cumplió su sueño', false, 'desde que cumplí mi sueño');
       if (asp.kind !== 'fortuna' && asp.kind !== 'respeto') s.log(`${a.name} cumple su sueño: ${asp.label}`, 'good');
       // se sabe (y se cuenta): lo que no se anuncia solo, como una casa terminada
       if (asp.kind !== 'casa' && asp.kind !== 'negocio' && asp.kind !== 'mando') {
@@ -189,6 +197,8 @@ export function reviewDreams(a: Agent, s: Sim) {
       a.aspir = a.aspir.filter(x => x !== asp);
       feel(a, 'pena', 0.35, `renunció a ${asp.label}`);
       remember(a, s.tick, `Ya no voy a lograr ${asp.label}`, 0.7);
+      life.chapter(s, a, `renunció a ${dreamDo(asp.label)}`, 0.5, 'renuncia');
+      life.shape(s, a, 'ambicion', -0.04, `desde que renunció a ${dreamDo(asp.label)}`, false, `desde que renuncié a ${firstPerson(dreamDo(asp.label))}`);
       think(a, s, `Ya está: no voy a ${asp.label.startsWith('que ') ? 'lograr ' : ''}${firstPerson(dreamDo(asp.label))}. Hay cosas que no son para uno.`);
     }
   }
@@ -390,17 +400,21 @@ export function planDay(a: Agent, s: Sim) {
     const sc = o.aff + (kinOf(a, b) ? 0.5 : 0);
     if (sc > bs) { bs = sc; sad = b; why = g ? `murió ${labelOf(s, g.who)}` : 'está enfermo'; }
   }
-  if (sad && !a.promesas.some(p => p.to === sad!.id)) add(18, 20.5, 'compania', `acompañar a ${sad.name} (${why})`, sad.id);
+  const family = a.home && s.agents.some(b => b !== a && b.alive && b.home === a.home);   // a las 19, la cena
+  const busy = (from: number, to: number) => a.agenda.some(it => it.from < to && it.to > from);
+  if (sad && !a.promesas.some(p => p.to === sad!.id)) add(17.5, 19.5, 'compania', `acompañar a ${sad.name} (${why})`, sad.id);
   else if (!sad && (a.needs.social > 0.35 || a.traits.empatia > 0.6)) {
     const f = a.beliefs.find(x => x.kind === 'amigo' && s.byId(x.about)?.alive && s.byId(x.about)?.home !== a.home);
-    if (f) add(19, 21, 'compania', `charlar con ${labelOf(s, f.about)}`, f.about);
+    if (f && !busy(17.5, 19)) add(17.5, 19.5, 'compania', `charlar con ${labelOf(s, f.about)}`, f.about);
   }
+  // 5) un rato para sí, si la tarde queda libre (si hay cena en familia, después de cenar)
+  if (a.pastime && isAdult(a)) { const [f0, t0] = family ? [20, 21.5] : [18, 20.5]; if (!busy(f0, t0)) add(f0, t0, 'ocio', life.pastimeText(a)); }
   a.agenda.sort((p, q) => p.from - q.from);
   if (a.agenda.length) think(a, s, `Hoy: ${daySpeech(a)}.`);
 }
 /** El plan del día empuja lo que tenía pensado hacer a esta hora. */
 function agendaBias(a: Agent, goal: string, h: number): number {
-  for (const it of a.agenda) if (!it.done && it.goal === goal && h >= it.from && h < it.to) return 0.3;
+  for (const it of a.agenda) if (!it.done && it.goal === goal && h >= it.from && h < it.to) return it.what.startsWith('acompañar') ? 0.65 : 0.3;   // al que está de luto no se lo deja plantado
   return 0;
 }
 /** ¿A quién pensaba ver ahora? (para la charla) */
@@ -422,6 +436,7 @@ export function reviewDay(a: Agent, s: Sim) {
   if (!a.agenda.length) return;
   for (const it of a.agenda) {
     if (it.done) continue;
+    if (it.goal === 'oficio') { it.done = true; continue; }   // el trabajo se hace a ratos: no se anota como deuda del día
     if (it.ref) {                                            // el velorio o la boda: ¿fue?
       const g = s.gatherings.find(x => x.id === it.ref);
       if (!g || g.came.has(a.id) || !g.done) it.done = true; // fue, o todavía no terminó (no cuenta como falta)
@@ -431,7 +446,8 @@ export function reviewDay(a: Agent, s: Sim) {
   if (!missed.length) { feel(a, 'alegria', 0.06, 'hizo todo lo que tenía pensado'); think(a, s, 'Hoy hice todo lo que tenía pensado.'); return; }
   const m = missed.find(it => it.who) ?? missed[0];
   const what = firstPerson(m.what.replace(/ \(lo prometió\)$/, ''));
-  think(a, s, m.ref ? `No pude ${what}.` : `Hoy no pude ${what}. Mañana será.`);
+  const again = a.inner.some(t => t.text.includes(`no pude ${what}`));
+  think(a, s, m.ref ? `No pude ${what}.` : again ? `Otra vez no pude ${what}. Tengo que hacerme el tiempo.` : `Hoy no pude ${what}. Mañana será.`);
   if (m.who) remember(a, s.tick, `Hoy no pude ${m.what}`, 0.3, m.who);
 }
 

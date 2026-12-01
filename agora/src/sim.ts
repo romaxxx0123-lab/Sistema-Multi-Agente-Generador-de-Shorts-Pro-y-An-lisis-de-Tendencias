@@ -14,6 +14,7 @@ import * as ev from './events';
 import * as cg from './cognition';
 import * as nw from './news';
 import * as cs from './conscience';
+import * as life from './life';
 import type { News } from './news';
 import type { Purse, Gathering, Grave, Wreck, Castaway, Lost, Fire, Ruin } from './events';
 import * as soc from './society';
@@ -73,6 +74,8 @@ export class Sim {
   gifts = new Map<number, number>();             // cuándo le llevó alguien un regalo de agradecimiento a otro (y a cualquiera)
   news: News[] = []; newsById = new Map<number, News>();   // lo que pasó y se cuenta (cada uno sabe una parte: ver news.ts)
   rate = new Map<string, number>();              // para que la crónica no repita lo mismo cada día
+  dinners = new Map<number, number>();           // qué día cenó junta cada casa
+  story: { who: number; x: number; z: number; until: number; heard: Set<number> } | null = null;   // un viejo contando historias en la plaza
   shore: { x: number; z: number }[] | null = null;  // las playas de la isla grande (adonde el mar trae náufragos)          // cuándo se perdió (o se torció el tobillo) cada uno por última vez
   stats = { hungry: 0, hurt: 0, homeless: 0, loadAvg: 0 };
   landFull = false;
@@ -117,6 +120,7 @@ export class Sim {
     nw.tellKin(this, n, a); nw.tellKin(this, n, b);
     ev.onCouple(this, a, b, n);
     feel(a, 'alegria', 0.5, `se unió a ${b.name}`, b.id); feel(b, 'alegria', 0.5, `se unió a ${a.name}`, a.id);
+    life.chapter(this, a, `se juntó con ${b.name}`, 0.85, 'pareja'); life.chapter(this, b, `se juntó con ${a.name}`, 0.85, 'pareja');
   }
   /** De qué hablan dos que se encuentran (consolar, desahogarse, pedir consejo…). */
   talkTopic(a: Agent, b: Agent) { cg.talk(this, a, b); }
@@ -159,6 +163,7 @@ export class Sim {
       a.know.add(starters[i % starters.length]);
       if (this.rng.chance(0.3)) a.know.add(this.rng.pick(starters));
       this.agents.push(a); this.idx.set(a.id, a);
+      life.chapter(this, a, 'llegó a la isla con los catorce que la fundaron', 0.9, 'fundador');
     }
     for (const a of this.agents) for (const b of this.agents) {
       if (a !== b) nudge(a, b.id, { aff: this.rng.range(-0.1, 0.3), trust: this.rng.range(0, 0.25) });
@@ -253,8 +258,18 @@ export class Sim {
     mother.children.push(baby.id); father.children.push(baby.id);
     mother.lastBaby = this.tick;
     this.agents.push(baby); this.idx.set(baby.id, baby);
-    for (const p of [mother, father]) { nudge(p, baby.id, { aff: 0.85, trust: 0.7 }); remember(p, this.tick, `Nació ${baby.name}`, 1, baby.id); feel(p, 'alegria', 0.65, `nació ${baby.name}`, baby.id); }
-    for (const gp of [...mother.parents, ...father.parents]) { const g = this.byId(gp); if (g && g.alive) feel(g, 'alegria', 0.35, `nació su ${baby.sex === 'f' ? 'nieta' : 'nieto'} ${baby.name}`, baby.id); }
+    for (const p of [mother, father]) {
+      nudge(p, baby.id, { aff: 0.85, trust: 0.7 }); remember(p, this.tick, `Nació ${baby.name}`, 1, baby.id); feel(p, 'alegria', 0.65, `nació ${baby.name}`, baby.id);
+      if (p.alive) life.chapter(this, p, `nació ${baby.sex === 'f' ? 'su hija' : 'su hijo'} ${baby.name}`, 0.85, 'hijo');
+    }
+    if (!father.alive) life.chapter(this, mother, `nació ${baby.sex === 'f' ? 'su hija' : 'su hijo'} ${baby.name}, cuando ${father.name} ya no estaba`, 0.95, 'hijo');
+    for (const gp of [...mother.parents, ...father.parents]) {
+      const g = this.byId(gp);
+      if (!g || !g.alive) continue;
+      feel(g, 'alegria', 0.35, `nació su ${baby.sex === 'f' ? 'nieta' : 'nieto'} ${baby.name}`, baby.id);
+      life.chapter(this, g, `nació su ${baby.sex === 'f' ? 'primera nieta' : 'primer nieto'}, ${baby.name}`, 0.7, 'primerNieto');
+    }
+    life.chapter(this, baby, `nació en ${home ? `la casa de ${mother.name}` : 'la isla'}, ${baby.sex === 'f' ? 'hija' : 'hijo'} de ${mother.name} y ${father.name}`, 1, 'nacimiento');
     nudge(baby, mother.id, { aff: 0.7, trust: 0.6 }); nudge(baby, father.id, { aff: 0.6, trust: 0.5 });
     this.counters.births++;
     this.log(`Nace ${baby.name} ${baby.house}, de ${mother.name} y ${father.name}`, 'good');
@@ -298,8 +313,23 @@ export class Sim {
     }
     a.inv = {}; a.coins = 0; a.owns = []; a.job = null;
     for (const st of this.structs) if (st.workers.includes(a.id)) st.workers = st.workers.filter(w => w !== a.id);
-    if (p && p.alive) { p.partner = 0; p.needs.social = 1; remember(p, this.tick, `Perdí a ${a.name}`, 1, a.id); feel(p, 'pena', 0.95, `murió ${a.name}`, a.id); }
-    for (const id of [...a.children, ...a.parents]) { const k = this.byId(id); if (k && k.alive) feel(k, 'pena', ageYears(a) < 5 && a.parents.includes(k.id) ? 0.95 : 0.8, `murió ${a.name}`, a.id); }
+    life.chapter(this, a, life.deathText(a, cause), 1, 'muerte');
+    if (p && p.alive) {
+      p.partner = 0; p.needs.social = 1; remember(p, this.tick, `Perdí a ${a.name}`, 1, a.id); feel(p, 'pena', 0.95, `murió ${a.name}`, a.id);
+      life.chapter(this, p, `murió ${a.name}, ${a.sex === 'f' ? 'su compañera' : 'su compañero'}`, 1, 'viudez');
+      life.shape(this, p, 'curiosidad', -0.06, `desde que murió ${a.name}`);
+      life.shape(this, p, 'empatia', 0.03, `desde que murió ${a.name}`, true);
+    }
+    for (const id of [...a.children, ...a.parents]) {
+      const k = this.byId(id);
+      if (!k || !k.alive) continue;
+      feel(k, 'pena', ageYears(a) < 5 && a.parents.includes(k.id) ? 0.95 : 0.8, `murió ${a.name}`, a.id);
+      if (a.children.includes(k.id)) life.chapter(this, k, `murió ${a.sex === 'f' ? 'su madre' : 'su padre'}, ${a.name}`, ageYears(k) < 13 ? 1 : 0.85, ageYears(k) < 13 ? 'orfandad' : 'muertePadre');
+      else {
+        life.chapter(this, k, `murió ${a.sex === 'f' ? 'su hija' : 'su hijo'} ${a.name}`, 1, 'muerteHijo');
+        life.shape(this, k, 'ambicion', -0.06, `desde que murió ${a.name}`);
+      }
+    }
     if (this.gov.president === a.id) { this.gov.president = 0; this.gov.nextElection = this.tick + TICKS_PER_DAY * 3; this.log('El cargo de presidente queda vacante', 'gov'); }
     this.gov.guards = this.gov.guards.filter(g => g !== a.id);
     for (const b of this.agents) if (b.alive && b.grudge === a.id) b.grudge = 0;
@@ -478,6 +508,12 @@ export class Sim {
           : st.kind === 'choza' ? 'Terminé mi casa' : `Abrí ${la} ${spec.label.toLowerCase()}`}. Lo hice con mis manos.`);
         const n = nw.report(this, 'logro', owner.id, 0, `${owner.name} ${what}`, spec.sells.length ? 0.45 : 0.4, { ref: st.id, tag: old ? 'reforma' : st.kind });
         nw.tellKin(this, n, owner); nw.witness(this, n, st.x, st.z, 24, owner.id);
+      }
+      if (!spec.public) {
+        const nm = st.name.replace(/ · .*$/, '').toLowerCase(), d = this.designById(st.design);
+        if (old) life.chapter(this, owner, st.kind === 'choza' ? `rehízo su casa: ${d ? art(d) : 'una'} ${nm}` : `renovó ${la} ${spec.label.toLowerCase()}`, 0.55, 'reforma');
+        else if (st.kind === 'choza') { life.chapter(this, owner, `levantó su casa: ${d ? art(d) : 'una'} ${nm}`, 0.8, 'primerCasa'); life.addPlace(this, owner, st.x, st.z, 'levanté mi casa', 0.4); }
+        else life.chapter(this, owner, `abrió ${la} ${nm}`, 0.85, `negocio:${st.kind}`);
       }
       const main = st.workers.map(w => this.byId(w)).filter((w): w is Agent => !!w && w.alive && w !== owner)[0];
       if (main) cs.grateful(this, owner, main.id, `${main.name} ${owner.sex === 'f' ? 'la' : 'lo'} ayudó con la obra`, 0.25);
@@ -728,6 +764,7 @@ export class Sim {
         remember(a, this.tick, `Descubrí ${KNOW[k].label.toLowerCase()}`, 1);
         feel(a, 'alegria', 0.6, `descubrió ${KNOW[k].label.toLowerCase()}`);
         cs.proud(this, a, `descubrió ${KNOW[k].label.toLowerCase()}`, 0.5, `Descubrí ${KNOW[k].label.toLowerCase()}. Nadie en la isla lo sabía.`);
+        life.chapter(this, a, `descubrió ${KNOW[k].label.toLowerCase()}, que nadie en la isla sabía`, 0.85, `saber:${k}`);
         this.log(`${a.name} descubre ${KNOW[k].label.toUpperCase()}`, 'tech');
         break;
       }
@@ -767,6 +804,7 @@ export class Sim {
     }
     ev.tickEvents(this);
     cg.tickMind(this);
+    life.tickLife(this);
     tickDogs(this);
 
     if (this.tick % TICKS_PER_DAY === 0) this.daily();
@@ -862,6 +900,7 @@ export class Sim {
     dailyDogs(this);
     ev.dailyEvents(this);
     cg.dailyMind(this);
+    life.dailyLife(this);
     nw.dailyNews(this);
     this.planTrips();
     for (const a of this.agents) {

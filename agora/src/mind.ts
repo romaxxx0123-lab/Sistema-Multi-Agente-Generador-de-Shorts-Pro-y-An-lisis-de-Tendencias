@@ -14,6 +14,7 @@ import { Dog, dogOf, feedDog, askToKeep } from './animals';
 import * as ev from './events';
 import * as cg from './cognition';
 import * as cs from './conscience';
+import * as life from './life';
 
 const S = (op: OpId, label: string, a1 = 0, a2 = 0, s1 = '', x = 0, z = 0): Step => ({ op, label, a1, a2, s1, x, z });
 const goS = (st: Structure, what: string) => S('ir', what, st.id, 0, '', st.x, st.z);
@@ -967,6 +968,56 @@ export const GOALS: GoalDef[] = [
     },
   },
   {
+    // los chicos juegan: con el amigo de siempre o con quien esté cerca; si un viejo cuenta historias, a escucharlo
+    id: 'jugar', urg: (a, s) => {
+      const y = ageYears(a), h = hourOf(s.tick);
+      if (y < 4 || y >= 14 || h < 9 || h > 19.5) return 0;
+      return 0.32 + a.needs.social * 0.5;
+    },
+    plan: (a, s) => {
+      const st = s.story, e = st ? s.byId(st.who) : undefined;
+      if (st && e && e.alive && st.until > s.tick + 2 && dist(a.x, a.z, st.x, st.z) < 70) {
+        const ang = a.id * 2.39996, x = st.x + Math.cos(ang) * 2.4, z = st.z + Math.sin(ang) * 2.4;
+        return [S('ir', `ir a escuchar a ${e.name}`, 0, 0, '', s.world.walkable(x, z) ? x : st.x, s.world.walkable(x, z) ? z : st.z), S('esperar', `escuchar las historias de ${e.name}`, 0, Math.max(2, st.until - s.tick))];
+      }
+      const m = life.playmate(s, a);
+      if (m) return [S('irAg', `ir a jugar con ${m.name}`, m.id), S('jugar', `jugar con ${m.name}`, m.id)];
+      const dog = s.dogs.find(d => d.alive && (d.owner === a.id || a.parents.includes(d.owner)) && dist(d.x, d.z, a.x, a.z) < 30);
+      if (dog) return [S('jugar', `jugar con ${dog.name}`, 0)];
+      const home = s.structById(a.home);
+      return home ? [goS(home, 'volver a casa'), S('esperar', 'jugar solo cerca de casa', 0, 4)] : [S('esperar', 'jugar solo', 0, 4)];
+    },
+  },
+  {
+    // los ratos libres: lo que le gusta hacer, en su lugar (a la tarde, cuando no hay nada más urgente)
+    id: 'ocio', urg: (a, s) => {
+      if (!a.pastime || ageYears(a) < 15) return 0;
+      const h = hourOf(s.tick);
+      if (h < 17 || h > 21.5) return 0;
+      return 0.22 + a.emo.pena * 0.3 + a.emo.inquietud * 0.2 + (a.lifeSat < 0.35 ? 0.1 : 0) + (a.pastime === 'historias' ? 0.1 : 0);
+    },
+    plan: (a, s) => {
+      const spot = life.spotOf(s, a);
+      if (!spot) return null;
+      if (a.pastime === 'dados') {
+        const m = life.cardMate(s, a);
+        return m ? [S('irAg', `ir a buscar a ${m.name}`, m.id), S('pasatiempo', `jugar a los dados con ${m.name}`, m.id, 6)] : null;
+      }
+      return [S('ir', `ir a ${spot.name}`, 0, 0, '', spot.x, spot.z), S('pasatiempo', life.pastimeText(a).replace(/^caminar hasta su lugar$/, 'mirar el paisaje'), 0, 8)];
+    },
+  },
+  {
+    // la cena en familia: a la noche, en casa, con los suyos
+    id: 'cena', urg: (a, s) => {
+      const h = hourOf(s.tick);
+      if (h < 19 || h > 21 || !a.home || a.dinnerDay === s.day || ageYears(a) < 4) return 0;
+      const home = s.structById(a.home);
+      if (!home || !home.built || !s.agents.some(b => b !== a && b.alive && b.home === a.home)) return 0;
+      return 0.62 + (a.partner ? 0.08 : 0) + (a.children.length ? 0.08 : 0);
+    },
+    plan: (a, s) => { const home = s.structById(a.home); return home ? [goS(home, 'volver a casa a cenar'), S('cenar', 'cenar en familia', home.id)] : null; },
+  },
+  {
     // sin nada que hacer: descansar en casa (o donde esté), no caminar sin rumbo
     id: 'vagar', urg: () => 0.08,
     plan: (a, s) => {
@@ -1011,6 +1062,7 @@ export function think(a: Agent, s: Sim) {
     if (steps && steps.length) {
       a.plan = { goal: g.id, steps, i: 0, urg: u, duty: g.id === 'deber' ? planned : undefined };
       a.reason = cg.explain(a, s, g.id);
+      if (k === 0 && scored.length > 1) life.deliberate(s, a, g.id, u, scored[1][0].id, scored[1][1]);   // si dudó, lo dice
       a.opTimer = 0; a.path = null; a.stuck = 0; a.lastGoal = g.id;
       return;
     }
@@ -1328,6 +1380,7 @@ const OPS: Record<OpId, (a: Agent, st: Step, s: Sim) => Res> = {
     const b = s.byId(st.a1); const sh = s.structById(st.a2);
     if (!b || !sh || sh.owner !== a.id || b.job) return 'fail';
     b.job = { at: sh.id, wage: 3 }; sh.workers.push(b.id); b.seen.add(sh.id);
+    life.chapter(s, b, `entró a trabajar en ${la(sh)} de ${a.name}`, 0.5, 'primerTrabajo');
     nudge(b, a.id, { aff: 0.12, trust: 0.1, debt: 4 });
     s.log(`${a.name} contrata a ${b.name} en su ${BUILD[sh.kind].label.toLowerCase()}`, 'good');
     return 'ok';
@@ -1339,6 +1392,7 @@ const OPS: Record<OpId, (a: Agent, st: Step, s: Sim) => Res> = {
     if (o.aff < -0.25 || o.fear > 0.5) { remember(a, s.tick, `${own.name} me negó trabajo`, 0.5, own.id); nudge(a, own.id, { aff: -0.08 }); return 'fail'; }
     a.job = { at: sh.id, wage: 3 }; sh.workers.push(a.id); a.seen.add(sh.id);
     nudge(a, own.id, { aff: 0.1, trust: 0.08, debt: 5 });
+    life.chapter(s, a, `entró a trabajar en ${la(sh)} de ${own.name}`, 0.5, 'primerTrabajo');
     s.log(`${own.name} emplea a ${a.name} (${BUILD[sh.kind].label.toLowerCase()})`, 'good');
     return 'ok';
   },
@@ -1652,6 +1706,50 @@ const OPS: Record<OpId, (a: Agent, st: Step, s: Sim) => Res> = {
     if (gift) { const n = gift === 'grano' || gift === 'baya' ? 3 : gift === 'pan' ? 2 : 1; add(a.inv, gift, -n); add(b.inv, gift, n); what = GIFT_NAME[gift] ?? ITEMS[gift].label.toLowerCase(); }
     a.needs.social = clamp(a.needs.social - 0.25, 0, 1);
     cs.apologize(s, a, b, what);
+    return 'ok';
+  },
+  jugar: (a, st, s) => {
+    if (!st.a1) {                                                         // con el perro, cerca de casa
+      if (a.opTimer <= 0) a.opTimer = 6;
+      const ang = s.tick * 0.9 + a.id;
+      goto(a, s, a.x + Math.cos(ang) * 2, a.z + Math.sin(ang) * 2, 0.8);
+      return --a.opTimer <= 0 ? 'ok' : 'run';
+    }
+    const b = s.byId(st.a1);
+    if (!b || !b.alive || dist(a.x, a.z, b.x, b.z) > 7) return 'fail';
+    b.holdUntil = Math.max(b.holdUntil, s.tick + 2);
+    b.thought = `Juega con ${a.name}`;
+    if (a.opTimer <= 0) a.opTimer = 6;                                   // una hora y media de juego
+    const ang = s.tick * 1.3 + a.id * 2.1;                               // corren uno alrededor del otro
+    goto(a, s, b.x + Math.cos(ang) * 2.2, b.z + Math.sin(ang) * 2.2, 0.6);
+    if (--a.opTimer > 0) return 'run';
+    life.played(s, a, b);
+    return 'ok';
+  },
+  pasatiempo: (a, st, s) => {
+    if (st.a1) {                                                          // con otro: los dados
+      const b = s.byId(st.a1);
+      if (!b || !b.alive || dist(a.x, a.z, b.x, b.z) > 5) return 'fail';
+      b.holdUntil = Math.max(b.holdUntil, s.tick + 2);
+      a.facing = Math.atan2(b.z - a.z, b.x - a.x);
+    }
+    a.moving = 0;
+    if (a.opTimer <= 0) {
+      a.opTimer = st.a2 || 8;
+      if (a.pastime === 'historias' && !st.a1) s.story = { who: a.id, x: a.x, z: a.z, until: s.tick + a.opTimer, heard: new Set() };   // los chicos se acercan
+    }
+    if (a.pastime === 'historias' && s.story?.who === a.id) life.tellStory(s, a);   // a cada chico que llega, un pedazo de su vida
+    if (--a.opTimer > 0) return 'run';
+    life.pastimeDone(s, a, st.a1);
+    if (s.story?.who === a.id) s.story = null;
+    return 'ok';
+  },
+  cenar: (a, st, s) => {
+    const home = nearStruct(a, s, st.a1); if (!home) return 'fail';
+    a.moving = 0;
+    if (a.opTimer <= 0) a.opTimer = 3;                                   // tres cuartos de hora a la mesa
+    if (--a.opTimer > 0) return 'run';
+    life.dinner(s, a);
     return 'ok';
   },
   balde: (a, st, s) => {

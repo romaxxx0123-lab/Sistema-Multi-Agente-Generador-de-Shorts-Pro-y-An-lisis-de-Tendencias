@@ -7,6 +7,7 @@ import { stateText, dutyText } from './events';
 import { moodText, projectOf } from './cognition';
 import { promisesText } from './conscience';
 import { heardList } from './news';
+import { identity, lifeLines, pastimeText, spotOf } from './life';
 import { hourOf } from './core';
 
 const ROMAN = ['0', 'I', 'II', 'III', 'IV', 'V', 'VI', 'VII', 'VIII', 'IX'];
@@ -19,6 +20,7 @@ const GOAL_NAME: Record<string, string> = {
   sed: 'Sed', hambre: 'Hambre', dolor: 'Dolor', sueno: 'Sueño', miedo: 'Miedo', cobijo: 'Techo', perro: 'El perro', viaje: 'Viaje',
   escuela: 'Escuela', guardar: 'La carga', oficio: 'Oficio', fundar: 'Obra', compania: 'Compañía', pareja: 'Pareja', hijo: 'Familia',
   venganza: 'Venganza', poder: 'Poder', orden: 'Orden', robar: 'Robo', vagar: 'Descanso', perdido: 'Perdido', deber: 'Compromiso',
+  jugar: 'Juego', ocio: 'Rato libre', cena: 'Cena',
 };
 const DUTY_NAME: Record<string, string> = {
   socorro: 'Socorro', avisar: 'Aviso', atender: 'Cuidar', buscar: 'Búsqueda', llevar: 'De vuelta a casa', devolver: 'La bolsa ajena',
@@ -188,6 +190,9 @@ export class UI {
     const owns = a.owns.map(id => s.structById(id)).filter(Boolean) as { kind: SKind; built: boolean; name: string }[];
     const home = a.home ? s.structById(a.home) : undefined;
     const proj = projectOf(a, s);
+    const ident = identity(s, a), lines = lifeLines(a, 8), spot = spotOf(s, a);
+    const places = a.places.filter(p => !p.mine).sort((p, q) => Math.abs(q.feel) - Math.abs(p.feel)).slice(0, 3);
+    const friend = a.childFriend ? s.byId(a.childFriend) : undefined;
     const promises = promisesText(s, a);
     const heard = heardList(s, a, 3);
 
@@ -205,6 +210,7 @@ export class UI {
           <div>
             <div class="nm">${esc(a.name)}</div>
             <div class="hs">Casa ${esc(a.house)}</div>
+            ${ident.length ? `<div class="idn">${esc(ident.join(' · '))}</div>` : ''}
             <div class="rl">${a.role === 'presidente' ? '<span class="pill y">PRESIDENTE</span>' : a.role === 'guardia' ? '<span class="pill">Guardia</span>' : ''}
               ${stateText(s, a) ? `<span class="pill r">${esc(stateText(s, a))}</span>` : ''}
               ${dutyText(s, a) ? `<span class="pill y">${esc(dutyText(s, a))}</span>` : ''}
@@ -231,6 +237,7 @@ export class UI {
 
         <div class="sub">Ánimo</div>
         <div class="mood">${esc(moodText(a, s))}</div>
+        ${a.lifeWhy && isAdult(a) ? `<div class="why">${esc(a.lifeWhy.charAt(0).toUpperCase() + a.lifeWhy.slice(1))}</div>` : ''}
         ${a.agenda.length ? `<div class="sub">Hoy</div><ul class="plan">${a.agenda.map(it => {
           const h = hourOf(s.tick);
           return `<li class="${it.done ? 'done' : h >= it.from && h < it.to ? 'now' : ''}">${hhmm(it.from)} · ${esc(it.what)}</li>`;
@@ -241,6 +248,9 @@ export class UI {
         ${a.beliefs.length ? `<div class="sub">Lo que concluyó</div><div>${a.beliefs.slice(0, 5).map(b =>
           `<span class="pill ${b.kind === 'desconfio' || b.kind === 'miedo' || b.kind === 'traba' ? 'r' : b.kind === 'amigo' || b.kind === 'debo' ? 'g' : ''}">${esc(beliefText(b.text, b.kind))}</span>`).join('')}</div>` : ''}
         ${heard.length ? `<div class="sub">Se enteró</div>${heard.map(h => `<div class="news"><b>${esc(cap(h.n.text))}</b> — ${h.from ? `se lo contó ${esc(s.byId(h.from)?.name ?? '?')}` : 'lo supo de primera mano'}, ${ago(s.tick, h.n.t)}</div>`).join('')}` : ''}
+
+        ${lines.length ? `<div class="sub">Su vida</div>${lines.map(l => `<div class="life"><b>${l.age ? `a los ${l.age}` : 'al nacer'}</b>${esc(l.text)}</div>`).join('')}` : ''}
+        ${a.pastime || places.length || friend ? `<div>${a.pastime ? `<span class="pill y">le gusta ${esc(pastimeText(a))}${spot && a.pastime !== 'historias' && a.pastime !== 'cantar' && a.pastime !== 'dados' ? ` · ${esc(spot.name)}` : ''}</span>` : ''}${friend ? `<span class="pill g">amig${a.sex === 'f' ? 'a' : 'o'} de la infancia: ${esc(friend.name)}</span>` : ''}${places.map(p => `<span class="pill ${p.feel > 0 ? 'g' : 'r'}">${esc(s.placeName(p.x, p.z))}: ${esc(p.why)}</span>`).join('')}</div>` : ''}
 
         <div class="sub">Estado</div>
         ${bar('hambre', a.needs.hambre)}${bar('sed', a.needs.sed)}${bar('sueño', a.needs.sueno)}
@@ -253,8 +263,10 @@ export class UI {
           `<span class="pill r">${INJ_LABEL[i.kind]} ${i.part} ${pct(i.severity)}%${i.treated ? ' ⚕' : ''}</span>`).join('')}</div>` : ''}
 
         <div class="sub">Carácter</div>
-        <div>${(Object.entries(a.traits) as [string, number][]).map(([k, v]) =>
-          `<span class="pill ${v > 0.66 ? 'y' : ''}">${k} ${pct(v)}</span>`).join('')}</div>
+        <div>${(Object.entries(a.traits) as [string, number][]).map(([k, v]) => {
+          const d = a.base ? v - a.base[k as keyof typeof a.base] : 0;
+          return `<span class="pill ${v > 0.66 ? 'y' : ''}">${k} ${pct(v)}${d >= 0.05 ? ' ↑' : d <= -0.05 ? ' ↓' : ''}</span>`;
+        }).join('')}</div>
 
         <div class="sub">Vínculos</div>
         ${rels.map(r => {
