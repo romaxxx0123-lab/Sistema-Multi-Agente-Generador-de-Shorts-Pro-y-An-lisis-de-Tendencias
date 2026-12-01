@@ -92,7 +92,7 @@ export function teachKnowledge(s: Sim, a: Agent, b: Agent): boolean {
   const k = started.length ? s.rng.pick(started) : s.rng.pick(teachable);   // se sigue con lo que ya venía aprendiendo
   const lesson = (0.12 + a.skills.retorica * 0.4 + opinion(b, a.id).trust * 0.3 + b.traits.curiosidad * 0.25) * 0.25 * (a.know.has('escritura') ? 1.4 : 1);   // quien sabe escribir enseña mejor
   const got = Math.min(1, (b.learning.get(k) ?? 0) + lesson);
-  learnChance(a, 'retorica');
+  learnChance(a, 'retorica'); s.tryDiscover(a, 'retorica');
   if (got < 1 || ageYears(b) < 12) { b.learning.set(k, got); return false; }
   b.learning.delete(k);
   b.know.add(k);

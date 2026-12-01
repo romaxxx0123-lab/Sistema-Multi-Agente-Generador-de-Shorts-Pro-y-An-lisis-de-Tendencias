@@ -17,6 +17,17 @@ export interface Counters {
   crafted: number; healed: number; gathered: number; taught: number; births: number; deaths: number; childHunger: number;
 }
 
+/** De qué oficio sale cada hallazgo, y cuánto cuesta (1 = básico; menos = más difícil). */
+const DISCOVERY: Partial<Record<Skill, Know[]>> = {
+  tala: ['tala', 'carpinteria'], carpinteria: ['carpinteria', 'comercio', 'arquitectura'],
+  cantera: ['mamposteria', 'arquitectura', 'mineria', 'herreria'], construccion: ['mamposteria', 'arquitectura', 'alfareria'],
+  agricultura: ['agricultura', 'panaderia', 'alfareria'], cocina: ['panaderia'], herboristeria: ['herboristeria', 'medicina'],
+  comercio: ['comercio', 'moneda', 'gobierno', 'escritura'], retorica: ['gobierno', 'escritura'],
+  alfareria: ['alfareria', 'vidrieria'], herreria: ['herreria'],
+};
+const TIER: Partial<Record<Know, number>> = { medicina: 1.5, gobierno: 0.5, vidrieria: 0.5, herreria: 0.5, escritura: 0.25 };
+/** Años que hay que pasar en una era antes de pasar a la siguiente: un imperio se consolida en generaciones. */
+const ERA_MIN_YEARS = [0, 0, 0, 0, 0, 0, 10, 20, 20, 20];
 /** Oficios que cualquier forastero puede traer de su tierra. */
 const COMMON: Know[] = ['tala', 'carpinteria', 'mamposteria', 'agricultura', 'herboristeria', 'comercio'];
 const ERAS = ['Supervivencia', 'Asentamiento', 'Oficios', 'Labranza', 'Comercio', 'República', 'República avanzada', 'Imperio', 'Edad de oro', 'Edad de las letras'];
@@ -32,7 +43,7 @@ export class Sim {
   plots: Plot[] = [];
   gov: Gov = newGov();
   chron = new Chronicle();
-  tick = 0; day = 0; era = 0; maxPop = 240;
+  tick = 0; day = 0; era = 0; eraSince = 0; maxPop = 240;
   town = { x: 0, z: 0 };
   counters: Counters = { talks: 0, lies: 0, fights: 0, thefts: 0, plots: 0, trades: 0, crafted: 0, healed: 0, gathered: 0, taught: 0, births: 0, deaths: 0, childHunger: 0 };
   private idx = new Map<number, Agent>();
@@ -108,7 +119,7 @@ export class Sim {
       add(a.inv, 'madera', this.rng.int(2, 5));
       add(a.inv, 'baya', this.rng.int(1, 4));
       // llegan con un oficio aprendido en la tierra que dejaron
-      const starters: Know[] = ['carpinteria', 'mamposteria', 'agricultura', 'herboristeria'];
+      const starters: Know[] = ['carpinteria', 'mamposteria', 'agricultura', 'herboristeria', 'comercio'];
       a.know.add(starters[i % starters.length]);
       if (this.rng.chance(0.3)) a.know.add(this.rng.pick(starters));
       this.agents.push(a); this.idx.set(a.id, a);
@@ -577,31 +588,27 @@ export class Sim {
   }
 
   // --------------------------------------------------------------- hallazgos
-  tryDiscover(a: Agent, skill: Skill) {
-    const map: Partial<Record<Skill, Know[]>> = {
-      tala: ['tala', 'carpinteria'],
-      carpinteria: ['carpinteria', 'comercio', 'arquitectura'],
-      cantera: ['mamposteria', 'arquitectura', 'mineria', 'herreria'],
-      construccion: ['mamposteria', 'arquitectura', 'alfareria'],
-      agricultura: ['agricultura', 'panaderia', 'alfareria'],
-      cocina: ['panaderia'],
-      herboristeria: ['herboristeria', 'medicina'],
-      comercio: ['comercio', 'moneda', 'gobierno', 'escritura'],
-      retorica: ['gobierno', 'escritura'],
-      alfareria: ['alfareria', 'vidrieria'],
-      herreria: ['herreria'],
-    };
-    // se descubre lo que nadie en la isla sabe; lo que ya sabe alguien, se aprende de él
-    const cands = (map[skill] ?? []).filter(k => !this.knownAlive.has(k) && KNOW[k].req.every(r => a.know.has(r)));
-    if (!cands.length || ageYears(a) < 16) return;
-    const p = 0.00003 * (1 + a.traits.curiosidad * 2.4) * (0.3 + a.skills[skill]);
-    if (!this.rng.chance(p)) return;
-    const k = this.rng.pick(cands);
-    a.know.add(k); this.knownAlive.add(k);
-    a.fame += 4;
-    if (!this.knownEver.has(k)) { this.knownEver.add(k); this.onFirstKnow(k, a); }
-    remember(a, this.tick, `Descubrí ${KNOW[k].label.toLowerCase()}`, 1);
-    this.log(`${a.name} descubre ${KNOW[k].label.toUpperCase()}`, 'tech');
+  /** Practicar un oficio: de quien practica salen los hallazgos (se evalúan una vez por día). */
+  tryDiscover(a: Agent, skill: Skill) { a.practice.set(skill, this.tick); }
+  /** Cada día, quien practica un oficio puede dar con algo que nadie en la isla sabe: más probable con destreza
+   *  y curiosidad. Lo básico tarda años; lo avanzado, más; la escritura, mucho más. Lo que ya sabe alguien no se
+   *  descubre: se aprende de él. */
+  private discover() {
+    for (const a of this.agents) {
+      if (!a.alive || ageYears(a) < 16) continue;
+      for (const [skill, t] of a.practice) {
+        if (this.tick - t > TICKS_PER_DAY * 10) continue;
+        const cands = (DISCOVERY[skill] ?? []).filter(k => !this.knownAlive.has(k) && KNOW[k].req.every(r => a.know.has(r)));
+        const k = cands.find(c => this.rng.chance(0.0001 * (TIER[c] ?? 1) * (1 + a.traits.curiosidad * 2.4) * (0.2 + a.skills[skill])));
+        if (!k) continue;
+        a.know.add(k); this.knownAlive.add(k);
+        a.fame += 4;
+        if (!this.knownEver.has(k)) { this.knownEver.add(k); this.onFirstKnow(k, a); }
+        remember(a, this.tick, `Descubrí ${KNOW[k].label.toLowerCase()}`, 1);
+        this.log(`${a.name} descubre ${KNOW[k].label.toUpperCase()}`, 'tech');
+        break;
+      }
+    }
   }
 
   converse(a: Agent, b: Agent, conspiring: boolean) { soc.converse(this, a, b, conspiring); }
@@ -717,6 +724,7 @@ export class Sim {
     const g = this.gov;
     this.knownAlive = new Set();
     for (const a of this.agents) if (a.alive) for (const k of a.know) this.knownAlive.add(k);
+    this.discover();
     for (const a of this.agents) {
       if (!a.alive) continue;
       a.ageDays += 1;
@@ -821,9 +829,10 @@ export class Sim {
     const share = (k: Know) => adults.filter(a => a.know.has(k)).length / Math.max(1, adults.length);
     if (e === 7 && b('escuela') && n('monumento') >= 3 && solid >= 0.75 && this.stats.hungry < 0.05 && this.living() >= 160) e = 8;
     if (e === 8 && share('escritura') >= 0.6 && share('medicina') >= 0.5 && stable && this.living() >= 180) e = 9;
-    if (e > this.era) {
-      this.era = e;
-      this.log(`— EDAD DE ${ERAS[e].toUpperCase()} —`, 'epic');
+    // se sube de a una era, y sólo después de haber vivido la anterior el tiempo que pide
+    if (e > this.era && this.tick - this.eraSince >= ERA_MIN_YEARS[this.era + 1] * TICKS_PER_YEAR) {
+      this.era++; this.eraSince = this.tick;
+      this.log(`— ${ERAS[this.era].toUpperCase()} —`, 'epic');
     }
   }
 }

@@ -838,6 +838,7 @@ const OPS: Record<OpId, (a: Agent, st: Step, s: Sim) => Res> = {
     if (site.progress >= cap - 0.001 && cap < site.work - 0.001) return 'fail';   // falta material: a acarrear
     const labor = (0.6 + a.skills.construccion * 1.6 + (has(a.inv, 'hacha') ? 0.5 : 0)) * (0.35 + 0.65 * armStrength(a));
     site.progress = Math.min(cap, site.progress + labor);
+    s.tryDiscover(a, 'construccion');
     if (BUILD[site.kind].public && (s.tick + a.id) % 4 === 0) payPublic(a, s, 1);   // jornal de obra pública
     learnChance(a, 'construccion');
     if (!site.workers.includes(a.id)) site.workers.push(a.id);

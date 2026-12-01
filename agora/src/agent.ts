@@ -49,6 +49,7 @@ export interface Agent {
   skills: Record<Skill, number>;
   know: Set<Know>;
   learning: Map<Know, number>;   // lo que está aprendiendo: cuánto le falta para dominarlo (0..1)
+  practice: Map<Skill, number>;  // cuándo practicó cada oficio por última vez (de ahí salen los hallazgos)
   op: Map<number, Opinion>;
   mem: Memory[];
   partner: number; parents: number[]; children: number[];
@@ -117,7 +118,7 @@ export function makeAgent(rng: RNG, tick: number, x: number, z: number, y: numbe
     health: 1,
     body: { parts, injuries: [] },
     inv: {}, coins: parents ? 0 : 0,
-    skills, know: new Set<Know>(), learning: new Map<Know, number>(),
+    skills, know: new Set<Know>(), learning: new Map<Know, number>(), practice: new Map<Skill, number>(),
     op: new Map(), mem: [],
     partner: 0, parents: parents ? [parents[0].id, parents[1].id] : [], children: [],
     home: 0, job: null, owns: [],
