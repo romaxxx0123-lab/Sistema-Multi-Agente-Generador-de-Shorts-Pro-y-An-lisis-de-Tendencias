@@ -41,6 +41,10 @@ quien vive lejos duerme en su taller o al raso antes que caminar media noche.
 - **Creencias, no omnisciencia**: sólo usa edificios que vio o le contaron.
 - **Teoría de la mente**: sospechas sobre otros; las calumnias pueden volver al calumniado.
 - **Cuerpo**: lesiones por parte (codo, mano, espalda…), dolor que frena, fiebre, curación.
+- **Sociedad**: rumores y calumnias, rencores que se descargan (quien ajusta cuentas se calma), conjuras que
+  suman a quienes odian a la misma persona, guardia que detiene a los proscritos, fiado para el que tiene hambre.
+- **Política**: se vota por lo que cada uno piensa del candidato; los años en el poder desgastan; los escándalos
+  adelantan elecciones; un golpe exitoso pone al golpista en el poder hasta que el pueblo vuelva a votar.
 
 ## Arquitectura emergente (`src/design.ts`)
 
@@ -59,9 +63,9 @@ limita lo que puede imaginar.
 
 ## El mundo crece cuando lo necesitan
 
-Al descubrir **alfarería** aparecen vetas de barro en las orillas; con **vidriería**, arenales; con **minería** se
-abren cuevas con mineral en la montaña (con su modelo). Si avanzan y algo que necesitan no existe, aparece donde
-tendría sentido que estuviera. Cuando el pueblo se queda sin tierra, ocupan casas vacías, la familia acoge, se
+La isla nace con vetas de barro en las orillas, arenales en la costa y cuevas con mineral en la montaña (cada una
+con su modelo), ubicadas donde tendría sentido que estuvieran. Si alguien necesita una y no queda ninguna viva,
+aparecen más. Cuando el pueblo se queda sin tierra, ocupan casas vacías, la familia acoge, se
 construye en ladera sobre terrazas, y para lo esencial se derriba una casa abandonada.
 
 ## Mapa del código
@@ -81,5 +85,7 @@ construye en ladera sobre terrazas, y para lo esencial se derriba una casa aband
 
 ## Estado
 
-- Simulación completa y verificada sin gráficos: sobreviven, se multiplican, comercian, inventan arquitectura.
-- En ajuste: hambre en pueblos muy grandes, llegada al ayuntamiento y la presidencia en todos los mapas.
+- Verificado sin gráficos en tres islas (semillas 7, 21 y 99) durante 40 años: las tres pasan de troncos a
+  República (años 4–5), República avanzada (8–9) e Imperio (12–15), con ladrillo, vidrieras y casas de varias
+  plantas; mueren casi sólo de viejos; los gobiernos duran mandatos de años y los golpes son raros.
+- En ajuste: el tesoro de las ciudades más ricas todavía se acumula.
