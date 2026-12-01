@@ -894,7 +894,8 @@ const OPS: Record<OpId, (a: Agent, st: Step, s: Sim) => Res> = {
       if (credit === bought) return 'ok';
     }
     if (s.gov.president && own.id !== s.gov.president) {
-      const tx = Math.min(own.coins, Math.round(price * bought * s.gov.tax));
+      const raw = price * bought * s.gov.tax;                              // las compras chicas también tributan (en promedio)
+      const tx = Math.min(own.coins, Math.floor(raw) + (s.rng.chance(raw % 1) ? 1 : 0));
       own.coins -= tx; s.gov.treasury += tx;
     }
     nudge(a, own.id, { aff: 0.04, trust: 0.04 });
