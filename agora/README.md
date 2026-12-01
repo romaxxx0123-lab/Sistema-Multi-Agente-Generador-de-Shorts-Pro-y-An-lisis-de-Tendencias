@@ -50,6 +50,26 @@ quien vive lejos duerme en su taller o al raso antes que caminar media noche.
   arena o madera de lejos, o a conocer la isla), se lo deja a la familia o le pide a un amigo que se lo cuide; al
   volver lo pasa a buscar, le agradece y le trae algo. Si se lo descuidaron, se acuerda. El perro envejece y muere;
   si muere el dueño, pasa a la familia o lo espera en la puerta.
+- **Lo que pasa en el camino** (`src/events.ts`): el mundo pone la situación y cada uno decide según su carácter,
+  lo que siente por el otro y cómo está ese día; todo se recuerda.
+  - *El náufrago*: el mar deja a alguien golpeado en una playa. El que pasa lo carga al hombro hasta su casa, va a
+    buscar a alguien fuerte si no puede solo, le deja agua y sigue de largo, o (si es codicioso y nadie mira) le
+    roba la bolsa. Un chico que lo ve corre a avisar a sus padres. En la casa lo atienden (despensa, agua, un
+    remedio si alcanza) hasta que se levanta y se queda a vivir, con una deuda de gratitud y a veces un saber que en
+    la isla nadie tenía. Si nadie lo ayuda muere en la arena, y a los que pasaron les queda la culpa.
+  - *Perderse*: un chico se distrae siguiendo un conejo, un viejo se desorienta, alguien se tuerce el tobillo en el
+    monte. Si no vuelve, la familia sale a buscarlo y golpea la puerta de vecinos de confianza (que ayudan o no);
+    cada uno barre una zona, el perro sigue el rastro o el del perdido ladra. Quien lo encuentra lo lleva de la mano,
+    del brazo o apoyado en el hombro hasta su casa; si nadie lo encuentra, vuelve solo al otro día. Gratitud para el
+    que lo trajo y los que ayudaron; rencor para el que no quiso.
+  - *La bolsa*: a alguien se le cae la bolsa en el camino; se da cuenta horas después y vuelve sobre sus pasos. Quien
+    la encuentra la devuelve (y quizás recibe algo) o se la queda; si alguien lo vio, se sabe, y el dueño la reclama.
+  - *Velorios y bodas*: al morir alguien lo velan en su casa familia, amigos y vecinos (y los que acompañan a los
+    deudos); al final lo entierran en el cementerio, con cruz de madera o lápida. Los deudos no olvidan quién faltó.
+    Una pareja nueva se casa a los pocos días, en el ayuntamiento si hay: invitados con regalos, convite de los
+    novios, banderines y farolitos. Cada año los suyos le llevan flores a la tumba.
+  - *Visitar al enfermo*: familia y amigos van a ver al que está lastimado o con fiebre; le llevan pan, bayas o un
+    remedio, y la compañía también ayuda a curarse.
 - **Política**: se vota por lo que cada uno piensa del candidato; los años en el poder desgastan; los escándalos
   adelantan elecciones; un golpe exitoso pone al golpista en el poder hasta que el pueblo vuelva a votar.
 
@@ -86,6 +106,8 @@ construye en ladera sobre terrazas, y para lo esencial se derriba una casa aband
 | `design.ts` | diseños: piezas, invención, costo, prestigio, nombres |
 | `structures.ts` | obras que se levantan viaje a viaje |
 | `mind.ts` | metas, planificador y primitivas de acción |
+| `animals.ts` | perros: callejeros, adopción, comida, compañía, cuidado en los viajes |
+| `events.ts` | náufragos, perdidos, bolsas, velorios, bodas, cementerio, visitas al enfermo |
 | `society.ts` | charla, rumor, mentira, peleas, conjuras, elecciones, gobierno |
 | `sim.ts` | ciclo diario, nacimientos, muertes, herencias, eras |
 | `render.ts` / `ui.ts` / `style.css` | 3D con Three.js y HUD de juego (no web) |

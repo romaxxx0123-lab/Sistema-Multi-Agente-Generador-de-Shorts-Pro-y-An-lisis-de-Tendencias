@@ -3,11 +3,33 @@ import { Sim } from './sim';
 import { Agent, ageYears, isAdult, Part, PARTS, INJ_LABEL, worstInjury } from './agent';
 import { ITEMS, Item, KNOW, Know, SKILL_LABEL, Skill, SKILL_LIST, BUILD, SKind, SKIND_LIST, askPrice } from './economy';
 import { fmtDate, clamp, TICKS_PER_DAY } from './core';
+import { stateText, dutyText } from './events';
 
 const ROMAN = ['0', 'I', 'II', 'III', 'IV', 'V', 'VI', 'VII', 'VIII', 'IX'];
 const el = (tag: string, cls = '', html = '') => { const e = document.createElement(tag); if (cls) e.className = cls; if (html) e.innerHTML = html; return e; };
 const esc = (s: string) => s.replace(/[&<>]/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;' }[c] as string));
 const pct = (v: number) => Math.round(clamp(v, 0, 1) * 100);
+
+/** El nombre de la meta, en palabras de la isla (y el compromiso concreto, si es uno). */
+const GOAL_NAME: Record<string, string> = {
+  sed: 'Sed', hambre: 'Hambre', dolor: 'Dolor', sueno: 'Sueño', miedo: 'Miedo', cobijo: 'Techo', perro: 'El perro', viaje: 'Viaje',
+  escuela: 'Escuela', guardar: 'La carga', oficio: 'Oficio', fundar: 'Obra', compania: 'Compañía', pareja: 'Pareja', hijo: 'Familia',
+  venganza: 'Venganza', poder: 'Poder', orden: 'Orden', robar: 'Robo', vagar: 'Descanso', perdido: 'Perdido', deber: 'Compromiso',
+};
+const DUTY_NAME: Record<string, string> = {
+  socorro: 'Socorro', avisar: 'Aviso', atender: 'Cuidar', buscar: 'Búsqueda', llevar: 'De vuelta a casa', devolver: 'La bolsa ajena',
+  bolsa: 'La bolsa perdida', reclamar: 'Reclamo', visita: 'Visita', tumba: 'Cementerio',
+};
+function goalName(s: Sim, a: Agent): string {
+  const g = a.plan ? a.plan.goal : a.lastGoal;
+  if (!g) return '—';
+  const d = a.plan?.duty;
+  if (g === 'deber' && d) {
+    if (d.kind === 'reunion') return s.gatherings.find(x => x.id === d.ref)?.kind === 'boda' ? 'Boda' : 'Velorio';
+    return DUTY_NAME[d.kind] ?? 'Compromiso';
+  }
+  return GOAL_NAME[g] ?? g;
+}
 
 const BODY_XY: Record<Part, [number, number]> = {
   'cabeza': [50, 15], 'torso': [50, 46], 'espalda': [50, 58], 'brazo izq': [27, 42], 'brazo der': [73, 42],
@@ -111,6 +133,7 @@ export class UI {
       <div class="kv"><span>Guardias · proscritos</span><b>${g.guards.length} · ${g.outlaws.size}</b></div>
       <div class="kv"><span>Conjuras activas</span><b>${s.plots.filter(p => !p.done).length}</b></div>
       <div class="kv"><span>Perros · sueltos</span><b>${s.dogs.filter(d => d.alive && d.owner).length} · ${s.dogs.filter(d => d.alive && !d.owner).length}</b></div>
+      ${s.graves.length ? `<div class="kv"><span>${s.cemetery ? 'Tumbas en el cementerio' : 'Tumbas'}</span><b>${s.graves.length}</b></div>` : ''}
       <div class="sub">Edificado${sites ? ` · ${sites} en obra` : ''}</div>
       <div class="grid">${counts.map(([k, n]) => `<div class="kv"><span>${BUILD[k].label}</span><b>${n}</b></div>`).join('') || '<div class="kv"><span>nada todavía</span><b>—</b></div>'}</div>
       <div class="sub">Arquitectura · ${s.designs.length} diseños</div>
@@ -165,6 +188,8 @@ export class UI {
             <div class="nm">${esc(a.name)}</div>
             <div class="hs">Casa ${esc(a.house)}</div>
             <div class="rl">${a.role === 'presidente' ? '<span class="pill y">PRESIDENTE</span>' : a.role === 'guardia' ? '<span class="pill">Guardia</span>' : ''}
+              ${stateText(s, a) ? `<span class="pill r">${esc(stateText(s, a))}</span>` : ''}
+              ${dutyText(s, a) ? `<span class="pill y">${esc(dutyText(s, a))}</span>` : ''}
               ${s.gov.outlaws.has(a.id) ? '<span class="pill r">Proscrito</span>' : ''}
               ${plot ? `<span class="pill r">Conjura: ${plot.kind}</span>` : ''}
               ${a.partner ? `<span class="pill g">Pareja: ${esc(s.byId(a.partner)?.name ?? '?')}</span>` : ''}
@@ -178,7 +203,7 @@ export class UI {
         </div>
 
         <div class="sub">Qué está haciendo</div>
-        <div class="goal">${esc(a.plan ? a.plan.goal : (a.lastGoal || '—'))}</div>
+        <div class="goal">${esc(goalName(s, a))}</div>
         <ul class="plan">${(a.plan ? a.plan.steps : []).map((st, i) =>
           `<li class="${i === (a.plan?.i ?? -1) ? 'now' : i < (a.plan?.i ?? 0) ? 'done' : ''}">${esc(st.label)}</li>`).join('') ||
           `<li class="now">${esc(a.thought)}</li>`}</ul>

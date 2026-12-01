@@ -10,6 +10,20 @@ export type InjKind = 'golpe' | 'corte' | 'fractura' | 'fiebre' | 'quemadura';
 export interface Injury {
   kind: InjKind; part: Part; severity: number; day: number; byId: number; treated: boolean;
 }
+/** Cómo se nombra cada parte en una frase: "la pierna izquierda", "el codo derecho". */
+export const PART_NAME: Record<Part, { n: string; f: boolean }> = {
+  'cabeza': { n: 'la cabeza', f: true }, 'torso': { n: 'el torso', f: false }, 'espalda': { n: 'la espalda', f: true },
+  'brazo izq': { n: 'el brazo izquierdo', f: false }, 'brazo der': { n: 'el brazo derecho', f: false },
+  'codo izq': { n: 'el codo izquierdo', f: false }, 'codo der': { n: 'el codo derecho', f: false },
+  'mano der': { n: 'la mano derecha', f: true }, 'pierna izq': { n: 'la pierna izquierda', f: true }, 'pierna der': { n: 'la pierna derecha', f: true },
+};
+export const partName = (p: Part) => PART_NAME[p].n;
+/** "de la pierna", "del codo". */
+export const dePart = (p: Part) => (PART_NAME[p].n.startsWith('el ') ? `del ${PART_NAME[p].n.slice(3)}` : `de ${PART_NAME[p].n}`);
+/** "la parte lastimada": concuerda con la parte. */
+export const partHurt = (p: Part, m: string, f: string) => `${PART_NAME[p].n} ${PART_NAME[p].f ? f : m}`;
+const INJ_ART: Record<InjKind, string> = { golpe: 'el golpe', corte: 'el corte', fractura: 'la fractura', fiebre: 'la fiebre', quemadura: 'la quemadura' };
+export const injName = (k: InjKind) => INJ_ART[k];
 export const INJ_LABEL: Record<InjKind, string> = {
   golpe: 'Golpe', corte: 'Corte', fractura: 'Fractura', fiebre: 'Fiebre', quemadura: 'Quemadura',
 };
@@ -31,10 +45,25 @@ export type OpId =
   | 'fabricar' | 'entregar' | 'obrar' | 'fundar' | 'comprar' | 'vender' | 'abastecer'
   | 'turno' | 'dormir' | 'hablar' | 'ensenar' | 'cortejar' | 'engendrar' | 'contratar'
   | 'empleo' | 'usar' | 'favor' | 'golpear' | 'robar' | 'votar' | 'campana' | 'gobernar'
-  | 'patrullar' | 'huir' | 'vagar' | 'esperar' | 'guardar' | 'retirar' | 'soltar' | 'cavar' | 'excavar' | 'ocupar' | 'reformar' | 'estudiar' | 'alimentar' | 'encargar' | 'recoger' | 'etapa';
+  | 'patrullar' | 'huir' | 'vagar' | 'esperar' | 'guardar' | 'retirar' | 'soltar' | 'cavar' | 'excavar' | 'ocupar' | 'reformar' | 'estudiar' | 'alimentar' | 'encargar' | 'recoger' | 'etapa'
+  | 'cargar' | 'acoger' | 'atender' | 'avisar' | 'rastrear' | 'reunir' | 'devolver' | 'reclamar' | 'rebuscar' | 'reunirse' | 'visitar' | 'tumba';
 
 export interface Step { op: OpId; a1: number; a2: number; s1: string; x: number; z: number; label: string; }
-export interface Plan { goal: string; steps: Step[]; i: number; urg: number; }
+export interface Plan { goal: string; steps: Step[]; i: number; urg: number; duty?: Duty; }
+/** Lo que le toca hacer por otro: buscar a un chico perdido, cargar a un náufrago, atender a un convaleciente,
+ *  devolver una bolsa, ir a un velorio o a una boda, visitar a un enfermo, llevarle flores a un muerto. */
+export type DutyKind = 'buscar' | 'llevar' | 'socorro' | 'avisar' | 'atender' | 'devolver' | 'bolsa' | 'reclamar' | 'reunion' | 'visita' | 'tumba';
+export interface Duty {
+  kind: DutyKind;
+  who: number;      // por quién (el chico, el náufrago, el huésped, el dueño de la bolsa, el enfermo, el muerto)
+  ref: number;      // de qué (la bolsa, la reunión, la tumba…)
+  x: number; z: number;
+  since: number; until: number;
+  urg: number;      // cuánto le importa
+  stage: number;    // por dónde va (en la búsqueda: cuántas vueltas dio)
+  ang: number;      // hacia dónde busca
+  tries: number;    // cuántas veces le salió mal: a la cuarta, se rinde
+}
 /** Un viaje de días: preparar, (dejar el perro), ir, quedarse, volver y (recogerlo). */
 export interface Trip {
   stage: 'prep' | 'ida' | 'alla' | 'vuelta' | 'recoger';
@@ -51,6 +80,12 @@ export interface Agent {
   holdUntil: number;                    // alguien le habla o le agarra: se queda quieto hasta este paso
   pregnant: number; pregFather: number;  // embarazo: desde qué paso y de quién
   trip: Trip | null;                     // de viaje (o preparándolo)
+  duties: Duty[];                        // compromisos con otros
+  stranded: number;                      // náufrago tendido en la playa desde este paso
+  escort: number;                        // quién lo lleva (en brazos, o de la mano)
+  carrying: number;                      // a quién lleva en brazos
+  guestOf: number;                       // convaleciente en la casa de…
+  lost: number;                          // chico perdido desde este paso
   traits: Traits; needs: Needs; health: number;
   body: { parts: Record<Part, number>; injuries: Injury[] };
   inv: Inv; coins: number;
@@ -118,6 +153,7 @@ export function makeAgent(rng: RNG, tick: number, x: number, z: number, y: numbe
     sex, alive: true, bornTick: tick, ageDays: parents ? 0 : rng.range(17, 34) * DAYS_PER_YEAR,
     maxAge: clamp(rng.gauss(64, 9), 42, 94) * DAYS_PER_YEAR, deathTick: 0, cause: '',
     x, z, y, rx: x, rz: z, ry: y, facing: rng.range(0, 6.28), moving: 0, px: x, pz: z, py: y, trail: [], holdUntil: 0, pregnant: 0, pregFather: 0, trip: null,
+    duties: [], stranded: 0, escort: 0, carrying: 0, guestOf: 0, lost: 0,
     traits: {
       industria: inherit('industria'), ambicion: inherit('ambicion'), empatia: inherit('empatia'),
       agresion: inherit('agresion'), curiosidad: inherit('curiosidad'), codicia: inherit('codicia'), valor: inherit('valor'),
@@ -232,7 +268,8 @@ export function speedOf(a: Agent): number {
   const legs = (a.body.parts['pierna izq'] + a.body.parts['pierna der']) / 2;
   const y = ageYears(a);
   const ageF = y < 8 ? 0.6 : y < 16 ? 0.9 : y > 62 ? lerp(0.95, 0.5, clamp((y - 62) / 25, 0, 1)) : 1;
-  return 40 * ageF * (0.45 + 0.55 * legs) * (1 - a.needs.dolor * 0.35) * (1 - a.needs.sueno * 0.18) * (0.75 + 0.25 * a.health);
+  return 40 * ageF * (0.45 + 0.55 * legs) * (1 - a.needs.dolor * 0.35) * (1 - a.needs.sueno * 0.18) * (0.75 + 0.25 * a.health)
+    * (a.carrying ? 0.55 : 1);                                           // con alguien en brazos se anda despacio
 }
 
 /** Fertilidad según la edad: plena a los veintipico, cae después de los treinta y cinco. */

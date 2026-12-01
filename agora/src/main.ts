@@ -4,6 +4,7 @@ import { Sim } from './sim';
 import { Renderer } from './render';
 import { UI } from './ui';
 import { TICKS_PER_YEAR } from './core';
+import * as ev from './events';
 
 const canvas = document.getElementById('view') as HTMLCanvasElement;
 const seed = Number(new URLSearchParams(location.search).get('seed') ?? 0) || Math.floor(Math.random() * 1e6);
@@ -116,3 +117,4 @@ requestAnimationFrame(loop);
 (window as any).sim = sim;
 (window as any).rend = rend;
 (window as any).ui = ui;
+(window as any).ev = ev;

@@ -1,6 +1,6 @@
 // Sociedad: palabra, rumor, mentira, violencia, conjura y poder.
 import type { Sim } from './sim';
-import { Agent, opinion, nudge, remember, injure, isAdult, ageYears, Part, PARTS, learnChance, armStrength } from './agent';
+import { Agent, opinion, nudge, remember, injure, isAdult, ageYears, Part, PARTS, learnChance, armStrength, partName, partHurt } from './agent';
 import { Know, KNOW, KNOW_LIST, BUILD, Item, ITEMS, add, SKind, canLearn } from './economy';
 import { Structure } from './structures';
 import { designValue } from './design';
@@ -78,6 +78,7 @@ export function converse(s: Sim, a: Agent, b: Agent, conspiring: boolean) {
       if (a.sex === 'f') a.house = b.house; else b.house = a.house;
       if (!a.home && b.home) a.home = b.home; else if (!b.home && a.home) b.home = a.home;
       s.log(`${a.name} y ${b.name} se juran compañía`, 'social');
+      s.coupled(a, b);
     }
   }
   // el rencor nace de la conversación
@@ -131,13 +132,13 @@ export function fight(s: Sim, att: Agent, def: Agent, reason: string) {
   if (reason !== 'orden' || loser.traits.agresion > 0.8) { loser.grudge = winner.id; }   // al detenido le queda miedo, no sed de venganza
   // quien ajusta cuentas y gana, se queda en paz por un tiempo: la rabia se descargó
   if (reason !== 'orden') { att.lastCrime = s.tick; if (winner === att && att.grudge === def.id) { att.grudge = 0; nudge(att, def.id, { aff: 0.3 }); } }
-  remember(loser, s.tick, `${winner.name} me rompió el ${part} (${kind})`, 1, winner.id);
+  remember(loser, s.tick, kind === 'fractura' ? `${winner.name} me fracturó ${partName(part)}` : `${winner.name} me dejó ${partHurt(part, 'golpeado', 'golpeada')}`, 1, winner.id);
   remember(winner, s.tick, `Le gané una pelea a ${loser.name}`, 0.8, loser.id);
   winner.fame += 1.5;
   if (reason !== 'orden') { att.crimes++; s.counters.fights++; }
 
   const tone = reason === 'orden' ? 'gov' : 'war';
-  s.log(`${att.name} agrede a ${def.name}${reason === 'orden' ? ' en nombre de la ley' : ''} — ${loser.name} con ${kind} en el ${part}`, tone);
+  s.log(`${att.name} agrede a ${def.name}${reason === 'orden' ? ' en nombre de la ley' : ''} — ${loser.name} queda con ${partHurt(part, kind === 'fractura' ? 'fracturado' : 'golpeado', kind === 'fractura' ? 'fracturada' : 'golpeada')}`, tone);
 
   for (const w of s.agentsNear(def.x, def.z, 22, def.id)) {
     if (w.id === att.id) continue;

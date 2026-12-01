@@ -10,6 +10,8 @@ import { Structure, makeStructure, resetSid, needsOf, materialsReady } from './s
 import { Design, WALL, allowed, feasible, hasNewTech, finalize, mutate, baseDesign, designValue, art, foundersDesign } from './design';
 import { think, act } from './mind';
 import { Dog, tickDogs, dailyDogs, ownerDied, resetDogIds } from './animals';
+import * as ev from './events';
+import type { Purse, Gathering, Grave, Wreck, Castaway, Lost } from './events';
 import * as soc from './society';
 import { Gov, newGov, Plot } from './society';
 
@@ -56,6 +58,13 @@ export class Sim {
   knownEver = new Set<Know>();
   knownAlive = new Set<Know>();
   dogs: Dog[] = [];   // lo que hoy sabe al menos alguien vivo (se rehace cada día)
+  // encuentros y ritos: bolsas caídas, velorios y bodas, tumbas, restos de naufragios, náufragos y perdidos
+  purses: Purse[] = []; gatherings: Gathering[] = []; graves: Grave[] = []; wrecks: Wreck[] = [];
+  castaways: Castaway[] = []; lost: Lost[] = [];
+  cemetery: { x: number; z: number; rot: number } | null = null;
+  visits = new Map<number, number>();
+  lastLost = new Map<number, number>();
+  shore: { x: number; z: number }[] | null = null;  // las playas de la isla grande (adonde el mar trae náufragos)          // cuándo se perdió (o se torció el tobillo) cada uno por última vez
   stats = { hungry: 0, hurt: 0, homeless: 0, loadAvg: 0 };
   landFull = false;
   siteDemand: Partial<Record<Item, number>> = {};   // lo que piden las obras abiertas                 // ya no queda solar libre al alcance del pueblo
@@ -65,10 +74,11 @@ export class Sim {
   constructor(seed = 7) {
     this.seed = seed;
     this.rng = new RNG(seed);
-    resetIds(); resetSid(); soc.resetPid(); resetDogIds();
+    resetIds(); resetSid(); soc.resetPid(); resetDogIds(); ev.resetEventIds();
     this.world = new World(seed);
     this.town = this.world.findFoundingSite();
     this.world.clearArea(this.town.x, this.town.z, 11);             // la plaza: el primer claro
+    this.cemetery = ev.chooseCemetery(this);                         // y un campo para los muertos, a un costado
     this.register(foundersDesign(), null);
     this.spawnFounders(14);
     for (const a of this.agents) for (const k of a.know) { this.knownEver.add(k); this.knownAlive.add(k); }
@@ -86,6 +96,13 @@ export class Sim {
   allStructs(kind: SKind) { return this.structs.filter(s => s.kind === kind); }
   sites() { return this.structs.filter(s => !s.built); }
   eraName() { return ERAS[this.era]; }
+  /** Alguien que llega de afuera (un forastero, un náufrago): entra al censo y trae lo que sabe. */
+  newcomer(a: Agent) {
+    this.agents.push(a); this.idx.set(a.id, a);
+    for (const k of a.know) if (!this.knownEver.has(k)) { this.knownEver.add(k); this.onFirstKnow(k, a); }
+  }
+  /** Se formó una pareja: habrá boda. */
+  coupled(a: Agent, b: Agent) { ev.onCouple(this, a, b); }
 
   agentsNear(x: number, z: number, r: number, except = 0): Agent[] {
     const out: Agent[] = [];
@@ -136,7 +153,7 @@ export class Sim {
   private planTrips() {
     for (const a of this.agents) {
       if (!a.alive || a.trip || !isAdult(a) || ageYears(a) > 62 || a.health < 0.8 || !a.home || a.pregnant) continue;
-      if (a.role === 'presidente' || a.role === 'guardia' || this.gov.outlaws.has(a.id)) continue;
+      if (a.role === 'presidente' || a.role === 'guardia' || this.gov.outlaws.has(a.id) || a.duties.length || ev.noThink(a)) continue;
       if (a.sex === 'f' && a.children.some(c => { const k = this.byId(c); return !!k && k.alive && ageYears(k) < 7; })) continue;
       if (!this.rng.chance(0.001 + a.traits.curiosidad * 0.003)) continue;
       const d = this.tripDestination(a); if (!d) continue;
@@ -229,6 +246,7 @@ export class Sim {
     a.alive = false; a.deathTick = this.tick; a.cause = cause; a.plan = null; a.draft = null;
     this.counters.deaths++;
     ownerDied(this, a);
+    ev.onDeath(this, a);
     if (cause === 'hambre' && ageYears(a) < 10) this.counters.childHunger++;
     const age = Math.floor(ageYears(a));
     this.log(`Muere ${a.name} ${a.house} ${age < 1 ? 'a los pocos meses' : age === 1 ? 'con un año' : `a los ${age} años`} — ${cause}`, 'bad');
@@ -289,6 +307,7 @@ export class Sim {
       const px = this.town.x + Math.cos(ang) * r, pz = this.town.z + Math.sin(ang) * r;
       if (!this.world.walkable(px, pz) || this.world.slopeAt(px, pz) > 0.45) continue;   // en ladera, sobre terraza
       if (this.world.compAt(px, pz) !== comp) continue;
+      if (this.cemetery && dist(this.cemetery.x, this.cemetery.z, px, pz) < 15) continue;
       const md = k > 250 ? minD * 0.8 : minD;
       let ok = true;
       for (const s of this.structs) if (dist(s.x, s.z, px, pz) < Math.max(md, s.kind === 'granja' ? 11 : 0)) { ok = false; break; }
@@ -681,11 +700,12 @@ export class Sim {
     for (const a of this.agents) {
       if (!a.alive) continue;
       updateBody(a, this.tick, night);
-      if (ageYears(a) < 8) this.care(a);
-      else if (a.needs.hambre > 0.75 && (this.tick + a.id) % 4 === 0) this.shareFood(a);
-      if ((this.tick + a.id) % 5 === 0 || !a.plan || a.replan) think(a, this);
-      act(a, this);
-      if (ageYears(a) < 7) {                      // los críos siguen a su madre
+      const still = ev.noThink(a);                // tendido en la playa, en brazos, perdido o en cama: no decide
+      if (ageYears(a) < 8 && !a.lost) this.care(a);
+      else if (!still && a.needs.hambre > 0.75 && (this.tick + a.id) % 4 === 0) this.shareFood(a);
+      if (!still && ((this.tick + a.id) % 5 === 0 || !a.plan || a.replan)) think(a, this);
+      if (!ev.noAct(a)) act(a, this);
+      if (ageYears(a) < 7 && !still) {            // los críos siguen a su madre
         const m = this.byId(a.parents[1] ?? a.parents[0] ?? 0);
         const d = m && m.alive ? dist(a.x, a.z, m.x, m.z) : 0;
         if (m && d > 8) {
@@ -696,8 +716,9 @@ export class Sim {
           a.y = this.world.heightAt(a.x, a.z); a.moving = 1;
         }
       }
-      if (a.health <= 0) this.kill(a, a.needs.hambre > 0.85 ? 'hambre' : a.needs.dolor > 0.5 ? 'sus heridas' : 'enfermedad');
+      if (a.health <= 0) this.kill(a, a.stranded ? 'el naufragio' : a.needs.sed > 0.9 ? 'sed' : a.needs.hambre > 0.85 ? 'hambre' : a.needs.dolor > 0.5 ? 'sus heridas' : 'enfermedad');
     }
+    ev.tickEvents(this);
     tickDogs(this);
 
     if (this.tick % TICKS_PER_DAY === 0) this.daily();
@@ -791,6 +812,7 @@ export class Sim {
     for (const a of this.agents) if (a.alive) for (const k of a.know) this.knownAlive.add(k);
     this.discover();
     dailyDogs(this);
+    ev.dailyEvents(this);
     this.planTrips();
     for (const a of this.agents) {
       if (!a.alive) continue;
@@ -867,8 +889,7 @@ export class Sim {
       const a = makeAgent(this.rng, this.tick, spot.x, spot.z, this.world.heightAt(spot.x, spot.z), undefined, this.takenNames());
       a.coins = this.rng.int(2, 14);
       for (const k of KNOW_LIST) if ((COMMON.includes(k) || this.knownEver.has(k)) && this.rng.chance(0.25) && KNOW[k].req.every(r => a.know.has(r))) a.know.add(k);
-      for (const k of a.know) if (!this.knownEver.has(k)) { this.knownEver.add(k); this.onFirstKnow(k, a); }
-      this.agents.push(a); this.idx.set(a.id, a);
+      this.newcomer(a);
       this.log(`Llega ${a.name} ${a.house} desde el mar`, 'social');
     }
     // la crónica no guarda a los muertos para siempre

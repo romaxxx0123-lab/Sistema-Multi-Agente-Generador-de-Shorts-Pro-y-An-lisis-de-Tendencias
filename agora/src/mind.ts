@@ -1,8 +1,8 @@
 // La mente: metas en competencia, planificación medio-fin y ejecución de primitivas.
 import type { Sim } from './sim';
 import {
-  Agent, Step, Plan, OpId, isAdult, ageYears, opinion, nudge, remember, speedOf,
-  injure, learnChance, eat, worstInjury, Part, CARRY, armStrength, worstArm, fertility,
+  Agent, Step, Plan, OpId, Duty, isAdult, ageYears, opinion, nudge, remember, speedOf,
+  injure, learnChance, eat, worstInjury, Part, CARRY, armStrength, worstArm, fertility, partName, dePart, injName,
 } from './agent';
 import { art } from './design';
 import { Item, ITEMS, ITEM_LIST, Know, KNOW, KNOW_LIST, canLearn, SKind, SKIND_LIST, BUILD, RECIPES, NATURAL, Recipe, Inv, add, has, askPrice, canPay, payFrom, count, invValue, foodValue } from './economy';
@@ -11,6 +11,7 @@ import type { ResKind } from './world';
 import { clamp, dist, isNight, hourOf, TICKS_PER_DAY, DAYS_PER_YEAR } from './core';
 import * as soc from './society';
 import { Dog, dogOf, feedDog, askToKeep } from './animals';
+import * as ev from './events';
 
 const S = (op: OpId, label: string, a1 = 0, a2 = 0, s1 = '', x = 0, z = 0): Step => ({ op, label, a1, a2, s1, x, z });
 const goS = (st: Structure, what: string) => S('ir', what, st.id, 0, '', st.x, st.z);
@@ -376,6 +377,120 @@ const hungryKids = (a: Agent, s: Sim) => kidsOf(a, s).filter(c => c.needs.hambre
 const kidsHunger = (a: Agent, s: Sim) => Math.max(0, ...kidsOf(a, s).map(c => c.needs.hambre - 0.3));
 const bestFood = (a: Agent) => foodItems.find(i => (a.inv[i] ?? 0) > 0);
 
+// ------------------------------------------------------------------ deberes
+let planned: Duty | undefined;             // el compromiso para el que se armó el último plan de 'deber'
+function dropD(a: Agent, d: Duty): null { a.duties = a.duties.filter(x => x !== d); return null; }
+/** Cómo cumplir con lo que le toca: socorrer, avisar, atender, buscar, llevar, devolver, ir a un velorio… */
+function planDuty(a: Agent, s: Sim, d: Duty): Step[] | null {
+  switch (d.kind) {
+    case 'socorro': {
+      const c = s.byId(d.who);
+      if (!c || !c.alive || !c.stranded || (c.escort && c.escort !== a.id)) return dropD(a, d);
+      const home = s.structById(a.home); if (!home) return dropD(a, d);
+      const tag = c.sex === 'f' ? 'a la náufraga' : 'al náufrago';
+      const tail = [goS(home, `llevar ${tag} a casa`), S('acoger', `acostar ${tag} en casa`, c.id)];
+      return c.escort === a.id ? tail : [S('irAg', 'correr a la playa', c.id), S('cargar', `cargar ${tag}`, c.id), ...tail];
+    }
+    case 'avisar': {
+      const b = s.byId(d.who), r = s.byId(d.ref);
+      if (!b || !b.alive || !r || !r.alive || !r.stranded || r.escort) return dropD(a, d);
+      return [S('irAg', `ir a buscar a ${b.name}`, b.id), S('avisar', `contarle a ${b.name} lo del náufrago`, b.id, r.id)];
+    }
+    case 'atender': {
+      const g = s.byId(d.who);
+      if (!g || !g.alive || !g.guestOf) return dropD(a, d);
+      const home = s.structById(g.home); if (!home) return dropD(a, d);
+      const pre: Step[] = [];
+      if (g.needs.hambre > 0.45 && foodItems.reduce((n, i) => n + (a.inv[i] ?? 0), 0) < 2) {
+        const f = acquire(a, s, 'grano', 4) ?? acquire(a, s, 'baya', 4);
+        if (f) pre.push(...f);
+      }
+      // si está muy golpeado y en la casa alcanza, se le consigue un remedio
+      if (!has(a.inv, 'remedio') && g.body.injuries.some(i => !i.treated && i.severity > 0.3) && a.coins >= 10 && a.traits.empatia > 0.45) {
+        const r = acquire(a, s, 'remedio', 1);
+        if (r && estCost(a, s, r) < 36) pre.push(...r);
+      }
+      return [...pre, goS(home, `volver a casa a atender a ${g.name}`), S('atender', `darle de comer y de beber a ${g.name}`, g.id)];
+    }
+    case 'buscar': {
+      const k = s.byId(d.who);
+      if (!k || !k.alive || !k.lost) return dropD(a, d);
+      if (k.escort) {                                   // ya lo encontraron: a casa, a esperarlo
+        const home = s.structById(k.home);
+        return home ? [goS(home, `volver a casa: encontraron a ${k.name}`), S('esperar', `esperar a ${k.name}`, 0, 4)] : dropD(a, d);
+      }
+      if (d.stage < 0) {                                // primero, golpear la puerta de un vecino de confianza
+        const b = ev.searchHelper(s, a, k.id);
+        if (b) return [S('irAg', `pedirle ayuda a ${b.name}`, b.id), S('avisar', `pedirle a ${b.name} que ayude a buscar a ${k.name}`, b.id, k.id)];
+        d.stage = 0;
+      }
+      const comp = s.world.compAt(d.x, d.z);
+      for (let t = 0; t < 8; t++) {                     // barrer la zona: cada vez un poco más lejos
+        const n = d.stage++;
+        const r = Math.min(100, 16 + (n % 14) * 7), ang = d.ang + Math.sin(n * 1.7 + t) * 0.9;
+        const x = d.x + Math.cos(ang) * r, z = d.z + Math.sin(ang) * r;
+        if (!s.world.walkable(x, z) || s.world.compAt(x, z) !== comp) continue;
+        return [S('ir', `buscar a ${k.name}`, 0, 0, '', x, z), S('rastrear', `llamar a ${k.name} a los gritos`, k.id, 3)];
+      }
+      return [S('rastrear', `llamar a ${k.name} a los gritos`, k.id, 3)];
+    }
+    case 'llevar': {
+      const k = s.byId(d.who);
+      if (!k || !k.alive || k.escort !== a.id) return dropD(a, d);
+      const home = s.structById(k.home) ?? s.structById(a.home);
+      if (!home) { ev.reunite(s, k, a); return null; }
+      return [goS(home, `llevar a ${k.name} a su casa`), S('reunir', `devolver a ${k.name} a su familia`, k.id)];
+    }
+    case 'devolver': {
+      const p = s.purses.find(x => x.id === d.ref), o = s.byId(d.who);
+      if (!p || p.gone || p.heldBy !== a.id || !o || !o.alive) return dropD(a, d);
+      return [S('irAg', `buscar a ${o.name}`, o.id), S('devolver', `devolverle la bolsa a ${o.name}`, o.id, p.id)];
+    }
+    case 'bolsa': {
+      if (d.stage >= 3) { ev.giveUpPurse(s, a, d); return null; }
+      const n = d.stage++;
+      let x = d.x + Math.cos(n * 2.1) * n * 3, z = d.z + Math.sin(n * 2.1) * n * 3;
+      if (!s.world.walkable(x, z)) { x = d.x; z = d.z; }
+      return [S('ir', 'volver sobre sus pasos', 0, 0, '', x, z), S('rebuscar', 'buscar la bolsa por el suelo', d.ref, 4)];
+    }
+    case 'reclamar': {
+      const t = s.byId(d.who);
+      if (!t || !t.alive || ev.noThink(t)) return dropD(a, d);
+      return [S('irAg', `ir a ver a ${t.name}`, t.id), S('reclamar', `reclamarle la bolsa a ${t.name}`, t.id, d.ref)];
+    }
+    case 'reunion': {
+      const g = s.gatherings.find(x => x.id === d.ref);
+      if (!g || g.done || s.tick >= g.end) return dropD(a, d);
+      const p = ev.spotAt(s, g, a);
+      const mine = g.who.includes(a.id);
+      const go = g.kind === 'velorio' ? `ir al velorio de ${g.names[0]}` : mine ? 'ir a su boda' : `ir a la boda de ${g.names[0]} y ${g.names[1]}`;
+      const be = g.kind === 'velorio' ? `acompañar a la familia de ${g.names[0]}` : mine ? 'casarse' : `festejar con ${g.names[0]} y ${g.names[1]}`;
+      return [S('ir', go, 0, 0, '', p.x, p.z), S('reunirse', be, g.id)];
+    }
+    case 'visita': {
+      const b = s.byId(d.who);
+      if (!b || !b.alive || !ev.isSick(b) || b.stranded || b.lost) return dropD(a, d);
+      const pre: Step[] = [];
+      const close = a.partner === b.id || a.children.includes(b.id) || b.children.includes(a.id) || opinion(a, b.id).aff > 0.6;
+      if (close && !has(a.inv, 'remedio') && (worstInjury(b)?.severity ?? 0) >= 0.3 && a.coins >= 10) {
+        const r = acquire(a, s, 'remedio', 1);
+        if (r && estCost(a, s, r) < 36) pre.push(...r);
+      }
+      if (!pre.length && foodItems.reduce((n, i) => n + (a.inv[i] ?? 0), 0) < 2 && a.coins >= 6) {
+        const f = acquire(a, s, 'pan', 1);
+        if (f && estCost(a, s, f) < 20) pre.push(...f);
+      }
+      return [...pre, S('irAg', `ir a ver a ${b.name}`, b.id), S('visitar', `acompañar a ${b.name}`, b.id)];
+    }
+    case 'tumba': {
+      const gr = s.graves.find(x => x.id === d.ref);
+      if (!gr) return dropD(a, d);
+      return [S('ir', 'ir al cementerio', 0, 0, '', gr.x + Math.cos(gr.rot) * 1.4, gr.z - Math.sin(gr.rot) * 1.4), S('tumba', `llevarle flores a ${gr.name}`, gr.id)];
+    }
+  }
+  return dropD(a, d);
+}
+
 export const GOALS: GoalDef[] = [
   {
     id: 'sed', urg: a => a.needs.sed * a.needs.sed * 2.9 + (a.needs.sed > 0.6 ? 0.9 : 0) + (a.needs.sed > 0.85 ? 1.6 : 0),
@@ -428,9 +543,9 @@ export const GOALS: GoalDef[] = [
     plan: (a, s) => {
       if (has(a.inv, 'remedio')) return [S('usar', 'tomar el remedio', 0, 0, 'remedio')];
       const w = worstInjury(a);
-      const note = w ? `${w.kind} en ${w.part}` : 'dolor';
+      const note = w ? (w.kind === 'fiebre' ? 'la fiebre' : `${injName(w.kind)} ${dePart(w.part)}`) : 'el dolor';
       const got = acquire(a, s, 'remedio', 1);
-      if (got) return [...got, S('usar', `curarse el ${note}`, 0, 0, 'remedio')];
+      if (got) return [...got, S('usar', `curarse ${note}`, 0, 0, 'remedio')];
       const home = s.structById(a.home);
       if (home) return [goS(home, 'volver a casa a reposar'), S('dormir', 'reposar la herida', home.id, 8)];
       return [S('esperar', 'aguantar el dolor', 0, 8)];
@@ -546,6 +661,19 @@ export const GOALS: GoalDef[] = [
     },
   },
   {
+    // lo que le toca hacer por otro: cargar a un náufrago, buscar al que se perdió, ir a un velorio, visitar a un enfermo…
+    id: 'deber', urg: (a, s) => ev.topDuty(s, a)?.u ?? 0,
+    plan: (a, s) => {
+      for (let k = 0; k < 4; k++) {
+        const t = ev.topDuty(s, a); if (!t) return null;
+        const steps = planDuty(a, s, t.d);
+        if (steps && steps.length) { planned = t.d; return steps; }
+        if (a.duties.includes(t.d)) { t.d.tries++; if (t.d.tries > 3) dropD(a, t.d); else return null; }
+      }
+      return null;
+    },
+  },
+  {
     // los críos de siete a trece años van a la escuela por la mañana, si el pueblo tiene una
     id: 'escuela', urg: (a, s) => {
       const y = ageYears(a), h = hourOf(s.tick);
@@ -644,7 +772,7 @@ export const GOALS: GoalDef[] = [
     id: 'compania', urg: a => Math.pow(a.needs.social, 1.3) * 1.25 + (a.needs.social > 0.2 ? a.traits.empatia * 0.25 : 0),
     plan: (a, s) => {
       const recent = s.tick - a.lastTalk < 12 ? a.lastTalkWith : 0;          // con quien acaba de hablar, después
-      const near = s.agentsNear(a.x, a.z, 42, a.id).filter(b => (isAdult(b) || ageYears(b) > 6) && b.id !== recent);
+      const near = s.agentsNear(a.x, a.z, 42, a.id).filter(b => (isAdult(b) || ageYears(b) > 6) && b.id !== recent && !ev.noThink(b));
       if (!near.length) return null;
       let best = near[0], bs = -Infinity;
       for (const b of near) {
@@ -661,7 +789,7 @@ export const GOALS: GoalDef[] = [
     plan: (a, s) => {
       let best: Agent | null = null, bs = 0.12;
       for (const b of s.agentsNear(a.x, a.z, 70, a.id)) {
-        if (!isAdult(b) || b.partner || b.sex === a.sex || Math.abs(ageYears(a) - ageYears(b)) > 16) continue;
+        if (!isAdult(b) || b.partner || b.sex === a.sex || Math.abs(ageYears(a) - ageYears(b)) > 16 || ev.noThink(b)) continue;
         if (a.parents.includes(b.id) || a.children.includes(b.id)) continue;
         const o = opinion(a, b.id);
         const sc = o.aff * 2 + o.trust + b.status * 0.02 - dist(a.x, a.z, b.x, b.z) * 0.012;
@@ -696,7 +824,7 @@ export const GOALS: GoalDef[] = [
       if (plot && plot.target === a.grudge) {
         if (plot.progress >= 1 && plot.leader === a.id) return [S('irAg', `encarar a ${t.name}`, t.id), S('golpear', 'ajustar cuentas', t.id)];
         // reclutar: alguien que también lo deteste
-        const cand = s.agentsNear(a.x, a.z, 60, a.id).find(b => isAdult(b) && !b.plot && opinion(b, t.id).aff < -0.15 && opinion(a, b.id).trust > 0.15);
+        const cand = s.agentsNear(a.x, a.z, 60, a.id).find(b => isAdult(b) && !b.plot && !ev.noThink(b) && opinion(b, t.id).aff < -0.15 && opinion(a, b.id).trust > 0.15);
         if (cand) return [S('irAg', `tantear a ${cand.name}`, cand.id), S('hablar', `conspirar con ${cand.name}`, cand.id, 1)];
         const ally = s.byId(plot.members.find(m => m !== a.id) ?? 0);
         if (ally) return [S('irAg', `reunirse con ${ally.name}`, ally.id), S('hablar', 'tramar en secreto', ally.id, 1)];
@@ -725,7 +853,7 @@ export const GOALS: GoalDef[] = [
       if (a.role === 'presidente') return [goS(hall, 'presidir el ayuntamiento'), S('gobernar', 'gobernar', hall.id)];
       if (s.gov.electionOpen) {
         if (s.gov.candidates.includes(a.id)) {
-          const v = s.agentsNear(a.x, a.z, 75, a.id).filter(b => isAdult(b) && !b.votedFor)
+          const v = s.agentsNear(a.x, a.z, 75, a.id).filter(b => isAdult(b) && !b.votedFor && !ev.noThink(b))
             .sort((p, q) => dist(a.x, a.z, p.x, p.z) - dist(a.x, a.z, q.x, q.z))[0];
           if (v) return [S('irAg', `pedir el voto de ${v.name}`, v.id), S('campana', `convencer a ${v.name}`, v.id)];
           return [goS(hall, 'ir al ayuntamiento'), S('esperar', 'esperar el recuento', 0, 12)];
@@ -785,7 +913,11 @@ export const GOALS: GoalDef[] = [
 
 // ------------------------------------------------------------------- decisión
 export function think(a: Agent, s: Sim) {
-  const cur = a.plan && a.plan.i < a.plan.steps.length && !a.replan ? a.plan : null;
+  let cur = a.plan && a.plan.i < a.plan.steps.length && !a.replan ? a.plan : null;
+  if (cur && cur.goal === 'deber') {
+    const t = ev.topDuty(s, a);
+    if (!cur.duty || !a.duties.includes(cur.duty) || (t && t.d !== cur.duty && t.u > cur.urg + 0.35)) cur = null;
+  }
   const scored: [GoalDef, number][] = [];
   let curU = -1;
   for (const g of GOALS) {
@@ -806,14 +938,15 @@ export function think(a: Agent, s: Sim) {
   for (let k = 0; k < Math.min(5, scored.length); k++) {
     const [g, u] = scored[k];
     if (cur && g.id === cur.goal) return;
+    planned = undefined;
     const steps = g.plan(a, s);
     if (steps && steps.length) {
-      a.plan = { goal: g.id, steps, i: 0, urg: u };
+      a.plan = { goal: g.id, steps, i: 0, urg: u, duty: g.id === 'deber' ? planned : undefined };
       a.opTimer = 0; a.path = null; a.stuck = 0; a.lastGoal = g.id;
       return;
     }
     a.failWhy = `${g.id}: sin plan`;
-    if (!VITAL.has(g.id)) a.blocked.set(g.id, s.tick + 24 + s.rng.int(0, 24));
+    if (!VITAL.has(g.id) && g.id !== 'deber') a.blocked.set(g.id, s.tick + 24 + s.rng.int(0, 24));
   }
   if (!cur) {
     const home = s.structById(a.home);
@@ -839,7 +972,8 @@ export function act(a: Agent, s: Sim) {
     a.failWhy = `${p.goal}: falló ${st.op}`;
     if (st.a1) a.blocked.set(`${st.op}:${st.a1}`, s.tick + 36);          // no insistir en lo mismo, en el mismo sitio
     a.plan = null; a.replan = 1; a.path = null; a.stuck = 0;
-    if (++a.fails > 4 && !VITAL.has(p.goal)) { a.blocked.set(p.goal, s.tick + 50 + a.fails * 15); a.fails = 0; }
+    if (p.duty) { if (++p.duty.tries > 3) a.duties = a.duties.filter(x => x !== p.duty); }      // un compromiso que no sale, se abandona
+    else if (++a.fails > 4 && !VITAL.has(p.goal)) { a.blocked.set(p.goal, s.tick + 50 + a.fails * 15); a.fails = 0; }
   }
 }
 
@@ -961,8 +1095,9 @@ const OPS: Record<OpId, (a: Agent, st: Step, s: Sim) => Res> = {
     if (s.rng.chance(0.0016 * (1 - a.skills.construccion))) {
       const part: Part = s.rng.pick(['mano der', 'codo der', 'espalda', 'pierna izq']);
       injure(a, 'golpe', part, s.rng.range(0.12, 0.3), s.day, 0);
-      remember(a, s.tick, `Me lastimé el ${part} en la obra del ${BUILD[site.kind].label.toLowerCase()}`, 0.5);
-      s.log(`${a.name} se lastimó el ${part} levantando el ${BUILD[site.kind].label.toLowerCase()}`, 'bad');
+      const obra = `${BUILD[site.kind].fem ? 'la' : 'el'} ${BUILD[site.kind].label.toLowerCase()}`;
+      remember(a, s.tick, `Me lastimé ${partName(part)} levantando ${obra}`, 0.5);
+      s.log(`${a.name} se lastima ${partName(part)} levantando ${obra}`, 'bad');
     }
     if (site.progress >= site.work - 0.001) { s.finishStructure(site, a); return 'ok'; }
     return 'run';
@@ -1108,6 +1243,7 @@ const OPS: Record<OpId, (a: Agent, st: Step, s: Sim) => Res> = {
       if (!a.home && b.home) a.home = b.home; else if (!b.home && a.home) b.home = a.home;
       s.log(`${a.name} y ${b.name} forman pareja — casa ${a.sex === 'f' ? b.house : a.house}`, 'social');
       remember(a, s.tick, `Me uní a ${b.name}`, 1, b.id); remember(b, s.tick, `Me uní a ${a.name}`, 1, a.id);
+      s.coupled(a, b);
       return 'ok';
     }
     return oa.aff > 0.05 ? 'run' : 'fail';
@@ -1147,7 +1283,7 @@ const OPS: Record<OpId, (a: Agent, st: Step, s: Sim) => Res> = {
       a.body.injuries = a.body.injuries.filter(i => i.severity > 0.03);
       for (const p of Object.keys(a.body.parts) as Part[]) a.body.parts[p] = clamp(a.body.parts[p] + 0.3, 0, 1);
       a.health = clamp(a.health + 0.12, 0, 1);
-      if (w) remember(a, s.tick, `Me curé el ${w.kind} del ${w.part}`, 0.6);
+      if (w) remember(a, s.tick, w.kind === 'fiebre' ? 'Se me pasó la fiebre con el remedio' : `Me curé ${injName(w.kind)} ${dePart(w.part)}`, 0.6);
       s.counters.healed++;
     }
     return 'ok';
@@ -1319,6 +1455,103 @@ const OPS: Record<OpId, (a: Agent, st: Step, s: Sim) => Res> = {
     if (a.opTimer <= 0) a.opTimer = st.a2 || 8;
     return --a.opTimer <= 0 ? 'ok' : 'run';
   },
+  cargar: (a, st, s) => {
+    const c = s.byId(st.a1);
+    if (!c || !c.alive || !c.stranded || (c.escort && c.escort !== a.id) || a.carrying && a.carrying !== c.id) return 'fail';
+    if (c.escort === a.id) return 'ok';
+    if (dist(a.x, a.z, c.x, c.z) > 3) { goto(a, s, c.x, c.z, 2.5); return a.stuck > 24 ? 'fail' : 'run'; }
+    a.moving = 0; a.facing = Math.atan2(c.z - a.z, c.x - a.x);
+    if (a.opTimer <= 0) a.opTimer = 2;                                   // lo incorpora, le da agua, lo levanta
+    if (--a.opTimer > 0) return 'run';
+    c.needs.sed = Math.min(c.needs.sed, 0.2);
+    ev.pickUp(s, a, c);
+    return 'ok';
+  },
+  acoger: (a, st, s) => {
+    const c = s.byId(st.a1), home = s.structById(a.home);
+    if (!c || !c.alive || c.escort !== a.id || !home || dist(a.x, a.z, home.x, home.z) > 5) return 'fail';
+    ev.shelter(s, a, c);
+    return 'ok';
+  },
+  atender: (a, st, s) => {
+    const g = s.byId(st.a1);
+    if (!g || !g.alive || !g.guestOf) return 'ok';
+    const home = s.structById(g.home);
+    if (!home || dist(a.x, a.z, home.x, home.z) > 5) return 'fail';
+    a.moving = 0;
+    if (a.opTimer <= 0) a.opTimer = 2;
+    if (--a.opTimer > 0) return 'run';
+    ev.tend(s, a, g);
+    return 'ok';
+  },
+  avisar: (a, st, s) => {
+    const b = s.byId(st.a1);
+    if (!b || !b.alive || dist(a.x, a.z, b.x, b.z) > 6) return 'fail';
+    a.moving = 0; a.facing = Math.atan2(b.z - a.z, b.x - a.x);
+    if (a.opTimer <= 0) a.opTimer = 2;
+    if (--a.opTimer > 0) { b.holdUntil = Math.max(b.holdUntil, s.tick + 2); return 'run'; }
+    ev.tell(s, a, b, st.a2);
+    return 'ok';
+  },
+  rastrear: (a, st, s) => {
+    const k = s.byId(st.a1);
+    if (!k || !k.lost || k.escort) return 'ok';
+    a.moving = 0;
+    if (a.opTimer <= 0) a.opTimer = st.a2 || 3;
+    a.thought = `Llama a ${k.name} a los gritos`;
+    return --a.opTimer <= 0 ? 'ok' : 'run';
+  },
+  reunir: (a, st, s) => {
+    const k = s.byId(st.a1);
+    if (!k || !k.alive || k.escort !== a.id) return 'ok';
+    const home = s.structById(k.home) ?? s.structById(a.home);
+    if (home && dist(a.x, a.z, home.x, home.z) > 5) return 'fail';
+    ev.reunite(s, k, a);
+    return 'ok';
+  },
+  devolver: (a, st, s) => {
+    const o = s.byId(st.a1);
+    if (!o || !o.alive || dist(a.x, a.z, o.x, o.z) > 6) return 'fail';
+    ev.giveBack(s, a, o, st.a2);
+    return 'ok';
+  },
+  reclamar: (a, st, s) => {
+    const t = s.byId(st.a1);
+    if (!t || !t.alive || dist(a.x, a.z, t.x, t.z) > 6) return 'fail';
+    a.moving = 0; a.facing = Math.atan2(t.z - a.z, t.x - a.x);
+    if (a.opTimer <= 0) a.opTimer = 2;
+    if (--a.opTimer > 0) { t.holdUntil = Math.max(t.holdUntil, s.tick + 2); return 'run'; }
+    ev.claim(s, a, t, st.a2);
+    return 'ok';
+  },
+  rebuscar: (a, st, s) => {
+    if (ev.lookForPurse(s, a, st.a1)) return 'ok';
+    if (a.opTimer <= 0) a.opTimer = st.a2 || 4;
+    a.thought = 'Busca la bolsa por el suelo';
+    // mira alrededor: unos pasos para acá y para allá
+    const ang = s.tick * 1.3 + a.id;
+    goto(a, s, a.x + Math.cos(ang) * 2.5, a.z + Math.sin(ang) * 2.5, 0.8);
+    return --a.opTimer <= 0 ? 'ok' : 'run';
+  },
+  reunirse: (a, st, s) => ev.attend(s, a, st.a1),
+  visitar: (a, st, s) => {
+    const b = s.byId(st.a1);
+    if (!b || !b.alive || dist(a.x, a.z, b.x, b.z) > 5) return 'fail';
+    a.moving = 0; a.facing = Math.atan2(b.z - a.z, b.x - a.x);
+    b.holdUntil = Math.max(b.holdUntil, s.tick + 2);
+    if (a.opTimer <= 0) a.opTimer = 5;                                   // una hora larga de charla
+    if (--a.opTimer > 0) return 'run';
+    ev.visitSick(s, a, b);
+    return 'ok';
+  },
+  tumba: (a, st, s) => {
+    a.moving = 0;
+    if (a.opTimer <= 0) a.opTimer = 3;
+    a.thought = 'Junto a la tumba';
+    if (--a.opTimer > 0) return 'run';
+    ev.visitGrave(s, a, st.a1);
+    return 'ok';
+  },
 };
 
 /** El tesoro paga a quien trabaja en la obra pública (si le sobra): así la moneda vuelve a la calle. */
@@ -1348,7 +1581,7 @@ function work(a: Agent, s: Sim, st: Step, kind: ResKind, out: Item, skill: any, 
   const arm = armStrength(a);
   if ((kind === 'arbol' || kind === 'roca' || kind === 'cueva') && arm < 0.35) {
     const last = a.mem[a.mem.length - 1];
-    if (!last || !last.text.startsWith('No pude')) remember(a, s.tick, `No pude ${kind === 'arbol' ? 'talar' : kind === 'cueva' ? 'picar en la mina' : 'picar piedra'}: me duele el ${worstArm(a)}`, 0.6);
+    if (!last || !last.text.startsWith('No pude')) remember(a, s.tick, `No pude ${kind === 'arbol' ? 'talar' : kind === 'cueva' ? 'picar en la mina' : 'picar piedra'}: me duele ${partName(worstArm(a))}`, 0.6);
     return 'fail';
   }
   if (a.opTimer <= 0) a.opTimer = kind === 'arbol' ? 3 : kind === 'roca' ? 4 : kind === 'cueva' ? 5 : 2;
@@ -1371,8 +1604,8 @@ function work(a: Agent, s: Sim, st: Step, kind: ResKind, out: Item, skill: any, 
     const where = kind === 'arbol' ? 'talando' : kind === 'cueva' ? 'en un derrumbe de la mina' : kind === 'roca' ? 'en la cantera' : 'cavando';
     injure(a, kind === 'arbol' ? 'corte' : kind === 'cueva' && s.rng.chance(0.3) ? 'fractura' : 'golpe', part,
       s.rng.range(0.14, kind === 'cueva' ? 0.5 : 0.34), s.day, 0);
-    remember(a, s.tick, `Me hice daño en el ${part} ${where}`, 0.6);
-    s.log(`${a.name} se hirió el ${part} ${where}`, 'bad');
+    remember(a, s.tick, `Me lastimé ${partName(part)} ${where}`, 0.6);
+    s.log(`${a.name} se lastima ${partName(part)} ${where}`, 'bad');
   }
   if ((a.inv[out] ?? 0) >= (st.a2 || 1)) return 'ok';
   return r.amount > 0 ? 'run' : nextRes(a, s, st, kind, out);

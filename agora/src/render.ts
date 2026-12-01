@@ -4,6 +4,7 @@ import * as THREE from 'three';
 import { mergeGeometries } from 'three/examples/jsm/utils/BufferGeometryUtils.js';
 import { MAP, WORLD, clamp, lerp, hourOf, TICKS_PER_DAY } from './core';
 import { COATS } from './animals';
+import { CEM } from './events';
 import { Sim } from './sim';
 import { ageYears } from './agent';
 import { Structure, deliveredFrac } from './structures';
@@ -279,6 +280,9 @@ export class Renderer {
   bodies!: THREE.InstancedMesh;
   dogMesh!: THREE.InstancedMesh;
   heads!: THREE.InstancedMesh;
+  props!: THREE.InstancedMesh;   // lo chico del mundo: tumbas, cruces, flores, bolsas caídas, tablas de un naufragio, velas, banderines
+  glow!: THREE.InstancedMesh;    // llamitas de vela y farolitos
+  private propsTick = -1;
   trees!: THREE.InstancedMesh; leaves!: THREE.InstancedMesh;
   rocks!: THREE.InstancedMesh; bushes!: THREE.InstancedMesh; herbs!: THREE.InstancedMesh;
   clay!: THREE.InstancedMesh; sand!: THREE.InstancedMesh;
@@ -328,6 +332,7 @@ export class Renderer {
     this.buildWater();
     this.buildResources();
     this.buildAgents();
+    this.buildProps();
 
     const rg = new THREE.Mesh(
       new THREE.RingGeometry(1.1, 1.45, 28),
@@ -497,6 +502,116 @@ export class Renderer {
     }
   }
 
+  private buildProps() {
+    this.props = new THREE.InstancedMesh(new THREE.BoxGeometry(1, 1, 1), new THREE.MeshLambertMaterial({ flatShading: true }), 2400);
+    this.props.castShadow = true; this.props.receiveShadow = true; this.props.count = 0; this.props.frustumCulled = false;
+    this.glow = new THREE.InstancedMesh(new THREE.BoxGeometry(1, 1, 1), new THREE.MeshBasicMaterial(), 160);
+    this.glow.count = 0; this.glow.frustumCulled = false;
+    this.scene.add(this.props, this.glow);
+  }
+  /** Rehace lo chico del mundo cuando avanza el tiempo: no hace falta en cada cuadro. */
+  private syncProps(night: boolean) {
+    const s = this.sim;
+    if (s.tick === this.propsTick) return;
+    this.propsTick = s.tick;
+    const d = this.dummy, H = (x: number, z: number) => s.world.heightAt(x, z);
+    let n = 0, ng = 0;
+    const put = (x: number, y: number, z: number, w: number, h: number, dd: number, rot: number, color: number, tilt = 0) => {
+      if (n >= 2400) return;
+      d.position.set(x, y, z); d.rotation.set(0, rot, tilt); d.scale.set(w, h, dd); d.updateMatrix();
+      this.props.setMatrixAt(n, d.matrix); this.col.setHex(color); this.props.setColorAt(n, this.col); n++;
+    };
+    const light = (x: number, y: number, z: number, sz: number, color: number) => {
+      if (ng >= 160) return;
+      d.position.set(x, y, z); d.rotation.set(0, 0, 0); d.scale.set(sz, sz * 1.5, sz); d.updateMatrix();
+      this.glow.setMatrixAt(ng, d.matrix); this.col.setHex(color); this.glow.setColorAt(ng, this.col); ng++;
+    };
+    const loc = (cx: number, cz: number, rot: number, lx: number, lz: number) =>
+      [cx + Math.cos(rot) * lx + Math.sin(rot) * lz, cz - Math.sin(rot) * lx + Math.cos(rot) * lz];
+    // el cementerio: cerco de palos con una entrada del lado del pueblo, y las tumbas en hileras
+    const c = s.cemetery;
+    if (c && s.graves.length) {
+      const W = CEM.W, D = CEM.D, pts: [number, number][] = [];
+      for (let t = 0; t <= 6; t++) pts.push([-W + t * (2 * W / 6), -D]);
+      for (let t = 1; t <= 7; t++) pts.push([W, -D + t * (2 * D / 8)]);
+      for (let t = 1; t <= 6; t++) pts.push([W - t * (2 * W / 6), D]);
+      for (let t = 1; t <= 7; t++) pts.push([-W, D - t * (2 * D / 8)]);
+      const wp = pts.map(([lx, lz]) => { const [x, z] = loc(c.x, c.z, c.rot, lx, lz); return [x, z, H(x, z)]; });
+      for (let i = 0; i < wp.length; i++) {
+        const [x, z, y] = wp[i];
+        put(x, y + 0.45, z, 0.13, 0.9, 0.13, c.rot, 0x6a5034);
+        const [x2, z2, y2] = wp[(i + 1) % wp.length];
+        const gate = Math.abs(pts[i][1] - D) < 0.01 && Math.abs(pts[(i + 1) % pts.length][1] - D) < 0.01 && Math.abs(pts[i][0] + pts[(i + 1) % pts.length][0]) < 2.5;
+        if (gate) continue;
+        const len = Math.hypot(x2 - x, z2 - z);
+        put((x + x2) / 2, (y + y2) / 2 + 0.62, (z + z2) / 2, len, 0.06, 0.06, -Math.atan2(z2 - z, x2 - x), 0x7a5c3c);
+      }
+    }
+    for (const gr of s.graves) {
+      const y = H(gr.x, gr.z);
+      put(gr.x, y + 0.07, gr.z, 0.72, 0.16, 1.3, gr.rot, 0x6b5a45);
+      const [hx, hz] = loc(gr.x, gr.z, gr.rot, 0, -0.72);
+      if (gr.stone) put(hx, y + 0.38, hz, 0.62, 0.76, 0.14, gr.rot, 0x9c978c);
+      else { put(hx, y + 0.42, hz, 0.09, 0.84, 0.09, gr.rot, 0x6d5236); put(hx, y + 0.6, hz, 0.46, 0.08, 0.08, gr.rot, 0x6d5236); }
+      if (s.tick - gr.flowers < TICKS_PER_DAY * 4 && gr.flowers) {
+        const cols = [0xd94f5c, 0xf2d06b, 0xf4f1ea];
+        for (let k = 0; k < 3; k++) { const [fx, fz] = loc(gr.x, gr.z, gr.rot, (k - 1) * 0.16, -0.4 + (k % 2) * 0.1); put(fx, y + 0.2, fz, 0.12, 0.12, 0.12, gr.rot + k, cols[k]); }
+      }
+    }
+    // bolsas caídas en el camino
+    for (const p of s.purses) {
+      if (p.gone || p.heldBy) continue;
+      const y = H(p.x, p.z);
+      put(p.x, y + 0.1, p.z, 0.24, 0.2, 0.24, p.id, 0x8a6236);
+      put(p.x, y + 0.23, p.z, 0.09, 0.07, 0.09, p.id, 0x4a3520);
+    }
+    // restos de un naufragio: tablas en la arena y en el agua, un barril, un pedazo de mástil
+    for (const w of s.wrecks) {
+      let r = w.seed;
+      const rnd = () => { r = (r * 1103515245 + 12345) & 0x7fffffff; return r / 0x7fffffff; };
+      const age = (s.tick - w.t) / (TICKS_PER_DAY * 40);
+      const planks = Math.max(1, Math.round(7 * (1 - age)));
+      for (let k = 0; k < planks + 2; k++) {
+        const ang = rnd() * Math.PI * 2, dd = 1 + rnd() * 5;
+        const x = w.x + Math.cos(ang) * dd, z = w.z + Math.sin(ang) * dd, y = Math.max(H(x, z), 0.1);
+        if (k === planks) put(x, y + 0.25, z, 0.45, 0.55, 0.45, rnd() * 3, 0x5a4026);
+        else if (k === planks + 1) put(x, y + 0.08, z, 2.6, 0.15, 0.15, rnd() * 3, 0x6b4f33, 0.08);
+        else put(x, y + 0.04, z, 1.5, 0.07, 0.28, rnd() * 3, 0x7a5a38, (rnd() - 0.5) * 0.3);
+      }
+    }
+    // velorios y bodas: velas en la puerta, banderines y farolitos
+    for (const g of s.gatherings) {
+      if (g.done || s.tick < g.start - 4 || s.tick >= g.end) continue;
+      const face = Math.atan2(s.town.z - g.z, s.town.x - g.x);
+      if (g.kind === 'velorio') {
+        for (let k = 0; k < 6; k++) {
+          const a = face + (k - 2.5) * 0.22, x = g.x + Math.cos(a) * (g.rad - 0.2), z = g.z + Math.sin(a) * (g.rad - 0.2), y = H(x, z);
+          put(x, y + 0.14, z, 0.08, 0.28, 0.08, 0, 0xefe6d2);
+          light(x, y + 0.33, z, 0.07, 0xffc35a);
+        }
+      } else {
+        const cols = [0xd94f5c, 0xf2d06b, 0x5b8bd9, 0xf4f1ea];
+        const tops: [number, number, number][] = [];
+        for (let k = 0; k < 8; k++) {
+          const a = face + k * (Math.PI * 2 / 8), x = g.x + Math.cos(a) * (g.rad + 0.8), z = g.z + Math.sin(a) * (g.rad + 0.8), y = H(x, z);
+          put(x, y + 1.1, z, 0.08, 2.2, 0.08, 0, 0x7b5a3a);
+          put(x, y + 1.95, z, 0.03, 0.32, 0.42, a, cols[k % 4]);
+          tops.push([x, y + 2.15, z]);
+          if (night || hourOf(s.tick) >= 18.5) light(x, y + 2.25, z, 0.16, 0xffd27a);
+        }
+        for (let k = 0; k < tops.length; k++) {
+          const [x, y, z] = tops[k], [x2, y2, z2] = tops[(k + 1) % tops.length];
+          const len = Math.hypot(x2 - x, z2 - z);
+          put((x + x2) / 2, (y + y2) / 2 - 0.15, (z + z2) / 2, len, 0.03, 0.03, -Math.atan2(z2 - z, x2 - x), 0xe8dcc0);
+        }
+      }
+    }
+    this.props.count = n; this.glow.count = ng;
+    this.props.instanceMatrix.needsUpdate = true; this.glow.instanceMatrix.needsUpdate = true;
+    if (this.props.instanceColor) this.props.instanceColor.needsUpdate = true;
+    if (this.glow.instanceColor) this.glow.instanceColor.needsUpdate = true;
+  }
+
   // --------------------------------------------------------------- edificios
   private buildingMesh(st: Structure): THREE.Group {
     const g = new THREE.Group();
@@ -613,12 +728,27 @@ export class Renderer {
       const y = ageYears(a);
       const sc = (y < 16 ? lerp(0.52, 1, clamp(y / 16, 0, 1)) : 1) * a.height;
       const bob = a.moving > 0.1 ? Math.abs(Math.sin(this.time * 7 + a.id)) * 0.09 : 0;
-      d.position.set(a.rx, a.ry + 0.62 * sc + bob, a.rz);
-      d.rotation.set(a.needs.dolor > 0.35 ? 0.1 : 0, -a.facing + Math.PI / 2, Math.sin(this.time * 7 + a.id) * 0.06 * a.moving);
-      d.scale.set(sc, sc, sc); d.updateMatrix();
-      this.bodies.setMatrixAt(i, d.matrix);
-      d.position.y = a.ry + 1.22 * sc + bob; d.rotation.set(0, 0, 0); d.updateMatrix();
-      this.heads.setMatrixAt(i, d.matrix);
+      const carrier = a.stranded && a.escort ? s.byId(a.escort) : undefined;
+      if (a.stranded) {
+        // tendido en la arena; o cruzado sobre los hombros de quien lo carga
+        const csc = carrier ? carrier.height : 1;
+        const cb = carrier && carrier.moving > 0.1 ? Math.abs(Math.sin(this.time * 7 + carrier.id)) * 0.09 : 0;
+        const px = carrier ? carrier.rx - Math.cos(carrier.facing) * 0.2 : a.rx, pz = carrier ? carrier.rz - Math.sin(carrier.facing) * 0.2 : a.rz;
+        const py = carrier ? carrier.ry + 1.52 * csc + cb : a.ry + 0.3 * sc;
+        const ang = carrier ? carrier.facing + Math.PI / 2 : a.facing;
+        d.position.set(px - Math.cos(ang) * 0.25 * sc, py, pz - Math.sin(ang) * 0.25 * sc);
+        d.rotation.set(0, Math.PI - ang, Math.PI / 2); d.scale.set(sc, sc, sc); d.updateMatrix();
+        this.bodies.setMatrixAt(i, d.matrix);
+        d.position.set(px + Math.cos(ang) * 0.5 * sc, py + 0.02, pz + Math.sin(ang) * 0.5 * sc); d.rotation.set(0, 0, 0); d.updateMatrix();
+        this.heads.setMatrixAt(i, d.matrix);
+      } else {
+        d.position.set(a.rx, a.ry + 0.62 * sc + bob, a.rz);
+        d.rotation.set(a.needs.dolor > 0.35 ? 0.1 : 0, -a.facing + Math.PI / 2, Math.sin(this.time * 7 + a.id) * 0.06 * a.moving);
+        d.scale.set(sc, sc, sc); d.updateMatrix();
+        this.bodies.setMatrixAt(i, d.matrix);
+        d.position.y = a.ry + 1.22 * sc + bob; d.rotation.set(0, 0, 0); d.updateMatrix();
+        this.heads.setMatrixAt(i, d.matrix);
+      }
       this.col.setHex(a.role === 'presidente' ? 0xd8b24c : a.role === 'guardia' ? 0x5b6f8c : s.gov.outlaws.has(a.id) ? 0x7a2f2f : TINTS[a.tint]);
       if (a.needs.dolor > 0.3) this.col.lerp(new THREE.Color(0x9c3b3b), 0.3);
       if (a.plot) this.col.lerp(new THREE.Color(0x4a3355), 0.25);
@@ -631,6 +761,8 @@ export class Renderer {
     this.bodies.instanceMatrix.needsUpdate = true; this.heads.instanceMatrix.needsUpdate = true;
     if (this.bodies.instanceColor) this.bodies.instanceColor.needsUpdate = true;
     if (this.heads.instanceColor) this.heads.instanceColor.needsUpdate = true;
+
+    this.syncProps(night);
 
     let nd = 0;
     for (const dg of s.dogs) {
