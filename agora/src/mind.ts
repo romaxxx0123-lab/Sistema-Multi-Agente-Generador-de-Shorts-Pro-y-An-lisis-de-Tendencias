@@ -919,11 +919,15 @@ export const GOALS: GoalDef[] = [
       // en la plaza llena nadie repasa a cien personas: mira a los de alrededor (si hay pocos, más lejos) y busca a los suyos
       let near = s.agentsNear(a.x, a.z, 24, a.id).filter(ok);
       if (near.length < 6) near = s.agentsNear(a.x, a.z, 42, a.id).filter(ok);
-      for (const id of a.partner ? [a.partner, ...a.dear] : a.dear) {
-        if (near.some(x => x.id === id)) continue;
+      const seen = new Set<number>();
+      for (const b of near) seen.add(b.id);
+      const reach = (id: number) => {
+        if (!id || seen.has(id)) return;
         const b = s.byId(id);
-        if (b && b.alive && ok(b) && (b.x - a.x) ** 2 + (b.z - a.z) ** 2 <= 42 * 42) near.push(b);
-      }
+        if (b && b.alive && ok(b) && (b.x - a.x) ** 2 + (b.z - a.z) ** 2 <= 42 * 42) { near.push(b); seen.add(id); }
+      };
+      reach(a.partner);
+      for (const id of a.dear) reach(id);
       if (!near.length) return null;
       let best = near[0], bs = -Infinity;
       for (const b of near) {

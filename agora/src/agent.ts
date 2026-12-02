@@ -316,6 +316,7 @@ export function eat(a: Agent, it: Item): boolean {
 }
 
 /** Ritmos del cuerpo: todo lo que pasa aunque el agente no decida nada. */
+const SNACKS: Item[] = ['pan', 'baya', 'grano'];             // lo que se come al paso, en este orden
 export function updateBody(a: Agent, tick: number, night: boolean) {
   const r = 1 / TICKS_PER_DAY;
   const young = ageYears(a) < 15 ? 1.25 : 1;
@@ -331,7 +332,7 @@ export function updateBody(a: Agent, tick: number, night: boolean) {
 
   // reflejo: si lleva comida y tiene hambre, come mientras camina
   if (a.needs.hambre > 0.45) {
-    for (const it of ['pan', 'baya', 'grano'] as Item[]) {
+    for (const it of SNACKS) {
       while (a.needs.hambre > 0.2 && (a.inv[it] ?? 0) > 0) eat(a, it);
     }
   }

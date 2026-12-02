@@ -37,11 +37,11 @@ const DISCOVERY: Partial<Record<Skill, Know[]>> = {
   comercio: ['comercio', 'moneda', 'gobierno', 'escritura', 'imprenta'], retorica: ['gobierno', 'escritura', 'ciencia', 'imprenta'],
   alfareria: ['alfareria', 'vidrieria'], herreria: ['herreria', 'imprenta'],
 };
-const TIER: Partial<Record<Know, number>> = { medicina: 4, gobierno: 0.5, vidrieria: 0.5, herreria: 0.5, escritura: 0.25, ciencia: 0.25, imprenta: 0.7 };
+const TIER: Partial<Record<Know, number>> = { medicina: 4, gobierno: 0.5, vidrieria: 0.5, herreria: 0.5, escritura: 0.25, ciencia: 0.4, imprenta: 0.7 };
 /** Lo de la larga marcha no sale de un golpe de suerte: se investiga durante años. Cuántas jornadas de investigación
  *  pide cada invento (uno curioso y con oficio rinde más que uno que va a cumplir horario). */
 const RESEARCH: Partial<Record<Know, number>> = {
-  vapor: 1400, medmoderna: 1100, hormigon: 2300, electricidad: 4000, radio: 2200, computacion: 2600, robotica: 4500, cohetes: 5500, fusion: 5000 };
+  vapor: 1400, medmoderna: 1100, hormigon: 1800, electricidad: 3200, radio: 2200, computacion: 2600, robotica: 4500, cohetes: 5500, fusion: 5000 };
 /** Quiénes investigan qué: la universidad y el laboratorio (ciencia), la fábrica (mecánica), la fragua, la botica y la cantera. */
 const RESEARCH_BY: Partial<Record<Skill, Know[]>> = {
   ciencia: ['vapor', 'medmoderna', 'hormigon', 'electricidad', 'radio', 'computacion', 'robotica', 'cohetes', 'fusion'],
@@ -51,6 +51,8 @@ const RESEARCH_BY: Partial<Record<Skill, Know[]>> = {
 /** En la universidad, el laboratorio y la fábrica se investiga con lo que sabe la isla (los libros, los colegas); en la
  *  fragua, la botica y la cantera, sólo con lo que sabe cada uno. */
 const POOLED: Skill[] = ['ciencia', 'mecanica'];
+/** Cuánto se apagan en cuatro días el cariño, el miedo y la confianza (por día: 0,9985, 0,995 y 0,999). */
+const FADE = { aff: 0.9985 ** 4, fear: 0.995 ** 4, trust: 0.999 ** 4 };
 /** Lo que lleva un cohete: se compra a la fábrica y al laboratorio con plata del tesoro. */
 const ROCKET: Inv = { acero: 6, circuito: 3, maquina: 1 };
 /** Años que hay que pasar en una era antes de pasar a la siguiente: nada se hace en una semana, y un imperio se
@@ -1136,8 +1138,13 @@ export class Sim {
       if (a.crimes > 0 && this.rng.chance(1 / 60)) a.crimes--;
       if (isAdult(a) && (this.day + a.id) % 5 === 0) a.reformGap = this.reformGapOf(a);        // los delitos prescriben
       // el tiempo apaga los sentimientos
-      a.dear.length = 0;                                       // y se anota a quiénes quiere
-      for (const [id, o] of a.op) { o.aff *= 0.9985; o.fear *= 0.995; o.trust *= 0.999; if (o.aff > 0.3) a.dear.push(id); }
+      // (se repasa cada cuatro días, un cuarto del pueblo por día, con lo de los cuatro días junto) y se anota a quiénes
+      // quiere más: la docena que buscaría aunque haya otros más a mano
+      if ((this.day + a.id) % 4 === 0) {
+        a.dear.length = 0;
+        for (const [id, o] of a.op) { o.aff *= FADE.aff; o.fear *= FADE.fear; o.trust *= FADE.trust; if (o.aff > 0.3) a.dear.push(id); }
+        if (a.dear.length > 12) { a.dear.sort((x, y) => (a.op.get(y)?.aff ?? 0) - (a.op.get(x)?.aff ?? 0)); a.dear.length = 12; }
+      }
       for (const [k, until] of a.blocked) if (until <= this.tick) a.blocked.delete(k);   // lo que ya se puede volver a intentar, se olvida
       a.fame *= 0.999;
       if (a.grudge && this.rng.chance(0.02) && opinion(a, a.grudge).aff > -0.3) a.grudge = 0;

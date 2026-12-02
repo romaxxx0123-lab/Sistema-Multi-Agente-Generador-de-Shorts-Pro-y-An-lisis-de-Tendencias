@@ -301,8 +301,9 @@ export class World {
   }
 
   /** Los caminos ya hechos, de casilla a casilla: el terreno no cambia, así que la casa-taller de todos los días no se
-   *  vuelve a buscar (se olvidan los más viejos). */
+   *  vuelve a buscar. Se guardan en dos tandas: cuando la nueva se llena, la anterior (lo que nadie volvió a usar) se olvida. */
   private pcache = new Map<number, { x: number; z: number }[] | null>();
+  private pold = new Map<number, { x: number; z: number }[] | null>();     // la tanda anterior: lo que se sigue usando, pasa a la nueva
   /** A* por casillas. Devuelve puntos de paso, o null si no hay camino. */
   path(ax: number, az: number, bx: number, bz: number): { x: number; z: number }[] | null {
     const t0 = this.tileOf(ax, az), t1 = this.tileOf(bx, bz);
@@ -311,11 +312,11 @@ export class World {
     const key = t0 * MAP * MAP + t1;
     let way = this.pcache.get(key);
     if (way === undefined) {
-      const p = this.search(ax, az, bx, bz);
-      way = p ? p.slice(0, -1) : null;                // sin el punto exacto de llegada, que cambia de vez en vez
-      if (this.pcache.size >= 12000) this.pcache.delete(this.pcache.keys().next().value!);
+      way = this.pold.get(key);
+      if (way === undefined) { const p = this.search(ax, az, bx, bz); way = p ? p.slice(0, -1) : null; }   // sin el punto exacto de llegada
+      if (this.pcache.size >= 8000) { this.pold = this.pcache; this.pcache = new Map(); }               // tanda llena: la vieja se olvida
       this.pcache.set(key, way);
-    } else { this.pcache.delete(key); this.pcache.set(key, way); }   // recién usado: al final de la fila
+    }
     if (!way) return null;
     const out = way.slice(); out.push({ x: bx, z: bz });
     return out;

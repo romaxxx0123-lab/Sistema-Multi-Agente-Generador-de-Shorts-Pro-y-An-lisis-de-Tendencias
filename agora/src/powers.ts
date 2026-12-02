@@ -104,7 +104,8 @@ function inspire(s: Sim, a: Agent | undefined): string | null {
   feel(a, 'esperanza', 0.45, 'sintió de golpe que podía con todo');
   feel(a, 'alegria', 0.25, 'tuvo un momento de lucidez');
   remember(a, s.tick, 'Un día se me abrió la cabeza: de golpe entendí cosas que antes no', 0.7);
-  cg.think(a, s, what.startsWith('descubre') ? '¡Se me ocurrió algo que nadie pensó!' : what.startsWith('entiende') ? 'Ahora sí lo entiendo.' : 'Hoy me sale todo.');
+  cg.think(a, s, what.startsWith('descubre') ? '¡Se me ocurrió algo que nadie pensó!' : what.startsWith('adelanta') ? '¡Ya sé cómo seguir con lo que estamos investigando!'
+    : what.startsWith('entiende') ? 'Ahora sí lo entiendo.' : 'Hoy me sale todo.');
   s.emit('inspira', a.x, a.z, a.name, a.id);
   return null;
 }
