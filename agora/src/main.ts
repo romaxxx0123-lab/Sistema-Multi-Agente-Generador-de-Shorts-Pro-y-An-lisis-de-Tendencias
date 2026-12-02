@@ -66,7 +66,7 @@ async function warpYears(sim: Sim, years: number) {
     if (txt) txt.textContent = `Año ${Math.min(years, Math.floor(done / TICKS_PER_YEAR) + 1)} de ${years} · ${sim.eraName()} · ${sim.living()} almas`;
     // lo último que marcó a la isla (una era, un descubrimiento, el primer cohete): la espera se lee como una crónica
     let big: (typeof sim.chron.entries)[number] | undefined;
-    for (let i = sim.chron.entries.length - 1; i >= 0 && !big; i--) { const e = sim.chron.entries[i]; if (e.tone === 'epic' || e.tone === 'tech') big = e; }
+    for (let i = sim.chron.entries.length - 1; i >= 0 && !big; i--) { const e = sim.chron.entries[i]; if (e.tone === 'epic' || (e.tone === 'tech' && / descubre /.test(e.text))) big = e; }
     if (evl && big && evl.dataset.t !== String(big.t)) { evl.dataset.t = String(big.t); evl.textContent = `Año ${Math.floor(big.t / TICKS_PER_YEAR) + 1} · ${big.text}`; }
     await new Promise(r => setTimeout(r, 0));
   }
