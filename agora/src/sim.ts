@@ -523,9 +523,15 @@ export class Sim {
   }
   /** Una casa vacía que pueda ocupar: sin nadie dentro y sin dueño vivo, o de su familia. */
   /** Casas vacías de verdad en las que podría vivir (de nadie, suyas, de su casa o de su familia). */
+  private occ = { t: -1, homes: new Set<number>() };
+  /** Las casas donde vive alguien (se cuenta una vez por paso). */
+  occupiedHomes(): Set<number> {
+    const c = this.occ;
+    if (c.t !== this.tick) { c.t = this.tick; c.homes.clear(); for (const x of this.agents) if (x.alive && x.home) c.homes.add(x.home); }
+    return c.homes;
+  }
   emptyHomesFor(a: Agent): Structure[] {
-    const occupied = new Set<number>();
-    for (const x of this.agents) if (x.alive && x.home) occupied.add(x.home);
+    const occupied = this.occupiedHomes();
     return this.structs.filter(st => {
       if (!st.built || st.kind !== 'choza' || occupied.has(st.id)) return false;
       const o = this.byId(st.owner);
@@ -533,8 +539,7 @@ export class Sim {
     });
   }
   vacantHome(a: Agent): Structure | null {
-    const occupied = new Set<number>();
-    for (const x of this.agents) if (x.alive && x.home) occupied.add(x.home);
+    const occupied = this.occupiedHomes();
     let best: Structure | null = null, bs = -Infinity;
     for (const st of this.structs) {
       if (!st.built || st.kind !== 'choza' || occupied.has(st.id)) continue;
@@ -734,16 +739,18 @@ export class Sim {
     }
     return d;
   }
-  private knowsDesign(a: Agent, d: Design) {
-    if (d.inventor === a.id || d.house === a.house || d.inventor === 0) return true;
-    for (const st of this.structs) if (st.design === d.id && (a.seen.has(st.id) || dist(a.x, a.z, st.x, st.z) < 46)) return true;
-    return false;
+  /** Los diseños que conoce de vista: los de los edificios que vio o que tiene cerca (una pasada por el pueblo). */
+  private seenDesigns(a: Agent): Set<number> {
+    const out = new Set<number>();
+    for (const st of this.structs) if (a.seen.has(st.id) || dist(a.x, a.z, st.x, st.z) < 46) out.add(st.design);
+    return out;
   }
   /** Elegir (o inventar) cómo construir: prestigio, costo, gusto de familia e innovación. */
   pickDesign(a: Agent, kind: SKind): Design {
     if (a.draft && a.draft.kind === kind) return a.draft;
     const o = allowed(a.know);
-    const known = this.designs.filter(d => d.kind === kind && feasible(d, a.know) && this.knowsDesign(a, d));
+    const seen = this.seenDesigns(a);           // conoce lo que inventó, lo de su familia, lo de los fundadores y lo que vio
+    const known = this.designs.filter(d => d.kind === kind && feasible(d, a.know) && (d.inventor === a.id || d.house === a.house || d.inventor === 0 || seen.has(d.id)));
     const top = Math.max(1, ...known.map(d => d.uses));
     const score = (d: Design) => d.prestige * (0.2 + a.traits.ambicion * 0.5) - designValue(d) * (0.02 + a.traits.codicia * 0.04)
       + (d.house === a.house ? 0.8 : 0)
@@ -777,13 +784,23 @@ export class Sim {
     a.draft = null;
     return this.designs.find(x => x.kind === 'choza' && x.inventor === 0) ?? d;
   }
+  private stocked = { t: -1, items: new Set<Item>() };
+  /** ¿Hay de esto guardado en algún edificio? (se mira una vez por paso) */
+  inStock(it: Item): boolean {
+    const c = this.stocked;
+    if (c.t !== this.tick) {
+      c.t = this.tick; c.items.clear();
+      for (const st of this.structs) if (st.built) for (const k in st.stock) if ((st.stock[k as Item] ?? 0) > 0) c.items.add(k as Item);
+    }
+    return c.items.has(it);
+  }
   designObtainable(a: Agent, d: Design) { return (Object.keys(d.cost) as Item[]).every(it => this.obtainable(a, it, 2)); }
   /** ¿Lo puede hacer la isla? (para las obras del gobierno: cuenta lo que sabe cualquiera de los vivos, no sólo el que manda)
    *  En la naturaleza, en algún depósito, o con una receta que alguien sabe y un taller donde hacerla. */
   islandCanMake(it: Item, depth = 2): boolean {
     const nat = NATURAL[it];
     if (nat && (!nat.know || this.knownAlive.has(nat.know))) return true;
-    if (this.structs.some(st => st.built && (st.stock[it] ?? 0) > 0)) return true;
+    if (this.inStock(it)) return true;
     const r = RECIPES[it];
     if (!r || depth <= 0 || !this.knownAlive.has(r.know) || (r.at !== null && !this.has(r.at))) return false;
     return (Object.keys(r.in) as Item[]).every(k => this.islandCanMake(k, depth - 1));
@@ -794,7 +811,7 @@ export class Sim {
     if ((a.inv[it] ?? 0) > 0) return true;
     const nat = NATURAL[it];
     if (nat && (!nat.know || a.know.has(nat.know))) return true;
-    if (this.structs.some(st => st.built && (st.stock[it] ?? 0) > 0)) return true;
+    if (this.inStock(it)) return true;
     const r = RECIPES[it];
     if (r && depth > 0 && a.know.has(r.know) && (r.at === null || this.structs.some(st => st.kind === r.at && st.built && this.canUse(a, st)))) {
       return (Object.keys(r.in) as Item[]).every(k => this.obtainable(a, k, depth - 1));

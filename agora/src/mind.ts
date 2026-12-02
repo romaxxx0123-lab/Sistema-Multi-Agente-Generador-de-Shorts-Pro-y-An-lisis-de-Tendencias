@@ -270,7 +270,7 @@ function pickRecipe(a: Agent, s: Sim, w: Structure): { it: Item; rc: Recipe } | 
     const rc = RECIPES[it];
     if (!rc || rc.at !== w.kind) continue;
     if (BUILD[w.kind].produce?.out !== it && !a.know.has(rc.know)) continue;   // lo de siempre lo hace cualquiera; lo demás, quien sabe
-    const townHas = s.structs.some(x => (x.stock[it] ?? 0) > 0);
+    const townHas = s.inStock(it);
     const base = (ITEMS[it].food > 0 || it === 'remedio' ? 30 : 12) + (townHas ? 0 : 10);
     const sc = (s.siteDemand[it] ?? 0) + base - (w.stock[it] ?? 0);
     if (sc > bs) { bs = sc; best = { it, rc }; }
@@ -407,7 +407,7 @@ function endTrip(a: Agent, s: Sim) {
 /** Una casa libre de verdad (nadie vive en ella) que le sirva: para independizarse. */
 function emptyHome(a: Agent, s: Sim): Structure | null {
   const v = s.vacantHome(a);
-  return v && v.id !== a.home && !s.agents.some(x => x.alive && x.home === v.id) ? v : null;
+  return v && v.id !== a.home && !s.occupiedHomes().has(v.id) ? v : null;
 }
 const foodItems: Item[] = ['pan', 'baya', 'grano'];
 /** Críos propios (menores de 8) con hambre: los padres juntan comida para ellos. */
