@@ -151,7 +151,7 @@ function planMoney(a: Agent, s: Sim, need: number, depth: number): Step[] | null
     return [goS(job, `cumplir su turno en ${BUILD[job.kind].label.toLowerCase()}`), S('turno', 'trabajar la jornada', job.id)];
   const hiring = s.nearestStruct(SKIND_LIST, a.x, a.z, st => st.built && !!BUILD[st.kind].produce && st.owner !== a.id && st.workers.length < (BUILD[st.kind].public ? 4 : 3)
     && knows(a, st) && !tried(a, s, 'empleo', st.id) && (!BUILD[st.kind].hire || a.know.has(BUILD[st.kind].hire!))
-    && (BUILD[st.kind].public ? s.gov.treasury >= 30 : (s.byId(st.owner)?.coins ?? 0) >= 3));
+    && (BUILD[st.kind].public ? s.gov.treasury >= 120 + 60 * st.workers.length : (s.byId(st.owner)?.coins ?? 0) >= 3));   // lo público contrata si hay con qué pagar
   if (hiring) {
     const own = s.byId(hiring.owner);
     return [goS(hiring, `pedir trabajo a ${own ? own.name : '?'}`), S('empleo', 'pedir empleo', hiring.id)];

@@ -488,7 +488,8 @@ export function governAct(s: Sim, pres: Agent) {
   // impuestos según el ánimo del pueblo
   const poor = s.agents.filter(a => a.alive && a.coins < 4).length / Math.max(1, s.living());
   const comfy = 40 + 12 * s.living();                                 // con el tesoro lleno, se aflojan los impuestos
-  g.tax = g.treasury > comfy * 3 ? 0 : clamp(0.06 + pres.traits.codicia * 0.18 - poor * 0.06 - (g.treasury > comfy ? 0.06 : 0), 0.02, 0.3);
+  g.tax = g.treasury > comfy * 3 ? 0 : clamp(0.06 + pres.traits.codicia * 0.18 - poor * 0.06 - (g.treasury > comfy ? 0.06 : 0)
+    + (g.treasury < 60 + 2 * s.living() ? 0.05 : 0), 0.02, 0.3);              // con las arcas vacías, se aprieta un poco
 
   // obra pública que falte
   const want: SKind[] = ['pozo', 'mercado', 'panaderia', 'botica', 'almacen', 'monumento', 'escuela',
