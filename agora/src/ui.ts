@@ -5,7 +5,7 @@ import { Agent, ageYears, isAdult, Part, PARTS, INJ_LABEL, worstInjury } from '.
 import { ITEMS, Item, KNOW, Know, SKILL_LABEL, Skill, SKILL_LIST, BUILD, SKind, SKIND_LIST, askPrice } from './economy';
 import { fmtDate, clamp, TICKS_PER_DAY } from './core';
 import { stateText, dutyText } from './events';
-import { moodText, projectOf } from './cognition';
+import { moodText, projectOf, explain } from './cognition';
 import { promisesText } from './conscience';
 import { heardList } from './news';
 import { identity, lifeLines, pastimeText, spotOf } from './life';
@@ -262,7 +262,7 @@ export class UI {
         <ul class="plan">${(a.plan ? a.plan.steps : []).map((st, i) =>
           `<li class="${i === (a.plan?.i ?? -1) ? 'now' : i < (a.plan?.i ?? 0) ? 'done' : ''}">${esc(st.label)}</li>`).join('') ||
           `<li class="now">${esc(a.thought)}</li>`}</ul>
-        ${a.reason ? `<div class="why">${esc(a.reason)}</div>` : ''}
+        ${a.plan ? `<div class="why">${esc(explain(a, s, a.plan.goal))}</div>` : ''}
         ${a.inner.length ? `<div class="sub">Piensa</div>${a.inner.slice(-3).reverse().map((t, i) =>
           `<div class="th${i ? ' old' : ''}">«${esc(t.text)}»<i>${ago(s.tick, t.t)}</i></div>`).join('')}` : ''}
 

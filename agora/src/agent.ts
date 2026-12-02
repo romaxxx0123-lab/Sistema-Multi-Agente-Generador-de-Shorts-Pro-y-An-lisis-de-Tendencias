@@ -130,7 +130,6 @@ export interface Agent {
   aspir: Aspiration[];                   // sus sueños de vida
   agenda: AgendaItem[]; agendaDay: number; reviewed: number;   // lo que piensa hacer hoy (y si ya hizo el balance)
   beliefs: Belief[]; lastReflect: number;                      // lo que concluyó de lo vivido
-  reason: string;                        // por qué hace lo que hace
   achieved: string[];                    // sueños cumplidos
   dreamAt: number;                       // cuándo cumplió (o eligió) su último sueño: no se sueña algo nuevo cada semana
   heard: Map<number, number>;            // las noticias que sabe, y quién se las contó (0: lo vio o lo vivió)
@@ -165,7 +164,8 @@ export interface Agent {
   suspects: Map<number, number>;// a quién cree capaz de traicionarle (teoría de la mente)
   grudge: number; fame: number; replan: number;
   path: { x: number; z: number }[] | null; pi: number; ptx: number; ptz: number; stuck: number;
-  blocked: Map<string, number>; fails: number; lastGoal: string;
+  blocked: Map<string, number>; fails: number; lastGoal: string;   // metas aparcadas un rato (hasta cuándo)
+  tried: Map<string, number>;              // lo que no salió en tal sitio ("op:id"): no insistir hasta tal momento
   draft: Design | null;          // el diseño que tiene en mente para su próxima obra
   lastCrime: number;
   failWhy: string;
@@ -217,7 +217,7 @@ export function makeAgent(rng: RNG, tick: number, x: number, z: number, y: numbe
     x, z, y, rx: x, rz: z, ry: y, facing: rng.range(0, 6.28), moving: 0, px: x, pz: z, py: y, trail: [], holdUntil: 0, pregnant: 0, pregFather: 0, trip: null,
     duties: [], stranded: 0, escort: 0, carrying: 0, guestOf: 0, lost: 0, lodged: 0,
     emo: { alegria: 0, pena: 0, enojo: 0, inquietud: 0, culpa: 0, verguenza: 0, orgullo: 0, envidia: 0, gratitud: 0, esperanza: 0, why: {}, about: {} }, aspir: [], agenda: [], agendaDay: -1, reviewed: -1,
-    beliefs: [], lastReflect: tick + rng.int(0, 3 * 96), reason: '', achieved: [], dreamAt: -1e9,
+    beliefs: [], lastReflect: tick + rng.int(0, 3 * 96), achieved: [], dreamAt: -1e9,
     heard: new Map(), promesas: [], faltas: [], inner: [], dear: [],
     bio: [], base: null as unknown as Traits, places: [], pastime: '', idol: 0, vocation: '', childFriend: 0, lifeSat: 0.5, lifeWhy: '',
     recallAt: -1e9, delibAt: -1e9, delibLast: '', dinnerDay: -1, wed: 0, settle: 0, explored: 0,
@@ -237,7 +237,7 @@ export function makeAgent(rng: RNG, tick: number, x: number, z: number, y: numbe
     plan: null, opTimer: 0, thought: 'Mira alrededor', lastTalk: -999, lastTalkWith: 0, lastBaby: tick,
     seen: new Set<number>(), suspects: new Map<number, number>(), grudge: 0, fame: 0, replan: 0,
     path: null, pi: 0, ptx: 0, ptz: 0, stuck: 0,
-    blocked: new Map<string, number>(), fails: 0, lastGoal: '', draft: null, lastCrime: -1e9, failWhy: '', reformGap: 0,
+    blocked: new Map<string, number>(), tried: new Map<string, number>(), fails: 0, lastGoal: '', draft: null, lastCrime: -1e9, failWhy: '', reformGap: 0,
     tint: rng.int(0, 7), hair: rng.int(0, 5), skin: rng.int(0, 4), height: rng.range(0.88, 1.12),
     votedFor: 0, crimes: 0, kills: 0,
   };

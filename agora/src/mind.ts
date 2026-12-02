@@ -102,7 +102,7 @@ function workplace(a: Agent, s: Sim): Structure | null {
 }
 const canKnow = (a: Agent, k: Know) => KNOW[k].req.every(r => a.know.has(r));
 /** ¿Ya le salió mal esto, ahí, hace poco? Entonces busca otra vía. */
-const tried = (a: Agent, s: Sim, op: OpId, id: number) => (a.blocked.get(`${op}:${id}`) ?? 0) > s.tick;
+const tried = (a: Agent, s: Sim, op: OpId, id: number) => (a.tried.get(`${op}:${id}`) ?? 0) > s.tick;
 const budgetFor = (a: Agent, it: Item) => a.coins + invValue(a.inv, [it, 'pan', 'baya', 'grano', 'remedio']) * 0.8;
 const load = (a: Agent) => count(a.inv);
 /** Depósitos de los que este agente puede sacar: lo suyo, su casa y los almacenes de gente de confianza. */
@@ -1156,7 +1156,6 @@ export function think(a: Agent, s: Sim) {
     const steps = g.plan(a, s);
     if (steps && steps.length) {
       a.plan = { goal: g.id, steps, i: 0, urg: u, duty: g.id === 'deber' ? planned : undefined };
-      a.reason = cg.explain(a, s, g.id);
       if (k === 0 && scored.length > 1) life.deliberate(s, a, g.id, u, scored[1][0].id, scored[1][1]);   // si dudó, lo dice
       a.opTimer = 0; a.path = null; a.stuck = 0; a.lastGoal = g.id;
       return;
@@ -1186,7 +1185,7 @@ export function act(a: Agent, s: Sim) {
     if (p.i >= p.steps.length) { a.plan = null; cg.planDone(a, s, p.goal, p.duty?.who ?? 0, p.duty?.kind ?? ''); }
   } else if (r === 'fail') {
     a.failWhy = `${p.goal}: falló ${st.op}`;
-    if (st.a1) a.blocked.set(`${st.op}:${st.a1}`, s.tick + 36);          // no insistir en lo mismo, en el mismo sitio
+    if (st.a1) a.tried.set(`${st.op}:${st.a1}`, s.tick + 36);            // no insistir en lo mismo, en el mismo sitio
     a.plan = null; a.replan = 1; a.path = null; a.stuck = 0;
     if (p.duty) { if (++p.duty.tries > 3) a.duties = a.duties.filter(x => x !== p.duty); }      // un compromiso que no sale, se abandona
     else if (++a.fails > 4 && !VITAL.has(p.goal)) { a.blocked.set(p.goal, s.tick + 50 + a.fails * 15); a.fails = 0; }

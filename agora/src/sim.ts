@@ -854,15 +854,22 @@ export class Sim {
   }
 
   /** El bien más escaso ahora mismo (lo que piden las obras, o madera). */
+  private scarce = { t: -1, it: 'madera' as Item, v: 0 };
+  /** Lo que más falta en las obras (se cuenta una vez por paso); si no falta nada, madera o piedra. */
   scarcest(): Item {
-    const demand: Partial<Record<Item, number>> = {};
-    for (const s of this.sites()) {
-      const n = needsOf(s);
-      for (const k of Object.keys(n) as Item[]) demand[k] = (demand[k] ?? 0) + (n[k] ?? 0);
+    const c = this.scarce;
+    if (c.t !== this.tick) {
+      const demand: Partial<Record<Item, number>> = {};
+      for (const s of this.structs) {
+        if (s.built) continue;
+        const n = needsOf(s);
+        for (const k of Object.keys(n) as Item[]) demand[k] = (demand[k] ?? 0) + (n[k] ?? 0);
+      }
+      let best: Item = 'madera', bv = 0;
+      for (const k of Object.keys(demand) as Item[]) if ((demand[k] ?? 0) > bv) { bv = demand[k] ?? 0; best = k; }
+      c.t = this.tick; c.it = best; c.v = bv;
     }
-    let best: Item = 'madera', bv = 0;
-    for (const k of Object.keys(demand) as Item[]) if ((demand[k] ?? 0) > bv) { bv = demand[k] ?? 0; best = k; }
-    return bv > 0 ? best : (this.rng.chance(0.6) ? 'madera' : 'piedra');
+    return c.v > 0 ? c.it : (this.rng.chance(0.6) ? 'madera' : 'piedra');
   }
 
   // --------------------------------------------------------------- hallazgos
@@ -978,7 +985,7 @@ export class Sim {
     this.day = Math.floor(this.tick / TICKS_PER_DAY);
     const night = isNight(this.tick);
 
-    for (const a of this.agents) { a.px = a.x; a.pz = a.z; a.py = a.y; a.trail.length = 0; }
+    for (const a of this.agents) { if (!a.alive) continue; a.px = a.x; a.pz = a.z; a.py = a.y; a.trail.length = 0; }
     for (const a of this.agents) {
       if (!a.alive) continue;
       updateBody(a, this.tick, night);
@@ -1146,6 +1153,7 @@ export class Sim {
         if (a.dear.length > 12) { a.dear.sort((x, y) => (a.op.get(y)?.aff ?? 0) - (a.op.get(x)?.aff ?? 0)); a.dear.length = 12; }
       }
       for (const [k, until] of a.blocked) if (until <= this.tick) a.blocked.delete(k);   // lo que ya se puede volver a intentar, se olvida
+      for (const [k, until] of a.tried) if (until <= this.tick) a.tried.delete(k);
       a.fame *= 0.999;
       if (a.grudge && this.rng.chance(0.02) && opinion(a, a.grudge).aff > -0.3) a.grudge = 0;
 
