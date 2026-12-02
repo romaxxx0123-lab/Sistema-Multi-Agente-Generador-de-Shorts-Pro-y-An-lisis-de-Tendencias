@@ -16,8 +16,8 @@ npm run pagina         # build para publicar como página: el juego en un archiv
 ```
 
 Al abrir aparece la pantalla de inicio: el número de isla (cada número es una isla distinta, siempre igual) y desde
-cuándo verla: el desembarco, diez o veinticinco años después (esos años se viven completos, sin dibujar, con una
-barra de avance). En el teléfono, los paneles salen de a uno desde abajo (Alma y Pueblo) y se acerca con dos dedos.
+cuándo verla: el desembarco, veinticinco años, medio siglo o un siglo después (esos años se viven completos, sin
+dibujar, con una barra de avance y lo último que marcó a la isla). En el teléfono, los paneles salen de a uno desde abajo (Alma y Pueblo) y se acerca con dos dedos.
 
 La primera vez aparece una guía corta: siete pasos que avanzan con lo que hacés (tocar a alguien, cambiar el
 tiempo, usar un don), con una marca sobre a quién tocar y un resaltado en lo que se explica. Se puede saltar, no

@@ -778,6 +778,17 @@ export class Sim {
     return this.designs.find(x => x.kind === 'choza' && x.inventor === 0) ?? d;
   }
   designObtainable(a: Agent, d: Design) { return (Object.keys(d.cost) as Item[]).every(it => this.obtainable(a, it, 2)); }
+  /** ¿Lo puede hacer la isla? (para las obras del gobierno: cuenta lo que sabe cualquiera de los vivos, no sólo el que manda)
+   *  En la naturaleza, en algún depósito, o con una receta que alguien sabe y un taller donde hacerla. */
+  islandCanMake(it: Item, depth = 2): boolean {
+    const nat = NATURAL[it];
+    if (nat && (!nat.know || this.knownAlive.has(nat.know))) return true;
+    if (this.structs.some(st => st.built && (st.stock[it] ?? 0) > 0)) return true;
+    const r = RECIPES[it];
+    if (!r || depth <= 0 || !this.knownAlive.has(r.know) || (r.at !== null && !this.has(r.at))) return false;
+    return (Object.keys(r.in) as Item[]).every(k => this.islandCanMake(k, depth - 1));
+  }
+  islandCanBuild(d: Design) { return (Object.keys(d.cost) as Item[]).every(it => this.islandCanMake(it, 2)); }
   /** ¿Puede conseguir este bien? Zurrón, naturaleza (que sepa aprovechar), tiendas o receta con lo necesario. */
   obtainable(a: Agent, it: Item, depth = 2): boolean {
     if ((a.inv[it] ?? 0) > 0) return true;
@@ -1291,14 +1302,20 @@ export class Sim {
     if (e === 7 && b('escuela') && n('monumento') >= 3 && solid >= 0.75 && this.stats.hungry < 0.05 && this.living() >= 160) e = 8;
     if (e === 8 && share('escritura') >= 0.6 && share('medicina') >= 0.5 && stable && this.living() >= 180) e = 9;
     // la larga marcha: cada edad pide su saber difundido y su obra en pie
-    const modern = houses.length ? houses.filter(s => { const d = this.designById(s.design); return !!d && WALL[d.wall].tier >= 4; }).length / houses.length : 0;
+    const modernN = houses.filter(s => { const d = this.designById(s.design); return !!d && WALL[d.wall].tier >= 4; }).length;
+    const modern = houses.length ? modernN / houses.length : 0;
     if (this.era >= 9 && e < this.era) e = this.era;           // lo ganado no se pierde por un mal año: cada edad pide sólo lo suyo
-    if (e === 9 && b('universidad') && share('ciencia') >= 0.08) e = 10;
-    if (e === 10 && b('fabrica') && share('vapor') >= 0.08) e = 11;
-    if (e === 11 && b('usina') && share('electricidad') >= 0.06) e = 12;
-    if (e === 12 && b('hospital') && modern >= 0.25) e = 13;
-    if (e === 13 && b('laboratorio') && b('torre') && share('computacion') >= 0.06) e = 14;
-    if (e === 14 && b('plataforma') && this.rocket.launches >= 1 && this.knownAlive.has('fusion')) e = 15;
+    // desde el imperio, la ciencia también abre camino: una isla con universidad, fábricas y luz ya dejó atrás la edad
+    // de oro y la de las letras aunque le falten monumentos (pasa por ellas, cada una con su tiempo)
+    let t = e >= 9 || this.era >= 7 ? 9 : 0;
+    if (t === 9 && b('universidad') && share('ciencia') >= 0.08) t = 10;
+    if (t === 10 && b('fabrica') && share('vapor') >= 0.08) t = 11;
+    if (t === 11 && b('usina') && share('electricidad') >= 0.06) t = 12;
+    // moderna: con hospital, y una ciudad que se rehízo en hormigón y vidrio (o que ya tiene computadoras)
+    if (t === 12 && b('hospital') && (modern >= 0.2 || modernN >= 12 || this.knownAlive.has('computacion'))) t = 13;
+    if (t === 13 && b('laboratorio') && b('torre') && share('computacion') >= 0.06) t = 14;
+    if (t === 14 && b('plataforma') && this.rocket.launches >= 1 && this.knownAlive.has('fusion')) t = 15;
+    if (t >= 10 && t > e) e = t;
     // se sube de a una era, y sólo después de haber vivido la anterior el tiempo que pide
     if (e > this.era && this.tick - this.eraSince >= ERA_MIN_YEARS[this.era + 1] * TICKS_PER_YEAR) {
       this.era++; this.eraSince = this.tick;

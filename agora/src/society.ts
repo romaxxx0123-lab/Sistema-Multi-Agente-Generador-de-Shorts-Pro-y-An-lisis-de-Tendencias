@@ -500,7 +500,7 @@ export function governAct(s: Sim, pres: Agent) {
     for (const k of want) {
       if (s.structs.some(st => st.kind === k) || (BUILD[k].know && !s.knownAlive.has(BUILD[k].know))) continue;
       const d = s.pickDesign(pres, k);
-      if (s.designObtainable(pres, d)) { missing = k; plan = d; break; }
+      if (s.islandCanBuild(d)) { missing = k; plan = d; break; }
     }
     if (!missing) pres.draft = keep;
   }

@@ -60,7 +60,7 @@ async function warpYears(sim: Sim, years: number) {
   if (prog) prog.hidden = false;
   let done = 0;
   while (done < total) {
-    const until = performance.now() + 45;
+    const until = performance.now() + 90;                        // de a tandas largas: la barra igual se mueve
     while (done < total && performance.now() < until) { sim.step(); done++; }
     if (bar) bar.style.width = `${(done / total) * 100}%`;
     if (txt) txt.textContent = `Año ${Math.min(years, Math.floor(done / TICKS_PER_YEAR) + 1)} de ${years} · ${sim.eraName()} · ${sim.living()} almas`;
