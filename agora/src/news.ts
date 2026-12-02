@@ -114,6 +114,19 @@ export function knowsGrief(s: Sim, a: Agent, b: Agent, days = 25): News | null {
   }
   return null;
 }
+/** De quiénes sabe que andan mal: de duelo (se les murió alguien de los suyos hace poco) o enfermos. Una sola pasada por
+ *  lo que sabe, en el orden en que se fue enterando: si hay duelo, se nombra la primera muerte que supo. */
+export function troubles(s: Sim, a: Agent): Map<number, { grief: News | null }> {
+  const out = new Map<number, { grief: News | null }>();
+  const mark = (id: number, g: News | null) => { const t = out.get(id); if (!t) out.set(id, { grief: g }); else if (g && !t.grief) t.grief = g; };
+  for (const id of a.heard.keys()) {
+    const n = s.newsById.get(id); if (!n) continue;
+    const age = s.tick - n.t;
+    if (n.kind === 'muerte' && age < 25 * TICKS_PER_DAY) { for (const g of n.ids) mark(g, n); if (n.who2) mark(n.who2, n); }
+    else if (n.kind === 'enfermo' && age < 8 * TICKS_PER_DAY) { if (n.who) mark(n.who, null); if (n.who2) mark(n.who2, null); }
+  }
+  return out;
+}
 /** Lo que sabe, de lo más reciente a lo más viejo (para la ficha). */
 export function heardList(s: Sim, a: Agent, max = 4): { n: News; from: number }[] {
   const out: { n: News; from: number }[] = [];

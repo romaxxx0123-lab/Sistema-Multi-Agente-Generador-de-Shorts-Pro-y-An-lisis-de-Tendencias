@@ -4,7 +4,7 @@
 
 const KEY = 'agora.sonido';
 export type Cue = 'click' | 'nace' | 'boda' | 'muere' | 'pelea' | 'hallazgo' | 'descubre' | 'era' | 'hito' | 'trueno'
-  | 'don' | 'frutos' | 'inspira' | 'casa' | 'fuego' | 'incendio' | 'naufrago' | 'pareja' | 'carta';
+  | 'don' | 'frutos' | 'inspira' | 'casa' | 'fuego' | 'incendio' | 'naufrago' | 'pareja' | 'carta' | 'despegue';
 
 export interface Ambience { hour: number; zoom: number; rain: number; fire: number; running: boolean; fast: boolean; }
 
@@ -116,6 +116,7 @@ export class Sound {
       case 'incendio': this.thud(t, 0.14 * vol); this.bell(t + 0.05, 1320, 0.03 * vol, 0.4); this.bell(t + 0.35, 1320, 0.03 * vol, 0.4); break;
       case 'naufrago': this.chord(t, [147, 220, 262], 0.04 * vol, 0.9, 3); break;
       case 'trueno': this.thunder(t, vol); break;
+      case 'despegue': this.roar(t, vol); break;
       case 'don': this.shimmer(t, 0.03 * vol); break;
       case 'frutos': this.shimmer(t, 0.03 * vol); [880, 1109, 1319].forEach((f, i) => this.chime(t + 0.1 + i * 0.08, f, 0.025 * vol)); break;
       case 'inspira': this.shimmer(t, 0.035 * vol); [1047, 1568, 2093].forEach((f, i) => this.chime(t + 0.15 + i * 0.1, f, 0.03 * vol)); break;
@@ -165,6 +166,16 @@ export class Sound {
     this.burstNoise(t, 0.08, 'bandpass', 2400, 0.8, 0.32 * v);                 // el chasquido
     this.burstNoise(t + 0.05, 2.9, 'lowpass', 170, 0.6, 0.45 * v, 0.12);      // y el retumbo
     this.burstNoise(t + 0.4, 1.8, 'lowpass', 110, 0.5, 0.3 * v, 0.2);
+  }
+  /** El rugido de un cohete: crece, ruge y se pierde en el cielo. */
+  private roar(t: number, v: number) {
+    const c = this.ctx!;
+    const src = c.createBufferSource(); src.buffer = this.noise; src.loop = true;
+    const fl = c.createBiquadFilter(); fl.type = 'lowpass'; fl.frequency.setValueAtTime(140, t); fl.frequency.linearRampToValueAtTime(900, t + 3); fl.frequency.linearRampToValueAtTime(300, t + 9);
+    const g = this.gain();
+    g.gain.setValueAtTime(0.0001, t); g.gain.exponentialRampToValueAtTime(0.5 * v, t + 2.2); g.gain.setValueAtTime(0.5 * v, t + 4); g.gain.exponentialRampToValueAtTime(0.0001, t + 10);
+    src.connect(fl); fl.connect(g); src.start(t); src.stop(t + 10.2);
+    this.thud(t + 0.1, 0.25 * v);
   }
   private shimmer(t: number, v: number) {
     for (let k = 0; k < 6; k++) {

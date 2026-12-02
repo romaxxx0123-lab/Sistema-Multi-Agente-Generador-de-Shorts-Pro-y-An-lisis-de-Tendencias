@@ -27,6 +27,7 @@ const K: Record<FxKind, Kind> = {
   rayo:     { glyph: '', cls: '', label: false, toast: '', cue: 'trueno', major: false },
   frutos:   { glyph: '✿', cls: 'hallazgo', label: true, toast: '', cue: 'frutos', major: false },
   inspira:  { glyph: '✦', cls: 'saber', label: true, toast: '', cue: 'inspira', major: false },
+  despegue: { glyph: '▲', cls: 'saber', label: true, toast: 'Despegue', cue: 'despegue', major: true },
 };
 
 // íconos de los gestos: dibujos chicos, del mismo trazo que la barra de dones
@@ -98,7 +99,8 @@ export class Effects {
   }
 
   private handle(f: Fx, sp: number, now: number) {
-    const k = K[f.k];
+    // el primer cohete es un acontecimiento; los siguientes se ven despegar, pero a toda velocidad no rugen ni avisan
+    const k = f.k === 'despegue' && f.text !== 'El primer cohete' ? { ...K.despegue, major: false } : K[f.k];
     const d = Math.hypot(f.x - this.rend.target.x, f.z - this.rend.target.z);
     const fast = sp >= 4, faster = sp >= 5;
     const vol = Math.max(0.3, 1 - d / 180);
@@ -106,6 +108,7 @@ export class Effects {
     const who = f.who ? this.sim.byId(f.who) : undefined;
     switch (f.k) {
       case 'era': this.announce(f.text, 'Una nueva edad', 'era'); return;
+      case 'despegue': this.rend.launch(); if (f.text === 'El primer cohete') this.announce('El primer cohete', 'La isla mira el cielo', 'hito'); break;
       case 'rayo': this.rend.strike(f.x, f.z); this.flash.classList.remove('on'); void this.flash.offsetWidth; this.flash.classList.add('on'); break;
       case 'frutos': for (let i = 0; i < 4; i++) this.rend.burst(f.x + (Math.random() - 0.5) * 14, this.sim.world.heightAt(f.x, f.z) + 0.8, f.z + (Math.random() - 0.5) * 14, 14, i % 2 ? 0x9ad66a : 0xf2d06b, 1.4, 1.8, 1.8); break;
       case 'inspira': if (who) this.rend.burst(who.x, who.y + 1.2, who.z, 40, 0xf6d782, 1.1, 2.8, 2.2); break;

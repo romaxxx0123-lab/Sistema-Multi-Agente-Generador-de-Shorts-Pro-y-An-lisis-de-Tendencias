@@ -71,12 +71,16 @@ const TRADE: Record<Skill, [string, string]> = {
   construccion: ['albañil', 'albañil'], agricultura: ['granjero', 'granjera'], cocina: ['cocinero', 'cocinera'],
   herboristeria: ['herbolario', 'herbolaria'], comercio: ['comerciante', 'comerciante'], retorica: ['orador', 'oradora'],
   lucha: ['peleador', 'peleadora'], alfareria: ['alfarero', 'alfarera'], herreria: ['herrero', 'herrera'],
+  ciencia: ['científico', 'científica'], mecanica: ['mecánico', 'mecánica'],
 };
 const SHOP_TRADE: Partial<Record<SKind, [string, string]>> = {
   panaderia: ['panadero', 'panadera'], botica: ['boticario', 'boticaria'], taller: ['carpintero', 'carpintera'],
   granja: ['granjero', 'granjera'], mercado: ['mercader', 'mercader'], horno: ['alfarero', 'alfarera'],
   fragua: ['herrero', 'herrera'], almacen: ['almacenero', 'almacenera'],
+  universidad: ['profesor', 'profesora'], fabrica: ['fabricante', 'fabricante'], laboratorio: ['científico', 'científica'],
 };
+/** Quien trabaja para otro: en la fábrica es obrero, no fabricante. */
+const JOB_TRADE: Partial<Record<SKind, [string, string]>> = { fabrica: ['obrero', 'obrera'] };
 /** Su oficio, dicho como se dice en el pueblo. */
 export function tradeOf(s: Sim, a: Agent): string {
   const f = a.sex === 'f' ? 1 : 0;
@@ -85,7 +89,7 @@ export function tradeOf(s: Sim, a: Agent): string {
   const shop = a.owns.map(id => s.structById(id)).find(st => !!st && st.built && SHOP_TRADE[st.kind]);
   if (shop) return SHOP_TRADE[shop.kind]![f];
   const job = a.job ? s.structById(a.job.at) : undefined;
-  if (job && SHOP_TRADE[job.kind]) return SHOP_TRADE[job.kind]![f];
+  if (job && (JOB_TRADE[job.kind] ?? SHOP_TRADE[job.kind])) return (JOB_TRADE[job.kind] ?? SHOP_TRADE[job.kind])![f];
   const best = SKILL_LIST.filter(k => k !== 'lucha' && k !== 'retorica').reduce((p, q) => (a.skills[q] > a.skills[p] ? q : p), 'tala' as Skill);
   return a.skills[best] > 0.3 ? TRADE[best][f] : '';
 }

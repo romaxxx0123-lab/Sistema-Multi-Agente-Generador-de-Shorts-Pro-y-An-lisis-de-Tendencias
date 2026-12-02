@@ -54,7 +54,7 @@ node /tmp/h.cjs 150 7     # años, semilla
 ```
 
 Controles: arrastrar gira · rueda (o dos dedos) acerca · clic o toque elige un alma · WASD mueve · F sigue ·
-espacio pausa · 1–5 velocidad · Esc (o clic derecho) suelta un don apuntado.
+espacio pausa · 1–6 velocidad · Esc (o clic derecho) suelta un don apuntado.
 
 **Tiempo:** cada paso son 15 minutos de la isla. Velocidad I = un paso cada 6,7 s (un día ≈ 11 min, al ritmo de
 RimWorld: se ve a cada uno caminar, trabajar, charlar); II = 1, III = 6, IV = 40 y V = 240 pasos por segundo para
@@ -79,6 +79,37 @@ El ritmo después también es de gente: nadie se junta con alguien que conoce ha
 talleres, pozo, almacén y mercado esperan a que casi todos tengan techo, cada uno a su tiempo y según cuánta gente
 hay para usarlos (catorce almas no sostienen siete granjas), una casa recién hecha no se rehace antes de un año, y
 cada era pide haber vivido la anterior un tiempo mínimo (el caserío, una semana; los oficios, un año más).
+
+## La larga marcha: de las letras a las estrellas
+
+Después de la escritura el árbol sigue: **ciencia** (la universidad), **imprenta** (libros: se aprende más rápido en
+la escuela y en las charlas), **máquina de vapor** (fábricas con chimeneas que humean: acero, cemento y máquinas),
+**hormigón**, **medicina moderna** (el hospital cura más rápido y los que nacen viven más), **electricidad** (la
+usina: faroles en cada puerta, ventanas blancas de noche, se puede construir a oscuras y hay menos incendios),
+**radio** (la antena: lo importante lo sabe toda la isla el mismo día), **computación** (el laboratorio),
+**robótica** (las obras y los talleres rinden mucho más), **cohetes** (la plataforma de lanzamiento: cada tanto
+despega un cohete y la isla entera mira el cielo) y **fusión** (la usina se vuelve un sol chico). La ciencia y la
+imprenta salen como todo lo demás, de practicar un oficio; lo que viene después no sale de un golpe de suerte: **se
+investiga durante años**. Cada día, quien trabajó en la universidad o el laboratorio (a sueldo del tesoro), en la
+fábrica, o en la fragua, la botica y la cantera sabiendo lo que hace falta, suma una jornada al invento más avanzado
+de los que puede encarar; el que completa lo que faltaba se lleva el descubrimiento. Uno curioso y con oficio rinde
+más, el laboratorio y los libros de la imprenta aceleran, y el don de inspirar a un investigador adelanta meses.
+El panel del pueblo muestra qué se está investigando y cuánto falta. Ningún náufrago trae estos saberes de afuera.
+Las obras grandes llevan semanas (no caben más de una cuadrilla trabajando a la vez), el gobierno sólo encarga lo que
+se puede conseguir, y cada cohete cuesta acero, circuitos y una máquina que el tesoro compra a la fábrica y al
+laboratorio: despega uno cada pocos meses.
+
+La arquitectura acompaña: muros de **hormigón** y de **vidrio y acero**, techos de chapa, terrazas y paneles solares,
+y edificios de hasta catorce plantas (con ascensor) que de noche se prenden ventana por ventana; en lo alto, una luz
+roja que titila. Lo moderno no se levanta con troncos: la universidad es de piedra para arriba; la fábrica, el
+hospital, la usina y el laboratorio, de ladrillo o más.
+
+Las edades nuevas, cada una con su saber difundido, su obra en pie y su tiempo mínimo: **de la ciencia**, **del
+vapor**, **eléctrica**, **moderna** (con hospital y un cuarto de las casas de hormigón o vidrio), **digital** (con
+laboratorio y antena) y **de las estrellas** (con la fusión y el primer cohete en el cielo). Lo ganado en esta larga
+marcha no se pierde por un mal año: cada edad pide sólo lo suyo. Una isla típica llega a las estrellas entre los 80 y
+los 100 años. Para verlas sin esperar: «Un siglo después» en la pantalla de inicio (lleva varios minutos: mientras
+tanto se lee lo último que marcó a la isla) y la velocidad VI (tan rápido como dé la compu).
 
 ## Cómo piensa un NPC (`src/mind.ts`)
 

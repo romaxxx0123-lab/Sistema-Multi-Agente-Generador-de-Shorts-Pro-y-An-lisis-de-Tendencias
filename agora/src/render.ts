@@ -13,13 +13,14 @@ import { Design, Wall, Roof } from './design';
 import type { Res } from './world';
 
 const TINTS = [0x8d5a3b, 0x6b7f8f, 0x8a7f5c, 0x7a5b6e, 0x5f7a5e, 0x9a6b4a, 0x4f5f78, 0x7d7468];
-const STONE = 0x8d887d, WOOD = 0x6d5236, DOOR = 0x5a3d24, COLUMN = 0xe2d9c3, IRON = 0x2f2f33, GOLD = 0xe3c074;
-const WALL_COLOR: Record<Wall, number> = { madera: 0x7b5a3a, tabla: 0xb38b5d, adobe: 0xc9a173, piedra: 0xa8a397, ladrillo: 0xa9583c };
-const ROOF_COLOR: Record<Roof, number> = { ramas: 0x5d4a2e, paja: 0xc9b267, tablas: 0x7a5a38, teja: 0xb5532f, losa: 0x6d6e70 };
-type Pat = 'troncos' | 'tablas' | 'piedra' | 'ladrillo' | 'adobe' | 'liso' | 'paja' | 'teja' | 'losa' | 'ramas';
-const WALL_PAT: Record<Wall, Pat> = { madera: 'troncos', tabla: 'tablas', adobe: 'adobe', piedra: 'piedra', ladrillo: 'ladrillo' };
-const ROOF_PAT: Record<Roof, Pat> = { ramas: 'ramas', paja: 'paja', tablas: 'tablas', teja: 'teja', losa: 'losa' };
-const WALL_DEN: Record<Wall, number> = { madera: 1.4, tabla: 2.2, adobe: 1.2, piedra: 1.6, ladrillo: 2.6 };
+const STONE = 0x8d887d, WOOD = 0x6d5236, DOOR = 0x5a3d24, COLUMN = 0xe2d9c3, IRON = 0x2f2f33, GOLD = 0xe3c074, STEEL = 0x9aa3ab;
+const WALL_COLOR: Record<Wall, number> = { madera: 0x7b5a3a, tabla: 0xb38b5d, adobe: 0xc9a173, piedra: 0xa8a397, ladrillo: 0xa9583c, hormigon: 0xbab6ad, cristal: 0x5f8aa3 };
+const ROOF_COLOR: Record<Roof, number> = { ramas: 0x5d4a2e, paja: 0xc9b267, tablas: 0x7a5a38, teja: 0xb5532f, losa: 0x6d6e70, chapa: 0x8c939b, terraza: 0x9a968e, solar: 0x22344f };
+type Pat = 'troncos' | 'tablas' | 'piedra' | 'ladrillo' | 'adobe' | 'liso' | 'paja' | 'teja' | 'losa' | 'ramas' | 'hormigon' | 'cristal' | 'chapa' | 'solar';
+const WALL_PAT: Record<Wall, Pat> = { madera: 'troncos', tabla: 'tablas', adobe: 'adobe', piedra: 'piedra', ladrillo: 'ladrillo', hormigon: 'hormigon', cristal: 'cristal' };
+const ROOF_PAT: Record<Roof, Pat> = { ramas: 'ramas', paja: 'paja', tablas: 'tablas', teja: 'teja', losa: 'losa', chapa: 'chapa', terraza: 'hormigon', solar: 'solar' };
+const WALL_DEN: Record<Wall, number> = { madera: 1.4, tabla: 2.2, adobe: 1.2, piedra: 1.6, ladrillo: 2.6, hormigon: 1.3, cristal: 2.4 };
+const MODERN = (w: Wall) => w === 'hormigon' || w === 'cristal';
 
 // ------------------------------------------------------- texturas por facetas
 const hash3 = (a: number, b: number, c: number) => {
@@ -40,6 +41,10 @@ function shade(p: Pat, x: number, y: number, z: number): number {
     case 'teja': { const r = Math.floor(y * 4.5); return 0.78 + (r % 2 ? 0.13 : 0) + hash3(r, Math.floor(u * 3.5), 6) * 0.08; }
     case 'losa': return 0.78 + hash3(Math.floor(y * 3), Math.floor(u * 2), 7) * 0.22;
     case 'ramas': return 0.72 + hash3(Math.floor(y * 5), Math.floor(u * 4), 8) * 0.28;
+    case 'hormigon': { const r = Math.floor(y * 0.95); return 0.86 + (r % 2 ? 0.05 : 0) + hash3(r, Math.floor(u * 0.6), 9) * 0.06; }
+    case 'cristal': { const r = Math.floor(y * 1.9), c = Math.floor(u * 1.4); return 0.72 + ((r + c) % 2 ? 0.1 : 0) + hash3(r, c, 10) * 0.14; }
+    case 'chapa': return 0.8 + (Math.floor(u * 4.5) % 2 ? 0.12 : 0) + hash3(Math.floor(u * 4.5), 0, 11) * 0.05;
+    case 'solar': { const r = Math.floor(y * 3), c = Math.floor(u * 3); return 0.7 + ((r + c) % 2 ? 0.16 : 0); }
     default: return 1;
   }
 }
@@ -111,9 +116,14 @@ function roof(k: Kit, d: Design, W: number, D: number, top: number, c: number, p
     case 'dosaguas': k.add(prism(W + ov * 2, D / 2 + ov, 0.55 * D + 0.4), c, pat, 0, top, 0); break;
     case 'cuatroaguas': { const h = 0.5 * Math.min(W, D) + 0.5; k.add(pyramid(W + ov * 2, D + ov * 2, h), c, pat, 0, top + h / 2, 0); break; }
     case 'plano': {
-      k.add(box(W + 0.3, 0.25, D + 0.3, 1.5), c, pat, 0, top + 0.12, 0);
+      const roofC = d.roof === 'solar' ? 0x9a968e : c, roofP: Pat = d.roof === 'solar' ? 'hormigon' : pat;
+      k.add(box(W + 0.3, 0.25, D + 0.3, 1.5), roofC, roofP, 0, top + 0.12, 0);
       const rims: [number, number, number, number][] = [[0, D / 2 + 0.1, W + 0.3, 0.2], [0, -D / 2 - 0.1, W + 0.3, 0.2], [W / 2 + 0.1, 0, 0.2, D + 0.3], [-W / 2 - 0.1, 0, 0.2, D + 0.3]];
-      for (const [px, pz, w, dd] of rims) k.add(box(w, 0.45, dd, 1.5), c, pat, px, top + 0.45, pz);
+      for (const [px, pz, w, dd] of rims) k.add(box(w, 0.45, dd, 1.5), roofC, roofP, px, top + 0.45, pz);
+      if (d.roof === 'solar') {                                      // filas de paneles inclinados hacia el sol
+        const rows = Math.max(1, Math.floor(D / 1.3));
+        for (let i = 0; i < rows; i++) k.add(box(W * 0.8, 0.06, 0.95, 1), c, 'solar', 0, top + 0.55, -D / 2 + 0.75 + i * 1.3, -0.45, 0, 0);
+      }
       break;
     }
     case 'cupula': {
@@ -185,6 +195,54 @@ function functional(k: Kit, d: Design, W: number, D: number, top: number) {
       k.add(box(1.2, 0.8, 0.06, 1), 0x2f4a3a, 'liso', -W * 0.28, 1.5, fz + 0.05);
       k.add(box(1.32, 0.08, 0.08, 1), WOOD, 'liso', -W * 0.28, 1.08, fz + 0.08);
       break;
+    case 'universidad': {
+      // la torre del reloj
+      const th = 5.2;
+      k.add(box(1.5, th, 1.5, 1.4), WALL_COLOR[d.wall], WALL_PAT[d.wall], 0, top + th / 2 - 0.3, -D * 0.15);
+      k.add(pyramid(1.9, 1.9, 1.4), ROOF_COLOR.teja, 'teja', 0, top + th + 0.4, -D * 0.15);
+      for (const sz of [1, -1]) k.add(new THREE.CylinderGeometry(0.46, 0.46, 0.06, 16), 0xf0e6cc, 'liso', 0, top + th - 1.2, -D * 0.15 + sz * 0.78, Math.PI / 2, 0, 0);
+      k.add(box(0.05, 0.36, 0.04, 1), IRON, 'liso', 0, top + th - 1.08, -D * 0.15 + 0.82);
+      break;
+    }
+    case 'fabrica':
+      // las chimeneas (el humo se dibuja aparte, mientras trabaja) y el portón
+      for (const sx of [-1, 1]) {
+        k.add(new THREE.CylinderGeometry(0.42, 0.62, 10, 12, 4), 0x8e4b36, 'ladrillo', sx * W * 0.3, top + 4.6, -D * 0.25);
+        k.add(new THREE.CylinderGeometry(0.5, 0.5, 0.3, 12), 0x3a3634, 'liso', sx * W * 0.3, top + 9.6, -D * 0.25);
+      }
+      k.add(box(1.8, 1.9, 0.12, 1.2), 0x4a4f55, 'chapa', W * 0.2, 0.25 + 0.95, fz + 0.05);
+      for (let i = 0; i < 3; i++) k.add(box(0.7, 0.7, 0.7, 1), 0x8a6a44, 'tablas', fx + 0.7, 0.35 + (i === 2 ? 0.7 : 0), -fz + 0.8 + (i % 2) * 0.8);
+      break;
+    case 'usina': {
+      // la torre de enfriamiento y los transformadores
+      const cx = fx + 3.0;
+      k.add(new THREE.CylinderGeometry(1.6, 2.4, 4.2, 18, 3, true), 0xcfcbc2, 'hormigon', cx, 2.1, 0);
+      k.add(new THREE.CylinderGeometry(1.9, 1.6, 2.4, 18, 2, true), 0xcfcbc2, 'hormigon', cx, 5.4, 0);
+      for (let i = 0; i < 3; i++) {
+        k.add(box(0.8, 1.1, 0.8, 1), 0x6b7178, 'liso', -fx - 0.8, 0.55, -fz + 0.6 + i * 1.1);
+        k.add(new THREE.CylinderGeometry(0.06, 0.06, 0.8, 6), 0xd8d0b8, 'liso', -fx - 0.8, 1.5, -fz + 0.6 + i * 1.1);
+      }
+      break;
+    }
+    case 'hospital':
+      // la cruz roja en el frente y el helipuerto en la azotea
+      k.add(box(1.1, 1.1, 0.06, 1), 0xf4f1ea, 'liso', -W * 0.28, top - 0.9, fz + 0.06);
+      k.add(box(0.26, 0.8, 0.07, 1), 0xc0392b, 'liso', -W * 0.28, top - 0.9, fz + 0.1);
+      k.add(box(0.8, 0.26, 0.07, 1), 0xc0392b, 'liso', -W * 0.28, top - 0.9, fz + 0.1);
+      if (d.shape === 'plano') {
+        k.add(new THREE.CylinderGeometry(Math.min(W, D) * 0.34, Math.min(W, D) * 0.34, 0.06, 20), 0x4a4d50, 'liso', 0, top + 0.3, 0);
+        for (const sx of [-0.32, 0.32]) k.add(box(0.12, 0.02, 0.9, 1), 0xf4f1ea, 'liso', sx, top + 0.34, 0);
+        k.add(box(0.64, 0.02, 0.12, 1), 0xf4f1ea, 'liso', 0, top + 0.34, 0);
+      }
+      break;
+    case 'laboratorio': {
+      // la antena parabólica en la azotea
+      const dish = new THREE.SphereGeometry(1.1, 14, 6, 0, Math.PI * 2, 0, Math.PI / 3.2);
+      k.add(dish, 0xe8e8e8, 'liso', W * 0.18, top + 1.6, 0, -0.9, 0.5, 0);
+      k.add(new THREE.CylinderGeometry(0.1, 0.16, 1.4, 8), STEEL, 'liso', W * 0.18, top + 0.8, 0);
+      k.add(new THREE.CylinderGeometry(0.04, 0.04, 2.6, 6), STEEL, 'liso', -W * 0.3, top + 1.4, -D * 0.2);
+      break;
+    }
     case 'choza':
       if (d.size === 1) for (let i = 0; i < 4; i++) {
         k.add(new THREE.CylinderGeometry(0.12, 0.12, 1.3, 6), WOOD, 'troncos', fx + 0.4, 0.14 + (i % 2) * 0.22, -fz + 0.4 + Math.floor(i / 2) * 0.26, 0, 0, Math.PI / 2);
@@ -221,27 +279,83 @@ function designGeometry(d: Design) {
     }
     return k.build();
   }
+  if (d.kind === 'torre') {
+    // la antena: un reticulado de acero que se afina hacia arriba, sobre una base
+    k.add(box(4.0, 0.6, 4.0, 1.2), wallC, wpat, 0, 0.3, 0);
+    const Ht = 24, L0 = 1.6, L1 = 0.28;
+    for (const [sx, sz] of [[1, 1], [1, -1], [-1, 1], [-1, -1]]) {
+      const x0 = sx * L0, z0 = sz * L0, x1 = sx * L1, z1 = sz * L1;
+      const len = Math.hypot(x1 - x0, Ht, z1 - z0), g = box(0.14, len, 0.14, 1);
+      g.applyQuaternion(new THREE.Quaternion().setFromUnitVectors(new THREE.Vector3(0, 1, 0), new THREE.Vector3(x1 - x0, Ht, z1 - z0).normalize()));
+      k.add(g, STEEL, 'liso', (x0 + x1) / 2, 0.6 + Ht / 2, (z0 + z1) / 2);
+    }
+    for (let y = 2; y < Ht; y += 2.6) {                              // los travesaños
+      const w = 2 * (L0 + (L1 - L0) * (y / Ht));
+      for (const sz of [-1, 1]) k.add(box(w, 0.08, 0.08, 1), STEEL, 'liso', 0, 0.6 + y, sz * w / 2);
+      for (const sx of [-1, 1]) k.add(box(0.08, 0.08, w, 1), STEEL, 'liso', sx * w / 2, 0.6 + y, 0);
+    }
+    k.add(box(1.0, 0.18, 1.0, 1), STEEL, 'liso', 0, 0.6 + Ht, 0);
+    k.add(new THREE.CylinderGeometry(0.05, 0.05, 3.4, 6), STEEL, 'liso', 0, 0.6 + Ht + 1.7, 0);
+    for (const ry of [0, Math.PI / 2]) k.add(box(1.6, 0.4, 0.06, 1), 0xd8d8d8, 'liso', 0, 0.6 + Ht - 2.4, 0, 0, ry, 0);
+    return k.build();
+  }
+  if (d.kind === 'plataforma') {
+    // la plataforma de lanzamiento: la losa, la fosa de las llamas y la torre de servicio (el cohete se dibuja aparte)
+    k.add(box(10, 0.5, 10, 1.4), wallC, 'hormigon', 0, 0.25, 0);
+    k.add(box(3.2, 0.12, 6.5, 1), 0x2a2724, 'liso', 0, 0.52, 1.6);
+    const gx = -3.0, Hg = 17;
+    for (const [sx, sz] of [[-0.8, -0.8], [0.8, -0.8], [-0.8, 0.8], [0.8, 0.8]]) k.add(box(0.22, Hg, 0.22, 1), 0xb8432f, 'liso', gx + sx, 0.5 + Hg / 2, sz);
+    for (let y = 1.5; y < Hg; y += 2.2) {
+      k.add(box(1.8, 0.1, 0.1, 1), 0xb8432f, 'liso', gx, 0.5 + y, -0.8); k.add(box(1.8, 0.1, 0.1, 1), 0xb8432f, 'liso', gx, 0.5 + y, 0.8);
+      k.add(box(0.1, 0.1, 1.8, 1), 0xb8432f, 'liso', gx - 0.8, 0.5 + y, 0); k.add(box(0.1, 0.1, 1.8, 1), 0xb8432f, 'liso', gx + 0.8, 0.5 + y, 0);
+    }
+    for (const y of [9, 14]) k.add(box(2.4, 0.3, 0.5, 1), 0xb8432f, 'liso', gx + 2.0, 0.5 + y, 0);   // los brazos que sostienen el cohete
+    k.add(box(2.4, 1.4, 1.6, 1.2), 0xd9d6cf, 'hormigon', 3.2, 1.2, -3.4);                  // la sala de control
+    k.add(box(2.0, 0.5, 0.06, 1), 0x9fc3d8, 'liso', 3.2, 1.4, -2.58, 0, 0, 0, true);
+    return k.build();
+  }
   const W = [0, 3.0, 4.4, 6.0][d.size], D = [0, 2.6, 3.6, 4.8][d.size], FH = 2.1, base = 0.25;
   const H = FH * d.floors, top = base + H;
-  k.add(box(W + 0.4, base, D + 0.4, 1.2), STONE, 'piedra', 0, base / 2, 0);
+  const modern = MODERN(d.wall), glassWall = d.wall === 'cristal';
+  k.add(box(W + 0.4, base, D + 0.4, 1.2), modern ? 0x9a968e : STONE, modern ? 'hormigon' : 'piedra', 0, base / 2, 0);
   for (let f = 0; f < d.floors; f++) {
     const y0 = base + FH * f;
     k.add(box(W, FH, D, WALL_DEN[d.wall]), wallC, wpat, 0, y0 + FH / 2, 0);
-    if (f > 0) k.add(box(W + 0.16, 0.16, D + 0.16, 1), WOOD, 'tablas', 0, y0, 0);
-    const wy = y0 + FH * 0.6, nF = d.size + (f > 0 ? 1 : 0);
+    if (f > 0) k.add(box(W + 0.16, 0.16, D + 0.16, 1), glassWall ? 0x2c3a44 : modern ? 0xd2cdc3 : WOOD, modern ? 'hormigon' : 'tablas', 0, y0, 0);
+    const wy = y0 + FH * 0.6;
+    if (glassWall) {
+      // muro cortina: el piso entero es vidrio en paños; de noche se prenden unos sí y otros no (oficinas, casas)
+      const pane = (w: number, h: number, dd: number, x: number, z: number, i: number, face: number) => {
+        const lit = hash3(f * 7 + face, i, d.id + 31) < 0.62;
+        k.add(box(w, h, dd, 1), lit ? 0xffffff : 0x2a3a48, 'liso', x, y0 + FH * 0.52, z, 0, 0, 0, lit);
+      };
+      const nW = d.size + 2, nD = d.size + 1;
+      for (const sz of [-1, 1]) for (let i = 0; i < nW; i++) pane(W * 0.9 / nW - 0.06, FH * 0.74, 0.06, -W * 0.45 + (W * 0.9 / nW) * (i + 0.5), sz * (D / 2 + 0.03), i, sz + 2);
+      for (const sx of [-1, 1]) for (let i = 0; i < nD; i++) pane(0.06, FH * 0.74, D * 0.88 / nD - 0.06, sx * (W / 2 + 0.03), -D * 0.44 + (D * 0.88 / nD) * (i + 0.5), i, sx + 6);
+      continue;
+    }
+    const nF = d.size + (f > 0 ? 1 : 0) + (modern ? 1 : 0);
     for (let i = 0; i < nF; i++) {
       const wx = -W / 2 + (W * (i + 1)) / (nF + 1);
       if (f === 0 && Math.abs(wx) < 0.6) continue;              // ahí va la puerta
-      k.add(box(0.5, 0.6, 0.08, 1), 0xffffff, 'liso', wx, wy, D / 2 + 0.02, 0, 0, 0, true);
-      k.add(box(0.62, 0.08, 0.14, 1), WOOD, 'liso', wx, wy - 0.34, D / 2 + 0.05);
+      k.add(box(modern ? 0.62 : 0.5, 0.6, 0.08, 1), 0xffffff, 'liso', wx, wy, D / 2 + 0.02, 0, 0, 0, true);
+      k.add(box(modern ? 0.7 : 0.62, 0.08, 0.14, 1), modern ? 0xd2cdc3 : WOOD, 'liso', wx, wy - 0.34, D / 2 + 0.05);
+      if (modern) k.add(box(0.62, 0.6, 0.08, 1), 0xffffff, 'liso', wx, wy, -D / 2 - 0.02, 0, 0, 0, true);   // y atrás también
     }
     const nS = Math.max(1, d.size - 1);
     for (const sx of [-1, 1]) for (let i = 0; i < nS; i++) {
       k.add(box(0.08, 0.55, 0.45, 1), 0xffffff, 'liso', sx * (W / 2 + 0.02), wy, -D / 2 + (D * (i + 1)) / (nS + 1), 0, 0, 0, true);
     }
   }
-  k.add(box(0.7, 1.25, 0.1, 2), DOOR, 'tablas', 0, base + 0.63, D / 2 + 0.03);
-  k.add(box(0.9, 0.1, 0.2, 1), WOOD, 'liso', 0, base + 1.3, D / 2 + 0.06);
+  if (glassWall) k.add(box(1.2, 1.5, 0.1, 1), 0xffffff, 'liso', 0, base + 0.75, D / 2 + 0.08, 0, 0, 0, true);   // puerta de vidrio
+  else {
+    k.add(box(0.7, 1.25, 0.1, 2), modern ? 0x3a3f45 : DOOR, modern ? 'liso' : 'tablas', 0, base + 0.63, D / 2 + 0.03);
+    k.add(box(0.9, 0.1, 0.2, 1), modern ? 0xd2cdc3 : WOOD, 'liso', 0, base + 1.3, D / 2 + 0.06);
+  }
+  if (d.floors >= 6) {                                              // en la azotea de lo alto: la sala de máquinas y el mástil
+    k.add(box(W * 0.36, 1.0, D * 0.36, 1), 0xa9a59c, 'hormigon', W * 0.18, top + 0.75, -D * 0.12);
+    k.add(new THREE.CylinderGeometry(0.06, 0.06, 3.2, 6), STEEL, 'liso', -W * 0.25, top + 1.9, D * 0.15);
+  }
   roof(k, d, W, D, top, roofC, rpat);
   if (d.columns) {
     for (let i = 0; i < d.columns; i++) {
@@ -291,6 +405,10 @@ export class Renderer {
   rainLevel = 0;                  // cuánto llueve en pantalla (sigue al clima de a poco)
   sparks!: THREE.InstancedMesh;   // chispas: frutos, inspiración, el golpe del rayo
   private sp = { x: new Float32Array(360), y: new Float32Array(360), z: new Float32Array(360), vx: new Float32Array(360), vy: new Float32Array(360), vz: new Float32Array(360), life: new Float32Array(360), max: new Float32Array(360), col: new Uint32Array(360), n: 0 };
+  beacons: [number, number, number][] = [];   // luces rojas en lo alto (antena, rascacielos): titilan de noche
+  beaconMesh!: THREE.InstancedMesh;
+  rocketMesh!: THREE.Group;       // el cohete en su plataforma; cuando despega, sube con fuego y humo
+  private rocketT = -1; private rocketV = 0;
   bolt!: THREE.Group;             // el rayo: unos tramos quebrados, un instante
   private boltT = -1;
   boltLight!: THREE.PointLight;
@@ -516,13 +634,13 @@ export class Renderer {
   }
 
   private buildProps() {
-    this.props = new THREE.InstancedMesh(new THREE.BoxGeometry(1, 1, 1), new THREE.MeshLambertMaterial({ flatShading: true }), 2400);
+    this.props = new THREE.InstancedMesh(new THREE.BoxGeometry(1, 1, 1), new THREE.MeshLambertMaterial({ flatShading: true }), 5000);
     this.props.castShadow = true; this.props.receiveShadow = true; this.props.count = 0; this.props.frustumCulled = false;
-    this.glow = new THREE.InstancedMesh(new THREE.BoxGeometry(1, 1, 1), new THREE.MeshBasicMaterial(), 160);
+    this.glow = new THREE.InstancedMesh(new THREE.BoxGeometry(1, 1, 1), new THREE.MeshBasicMaterial(), 1200);
     this.glow.count = 0; this.glow.frustumCulled = false;
     this.flames = new THREE.InstancedMesh(new THREE.OctahedronGeometry(0.5, 0), new THREE.MeshBasicMaterial(), 96);
     this.flames.count = 0; this.flames.frustumCulled = false;
-    this.smoke = new THREE.InstancedMesh(new THREE.IcosahedronGeometry(0.5, 0), new THREE.MeshLambertMaterial({ flatShading: true }), 64);
+    this.smoke = new THREE.InstancedMesh(new THREE.IcosahedronGeometry(0.5, 0), new THREE.MeshLambertMaterial({ flatShading: true }), 240);
     this.smoke.count = 0; this.smoke.frustumCulled = false;
     this.scene.add(this.props, this.glow, this.flames, this.smoke);
     for (let k = 0; k < 2; k++) { const l = new THREE.PointLight(0xff7a2a, 0, 24, 1.8); this.fireLights.push(l); this.scene.add(l); }
@@ -542,6 +660,60 @@ export class Renderer {
     for (let k = 0; k < 9; k++) this.bolt.add(new THREE.Mesh(new THREE.BoxGeometry(1, 1, 1), bm));
     this.boltLight = new THREE.PointLight(0xdfe8ff, 0, 90, 1.4);
     this.scene.add(this.rain, this.sparks, this.bolt, this.boltLight);
+    this.beaconMesh = new THREE.InstancedMesh(new THREE.OctahedronGeometry(0.28, 0), new THREE.MeshBasicMaterial({ color: 0xff3b2f }), 64);
+    this.beaconMesh.count = 0; this.beaconMesh.frustumCulled = false;
+    // el cohete: cuerpo blanco, punta, aletas y tobera
+    this.rocketMesh = new THREE.Group(); this.rocketMesh.visible = false;
+    const white = new THREE.MeshLambertMaterial({ color: 0xf2f2ee, flatShading: true }), dark = new THREE.MeshLambertMaterial({ color: 0x2f3236, flatShading: true });
+    const red = new THREE.MeshLambertMaterial({ color: 0xb8432f, flatShading: true });
+    const body = new THREE.Mesh(new THREE.CylinderGeometry(0.75, 0.75, 13, 14), white); body.position.y = 7.5;
+    const nose = new THREE.Mesh(new THREE.ConeGeometry(0.75, 2.6, 14), red); nose.position.y = 15.3;
+    const bell = new THREE.Mesh(new THREE.CylinderGeometry(0.45, 0.8, 1.0, 12, 1, true), dark); bell.position.y = 0.5;
+    this.rocketMesh.add(body, nose, bell);
+    for (let k = 0; k < 4; k++) {
+      const fin = new THREE.Mesh(new THREE.BoxGeometry(0.1, 2.2, 1.2), red);
+      const a = (k / 4) * Math.PI * 2; fin.position.set(Math.cos(a) * 0.85, 1.9, Math.sin(a) * 0.85); fin.rotation.y = -a;
+      this.rocketMesh.add(fin);
+    }
+    for (const sy of [5, 10]) { const band = new THREE.Mesh(new THREE.CylinderGeometry(0.77, 0.77, 0.25, 14), dark); band.position.y = sy; this.rocketMesh.add(band); }
+    this.rocketMesh.traverse(o => { if ((o as THREE.Mesh).isMesh) (o as THREE.Mesh).castShadow = true; });
+    this.scene.add(this.beaconMesh, this.rocketMesh);
+  }
+  /** Despega el cohete (lo pide la pantalla cuando la simulación avisa). */
+  launch() { if (this.rocketMesh.visible || this.rocketT < 0) { this.rocketT = 0; this.rocketV = 0; } }
+  /** Cada cuadro: el cohete en su plataforma o subiendo, y las luces rojas que titilan. */
+  private syncSpace(dt: number, night: boolean) {
+    const s = this.sim, d = this.dummy;
+    const pad = s.structs.find(st => st.built && st.kind === 'plataforma');
+    if (pad) {
+      const base = pad.y + 0.5;
+      if (this.rocketT >= 0) {
+        this.rocketT += dt;
+        if (this.rocketT > 1.2) { this.rocketV += dt * (6 + this.rocketT * 4); this.rocketMesh.position.y += this.rocketV * dt; }
+        this.rocketMesh.visible = true;
+        const y = this.rocketMesh.position.y;
+        this.burst(pad.x + (Math.random() - 0.5) * 0.4, y - 0.3, pad.z + (Math.random() - 0.5) * 0.4, 5, Math.random() < 0.5 ? 0xffc85a : 0xff7a2a, 0.9, -3.5, 0.7);
+        if (this.rocketT < 4) this.burst(pad.x, base + 0.6, pad.z, 4, 0xd8d4cc, 4.5, 0.6, 2.4);   // la nube al pie
+        if (y > base + 260) { this.rocketT = -1; this.rocketMesh.visible = false; }
+      } else {
+        // en la plataforma, cuando está armado (unos días después del último despegue)
+        const ready = s.rocket.last === 0 || s.tick - s.rocket.last > TICKS_PER_DAY * 3;
+        this.rocketMesh.visible = ready;
+        this.rocketMesh.position.set(pad.x, base, pad.z);
+        this.rocketMesh.rotation.y = pad.rot;
+      }
+    } else { this.rocketMesh.visible = false; this.rocketT = -1; }
+    // las luces rojas: prendidas medio segundo de cada segundo y medio, de noche (de día, apenas)
+    const on = (this.time % 1.5) < 0.6;
+    let n = 0;
+    for (const [x, y, z] of this.beacons) {
+      if (n >= 64) break;
+      const sc = on ? (night ? 1 : 0.6) : 0.001;
+      d.position.set(x, y, z); d.rotation.set(0, 0, 0); d.scale.set(sc, sc, sc); d.updateMatrix();
+      this.beaconMesh.setMatrixAt(n++, d.matrix);
+    }
+    this.beaconMesh.count = n;
+    if (n) this.beaconMesh.instanceMatrix.needsUpdate = true;
   }
   /** Chispas que saltan de un punto (frutos, inspiración, el golpe del rayo). */
   burst(x: number, y: number, z: number, n: number, color: number, spread = 1.2, up = 2.2, life = 1.6) {
@@ -681,7 +853,7 @@ export class Renderer {
         this.col.setHex(k % 3 === 0 ? 0xffd04a : k % 3 === 1 ? 0xff8a2a : 0xff5a1a);
         this.flames.setColorAt(nf, this.col); nf++;
       }
-      for (let k = 0; k < 8 && ns < 64; k++) {
+      for (let k = 0; k < 8 && ns < 240; k++) {
         const t = (this.time * 0.35 + k / 8) % 1;
         d.position.set(st.x + Math.sin(k * 1.9 + this.time * 0.3) * 0.9 + t * 2.2, st.y + Hh + 0.8 + t * 7, st.z + Math.cos(k * 1.3) * 0.9 + t * 0.8);
         const sz = (0.7 + t * 2.2) * (0.5 + heat * 0.6);
@@ -712,13 +884,34 @@ export class Renderer {
         this.col.setHex(k % 3 === 0 ? 0xffd04a : k % 3 === 1 ? 0xff8a2a : 0xff5a1a);
         this.flames.setColorAt(nf, this.col); nf++;
       }
-      for (let k = 0; k < 5 && ns < 64; k++) {
+      for (let k = 0; k < 5 && ns < 240; k++) {
         const t = (this.time * 0.22 + k / 5) % 1;
         d.position.set(c.x + Math.sin(k * 1.9 + this.time * 0.4) * 0.25 + t * 0.9, y + 1.0 + t * 4.2, c.z + Math.cos(k * 1.3) * 0.25 + t * 0.4);
         const sz = (0.25 + t * 0.9) * (0.5 + heat * 0.4);
         d.rotation.set(t * 2, k, 0); d.scale.set(sz, sz * 0.8, sz); d.updateMatrix();
         this.smoke.setMatrixAt(ns, d.matrix);
         this.col.setHex(0x4a4642).lerp(this.smokeLight, t);
+        this.smoke.setColorAt(ns, this.col); ns++;
+      }
+    }
+    // el humo de las fábricas (mientras se trabaja) y el vapor de la torre de enfriamiento
+    const hr = hourOf(s.tick), working = hr > 6.5 && hr < 20;
+    for (const st of s.structs) {
+      if (!st.built || (st.kind !== 'fabrica' && st.kind !== 'usina') || ns >= 236) continue;
+      if (st.kind === 'usina' && s.knownAlive.has('fusion')) continue;                 // la fusión no echa humo
+      if (st.kind === 'fabrica' && !working) continue;
+      const des = s.designById(st.design); if (!des) continue;
+      const W = [0, 3.0, 4.4, 6.0][des.size], D = [0, 2.6, 3.6, 4.8][des.size], top = 0.25 + 2.1 * des.floors;
+      const vents: [number, number, number, boolean][] = st.kind === 'fabrica'
+        ? [[-W * 0.3, top + 9.8, -D * 0.25, false], [W * 0.3, top + 9.8, -D * 0.25, false]] : [[W / 2 + 3.0, 6.7, 0, true]];
+      for (const [lx, ly, lz, steam] of vents) for (let k = 0; k < 6 && ns < 240; k++) {
+        const t = (this.time * (steam ? 0.16 : 0.24) + k / 6 + lx * 0.13) % 1;
+        const ox = Math.cos(st.rot) * lx + Math.sin(st.rot) * lz, oz = -Math.sin(st.rot) * lx + Math.cos(st.rot) * lz;
+        d.position.set(st.x + ox + t * 3.2 + Math.sin(k * 2.1 + this.time * 0.4) * 0.4, st.y + ly + t * (steam ? 6 : 9), st.z + oz + t * 1.2);
+        const sz = (steam ? 1.1 : 0.55) + t * (steam ? 2.4 : 2.6);
+        d.rotation.set(t * 2, k, 0); d.scale.set(sz, sz * 0.8, sz); d.updateMatrix();
+        this.smoke.setMatrixAt(ns, d.matrix);
+        this.col.setHex(steam ? 0xe9ecef : 0x4a4744).lerp(this.smokeLight, steam ? 0.2 : t * 0.7);
         this.smoke.setColorAt(ns, this.col); ns++;
       }
     }
@@ -736,12 +929,12 @@ export class Renderer {
     const d = this.dummy, H = (x: number, z: number) => s.world.heightAt(x, z);
     let n = 0, ng = 0;
     const put = (x: number, y: number, z: number, w: number, h: number, dd: number, rot: number, color: number, tilt = 0) => {
-      if (n >= 2400) return;
+      if (n >= 5000) return;
       d.position.set(x, y, z); d.rotation.set(0, rot, tilt); d.scale.set(w, h, dd); d.updateMatrix();
       this.props.setMatrixAt(n, d.matrix); this.col.setHex(color); this.props.setColorAt(n, this.col); n++;
     };
     const light = (x: number, y: number, z: number, sz: number, color: number) => {
-      if (ng >= 160) return;
+      if (ng >= 1200) return;
       d.position.set(x, y, z); d.rotation.set(0, 0, 0); d.scale.set(sz, sz * 1.5, sz); d.updateMatrix();
       this.glow.setMatrixAt(ng, d.matrix); this.col.setHex(color); this.glow.setColorAt(ng, this.col); ng++;
     };
@@ -855,6 +1048,27 @@ export class Renderer {
         if (cp.lit) light(cp.x, y + 0.12, cp.z, 0.22, 0xff9a3a);                          // las brasas
       } else put(cp.x, y + 0.08, cp.z, 0.6, 0.08, 0.1, 1.2, 0x1e1a17);                    // un tizón viejo
     }
+    // con luz eléctrica: un farol en cada puerta; en lo alto, una luz roja; sobre la usina de fusión, un sol chico
+    this.beacons.length = 0;
+    const power = s.power;
+    for (const st of s.structs) {
+      if (!st.built) continue;
+      const des = s.designById(st.design); if (!des) continue;
+      const W = [0, 3.0, 4.4, 6.0][des.size], D = [0, 2.6, 3.6, 4.8][des.size];
+      if (power && st.kind !== 'torre' && st.kind !== 'plataforma' && st.kind !== 'monumento' && st.kind !== 'pozo') {
+        const [lx, lz] = loc(st.x, st.z, st.rot, W / 2 + 0.7, D / 2 + 0.9), ly = H(lx, lz);
+        put(lx, ly + 1.4, lz, 0.08, 2.8, 0.08, st.rot, 0x2d3034);
+        put(lx, ly + 2.8, lz, 0.34, 0.08, 0.16, st.rot, 0x2d3034);
+        if (night) light(lx, ly + 2.68, lz, 0.13, 0xfff1c8);
+      }
+      if (st.kind === 'torre') this.beacons.push([st.x, st.y + 28.4, st.z]);
+      else if (des.floors >= 6) { const [bx, bz] = loc(st.x, st.z, st.rot, -W * 0.25, D * 0.15); this.beacons.push([bx, st.y + 0.25 + 2.1 * des.floors + 3.6, bz]); }
+      if (st.kind === 'usina' && s.knownAlive.has('fusion')) {
+        const pulse = 1 + Math.sin(s.tick * 0.7) * 0.08;
+        light(st.x, st.y + 0.25 + 2.1 * des.floors + 2.2, st.z, 1.1 * pulse, 0x9fe0ff);
+        light(st.x, st.y + 0.25 + 2.1 * des.floors + 2.2, st.z, 0.7 * pulse, 0xffffff);
+      }
+    }
     // velorios y bodas: velas en la puerta, banderines y farolitos
     for (const g of s.gatherings) {
       if (g.done || s.tick < g.start - 4 || s.tick >= g.end) continue;
@@ -948,7 +1162,7 @@ export class Renderer {
     }
     for (const st of this.sim.structs) {
       const cur = this.structGroups.get(st.id);
-      const want = st.built ? `b${st.design}` : `s${Math.floor(clamp(st.progress / Math.max(1, st.work), 0, 1) * 6)}-${Math.floor(deliveredFrac(st) * 4)}`;
+      const want = st.built ? `b${st.design}` : `s${Math.floor(clamp(st.progress / Math.max(1, st.work), 0, 1) * Math.max(6, this.sim.designById(st.design)?.floors ?? 1))}-${Math.floor(deliveredFrac(st) * 4)}`;   // las torres suben planta por planta
       if (cur && cur.userData.state === want) continue;
       if (cur) {
         this.scene.remove(cur);
@@ -984,8 +1198,10 @@ export class Renderer {
     (this.water.material as THREE.MeshPhongMaterial).color.setHSL(0.56, 0.45, lerp(0.07, 0.26, clamp(day, 0, 1)));
     this.water.position.y = 0.08 + Math.sin(this.time * 0.7) * 0.05;
     const night = day < 0.08;
-    this.winOpen.color.setHex(night ? 0xffb84d : 0x241c14);
-    this.winGlass.color.setHex(night ? 0xffd27a : 0x8fb4c8);
+    const lit = s.power;                                                  // con luz eléctrica, las ventanas brillan más blancas
+    this.winOpen.color.setHex(night ? (lit ? 0xf2dfb0 : 0xffb84d) : 0x241c14);
+    this.winGlass.color.setHex(night ? (lit ? 0xe9ddb8 : 0xffd27a) : 0x7aa0b8);
+    if (lit && night) this.hemi.intensity = Math.max(this.hemi.intensity, 0.24);   // el resplandor de la ciudad
 
     if (this.follow) {
       const a = s.byId(this.follow);
@@ -1043,6 +1259,7 @@ export class Renderer {
     this.syncProps(night);
     this.syncFire();
     this.syncWeather(dt);
+    this.syncSpace(dt, night);
 
     let nd = 0;
     for (const dg of s.dogs) {

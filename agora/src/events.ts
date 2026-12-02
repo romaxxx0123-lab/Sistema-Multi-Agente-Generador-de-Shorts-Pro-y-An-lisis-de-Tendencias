@@ -7,7 +7,7 @@ import type { Sim } from './sim';
 import {
   Agent, Duty, DutyKind, Step, makeAgent, isAdult, ageYears, opinion, nudge, remember, injure, worstInjury, armStrength, speedOf, Part, partHurt, partName, feel,
 } from './agent';
-import { Item, ITEMS, KNOW, KNOW_LIST, Know, add } from './economy';
+import { Item, ITEMS, KNOW, KNOW_LIST, Know, LONG_MARCH, add } from './economy';
 import { TICKS_PER_DAY, DAYS_PER_YEAR, MAP, clamp, dist, isNight, hourOf } from './core';
 import { dogOf } from './animals';
 import { teachKnowledge } from './society';
@@ -186,7 +186,7 @@ export function spawnCastaway(s: Sim) {
   for (const k of COMMON) if (s.rng.chance(0.35)) a.know.add(k);
   let rare: Know | '' = '';
   if (s.rng.chance(0.2)) {
-    const opts = KNOW_LIST.filter(k => k !== 'escritura' && !s.knownAlive.has(k) && KNOW[k].req.every(r => s.knownAlive.has(r)));
+    const opts = KNOW_LIST.filter(k => k !== 'escritura' && !LONG_MARCH.includes(k) && !s.knownAlive.has(k) && KNOW[k].req.every(r => s.knownAlive.has(r)));
     if (opts.length) { rare = s.rng.pick(opts); for (const r of KNOW[rare].req) a.know.add(r); a.know.add(rare); }
   }
   // golpeado por el mar
@@ -1167,7 +1167,7 @@ function maybeFire(s: Sim) {
   const h = hourOf(s.tick);
   if (!(h >= 19 || h < 5) || s.fires.some(f => !f.done)) return;
   for (const st of s.structs) {
-    if (!flammable(s, st) || !s.rng.chance(0.00003)) continue;
+    if (!flammable(s, st) || !s.rng.chance(s.power ? 0.00001 : 0.00003)) continue;   // con luz eléctrica, menos velas
     if (!s.agents.some(x => x.alive && x.home === st.id && dist(x.x, x.z, st.x, st.z) < 6)) continue;
     const cause = s.rng.pick(['una brasa del fogón', 'una vela', 'una chispa del hogar']);
     startFire(s, st, cause);

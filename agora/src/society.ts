@@ -101,6 +101,7 @@ export function teachKnowledge(s: Sim, a: Agent, b: Agent): boolean {
   const k = started.length ? s.rng.pick(started) : s.rng.pick(teachable);   // se sigue con lo que ya venía aprendiendo
   const lesson = (0.12 + a.skills.retorica * 0.4 + opinion(b, a.id).trust * 0.3 + b.traits.curiosidad * 0.25) * 0.25
     * (a.know.has('escritura') ? 1.4 : 1)                                // quien sabe escribir enseña mejor
+    * (s.knownAlive.has('imprenta') ? 1.3 : 1)                           // con libros impresos, se aprende más rápido
     * (k === 'escritura' ? 0.15 : 1);                                    // a leer se aprende en la escuela; de grande, muy de a poco
   const got = Math.min(1, (b.learning.get(k) ?? 0) + lesson);
   learnChance(a, 'retorica'); s.tryDiscover(a, 'retorica');
@@ -364,25 +365,22 @@ export function execute(s: Sim, p: Plot) {
 }
 
 // ------------------------------------------------------------------- política
-export function reputation(s: Sim, a: Agent): number {
-  let r = 0, n = 0;
-  for (const b of s.agents) {
-    if (!b.alive || b.id === a.id) continue;
-    const o = b.op.get(a.id);
-    if (o && o.known > 0.05) { r += o.aff; n++; }
-  }
-  return n ? r / n : 0;
-}
-
 export function recomputeStatus(s: Sim) {
+  // la reputación de todos de una pasada: lo que cada uno piensa de los que conoce, sumado por persona
+  let top = 0; for (const a of s.agents) if (a.id > top) top = a.id;
+  const sum = new Float64Array(top + 1), cnt = new Int32Array(top + 1);
+  for (const b of s.agents) {
+    if (!b.alive) continue;
+    for (const [id, o] of b.op) if (o.known > 0.05 && id !== b.id && id <= top) { sum[id] += o.aff; cnt[id]++; }
+  }
   for (const a of s.agents) {
     if (!a.alive) continue;
     let prestige = 0;
     for (const id of a.owns) { const st = s.structById(id); if (st && st.built) prestige += BUILD[st.kind].prestige; }
-    const skill = Math.max(...Object.values(a.skills));
+    let skill = 0; for (const k in a.skills) { const v = a.skills[k as keyof typeof a.skills]; if (v > skill) skill = v; }
     a.status = clamp(a.coins * 0.05 + prestige * 1.4 + a.fame * 0.6 + skill * 4
       + (a.role === 'presidente' ? 25 : a.role === 'guardia' ? 5 : 0)
-      + reputation(s, a) * 10 - a.crimes * 2, -20, 999);
+      + (cnt[a.id] ? sum[a.id] / cnt[a.id] : 0) * 10 - a.crimes * 2, -20, 999);
   }
 }
 
@@ -492,10 +490,22 @@ export function governAct(s: Sim, pres: Agent) {
   g.tax = g.treasury > comfy * 3 ? 0 : clamp(0.06 + pres.traits.codicia * 0.18 - poor * 0.06 - (g.treasury > comfy ? 0.06 : 0), 0.02, 0.3);
 
   // obra pública que falte
-  const want: SKind[] = ['pozo', 'mercado', 'panaderia', 'botica', 'almacen', 'monumento', 'escuela'];
-  const missing = want.find(k => !s.structs.some(st => st.kind === k) && (!BUILD[k].know || s.knownAlive.has(BUILD[k].know)));   // sólo lo que alguien sabe levantar
-  if (missing && g.treasury >= 40 && !s.structs.some(st => !st.built && BUILD[st.kind].public)) {
-    const site = s.foundSite(pres, s.pickDesign(pres, missing));
+  const want: SKind[] = ['pozo', 'mercado', 'panaderia', 'botica', 'almacen', 'monumento', 'escuela',
+    'universidad', 'hospital', 'usina', 'torre', 'laboratorio', 'plataforma'];             // y lo que trae cada saber nuevo
+  // sólo lo que alguien sabe levantar y con lo que se pueda conseguir: una obra parada por falta de material traba todas las demás
+  const busy = s.structs.some(st => !st.built && BUILD[st.kind].public);
+  let missing: SKind | undefined, plan: ReturnType<Sim['pickDesign']> | undefined;
+  if (g.treasury >= 40 && !busy) {
+    const keep = pres.draft;
+    for (const k of want) {
+      if (s.structs.some(st => st.kind === k) || (BUILD[k].know && !s.knownAlive.has(BUILD[k].know))) continue;
+      const d = s.pickDesign(pres, k);
+      if (s.designObtainable(pres, d)) { missing = k; plan = d; break; }
+    }
+    if (!missing) pres.draft = keep;
+  }
+  if (missing && plan) {
+    const site = s.foundSite(pres, plan);
     if (site) {
       for (const k of Object.keys(site.cost) as Item[]) add(site.delivered, k, Math.ceil((site.cost[k] ?? 0) * 0.5));
       g.treasury -= 40;
@@ -527,6 +537,7 @@ export function governAct(s: Sim, pres: Agent) {
     let best: { st: Structure; d: ReturnType<Sim['pickDesign']>; gain: number } | null = null;
     for (const st of s.structs) {
       if (!st.built || !BUILD[st.kind].public || st.kind === 'pozo') continue;
+      if (s.tick - (st.done ?? st.founded) < TICKS_PER_YEAR * 6) continue;            // lo recién terminado no se rehace
       const d = s.pickDesign(pres, st.kind);
       const gain = d.prestige - (s.designById(st.design)?.prestige ?? 0);
       if (gain > 2 && (!best || gain > best.gain)) best = { st, d, gain };

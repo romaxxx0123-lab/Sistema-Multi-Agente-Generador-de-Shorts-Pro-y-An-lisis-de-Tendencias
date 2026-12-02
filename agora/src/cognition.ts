@@ -398,14 +398,14 @@ export function planDay(a: Agent, s: Sim) {
   }
   // 4) los afectos: alguien querido que sabe que está mal (porque se enteró, o porque vive con él); si no, un amigo
   let sad: Agent | null = null, bs = 0.35, why = '';
-  for (const [id, o] of a.op) {
+  const trouble = nw.troubles(s, a);                // de quiénes sabe que andan mal (una pasada por lo que sabe)
+  if (trouble.size) for (const [id, o] of a.op) {
+    const t = trouble.get(id); if (!t) continue;
     const b = s.byId(id);
     if (!b || !b.alive || b.home === a.home) continue;
-    const g = nw.knowsGrief(s, a, b);
-    const ill = !g && nw.knows(s, a, 'enfermo', b.id, 8);
-    if (!g && !(ill && b.emo.pena + b.emo.inquietud > 0.3)) continue;
+    if (!t.grief && !(b.emo.pena + b.emo.inquietud > 0.3)) continue;
     const sc = o.aff + (kinOf(a, b) ? 0.5 : 0);
-    if (sc > bs) { bs = sc; sad = b; why = g ? `murió ${labelOf(s, g.who)}` : 'está enfermo'; }
+    if (sc > bs) { bs = sc; sad = b; why = t.grief ? `murió ${labelOf(s, t.grief.who)}` : 'está enfermo'; }
   }
   const family = a.home && s.agents.some(b => b !== a && b.alive && b.home === a.home);   // a las 19, la cena
   const busy = (from: number, to: number) => a.agenda.some(it => it.from < to && it.to > from);

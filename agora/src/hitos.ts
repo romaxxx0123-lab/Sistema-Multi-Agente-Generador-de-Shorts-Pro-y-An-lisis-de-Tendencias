@@ -22,6 +22,17 @@ export const HITOS: Hito[] = [
   { id: 'republica', name: 'La República', test: s => s.era >= 5 },
   { id: 'cien', name: 'Cien almas', test: s => s.living() >= 100 },
   { id: 'imperio', name: 'El Imperio', test: s => s.era >= 7 },
+  // la larga marcha
+  { id: 'ciencia', name: 'La ciencia', test: s => built(s, 'universidad') },
+  { id: 'vapor', name: 'Humo de fábrica', test: s => built(s, 'fabrica') },
+  { id: 'hospital', name: 'El hospital', test: s => built(s, 'hospital') },
+  { id: 'luz', name: 'Luz eléctrica', test: s => built(s, 'usina') },
+  { id: 'radio', name: 'La radio', test: s => built(s, 'torre') },
+  { id: 'rascacielos', name: 'Rascacielos', test: s => s.structs.some(x => x.built && x.kind === 'choza' && (s.designById(x.design)?.floors ?? 0) >= 10) },
+  { id: 'computadoras', name: 'Las computadoras', test: s => built(s, 'laboratorio') },
+  { id: 'cohete', name: 'El primer cohete', test: s => s.rocket.launches > 0 },
+  { id: 'fusion', name: 'El fuego de las estrellas', test: s => s.knownAlive.has('fusion') },
+  { id: 'estrellas', name: 'Las estrellas', test: s => s.era >= 15 },
 ];
 
 export class Hitos {

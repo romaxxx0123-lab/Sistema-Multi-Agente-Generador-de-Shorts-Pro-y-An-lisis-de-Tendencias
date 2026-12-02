@@ -5,7 +5,7 @@ import {
   Agent, makeAgent, resetIds, updateBody, isAdult, ageYears, opinion, nudge, remember,
   injure, Part, CARRY, fertility, speedOf, feel,
 } from './agent';
-import { Item, ITEMS, Know, KNOW, KNOW_LIST, Skill, SKind, SKIND_LIST, BUILD, RECIPES, NATURAL, add, count, foodValue } from './economy';
+import { Item, Inv, ITEMS, Know, KNOW, KNOW_LIST, Skill, SKind, SKIND_LIST, BUILD, RECIPES, NATURAL, add, count, foodValue } from './economy';
 import { Structure, makeStructure, resetSid, needsOf, materialsReady } from './structures';
 import { Design, WALL, allowed, feasible, hasNewTech, finalize, mutate, baseDesign, designValue, art, foundersDesign } from './design';
 import { think, act } from './mind';
@@ -34,28 +34,50 @@ const DISCOVERY: Partial<Record<Skill, Know[]>> = {
   tala: ['tala', 'carpinteria'], carpinteria: ['carpinteria', 'comercio', 'arquitectura'],
   cantera: ['mamposteria', 'arquitectura', 'mineria', 'herreria'], construccion: ['mamposteria', 'arquitectura', 'alfareria'],
   agricultura: ['agricultura', 'panaderia', 'alfareria'], cocina: ['panaderia'], herboristeria: ['herboristeria', 'medicina'],
-  comercio: ['comercio', 'moneda', 'gobierno', 'escritura'], retorica: ['gobierno', 'escritura'],
-  alfareria: ['alfareria', 'vidrieria'], herreria: ['herreria'],
+  comercio: ['comercio', 'moneda', 'gobierno', 'escritura', 'imprenta'], retorica: ['gobierno', 'escritura', 'ciencia', 'imprenta'],
+  alfareria: ['alfareria', 'vidrieria'], herreria: ['herreria', 'imprenta'],
 };
-const TIER: Partial<Record<Know, number>> = { medicina: 4, gobierno: 0.5, vidrieria: 0.5, herreria: 0.5, escritura: 0.25 };
+const TIER: Partial<Record<Know, number>> = { medicina: 4, gobierno: 0.5, vidrieria: 0.5, herreria: 0.5, escritura: 0.25, ciencia: 0.25, imprenta: 0.7 };
+/** Lo de la larga marcha no sale de un golpe de suerte: se investiga durante años. Cuántas jornadas de investigación
+ *  pide cada invento (uno curioso y con oficio rinde más que uno que va a cumplir horario). */
+const RESEARCH: Partial<Record<Know, number>> = {
+  vapor: 1400, medmoderna: 1100, hormigon: 2300, electricidad: 4000, radio: 2200, computacion: 2600, robotica: 4500, cohetes: 5500, fusion: 5000 };
+/** Quiénes investigan qué: la universidad y el laboratorio (ciencia), la fábrica (mecánica), la fragua, la botica y la cantera. */
+const RESEARCH_BY: Partial<Record<Skill, Know[]>> = {
+  ciencia: ['vapor', 'medmoderna', 'hormigon', 'electricidad', 'radio', 'computacion', 'robotica', 'cohetes', 'fusion'],
+  mecanica: ['hormigon', 'electricidad', 'robotica', 'cohetes'],
+  herreria: ['vapor'], herboristeria: ['medmoderna'], cantera: ['hormigon'],
+};
+/** En la universidad, el laboratorio y la fábrica se investiga con lo que sabe la isla (los libros, los colegas); en la
+ *  fragua, la botica y la cantera, sólo con lo que sabe cada uno. */
+const POOLED: Skill[] = ['ciencia', 'mecanica'];
+/** Lo que lleva un cohete: se compra a la fábrica y al laboratorio con plata del tesoro. */
+const ROCKET: Inv = { acero: 6, circuito: 3, maquina: 1 };
 /** Años que hay que pasar en una era antes de pasar a la siguiente: nada se hace en una semana, y un imperio se
  *  consolida en generaciones. */
-const ERA_MIN_YEARS = [0, 0.08, 1, 1, 1.5, 2, 10, 20, 20, 20];
+const ERA_MIN_YEARS = [0, 0.08, 1, 1, 1.5, 2, 10, 12, 10, 8, 5, 5, 5, 5, 5, 5];
 /** Cuánta gente hace falta por cada uno: catorce almas no sostienen siete granjas. */
-const PER_HEAD: Partial<Record<SKind, number>> = { granja: 8, taller: 18, almacen: 25, panaderia: 25, botica: 35, mercado: 60, pozo: 40, horno: 35, fragua: 35, escuela: 60 };
+const PER_HEAD: Partial<Record<SKind, number>> = { granja: 8, taller: 18, almacen: 25, panaderia: 25, botica: 35, mercado: 60, pozo: 40, horno: 35, fragua: 35, escuela: 60, fabrica: 50 };
 /** Antes de abrir talleres y graneros, techo para todos; y cada cosa a su tiempo (años desde el desembarco). */
 const FIRST_YEARS: Partial<Record<SKind, number>> = { granja: 0.12, taller: 0.18, pozo: 0.3, almacen: 0.4, horno: 0.5, mercado: 0.9, botica: 0.6, panaderia: 0.8, fragua: 0.8 };
 /** Oficios que cualquier forastero puede traer de su tierra. */
 const COMMON: Know[] = ['tala', 'carpinteria', 'mamposteria', 'agricultura', 'herboristeria', 'comercio'];
-const ERAS = ['Supervivencia', 'Asentamiento', 'Oficios', 'Labranza', 'Comercio', 'República', 'República avanzada', 'Imperio', 'Edad de oro', 'Edad de las letras'];
+const ERAS = ['Supervivencia', 'Asentamiento', 'Oficios', 'Labranza', 'Comercio', 'República', 'República avanzada', 'Imperio', 'Edad de oro', 'Edad de las letras',
+  'Edad de la ciencia', 'Edad del vapor', 'Edad eléctrica', 'Edad moderna', 'Edad digital', 'Edad de las estrellas'];
 const MAX_STRUCT: Partial<Record<SKind, number>> = {
   taller: 3, granja: 7, panaderia: 3, botica: 2, mercado: 2, almacen: 3, pozo: 2, ayuntamiento: 1, monumento: 1, horno: 2, fragua: 2, escuela: 2,
+  universidad: 1, fabrica: 3, usina: 1, hospital: 1, torre: 1, laboratorio: 1, plataforma: 1,
 };
 
 /** Lo que pasó y dónde: la pantalla lo muestra (carteles, avisos, chispas) y suena. No cambia la simulación. */
 export type FxKind = 'nace' | 'muere' | 'pareja' | 'boda' | 'casa' | 'primera' | 'hallazgo' | 'fuego' | 'pelea' | 'incendio'
-  | 'naufrago' | 'descubre' | 'era' | 'lluvia' | 'escampa' | 'rayo' | 'frutos' | 'inspira';
+  | 'naufrago' | 'descubre' | 'era' | 'lluvia' | 'escampa' | 'rayo' | 'frutos' | 'inspira' | 'despegue';
 export interface Fx { id: number; k: FxKind; x: number; z: number; t: number; text: string; who: number; }
+
+/** Muro mínimo (por su nivel) de lo que no puede ser de troncos. */
+const MIN_WALL: Partial<Record<SKind, number>> = { universidad: 2.4, fabrica: 3, usina: 3, hospital: 3, laboratorio: 3 };
+/** ¿Alguna obra está esperando alguno de estos materiales? */
+function s_siteNeeds(s: Sim, items: Item[]): boolean { return items.some(i => (s.siteDemand[i] ?? 0) > 0); }
 
 export class Sim {
   rng: RNG;
@@ -126,8 +148,20 @@ export class Sim {
   structById(id: number) { return this.sidx.get(id); }
   plotById(id: number) { return this.plots.find(p => p.id === id); }
   takenNames() { return new Set(this.agents.filter(x => x.alive).map(x => x.name)); }
-  living() { return this.agents.reduce((n, a) => n + (a.alive ? 1 : 0), 0); }
+  private liv = { t: -1, n: 0 };
+  /** Cuántos viven (se cuenta una vez por paso; un nacimiento, una llegada o una muerte lo vuelven a contar). */
+  living() {
+    if (this.liv.t !== this.tick) { let n = 0; for (const a of this.agents) if (a.alive) n++; this.liv.t = this.tick; this.liv.n = n; }
+    return this.liv.n;
+  }
   log(text: string, tone: Tone = 'neutral') { this.chron.add(this.tick, text, tone); }
+  /** ¿Hay alguno de estos levantado? (se pregunta mucho: se recalcula una vez por día) */
+  has(k: SKind) { return this.built.has(k); }
+  built = new Set<SKind>();
+  /** Hay luz eléctrica: usina en pie. */
+  get power() { return this.built.has('usina'); }
+  rocket = { ready: 0, launches: 0, last: 0 };    // el cohete en la plataforma: cuándo estará listo, cuántos despegaron
+  research: Partial<Record<Know, number>> = {};   // jornadas de investigación juntadas para cada invento de la larga marcha
   /** Avisa a la pantalla que pasó algo en un lugar (no se usa para decidir nada). */
   emit(k: FxKind, x: number, z: number, text: string, who = 0) {
     this.fx.push({ id: ++this.fxSeq, k, x, z, t: this.tick, text, who });
@@ -138,7 +172,7 @@ export class Sim {
   eraName() { return ERAS[this.era]; }
   /** Alguien que llega de afuera (un forastero, un náufrago): entra al censo y trae lo que sabe. */
   newcomer(a: Agent) {
-    this.agents.push(a); this.idx.set(a.id, a);
+    this.agents.push(a); this.idx.set(a.id, a); this.liv.t = -1;
     for (const k of a.know) if (!this.knownEver.has(k)) { this.knownEver.add(k); this.onFirstKnow(k, a); }
     nw.witness(this, nw.report(this, 'llegada', a.id, 0, `llegó ${a.name} ${a.house}, de afuera`, 0.35), a.x, a.z, 25, a.id);
   }
@@ -195,7 +229,7 @@ export class Sim {
       const starters: Know[] = ['carpinteria', 'mamposteria', 'agricultura', 'herboristeria', 'comercio'];
       a.know.add(starters[i % starters.length]);
       if (this.rng.chance(0.3)) a.know.add(this.rng.pick(starters));
-      this.agents.push(a); this.idx.set(a.id, a);
+      this.agents.push(a); this.idx.set(a.id, a); this.liv.t = -1;
       life.chapter(this, a, 'llegó a la isla con los catorce que la fundaron', 0.9, 'fundador');
     }
     for (const a of this.agents) for (const b of this.agents) {
@@ -291,7 +325,7 @@ export class Sim {
     baby.know.add('tala');
     mother.children.push(baby.id); father.children.push(baby.id);
     mother.lastBaby = this.tick;
-    this.agents.push(baby); this.idx.set(baby.id, baby);
+    this.agents.push(baby); this.idx.set(baby.id, baby); this.liv.t = -1;
     for (const p of [mother, father]) {
       nudge(p, baby.id, { aff: 0.85, trust: 0.7 }); remember(p, this.tick, `Nació ${baby.name}`, 1, baby.id); feel(p, 'alegria', 0.65, `nació ${baby.name}`, baby.id);
       if (p.alive) life.chapter(this, p, `nació ${baby.sex === 'f' ? 'su hija' : 'su hijo'} ${baby.name}`, 0.85, 'hijo');
@@ -305,6 +339,7 @@ export class Sim {
     }
     life.chapter(this, baby, `nació en ${home ? `la casa de ${mother.name}` : 'la isla'}, ${baby.sex === 'f' ? 'hija' : 'hijo'} de ${mother.name} y ${father.name}`, 1, 'nacimiento');
     nudge(baby, mother.id, { aff: 0.7, trust: 0.6 }); nudge(baby, father.id, { aff: 0.6, trust: 0.5 });
+    if (this.has('hospital')) baby.maxAge += DAYS_PER_YEAR * this.rng.range(6, 12);   // con hospital se vive más
     this.counters.births++;
     this.log(`Nace ${baby.name} ${baby.house}, de ${mother.name} y ${father.name}`, 'good');
     this.emit('nace', x, z, `Nace ${baby.name}`, baby.id);
@@ -315,7 +350,7 @@ export class Sim {
 
   kill(a: Agent, cause: string) {
     if (!a.alive) return;
-    a.alive = false; a.deathTick = this.tick; a.cause = cause; a.plan = null; a.draft = null;
+    a.alive = false; a.deathTick = this.tick; a.cause = cause; a.plan = null; a.draft = null; this.liv.t = -1;
     this.counters.deaths++;
     ownerDied(this, a);
     ev.onDeath(this, a);
@@ -388,7 +423,7 @@ export class Sim {
     let y = this.world.heightAt(x, z);
     for (const [dx, dz] of [[R, R], [R, -R], [-R, R], [-R, -R]]) y = Math.max(y, this.world.heightAt(x + dx, z + dz));
     const st = makeStructure(d, x, z, y, owner, this.tick, rot);
-    this.structs.push(st); this.sidx.set(st.id, st);
+    this.structs.push(st); this.sidx.set(st.id, st); this.touched();
     return st;
   }
   findSpot(x: number, z: number, minD: number): { x: number; z: number } | null {
@@ -414,7 +449,7 @@ export class Sim {
     return null;
   }
   removeStruct(st: Structure) {
-    this.structs = this.structs.filter(x => x !== st);
+    this.structs = this.structs.filter(x => x !== st); this.touched();
     this.sidx.delete(st.id);
     for (const x of this.agents) if (x.owns.includes(st.id)) x.owns = x.owns.filter(i => i !== st.id);
   }
@@ -440,7 +475,7 @@ export class Sim {
     d.uses++;
     const st = makeStructure(d, old.x, old.z, old.y, a.id, this.tick, old.rot);
     st.replaces = old.id;
-    this.structs.push(st); this.sidx.set(st.id, st);
+    this.structs.push(st); this.sidx.set(st.id, st); this.touched();
     for (const k of Object.keys(st.cost) as Item[]) {
       const n = Math.min(a.inv[k] ?? 0, st.cost[k] ?? 0);
       if (n > 0) { add(a.inv, k, -n); add(st.delivered, k, n); }
@@ -459,7 +494,7 @@ export class Sim {
     d.uses++;
     const st = makeStructure(d, old.x, old.z, old.y, old.owner, this.tick, old.rot);
     st.replaces = old.id;
-    this.structs.push(st); this.sidx.set(st.id, st);
+    this.structs.push(st); this.sidx.set(st.id, st); this.touched();
     const owner = this.byId(old.owner);
     if (owner) owner.owns.push(st.id);
     for (const a of this.agentsNear(st.x, st.z, 70)) a.seen.add(st.id);
@@ -477,7 +512,7 @@ export class Sim {
     }
     if (!best) return null;
     const gone = best;
-    this.structs = this.structs.filter(x => x !== gone);
+    this.structs = this.structs.filter(x => x !== gone); this.touched();
     this.sidx.delete(gone.id);
     const o = this.byId(gone.owner);
     if (o) o.owns = o.owns.filter(i => i !== gone.id);
@@ -516,16 +551,19 @@ export class Sim {
     return null;
   }
   finishStructure(st: Structure, by: Agent) {
-    st.built = true; st.progress = st.work;
+    st.built = true; st.progress = st.work; st.done = this.tick; this.touched();
+    this.built.add(st.kind);
     const spec = BUILD[st.kind];
     const owner = this.byId(st.owner);
     const la = st.kind === 'choza' || spec.fem ? 'la' : 'el';
     const old = st.replaces ? this.structById(st.replaces) : undefined;
+    // los que ayudaron a levantarla se llevan el mérito; los empleados son otra cosa (en una nueva, todavía nadie)
+    const builders = st.workers;
+    st.workers = [];
     if (old) {
       // reforma terminada: la gente, el empleo y lo guardado pasan a la nueva; la vieja desaparece
-      for (const x of this.agents) { if (x.home === old.id) x.home = st.id; if (x.job && x.job.at === old.id) x.job.at = st.id; }
+      for (const x of this.agents) { if (x.home === old.id) x.home = st.id; if (x.job && x.job.at === old.id) { x.job.at = st.id; if (x.alive) st.workers.push(x.id); } }
       for (const k of Object.keys(old.stock) as Item[]) add(st.stock, k, old.stock[k] ?? 0);
-      st.workers = [...new Set([...st.workers, ...old.workers])];
       this.removeStruct(old);
       st.replaces = undefined;
       this.log(`${owner ? owner.name : '?'} estrena ${la} ${st.name.toUpperCase()}`, 'good');
@@ -539,7 +577,7 @@ export class Sim {
       this.emit('casa', st.x, st.z, st.kind === 'choza' ? 'Casa nueva' : BUILD[st.kind].label, st.owner);
       if (st.kind === 'choza' && owner) this.moveIn(owner, st);
     }
-    for (const w of st.workers) { const a = this.byId(w); if (a) { a.fame += 0.4; remember(a, this.tick, `Ayudé a levantar ${la} ${st.name.toLowerCase()}`, 0.5, st.owner); } }
+    for (const w of builders) { const a = this.byId(w); if (a) { a.fame += 0.4; remember(a, this.tick, `Ayudé a levantar ${la} ${st.name.toLowerCase()}`, 0.5, st.owner); } }
     if (owner) {
       owner.fame += spec.prestige * 0.3; remember(owner, this.tick, `Levanté ${la} ${st.name.toLowerCase()}`, 0.9);
       feel(owner, 'alegria', st.kind === 'choza' ? 0.5 : 0.4, `terminó ${la} ${st.name.toLowerCase()}`);
@@ -559,9 +597,9 @@ export class Sim {
         else if (st.kind === 'choza') { life.chapter(this, owner, `levantó su casa: ${d ? art(d) : 'una'} ${nm}`, 0.8, 'primerCasa'); life.addPlace(this, owner, st.x, st.z, 'levanté mi casa', 0.4); }
         else life.chapter(this, owner, `abrió ${la} ${nm}`, 0.85, `negocio:${st.kind}`);
       }
-      const main = st.workers.map(w => this.byId(w)).filter((w): w is Agent => !!w && w.alive && w !== owner)[0];
+      const main = builders.map(w => this.byId(w)).filter((w): w is Agent => !!w && w.alive && w !== owner)[0];
       if (main) cs.grateful(this, owner, main.id, `${main.name} ${owner.sex === 'f' ? 'la' : 'lo'} ayudó con la obra`, 0.25);
-      for (const w of st.workers) if (w !== owner.id) { nudge(owner, w, { aff: 0.08, trust: 0.06, debt: 3 }); const wa = this.byId(w); if (wa) nudge(wa, owner.id, { aff: 0.04 }); }
+      for (const w of builders) if (w !== owner.id) { nudge(owner, w, { aff: 0.08, trust: 0.06, debt: 3 }); const wa = this.byId(w); if (wa) nudge(wa, owner.id, { aff: 0.04 }); }
     }
     for (const a of this.agentsNear(st.x, st.z, 70)) a.seen.add(st.id);
   }
@@ -585,7 +623,30 @@ export class Sim {
     }
   }
 
-  canFoundMore() { return this.structs.filter(st => !st.built && !BUILD[st.kind].public).length < 3 + Math.floor(this.living() / 12); }
+  private cfm = { t: -1, v: false };
+  private kc = { t: -1, count: new Map<SKind, number>(), owned: new Map<number, Set<SKind>>() };
+  /** Cambió el plano del pueblo (obra nueva, demolida o caída): lo que se contaba en este paso se vuelve a contar. */
+  private touched() { this.cfm.t = -1; this.kc.t = -1; }
+  /** Cuántos hay de cada cosa y qué tiene cada dueño (se cuenta una vez por paso). */
+  private kinds() {
+    const c = this.kc;
+    if (c.t !== this.tick) {
+      c.t = this.tick; c.count.clear(); c.owned.clear();
+      for (const st of this.structs) {
+        c.count.set(st.kind, (c.count.get(st.kind) ?? 0) + 1);
+        let o = c.owned.get(st.owner); if (!o) c.owned.set(st.owner, o = new Set()); o.add(st.kind);
+      }
+    }
+    return c;
+  }
+  /** ¿Caben más obras privadas a la vez? (se cuenta una vez por paso; una obra nueva lo vuelve a contar) */
+  canFoundMore() {
+    if (this.cfm.t === this.tick) return this.cfm.v;
+    let open = 0;
+    for (const st of this.structs) if (!st.built && !BUILD[st.kind].public) open++;
+    this.cfm.t = this.tick; this.cfm.v = open < 3 + Math.floor(this.living() / 12);
+    return this.cfm.v;
+  }
   private updateStats() {
     const live = this.agents.filter(x => x.alive);
     const pop = Math.max(1, live.length);
@@ -602,10 +663,9 @@ export class Sim {
   /** Qué conviene fundar: lo que el pueblo necesita, lo que el agente sabe hacer y una casa a su altura. */
   whatToBuild(a: Agent): SKind | null {
     if (a.owns.some(id => { const st = this.structById(id); return st && !st.built; })) return null;
-    const open = this.structs.filter(st => !st.built && !BUILD[st.kind].public).length;
-    if (open >= 3 + Math.floor(this.living() / 12)) return null;
+    if (!this.canFoundMore()) return null;
     let best: SKind | null = null, bs = 0.4;
-    const pop = Math.max(1, this.living());
+    const pop = Math.max(1, this.living()), K = this.kinds();
     const { hungry, hurt, homeless, loadAvg } = this.stats;
     const years = (this.tick - land.LANDING) / TICKS_PER_YEAR;
     const adults = this.agents.filter(x => x.alive && isAdult(x));
@@ -616,9 +676,9 @@ export class Sim {
       if (kind === 'mercado' && pop < 18) continue;                       // entre catorce se truecan las cosas a mano
       const spec = BUILD[kind];
       if (spec.know && !a.know.has(spec.know)) continue;
-      const have = this.structs.filter(s => s.kind === kind).length;
+      const have = K.count.get(kind) ?? 0;
       if (have >= Math.min(MAX_STRUCT[kind] ?? 2, 1 + Math.floor(pop / (PER_HEAD[kind] ?? 30)))) continue;   // tantos como gente haya para usarlos
-      if (this.structs.some(s => s.kind === kind && s.owner === a.id)) continue;   // uno de cada cosa
+      if (K.owned.get(a.id)?.has(kind)) continue;                                  // uno de cada cosa
       if (this.landFull && have > 0 && !spec.public) continue;
       let sc = spec.prestige * 0.1 + (have === 0 ? 1.2 : 0.2);
       if (kind === 'granja' || kind === 'panaderia') sc += hungry * 2.2;
@@ -629,6 +689,7 @@ export class Sim {
       if (kind === 'almacen') sc += 0.2 + loadAvg * 1.4;
       if (kind === 'horno') sc += 0.6 + (a.know.has('vidrieria') ? 0.3 : 0);
       if (kind === 'fragua') sc += 0.5;
+      if (kind === 'fabrica') sc += 0.8 + a.traits.ambicion * 0.8 + (s_siteNeeds(this, ['acero', 'cemento', 'maquina']) ? 1 : 0);
       if (kind === 'escuela') sc += 0.4 + this.agents.filter(x => x.alive && ageYears(x) >= 6 && ageYears(x) < 14).length / pop * 3;
       if (kind === 'ayuntamiento') sc += a.traits.ambicion * 2 + (pop > 24 ? 1.2 : -1);
       if (kind === 'monumento') sc += a.traits.ambicion * 1.5 + (this.gov.president === a.id ? 2 : 0) - 1;
@@ -698,9 +759,12 @@ export class Sim {
     cands.push(...ranked);
     const plain = finalize(baseDesign(kind, a, this.tick));
     cands.push(this.designs.find(x => x.sig === plain.sig) ?? plain);
-    for (const d of cands) if (this.designObtainable(a, d)) { a.draft = d; return d; }
-    const humble = finalize({ ...baseDesign(kind, a, this.tick), wall: 'madera', roof: 'ramas', shape: 'conico', size: 1, floors: 1,
-      columns: 0, chimney: false, porch: false, glass: false, orn: 'ninguno' });
+    // lo moderno no se levanta con troncos: universidad de piedra para arriba; fábrica, usina, hospital y laboratorio, de ladrillo
+    const minT = MIN_WALL[kind] ?? -1;
+    for (const d of cands) if (WALL[d.wall].tier >= minT && this.designObtainable(a, d)) { a.draft = d; return d; }
+    const floor = minT > 0 ? (o.walls.filter(w => WALL[w].tier >= minT).sort((x, y) => WALL[x].tier - WALL[y].tier)[0] ?? 'piedra') : 'madera';
+    const humble = finalize({ ...baseDesign(kind, a, this.tick), wall: floor, roof: minT > 0 ? 'losa' : 'ramas', shape: minT > 0 ? 'plano' : 'conico',
+      size: minT > 0 ? baseDesign(kind, a, this.tick).size : 1, floors: 1, columns: 0, chimney: false, porch: false, glass: false, orn: 'ninguno' });
     a.draft = this.designs.find(x => x.sig === humble.sig) ?? humble;
     return a.draft;
   }
@@ -820,6 +884,38 @@ export class Sim {
         break;
       }
     }
+    this.doResearch();
+  }
+  /** Cada día, quien trabajó en la universidad, el laboratorio o la fábrica (o en la fragua, la botica y la cantera,
+   *  sabiendo lo que hace falta) suma una jornada al invento más avanzado de los que puede encarar. El que completa lo
+   *  que faltaba se lleva el descubrimiento; el mérito es de muchos. */
+  private doResearch() {
+    const inst = (this.has('laboratorio') ? 1.5 : 1) * (this.knownAlive.has('imprenta') ? 1.2 : 1);
+    for (const a of this.agents) {
+      if (!a.alive || ageYears(a) < 16) continue;
+      for (const skill of Object.keys(RESEARCH_BY) as Skill[]) {
+        if (this.tick - (a.practice.get(skill) ?? -1e9) > TICKS_PER_DAY * 10) continue;   // hay que estar en el oficio
+        const list = RESEARCH_BY[skill]!, pooled = POOLED.includes(skill);
+        let best: Know | null = null, bp = -1;
+        for (let i = 0; i < list.length; i++) {
+          const k = list[i];
+          if (this.knownAlive.has(k)) continue;
+          if (!KNOW[k].req.every(r => pooled ? this.knownAlive.has(r) : a.know.has(r))) continue;
+          const p = (this.research[k] ?? 0) + ((a.id + i) % list.length) * 1e-6;      // a igual avance, cada cual tira para su lado
+          if (p > bp) { bp = p; best = k; }
+        }
+        if (!best) continue;
+        const r = (0.5 + a.traits.curiosidad) * (0.3 + a.skills[skill]) * (skill === 'ciencia' ? inst : 1);
+        const v = this.research[best] = (this.research[best] ?? 0) + r;
+        if (v >= RESEARCH[best]!) this.discovered(a, best);
+        break;                                                                     // una línea por día y por persona
+      }
+    }
+  }
+  /** ¿Cuánto falta para cada invento que se está investigando? (0 a 1, para la ficha del pueblo) */
+  researchProgress(): [Know, number][] {
+    return (Object.keys(this.research) as Know[]).filter(k => !this.knownAlive.has(k) && (this.research[k] ?? 0) > 0)
+      .map(k => [k, Math.min(1, (this.research[k] ?? 0) / RESEARCH[k]!)] as [Know, number]).sort((x, y) => y[1] - x[1]);
   }
   private discovered(a: Agent, k: Know) {
     a.know.add(k); this.knownAlive.add(k);
@@ -844,6 +940,18 @@ export class Sim {
     if (cands.length) {
       const [k, sk] = this.rng.pick(cands);
       if (this.rng.chance(clamp(0.2 + sk * 0.5, 0, 0.7))) { this.discovered(a, k); return `descubre ${KNOW[k].label.toLowerCase()}`; }
+    }
+    // en la universidad, el laboratorio o la fábrica, la lucidez es una idea que adelanta meses de trabajo
+    for (const skill of Object.keys(RESEARCH_BY) as Skill[]) {
+      if (this.tick - (a.practice.get(skill) ?? -1e9) > TICKS_PER_DAY * 20) continue;
+      const pooled = POOLED.includes(skill);
+      const k = RESEARCH_BY[skill]!.find(k => !this.knownAlive.has(k) && KNOW[k].req.every(r => pooled ? this.knownAlive.has(r) : a.know.has(r)));
+      if (!k) continue;
+      const need = RESEARCH[k]!, v = this.research[k] = (this.research[k] ?? 0) + need * 0.2;
+      if (v >= need) { this.discovered(a, k); return `descubre ${KNOW[k].label.toLowerCase()}`; }
+      remember(a, this.tick, `Se me ocurrió algo que adelanta la investigación de ${KNOW[k].label.toLowerCase()}`, 0.7);
+      this.log(`${a.name} tiene una idea que adelanta la investigación de ${KNOW[k].label.toLowerCase()}`, 'tech');
+      return `adelanta la investigación de ${KNOW[k].label.toLowerCase()}`;
     }
     const learning = [...a.learning].sort((x, y) => y[1] - x[1])[0];
     if (learning) {
@@ -986,6 +1094,10 @@ export class Sim {
     const g = this.gov;
     this.knownAlive = new Set();
     for (const a of this.agents) if (a.alive) for (const k of a.know) this.knownAlive.add(k);
+    this.built = new Set(this.structs.filter(st => st.built).map(st => st.kind));
+    // la nómina al día: sólo quienes siguen vivos y trabajando ahí (el que heredó el taller no hereda al empleado que se fue)
+    for (const st of this.structs) if (st.built && st.workers.length) st.workers = st.workers.filter(w => { const x = this.byId(w); return !!x && x.alive && x.job?.at === st.id; });
+    this.modernDaily();
     this.discover();
     dailyDogs(this);
     ev.dailyEvents(this);
@@ -998,7 +1110,12 @@ export class Sim {
       a.ageDays += 1;
 
       // salarios
-      if (a.job) {
+      if (a.job && BUILD[this.structById(a.job.at)?.kind ?? 'choza'].public) {
+        // lo público lo paga el tesoro: la universidad, el laboratorio
+        const st = this.structById(a.job.at)!;
+        if (g.treasury >= a.job.wage) { g.treasury -= a.job.wage; a.coins += a.job.wage; }
+        else if (this.rng.chance(0.3)) { a.job = null; st.workers = st.workers.filter(w => w !== a.id); remember(a, this.tick, `Dejé ${st.kind === 'universidad' ? 'la universidad' : 'el laboratorio'}: el tesoro no tenía para pagar`, 0.5); }
+      } else if (a.job) {
         const st = this.structById(a.job.at); const own = st ? this.byId(st.owner) : null;
         if (!st || !own || !own.alive) { a.job = null; }
         else if (own.coins >= a.job.wage) { own.coins -= a.job.wage; a.coins += a.job.wage; nudge(a, own.id, { trust: 0.02, aff: 0.01 }); }
@@ -1019,7 +1136,9 @@ export class Sim {
       if (a.crimes > 0 && this.rng.chance(1 / 60)) a.crimes--;
       if (isAdult(a) && (this.day + a.id) % 5 === 0) a.reformGap = this.reformGapOf(a);        // los delitos prescriben
       // el tiempo apaga los sentimientos
-      for (const o of a.op.values()) { o.aff *= 0.9985; o.fear *= 0.995; o.trust *= 0.999; }
+      a.dear.length = 0;                                       // y se anota a quiénes quiere
+      for (const [id, o] of a.op) { o.aff *= 0.9985; o.fear *= 0.995; o.trust *= 0.999; if (o.aff > 0.3) a.dear.push(id); }
+      for (const [k, until] of a.blocked) if (until <= this.tick) a.blocked.delete(k);   // lo que ya se puede volver a intentar, se olvida
       a.fame *= 0.999;
       if (a.grudge && this.rng.chance(0.02) && opinion(a, a.grudge).aff > -0.3) a.grudge = 0;
 
@@ -1075,6 +1194,65 @@ export class Sim {
     if (this.agents.length > 420) this.agents = this.agents.filter(a => a.alive || this.tick - a.deathTick < TICKS_PER_DAY * 120);
   }
 
+  /** Lo que cambia la vida en los tiempos modernos: el hospital cura, la radio cuenta, la plataforma lanza cohetes. */
+  private modernDaily() {
+    // los libros van a la biblioteca y a las casas; los circuitos, a las máquinas: así la universidad y el laboratorio no paran
+    for (const st of this.structs) if (st.built && (st.kind === 'universidad' || st.kind === 'laboratorio')) {
+      const out = st.kind === 'universidad' ? 'libro' : 'circuito', n = st.stock[out] ?? 0;
+      if (n > 4) add(st.stock, out, -Math.ceil(n * (out === 'libro' ? 0.3 : 0.1)));
+    }
+    if (this.has('hospital')) for (const a of this.agents) if (a.alive) for (const inj of a.body.injuries) inj.severity = Math.max(0, inj.severity - 0.03);
+    if (this.has('torre')) {                                          // por la radio, lo importante lo sabe toda la isla el mismo día
+      const day0 = this.tick - TICKS_PER_DAY;
+      for (const n of this.news) if (n.t >= day0 && n.w >= 0.7) for (const a of this.agents) if (a.alive && isAdult(a)) nw.learn(this, a, n, 0);
+    }
+    const pad = this.structs.find(st => st.built && st.kind === 'plataforma');
+    if (pad) {
+      const r = this.rocket;
+      if (!r.ready) r.ready = this.tick + TICKS_PER_DAY * 20;                                   // armar el primero lleva semanas
+      else if (this.tick >= r.ready && this.rng.chance(0.15) && this.buyParts(ROCKET)) this.launch(pad);
+    }
+  }
+  /** El tesoro compra en la fábrica y el laboratorio lo que pide una obra del estado: si no hay o no alcanza, se espera. */
+  private buyParts(parts: Inv): boolean {
+    const g = this.gov, plan: [Structure, Item, number, number][] = [];
+    let cost = 0;
+    for (const it of Object.keys(parts) as Item[]) {
+      let need = parts[it] ?? 0;
+      for (const st of this.structs) {
+        if (need <= 0) break;
+        const have = st.built ? st.stock[it] ?? 0 : 0;
+        if (have <= 0) continue;
+        const n = Math.min(need, have), price = BUILD[st.kind].public ? 0 : n * (st.price[it] ?? ITEMS[it].value);
+        plan.push([st, it, n, price]); need -= n; cost += price;
+      }
+      if (need > 0) return false;
+    }
+    if (g.treasury < cost) return false;
+    for (const [st, it, n, price] of plan) {
+      add(st.stock, it, -n);
+      if (!price) continue;
+      g.treasury -= price;
+      const o = this.byId(st.owner); if (o && o.alive) o.coins += price;
+    }
+    return true;
+  }
+  /** Despega un cohete: toda la isla mira el cielo. */
+  private launch(pad: Structure) {
+    const r = this.rocket;
+    r.launches++; r.last = this.tick; r.ready = this.tick + TICKS_PER_DAY * this.rng.int(30, 60);   // el próximo, en unos meses
+    const first = r.launches === 1;
+    this.log(first ? 'Despega el primer cohete de la isla: todos miran el cielo' : `Despega un cohete desde la plataforma (el ${r.launches}º)`, first ? 'epic' : 'tech');
+    this.emit('despegue', pad.x, pad.z, first ? 'El primer cohete' : 'Despegue', 0);
+    if (!first) return;
+    for (const a of this.agents) {
+      if (!a.alive || ageYears(a) < 4) continue;
+      remember(a, this.tick, 'Vi despegar el primer cohete de la isla', 0.85);
+      feel(a, 'alegria', 0.3, 'vio despegar el primer cohete');
+      if (a.know.has('cohetes')) life.chapter(this, a, 'vio despegar el cohete que ayudó a hacer', 0.9, 'cohete');
+    }
+  }
+
   private updateEra() {
     const b = (k: SKind) => this.structs.some(s => s.kind === k && s.built);
     const n = (k: SKind) => this.structs.filter(s => s.kind === k && s.built).length;
@@ -1097,6 +1275,15 @@ export class Sim {
     const share = (k: Know) => adults.filter(a => a.know.has(k)).length / Math.max(1, adults.length);
     if (e === 7 && b('escuela') && n('monumento') >= 3 && solid >= 0.75 && this.stats.hungry < 0.05 && this.living() >= 160) e = 8;
     if (e === 8 && share('escritura') >= 0.6 && share('medicina') >= 0.5 && stable && this.living() >= 180) e = 9;
+    // la larga marcha: cada edad pide su saber difundido y su obra en pie
+    const modern = houses.length ? houses.filter(s => { const d = this.designById(s.design); return !!d && WALL[d.wall].tier >= 4; }).length / houses.length : 0;
+    if (this.era >= 9 && e < this.era) e = this.era;           // lo ganado no se pierde por un mal año: cada edad pide sólo lo suyo
+    if (e === 9 && b('universidad') && share('ciencia') >= 0.08) e = 10;
+    if (e === 10 && b('fabrica') && share('vapor') >= 0.08) e = 11;
+    if (e === 11 && b('usina') && share('electricidad') >= 0.06) e = 12;
+    if (e === 12 && b('hospital') && modern >= 0.25) e = 13;
+    if (e === 13 && b('laboratorio') && b('torre') && share('computacion') >= 0.06) e = 14;
+    if (e === 14 && b('plataforma') && this.rocket.launches >= 1 && this.knownAlive.has('fusion')) e = 15;
     // se sube de a una era, y sólo después de haber vivido la anterior el tiempo que pide
     if (e > this.era && this.tick - this.eraSince >= ERA_MIN_YEARS[this.era + 1] * TICKS_PER_YEAR) {
       this.era++; this.eraSince = this.tick;

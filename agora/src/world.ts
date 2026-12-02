@@ -300,8 +300,37 @@ export class World {
     return top;
   }
 
+  /** Los caminos ya hechos, de casilla a casilla: el terreno no cambia, así que la casa-taller de todos los días no se
+   *  vuelve a buscar (se olvidan los más viejos). */
+  private pcache = new Map<number, { x: number; z: number }[] | null>();
   /** A* por casillas. Devuelve puntos de paso, o null si no hay camino. */
   path(ax: number, az: number, bx: number, bz: number): { x: number; z: number }[] | null {
+    const t0 = this.tileOf(ax, az), t1 = this.tileOf(bx, bz);
+    if (t0 < 0 || t1 < 0) return this.search(ax, az, bx, bz);
+    if (this.nav[t0] === 1 && this.nav[t1] === 1 && this.clearLine(ax, az, bx, bz)) return [{ x: bx, z: bz }];   // a la vista: derecho
+    const key = t0 * MAP * MAP + t1;
+    let way = this.pcache.get(key);
+    if (way === undefined) {
+      const p = this.search(ax, az, bx, bz);
+      way = p ? p.slice(0, -1) : null;                // sin el punto exacto de llegada, que cambia de vez en vez
+      if (this.pcache.size >= 12000) this.pcache.delete(this.pcache.keys().next().value!);
+      this.pcache.set(key, way);
+    } else { this.pcache.delete(key); this.pcache.set(key, way); }   // recién usado: al final de la fila
+    if (!way) return null;
+    const out = way.slice(); out.push({ x: bx, z: bz });
+    return out;
+  }
+  /** ¿Se ve el destino y se llega derecho? (todo el segmento sobre tierra transitable; lo lejano lo resuelve el buscador) */
+  private clearLine(ax: number, az: number, bx: number, bz: number): boolean {
+    const n = Math.ceil(Math.hypot(bx - ax, bz - az) / (TILE / 3));
+    if (n > 150) return false;
+    for (let i = 1; i < n; i++) {
+      const t = this.tileOf(ax + (bx - ax) * i / n, az + (bz - az) * i / n);
+      if (t < 0 || this.nav[t] !== 1) return false;
+    }
+    return true;
+  }
+  private search(ax: number, az: number, bx: number, bz: number): { x: number; z: number }[] | null {
     let start = this.tileOf(ax, az), goal = this.tileOf(bx, bz);
     if (start < 0) return null;
     if (this.nav[start] !== 1) { const alt = this.nearestNav(ax, az, 6); if (alt < 0) return null; start = alt; }

@@ -11,7 +11,7 @@ import { heardList } from './news';
 import { identity, lifeLines, pastimeText, spotOf } from './life';
 import { hourOf } from './core';
 
-const ROMAN = ['0', 'I', 'II', 'III', 'IV', 'V', 'VI', 'VII', 'VIII', 'IX'];
+const ROMAN = ['0', 'I', 'II', 'III', 'IV', 'V', 'VI', 'VII', 'VIII', 'IX', 'X', 'XI', 'XII', 'XIII', 'XIV', 'XV'];
 const el = (tag: string, cls = '', html = '') => { const e = document.createElement(tag); if (cls) e.className = cls; if (html) e.innerHTML = html; return e; };
 const esc = (s: string) => s.replace(/[&<>]/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;' }[c] as string));
 const pct = (v: number) => Math.round(clamp(v, 0, 1) * 100);
@@ -76,7 +76,7 @@ export class UI {
     this.town.innerHTML = `<div class="hd"><span class="dot"></span>El pueblo</div><div class="bd"></div>`;
     this.foot.innerHTML = `<div class="bd">
       <span><b>arrastrar</b> girar</span><span><b>rueda</b> acercar</span><span><b>clic</b> elegir alma</span>
-      <span><b>WASD</b> mover</span><span><b>F</b> seguir</span><span><b>espacio</b> pausa</span><span><b>1-5</b> tiempo</span></div>`;
+      <span><b>WASD</b> mover</span><span><b>F</b> seguir</span><span><b>espacio</b> pausa</span><span><b>1-6</b> tiempo</span></div>`;
     const right = el('div'); right.id = 'right';
     right.append(this.chron, this.town);
     this.tabs.id = 'tabs';
@@ -107,7 +107,7 @@ export class UI {
       b.addEventListener('click', fn); spd.appendChild(b); return b;
     };
     mk('❙❙', () => { this.paused = !this.paused; this.onSpeed(this.paused ? 0 : this.speed); }, 'b-pause');
-    for (const [lab, v] of [['I', 1], ['II', 2], ['III', 3], ['IV', 4], ['V', 5]] as [string, number][]) {
+    for (const [lab, v] of [['I', 1], ['II', 2], ['III', 3], ['IV', 4], ['V', 5], ['VI', 6]] as [string, number][]) {
       mk(lab, () => { this.speed = v; this.paused = false; this.onSpeed(v); }, `b-s${v}`);
     }
     mk('⌖', () => this.onFollow(), 'b-fol');
@@ -133,7 +133,7 @@ export class UI {
     (document.getElementById('t-date') as HTMLElement).textContent = d.label.replace('AÑO ', 'Año ').replace(' · DÍA', ' · Día');
     (document.getElementById('t-pop') as HTMLElement).textContent = String(s.living());
     (document.getElementById('t-bld') as HTMLElement).textContent = String(s.structs.filter(x => x.built).length);
-    for (const v of [1, 2, 3, 4, 5]) document.getElementById(`b-s${v}`)?.classList.toggle('on', !this.paused && this.speed === v);
+    for (const v of [1, 2, 3, 4, 5, 6]) document.getElementById(`b-s${v}`)?.classList.toggle('on', !this.paused && this.speed === v);
     document.getElementById('b-pause')?.classList.toggle('on', this.paused);
     document.getElementById('b-fol')?.classList.toggle('on', this.followOn);
     document.getElementById('b-snd')?.classList.toggle('mute', !this.soundOn());
@@ -170,6 +170,7 @@ export class UI {
     const sites = s.sites().length;
     const know = (k: Know) => s.agents.filter(a => a.alive && a.know.has(k)).length;
     const techs = (Object.keys(KNOW) as Know[]).filter(k => know(k) > 0);
+    const res = s.researchProgress();
     const got = this.hitos?.got ?? new Set<string>();
     const hitos = `<div class="sub">Hitos · ${got.size} de ${HITOS.length}</div>
       <div class="hitos">${HITOS.map(h => got.has(h.id) ? `<span class="pill y">${h.name}</span>` : '<span class="pill lock">◇</span>').join('')}</div>`;
@@ -186,6 +187,7 @@ export class UI {
       ${[...s.designs].sort((x, y) => y.uses - x.uses).slice(0, 5).map(d => `<div class="kv"><span>${esc(d.name)}</span><b>${d.uses}</b></div>`).join('')}
       <div class="sub">Saberes difundidos</div>
       <div>${techs.map(k => `<span class="pill ${know(k) > s.living() / 2 ? 'y' : ''}">${KNOW[k].label} ${know(k)}</span>`).join('') || '<span class="pill">—</span>'}</div>
+      ${res.length ? `<div class="sub">Se investiga</div>${res.slice(0, 3).map(([k, p]) => `<div class="kv"><span>${KNOW[k].label}</span><b>${Math.round(p * 100)}%</b></div>`).join('')}` : ''}
       <div class="sub">Registro de la especie</div>
       <div class="grid">
         <div class="kv"><span>Nacidos</span><b>${s.counters.births}</b></div>

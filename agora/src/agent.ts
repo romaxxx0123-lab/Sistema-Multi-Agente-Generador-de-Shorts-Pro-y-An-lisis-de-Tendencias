@@ -155,6 +155,7 @@ export interface Agent {
   learning: Map<Know, number>;   // lo que está aprendiendo: cuánto le falta para dominarlo (0..1)
   practice: Map<Skill, number>;  // cuándo practicó cada oficio por última vez (de ahí salen los hallazgos)
   op: Map<number, Opinion>;
+  dear: number[];                         // a quiénes quiere (se anota cada día): los busca aunque haya otros más cerca
   mem: Memory[];
   partner: number; parents: number[]; children: number[];
   home: number; job: { at: number; wage: number } | null; owns: number[];
@@ -217,7 +218,7 @@ export function makeAgent(rng: RNG, tick: number, x: number, z: number, y: numbe
     duties: [], stranded: 0, escort: 0, carrying: 0, guestOf: 0, lost: 0, lodged: 0,
     emo: { alegria: 0, pena: 0, enojo: 0, inquietud: 0, culpa: 0, verguenza: 0, orgullo: 0, envidia: 0, gratitud: 0, esperanza: 0, why: {}, about: {} }, aspir: [], agenda: [], agendaDay: -1, reviewed: -1,
     beliefs: [], lastReflect: tick + rng.int(0, 3 * 96), reason: '', achieved: [], dreamAt: -1e9,
-    heard: new Map(), promesas: [], faltas: [], inner: [],
+    heard: new Map(), promesas: [], faltas: [], inner: [], dear: [],
     bio: [], base: null as unknown as Traits, places: [], pastime: '', idol: 0, vocation: '', childFriend: 0, lifeSat: 0.5, lifeWhy: '',
     recallAt: -1e9, delibAt: -1e9, delibLast: '', dinnerDay: -1, wed: 0, settle: 0, explored: 0,
     traits: {
@@ -249,6 +250,9 @@ export const CARRY = 30;
 export const isAdult = (a: Agent) => a.ageDays >= 15 * DAYS_PER_YEAR;
 export const ageYears = (a: Agent) => a.ageDays / DAYS_PER_YEAR;
 
+/** Lo que piensa de alguien, sin anotarlo si no lo conoce (para comparar sin llenarse la cabeza de desconocidos). */
+const NO_OP: Readonly<Opinion> = Object.freeze({ aff: 0, trust: 0.05, fear: 0, debt: 0, known: 0 });
+export const peekOp = (a: Agent, id: number): Readonly<Opinion> => a.op.get(id) ?? NO_OP;
 export function opinion(a: Agent, id: number): Opinion {
   let o = a.op.get(id);
   if (!o) { o = { aff: 0, trust: 0.05, fear: 0, debt: 0, known: 0 }; a.op.set(id, o); }

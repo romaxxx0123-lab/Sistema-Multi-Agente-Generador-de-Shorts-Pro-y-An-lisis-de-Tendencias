@@ -2,9 +2,9 @@
 import type { Sim } from './sim';
 import {
   Agent, Step, Plan, OpId, Duty, isAdult, ageYears, opinion, nudge, remember, speedOf,
-  injure, learnChance, eat, worstInjury, Part, CARRY, armStrength, worstArm, fertility, partName, dePart, injName, feel,
+  injure, learnChance, eat, worstInjury, Part, CARRY, armStrength, worstArm, fertility, partName, dePart, injName, feel, peekOp,
 } from './agent';
-import { art } from './design';
+import { art, WALL } from './design';
 import { Item, ITEMS, ITEM_LIST, Know, KNOW, KNOW_LIST, canLearn, SKind, SKIND_LIST, BUILD, RECIPES, NATURAL, Recipe, Inv, add, has, askPrice, canPay, payFrom, count, invValue, foodValue } from './economy';
 import { Structure, needsOf, materialsReady, deliveredFrac } from './structures';
 import type { ResKind } from './world';
@@ -107,8 +107,14 @@ const budgetFor = (a: Agent, it: Item) => a.coins + invValue(a.inv, [it, 'pan', 
 const load = (a: Agent) => count(a.inv);
 /** Depósitos de los que este agente puede sacar: lo suyo, su casa y los almacenes de gente de confianza. */
 function depots(a: Agent, s: Sim): Structure[] {
-  return s.structs.filter(st => st.built && knows(a, st) &&
-    (st.owner === a.id || st.id === a.home || (st.kind === 'almacen' && opinion(a, st.owner).aff > -0.1)));
+  const out: Structure[] = [];
+  for (const st of s.structs) {
+    if (!st.built) continue;
+    const mine = st.owner === a.id || st.id === a.home;
+    if (!mine && (st.kind !== 'almacen' || peekOp(a, st.owner).aff <= -0.1)) continue;
+    if (knows(a, st)) out.push(st);
+  }
+  return out;
 }
 function withdrawFrom(a: Agent, s: Sim, it: Item, qty: number): Step[] | null {
   for (const st of depots(a, s)) {
@@ -141,9 +147,11 @@ function planMoney(a: Agent, s: Sim, need: number, depth: number): Step[] | null
   }
   const job = workplace(a, s);
   const spec = job ? BUILD[job.kind].produce : undefined;
-  if (job && spec && !tried(a, s, 'turno', job.id) && (canPay(job.stock, spec.in) || canPay(a.inv, spec.in)) && (job.stock[spec.out] ?? 0) < (s.siteDemand[spec.out] ?? 0) + 30)
+  if (job && spec && !tried(a, s, 'turno', job.id) && (canPay(job.stock, spec.in) || canPay(a.inv, spec.in)) && (BUILD[job.kind].research || (job.stock[spec.out] ?? 0) < (s.siteDemand[spec.out] ?? 0) + 30))
     return [goS(job, `cumplir su turno en ${BUILD[job.kind].label.toLowerCase()}`), S('turno', 'trabajar la jornada', job.id)];
-  const hiring = s.nearestStruct(SKIND_LIST, a.x, a.z, st => st.built && !!BUILD[st.kind].produce && st.owner !== a.id && st.workers.length < 3 && knows(a, st) && !tried(a, s, 'empleo', st.id) && (s.byId(st.owner)?.coins ?? 0) >= 3);
+  const hiring = s.nearestStruct(SKIND_LIST, a.x, a.z, st => st.built && !!BUILD[st.kind].produce && st.owner !== a.id && st.workers.length < (BUILD[st.kind].public ? 4 : 3)
+    && knows(a, st) && !tried(a, s, 'empleo', st.id) && (!BUILD[st.kind].hire || a.know.has(BUILD[st.kind].hire!))
+    && (BUILD[st.kind].public ? s.gov.treasury >= 30 : (s.byId(st.owner)?.coins ?? 0) >= 3));
   if (hiring) {
     const own = s.byId(hiring.owner);
     return [goS(hiring, `pedir trabajo a ${own ? own.name : '?'}`), S('empleo', 'pedir empleo', hiring.id)];
@@ -279,7 +287,8 @@ function bestWorkplace(a: Agent, s: Sim): { w: Structure; it: Item; rc: Recipe }
     if (tried(a, s, 'turno', w.id)) continue;
     const p = pickRecipe(a, s, w);
     if (!p) continue;
-    const sc = (s.siteDemand[p.it] ?? 0) + 12 - (w.stock[p.it] ?? 0) - s.world.travel(a.x, a.z, w.x, w.z) * 0.1;   // el viaje también cuenta
+    // en la universidad y el laboratorio se va a investigar, haya o no quien pida libros; en lo demás, se produce lo que falta
+    const sc = (BUILD[w.kind].research ? 12 : (s.siteDemand[p.it] ?? 0) + 12 - (w.stock[p.it] ?? 0)) - s.world.travel(a.x, a.z, w.x, w.z) * 0.1;   // el viaje también cuenta
     if (sc > bs) { bs = sc; best = { w, ...p }; }
   }
   return best;
@@ -290,11 +299,33 @@ function ownSite(a: Agent, s: Sim): Structure | null {
   for (const id of a.owns) { const st = s.structById(id); if (st && !st.built) return st; }
   return null;
 }
+/** Cuántos caben trabajando a la vez en una obra: en una choza no entran veinte; en la plataforma, una cuadrilla grande. */
+function crewCap(s: Sim, st: Structure): number {
+  const d = s.designById(st.design), size = d?.size ?? 1, floors = d?.floors ?? 1;
+  if (st.kind === 'plataforma' || st.kind === 'monumento') return 12;
+  return 4 + 2 * size + (BUILD[st.kind].public ? 0 : Math.floor(floors / 3));
+}
+/** Lo de hormigón y acero no se apura: cada planta tiene que fraguar (una cada día y medio). Cuánto se puede avanzar por día. */
+function dayCap(s: Sim, st: Structure): number {
+  const d = s.designById(st.design);
+  return d && d.floors >= 3 && WALL[d.wall].tier >= 4 ? st.work / (d.floors * 1.5) : Infinity;
+}
+function frague(s: Sim, st: Structure): boolean { return st.dayAt === s.day && (st.dayWork ?? 0) >= dayCap(s, st) - 0.001; }
+/** ¿Hay lugar en la cuadrilla? El dueño siempre tiene lugar en su propia obra. */
+function crewRoom(a: Agent, s: Sim, st: Structure): boolean {
+  if (st.owner === a.id || !st.crew) return true;
+  const mine = st.crew.get(a.id);
+  if (mine !== undefined && s.tick - mine <= 2) return true;
+  let n = 0;
+  for (const [id, t] of st.crew) { if (s.tick - t > 2) st.crew.delete(id); else n++; }
+  return n < crewCap(s, st);
+}
 /** A qué obra arrimar el hombro: la propia, la de la familia, la pública, la de los amigos. */
 function bestSite(a: Agent, s: Sim): { st: Structure; sc: number } | null {
   let best: Structure | null = null, bs = 0.25;
   for (const st of s.sites()) {
     if (st.owner !== a.id && !knows(a, st)) continue;
+    if ((!crewRoom(a, s, st) || frague(s, st)) && materialsReady(st)) continue;   // no cabe nadie más (o hoy ya no se puede) y no hay nada que acarrear
     const fam = st.owner === a.partner || a.parents.includes(st.owner) || a.children.includes(st.owner);
     const o = st.owner === a.id ? null : opinion(a, st.owner);
     let sc = st.owner === a.id ? 3 : fam ? 2 : BUILD[st.kind].public ? 1.5 : o && o.aff > 0.3 ? 0.9 : 0.25 * a.traits.empatia;
@@ -311,7 +342,7 @@ function workSite(a: Agent, s: Sim, site: Structure): Step[] | null {
   const items = Object.keys(need) as Item[];
   const carried = items.find(i => (a.inv[i] ?? 0) > 0);
   if (carried) return [goS(site, `llevar ${ITEMS[carried].label.toLowerCase()} a la obra`), S('entregar', 'entregar materiales', site.id)];
-  if (site.progress < site.work * deliveredFrac(site) - 0.001) return [goS(site, `trabajar en la obra: ${site.name.toLowerCase()}`), S('obrar', 'construir', site.id)];
+  if (site.progress < site.work * deliveredFrac(site) - 0.001 && crewRoom(a, s, site) && !frague(s, site)) return [goS(site, `trabajar en la obra: ${site.name.toLowerCase()}`), S('obrar', 'construir', site.id)];
   for (const it of items) {
     const get = acquire(a, s, it, Math.min(need[it] ?? 1, 12));
     if (get && get.length) return [...get, goS(site, `llevar ${ITEMS[it].label.toLowerCase()} a la obra`), S('entregar', 'entregar materiales', site.id)];
@@ -713,7 +744,8 @@ export const GOALS: GoalDef[] = [
   {
     // el perro (el propio, o el que le dejaron cuidar) tiene hambre: hay que darle de comer
     id: 'perro', urg: (a, s) => {
-      const d = dogsInCare(a, s)[0];
+      let d: Dog | null = null;                       // el más hambriento de los que cuida (sin armar listas: se pregunta a cada rato)
+      for (const x of s.dogs) if (x.alive && (x.keeper === a.id || (x.owner === a.id && !x.keeper)) && (!d || x.hunger > d.hunger)) d = x;
       return d && d.hunger >= 0.45 ? 0.3 + d.hunger * 1.1 + a.traits.empatia * 0.3 : 0;
     },
     plan: (a, s) => {
@@ -786,7 +818,7 @@ export const GOALS: GoalDef[] = [
     id: 'escuela', urg: (a, s) => {
       const y = ageYears(a), h = hourOf(s.tick);
       if (y < 7 || y >= 14 || h < 8 || h > 13) return 0;
-      return s.structs.some(st => st.built && st.kind === 'escuela') ? 1.05 : 0;
+      return s.has('escuela') ? 1.05 : 0;
     },
     plan: (a, s) => {
       const sch = s.nearestStruct(['escuela'], a.x, a.z, st => st.built, 200);
@@ -807,7 +839,7 @@ export const GOALS: GoalDef[] = [
       if (ageYears(a) < 10) return 0;
       const own = ownSite(a, s);
       return 0.5 + a.traits.industria * 0.55 + (a.coins < 6 ? 0.22 : 0) + (a.job ? 0.12 : 0) - a.needs.sueno * 0.3
-        + (own ? (own.kind === 'choza' && !a.home ? 0.8 : 0.45) * (isNight(s.tick) ? 0.25 : 1) : 0);   // a oscuras no se levantan paredes
+        + (own ? (own.kind === 'choza' && !a.home ? 0.8 : 0.45) * (isNight(s.tick) ? (s.power ? 0.6 : 0.25) : 1) : 0);   // a oscuras no se levantan paredes (con luz eléctrica, sí)
     },
     plan: (a, s) => {
       // 1) obras: la propia, la de la familia, la pública, la de los amigos
@@ -883,11 +915,19 @@ export const GOALS: GoalDef[] = [
       const want = s.byId(cg.intentWho(a, s, 'compania'));                   // a quien pensaba ver hoy
       if (want && want.alive && want.id !== recent && !ev.noThink(want) && s.world.travel(a.x, a.z, want.x, want.z) < 150)
         return [S('irAg', `ir a ver a ${want.name}`, want.id), S('hablar', `hablar con ${want.name}`, want.id)];
-      const near = s.agentsNear(a.x, a.z, 42, a.id).filter(b => (isAdult(b) || ageYears(b) > 6) && b.id !== recent && !ev.noThink(b));
+      const ok = (b: Agent) => (isAdult(b) || ageYears(b) > 6) && b.id !== recent && !ev.noThink(b);
+      // en la plaza llena nadie repasa a cien personas: mira a los de alrededor (si hay pocos, más lejos) y busca a los suyos
+      let near = s.agentsNear(a.x, a.z, 24, a.id).filter(ok);
+      if (near.length < 6) near = s.agentsNear(a.x, a.z, 42, a.id).filter(ok);
+      for (const id of a.partner ? [a.partner, ...a.dear] : a.dear) {
+        if (near.some(x => x.id === id)) continue;
+        const b = s.byId(id);
+        if (b && b.alive && ok(b) && (b.x - a.x) ** 2 + (b.z - a.z) ** 2 <= 42 * 42) near.push(b);
+      }
       if (!near.length) return null;
       let best = near[0], bs = -Infinity;
       for (const b of near) {
-        const o = opinion(a, b.id);
+        const o = peekOp(a, b.id);
         const sc = o.aff * 2 + (1 - o.known) * a.traits.curiosidad * 1.6 - o.fear * 3 - s.world.travel(a.x, a.z, b.x, b.z) * 0.05
           + (a.partner === b.id ? 1.2 : 0) + cg.socialBias(a, b, s);
         if (sc > bs) { bs = sc; best = b; }
@@ -955,7 +995,7 @@ export const GOALS: GoalDef[] = [
       if (!isAdult(a)) return 0;
       if (a.role === 'presidente') return 0.95;
       if (s.gov.electionOpen) return s.gov.candidates.includes(a.id) ? 1.35 : (a.votedFor ? 0 : 1.1);
-      const hall = s.allStructs('ayuntamiento').some(st => st.built);
+      const hall = s.has('ayuntamiento');
       if (hall && a.know.has('gobierno') && a.traits.ambicion > 0.55) return 0.45 + a.traits.ambicion * 0.3;
       return 0;
     },
@@ -1076,24 +1116,29 @@ export const GOALS: GoalDef[] = [
 ];
 
 // ------------------------------------------------------------------- decisión
+const RANK_G: GoalDef[] = [], RANK_U: number[] = [];
 export function think(a: Agent, s: Sim) {
   let cur = a.plan && a.plan.i < a.plan.steps.length && !a.replan ? a.plan : null;
   if (cur && cur.goal === 'deber') {
     const t = ev.topDuty(s, a);
     if (!cur.duty || !a.duties.includes(cur.duty) || (t && t.d !== cur.duty && t.u > cur.urg + 0.35)) cur = null;
   }
-  const scored: [GoalDef, number][] = [];
-  let curU = -1;
+  // se ordena a medida que se puntúa (de mayor a menor; a igual puntaje, en el orden de las metas)
+  let n = 0, curU = -1;
+  const blocked = a.blocked.size > 0;
   for (const g of GOALS) {
-    if (!VITAL.has(g.id) && g.id !== cur?.goal && (a.blocked.get(g.id) ?? 0) > s.tick) continue;   // lo que ya está haciendo, lo termina
+    if (blocked && !VITAL.has(g.id) && g.id !== cur?.goal && (a.blocked.get(g.id) ?? 0) > s.tick) continue;   // lo que ya está haciendo, lo termina
     let u = g.urg(a, s);
     if (u <= 0) continue;
     u = Math.max(0.01, u + cg.bias(a, s, g.id));                       // el ánimo, los sueños y lo que tenía pensado
     if (cur && cur.goal === g.id) { curU = u; u += 0.26; }       // compromiso: no cambiar de idea sin motivo
-    scored.push([g, u]);
+    let i = n++;
+    while (i > 0 && RANK_U[i - 1] < u) { RANK_G[i] = RANK_G[i - 1]; RANK_U[i] = RANK_U[i - 1]; i--; }
+    RANK_G[i] = g; RANK_U[i] = u;
   }
-  if (!scored.length) return;
-  scored.sort((x, y) => y[1] - x[1]);
+  if (!n) return;
+  const scored: [GoalDef, number][] = [];
+  for (let i = 0; i < Math.min(5, n); i++) scored.push([RANK_G[i], RANK_U[i]]);
   if (cur) {
     cur.urg = curU;
     if (scored[0][0].id === cur.goal || scored[0][1] < curU + 0.35) return;
@@ -1253,8 +1298,15 @@ const OPS: Record<OpId, (a: Agent, st: Step, s: Sim) => Res> = {
     if (site.built) return 'ok';
     const cap = site.work * deliveredFrac(site);
     if (site.progress >= cap - 0.001 && cap < site.work - 0.001) return 'fail';   // falta material: a acarrear
-    const labor = (0.6 + a.skills.construccion * 1.6 + (has(a.inv, 'hacha') ? 0.5 : 0)) * (0.35 + 0.65 * armStrength(a)) * (isNight(s.tick) ? 0.5 : 1);
-    site.progress = Math.min(cap, site.progress + labor);
+    if (!crewRoom(a, s, site)) return 'fail';                                    // ya no cabe nadie: a otra cosa
+    if (site.dayAt !== s.day) { site.dayAt = s.day; site.dayWork = 0; }
+    const today = dayCap(s, site) - (site.dayWork ?? 0);
+    if (today <= 0.001) return 'ok';                                             // por hoy está: hay que dejar que frague
+    (site.crew ??= new Map()).set(a.id, s.tick);
+    const labor = (0.6 + a.skills.construccion * 1.6 + (has(a.inv, 'hacha') ? 0.5 : 0) + (has(a.inv, 'maquina') ? 0.9 : 0)) * (0.35 + 0.65 * armStrength(a))
+      * (isNight(s.tick) ? (s.power ? 0.9 : 0.5) : 1) * (s.knownAlive.has('robotica') ? 1.5 : 1);   // con máquinas y robots, la obra vuela
+    const put = Math.min(labor, today, cap - site.progress);
+    site.progress += Math.max(0, put); site.dayWork = (site.dayWork ?? 0) + Math.max(0, put);
     s.tryDiscover(a, 'construccion');
     if (BUILD[site.kind].public && (s.tick + a.id) % 4 === 0) payPublic(a, s, 1);   // jornal de obra pública
     learnChance(a, 'construccion');
@@ -1368,7 +1420,8 @@ const OPS: Record<OpId, (a: Agent, st: Step, s: Sim) => Res> = {
     if (!src) return st.a2 > 0 ? 'ok' : 'fail';              // se acabó la materia prima: termina la jornada
     if (--a.opTimer > 0) return 'run';
     payFrom(src, rc.in);
-    const wet = out === 'grano' && s.tick - s.rainedAt < TICKS_PER_DAY * 3 ? 1.35 : 1;   // después de una lluvia, la tierra rinde más
+    const wet = (out === 'grano' && s.tick - s.rainedAt < TICKS_PER_DAY * 3 ? 1.35 : 1)   // después de una lluvia, la tierra rinde más
+      * (s.knownAlive.has('robotica') ? 1.4 : s.knownAlive.has('vapor') && sh.kind !== 'universidad' && sh.kind !== 'laboratorio' ? 1.15 : 1);   // las máquinas
     const qty = Math.max(1, Math.round(rc.qty * (0.6 + a.skills[rc.skill]) * (0.4 + 0.6 * armStrength(a)) * wet));
     if (mine && !BUILD[sh.kind].sells.includes(out)) add(a.inv, out, qty);
     else { add(sh.stock, out, qty); sh.price[out] = askPrice(s.byId(sh.owner) ?? a, out, sh.stock[out] ?? 0); }
@@ -1378,7 +1431,7 @@ const OPS: Record<OpId, (a: Agent, st: Step, s: Sim) => Res> = {
     if (!mine && a.job) a.job.wage = Math.max(1, Math.round(ITEMS[out].value * qty * 0.4));
     st.a2++;
     const stocked = (sh.stock[out] ?? 0) + (mine ? a.inv[out] ?? 0 : 0);
-    const more = st.a2 < 4 && !isNight(s.tick) && (canPay(a.inv, rc.in) || canPay(sh.stock, rc.in)) && stocked < (s.siteDemand[out] ?? 0) + 14;
+    const more = st.a2 < 4 && !isNight(s.tick) && (canPay(a.inv, rc.in) || canPay(sh.stock, rc.in)) && (BUILD[sh.kind].research || stocked < (s.siteDemand[out] ?? 0) + 14);
     if (!more && !mine && ITEMS[out].food > 0 && foodValue(a.inv) < 1.5 && (sh.stock[out] ?? 0) >= 4) { add(sh.stock, out, -2); add(a.inv, out, 2); }   // parte del jornal, en comida para casa
     return more ? 'run' : 'ok';
   },
@@ -1435,7 +1488,14 @@ const OPS: Record<OpId, (a: Agent, st: Step, s: Sim) => Res> = {
   },
   empleo: (a, st, s) => {
     const sh = nearStruct(a, s, st.a1); if (!sh) return 'fail';
-    const own = s.byId(sh.owner); if (!own || sh.workers.length >= 3 || a.job) return 'fail';
+    const own = s.byId(sh.owner); if (!own || sh.workers.length >= (BUILD[sh.kind].public ? 4 : 3) || a.job) return 'fail';
+    if (BUILD[sh.kind].public) {                                    // lo público toma a quien sepa: lo paga el tesoro
+      if (BUILD[sh.kind].hire && !a.know.has(BUILD[sh.kind].hire!)) return 'fail';
+      a.job = { at: sh.id, wage: 3 }; sh.workers.push(a.id); a.seen.add(sh.id);
+      life.chapter(s, a, `entró a trabajar en ${la(sh)}`, 0.6, 'primerTrabajo');
+      s.log(`${a.name} entra a trabajar en ${la(sh)}`, 'good');
+      return 'ok';
+    }
     const o = opinion(own, a.id);
     if (o.aff < -0.25 || o.fear > 0.5) { remember(a, s.tick, `${own.name} me negó trabajo`, 0.5, own.id); nudge(a, own.id, { aff: -0.08 }); return 'fail'; }
     a.job = { at: sh.id, wage: 3 }; sh.workers.push(a.id); a.seen.add(sh.id);
@@ -1592,7 +1652,8 @@ const OPS: Record<OpId, (a: Agent, st: Step, s: Sim) => Res> = {
     const opts = KNOW_LIST.filter(k => !a.know.has(k) && s.knownAlive.has(k) && canLearn(a.know, k));
     const k = opts.includes('escritura') ? 'escritura' : opts.find(x => a.learning.has(x)) ?? opts[0];
     if (k) {
-      const got = Math.min(1, (a.learning.get(k) ?? 0) + 0.004 * (0.6 + a.traits.curiosidad));
+      const books = s.knownAlive.has('imprenta') ? 1.5 : 1;            // con libros impresos se aprende más rápido
+      const got = Math.min(1, (a.learning.get(k) ?? 0) + 0.004 * (0.6 + a.traits.curiosidad) * books);
       if (got >= 1 && ageYears(a) >= 12) { a.learning.delete(k); a.know.add(k); remember(a, s.tick, `En la escuela aprendí ${KNOW[k].label.toLowerCase()}`, 0.7); }
       else a.learning.set(k, got);
     }

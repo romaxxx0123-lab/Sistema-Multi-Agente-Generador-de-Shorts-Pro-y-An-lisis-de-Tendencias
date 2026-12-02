@@ -3,8 +3,8 @@ import type { Agent } from './agent';
 import type { RNG } from './core';
 import { Inv, Item, Know, SKind, BUILD, ITEMS, add } from './economy';
 
-export type Wall = 'madera' | 'tabla' | 'adobe' | 'piedra' | 'ladrillo';
-export type Roof = 'ramas' | 'paja' | 'tablas' | 'teja' | 'losa';
+export type Wall = 'madera' | 'tabla' | 'adobe' | 'piedra' | 'ladrillo' | 'hormigon' | 'cristal';
+export type Roof = 'ramas' | 'paja' | 'tablas' | 'teja' | 'losa' | 'chapa' | 'terraza' | 'solar';
 export type Shape = 'conico' | 'dosaguas' | 'cuatroaguas' | 'plano' | 'cupula';
 export type Orn = 'ninguno' | 'tallas' | 'rejas';
 
@@ -16,24 +16,31 @@ export interface Design {
   cost: Inv; work: number; prestige: number;
 }
 
-const WALLS: Wall[] = ['madera', 'tabla', 'adobe', 'piedra', 'ladrillo'];
-const ROOFS: Roof[] = ['ramas', 'paja', 'tablas', 'teja', 'losa'];
+const WALLS: Wall[] = ['madera', 'tabla', 'adobe', 'piedra', 'ladrillo', 'hormigon', 'cristal'];
+const ROOFS: Roof[] = ['ramas', 'paja', 'tablas', 'teja', 'losa', 'chapa', 'terraza', 'solar'];
 const SHAPES: Shape[] = ['conico', 'dosaguas', 'cuatroaguas', 'plano', 'cupula'];
 
-export const WALL: Record<Wall, { need: Know | null; item: Item; tier: number; label: string }> = {
-  madera:   { need: null,          item: 'madera',   tier: 0,   label: 'troncos' },
-  tabla:    { need: 'carpinteria', item: 'tabla',    tier: 1,   label: 'tablas' },
-  adobe:    { need: 'alfareria',   item: 'adobe',    tier: 1.5, label: 'adobe' },
-  piedra:   { need: 'mamposteria', item: 'piedra',   tier: 2.4, label: 'piedra' },
-  ladrillo: { need: 'alfareria',   item: 'ladrillo', tier: 3,   label: 'ladrillo' },
+export const WALL: Record<Wall, { need: Know | null; need2?: Know; item: Item; tier: number; label: string; maxFloors: number }> = {
+  madera:   { need: null,          item: 'madera',   tier: 0,   label: 'troncos',  maxFloors: 2 },
+  tabla:    { need: 'carpinteria', item: 'tabla',    tier: 1,   label: 'tablas',   maxFloors: 3 },
+  adobe:    { need: 'alfareria',   item: 'adobe',    tier: 1.5, label: 'adobe',    maxFloors: 2 },
+  piedra:   { need: 'mamposteria', item: 'piedra',   tier: 2.4, label: 'piedra',   maxFloors: 4 },
+  ladrillo: { need: 'alfareria',   item: 'ladrillo', tier: 3,   label: 'ladrillo', maxFloors: 5 },
+  hormigon: { need: 'hormigon',    item: 'cemento',  tier: 4,   label: 'hormigón', maxFloors: 8 },
+  cristal:  { need: 'electricidad', need2: 'vidrieria', item: 'acero', tier: 5.2, label: 'vidrio y acero', maxFloors: 14 },
 };
 export const ROOF: Record<Roof, { need: Know | null; item: Item; tier: number; label: string }> = {
-  ramas:  { need: null,          item: 'madera', tier: 0,   label: 'ramas' },
-  paja:   { need: 'agricultura', item: 'paja',   tier: 0.8, label: 'paja' },
-  tablas: { need: 'carpinteria', item: 'tabla',  tier: 1,   label: 'tablas' },
-  teja:   { need: 'alfareria',   item: 'teja',   tier: 2.2, label: 'teja' },
-  losa:   { need: 'mamposteria', item: 'piedra', tier: 1.6, label: 'losa' },
+  ramas:   { need: null,          item: 'madera',   tier: 0,   label: 'ramas' },
+  paja:    { need: 'agricultura', item: 'paja',     tier: 0.8, label: 'paja' },
+  tablas:  { need: 'carpinteria', item: 'tabla',    tier: 1,   label: 'tablas' },
+  teja:    { need: 'alfareria',   item: 'teja',     tier: 2.2, label: 'teja' },
+  losa:    { need: 'mamposteria', item: 'piedra',   tier: 1.6, label: 'losa' },
+  chapa:   { need: 'vapor',       item: 'acero',    tier: 1.8, label: 'chapa' },
+  terraza: { need: 'hormigon',    item: 'cemento',  tier: 2.6, label: 'terraza' },
+  solar:   { need: 'computacion', item: 'circuito', tier: 3.8, label: 'paneles solares' },
 };
+/** Techos que sólo van sobre azotea plana. */
+const FLAT_ONLY: Roof[] = ['terraza', 'solar'];
 export const SHAPE: Record<Shape, { need: Know | null; tier: number }> = {
   conico:      { need: null,           tier: 0 },
   dosaguas:    { need: 'carpinteria',  tier: 1 },
@@ -41,8 +48,8 @@ export const SHAPE: Record<Shape, { need: Know | null; tier: number }> = {
   plano:       { need: 'mamposteria',  tier: 1.1 },
   cupula:      { need: 'arquitectura', tier: 3 },
 };
-/** Obras sin techo ni plantas: sólo fábrica de piedra o ladrillo. */
-export const SOLID: SKind[] = ['pozo', 'monumento'];
+/** Obras sin techo ni plantas: una base de piedra, ladrillo u hormigón (la antena y la plataforma suman su acero). */
+export const SOLID: SKind[] = ['pozo', 'monumento', 'torre', 'plataforma'];
 
 export interface Opts {
   walls: Wall[]; roofs: Roof[]; shapes: Shape[]; maxFloors: number; maxCols: number;
@@ -55,10 +62,11 @@ export function allowed(know: Set<Know>): Opts {
   if (know.has('carpinteria')) orns.push('tallas');
   if (know.has('herreria')) orns.push('rejas');
   return {
-    walls: WALLS.filter(w => ok(WALL[w].need)),
+    walls: WALLS.filter(w => ok(WALL[w].need) && ok(WALL[w].need2 ?? null)),
     roofs: ROOFS.filter(r => ok(ROOF[r].need)),
     shapes: SHAPES.filter(s => ok(SHAPE[s].need)),
-    maxFloors: know.has('arquitectura') ? 3 : know.has('carpinteria') ? 2 : 1,
+    // la altura la dan el saber (y el ascensor): piedra y ladrillo hasta cuatro o cinco; hormigón, ocho; vidrio y acero, rascacielos
+    maxFloors: know.has('computacion') ? 14 : know.has('electricidad') ? 10 : know.has('hormigon') ? 8 : know.has('arquitectura') ? 3 : know.has('carpinteria') ? 2 : 1,
     maxCols: know.has('arquitectura') ? 4 : know.has('mamposteria') ? 2 : 0,
     porch: know.has('carpinteria'), chimney: know.has('mamposteria'), glass: know.has('vidrieria'), orns,
   };
@@ -67,7 +75,7 @@ export function feasible(d: Design, know: Set<Know>): boolean {
   const o = allowed(know);
   const k = BUILD[d.kind].know;
   return o.walls.includes(d.wall) && o.roofs.includes(d.roof) && o.shapes.includes(d.shape)
-    && d.floors <= o.maxFloors && d.columns <= o.maxCols && (!d.porch || o.porch) && (!d.chimney || o.chimney)
+    && d.floors <= Math.min(o.maxFloors, WALL[d.wall].maxFloors) && d.columns <= o.maxCols && (!d.porch || o.porch) && (!d.chimney || o.chimney)
     && (!d.glass || o.glass) && o.orns.includes(d.orn) && (!k || know.has(k));
 }
 
@@ -93,10 +101,13 @@ export const designValue = (d: Design) =>
 
 function legalize(d: Design) {
   d.size = Math.max(1, Math.min(3, d.size));
-  d.floors = Math.max(1, Math.min(3, d.floors));
+  d.floors = Math.max(1, Math.min(WALL[d.wall].maxFloors, d.floors));          // con troncos no se sube a diez pisos
+  if (d.floors > 4 && d.shape !== 'plano' && d.shape !== 'cupula') d.shape = 'plano';   // lo alto, de azotea
+  if (FLAT_ONLY.includes(d.roof) && d.shape !== 'plano') d.shape = 'plano';
   d.columns = d.columns >= 4 ? 4 : d.columns >= 2 ? 2 : 0;
   if (SOLID.includes(d.kind)) {
-    if (d.wall !== 'piedra' && d.wall !== 'ladrillo') d.wall = 'piedra';
+    if (d.wall !== 'piedra' && d.wall !== 'ladrillo' && d.wall !== 'hormigon') d.wall = 'piedra';
+    if (d.kind === 'plataforma') d.size = 3;
     d.floors = 1; d.porch = false; d.chimney = false; d.glass = false; d.roof = 'losa'; d.shape = 'plano';
     if (d.orn === 'tallas') d.orn = 'ninguno';
   }
@@ -105,16 +116,22 @@ function legalize(d: Design) {
   if (d.shape === 'cupula' && d.kind === 'choza' && d.size < 3) d.shape = 'cuatroaguas';
 }
 
+const NUM = ['', 'una', 'dos', 'tres', 'cuatro', 'cinco', 'seis', 'siete', 'ocho', 'nueve', 'diez', 'once', 'doce', 'trece', 'catorce'];
 function nameOf(d: Design): string {
-  const noun = d.kind === 'choza' ? (d.size >= 3 ? 'Casona' : d.size === 2 ? 'Casa' : 'Choza') : BUILD[d.kind].label;
+  const noun = d.kind === 'choza'
+    ? (d.floors >= 10 ? 'Rascacielos' : d.floors >= 7 ? 'Torre' : d.floors >= 4 ? 'Edificio' : d.size >= 3 ? 'Casona' : d.size === 2 ? 'Casa' : 'Choza')
+    : BUILD[d.kind].label;
   const f: string[] = [];
   if (d.shape === 'cupula') f.push('con cúpula');
-  if (d.floors === 3) f.push('de tres plantas'); else if (d.floors === 2) f.push('de dos plantas');
+  if (d.floors >= 2) f.push(`de ${NUM[d.floors] ?? d.floors} plantas`);
   if (d.columns >= 4) f.push('con columnata'); else if (d.columns) f.push('con columnas');
   if (d.glass) f.push('con vidrieras');
   if (d.orn === 'rejas') f.push('con rejas'); else if (d.orn === 'tallas') f.push('tallada');
   if (d.porch) f.push('con porche');
   if (!SOLID.includes(d.kind) && (d.roof === 'teja' || d.roof === 'paja') && f.length < 2) f.push(`con techo de ${ROOF[d.roof].label}`);
+  if (!SOLID.includes(d.kind) && d.roof === 'solar' && f.length < 2) f.push('con paneles solares');
+  if (d.kind === 'torre') return 'Antena de radio';
+  if (d.kind === 'plataforma') return 'Plataforma de lanzamiento';
   let s = `${noun} de ${WALL[d.wall].label}`;
   if (f[0]) s += ` ${f[0]}`;
   if (f[1]) s += f[0].startsWith('con ') && f[1].startsWith('con ') ? ` y ${f[1].slice(4)}` : ` ${f[1]}`;
@@ -128,13 +145,15 @@ export function finalize(d: Design): Design {
   const area = [0, 1, 1.7, 2.6][d.size];
   const c: Inv = { ...BUILD[d.kind].cost };
   if (SOLID.includes(d.kind)) {
-    add(c, WALL[d.wall].item, Math.round((d.kind === 'pozo' ? 10 : 26) * area));
+    add(c, WALL[d.wall].item, Math.round((d.kind === 'pozo' ? 10 : d.kind === 'torre' ? 12 : 26) * area));
     if (d.columns) add(c, 'piedra', d.columns * 2);
     if (d.orn === 'rejas') add(c, 'hierro', 2);
   } else {
-    add(c, WALL[d.wall].item, Math.round(7 * area * d.floors));
+    // de la cuarta planta para arriba se levanta con estructura: rinde más el material por piso
+    add(c, WALL[d.wall].item, Math.round(7 * area * Math.min(d.floors, 3) + 3.5 * area * Math.max(0, d.floors - 3)));
     add(c, ROOF[d.roof].item, Math.round(4 * area));
-    if (d.floors > 1) add(c, 'tabla', 3 * (d.floors - 1));
+    if (d.floors > 1) add(c, WALL[d.wall].tier >= 4 ? 'acero' : 'tabla', WALL[d.wall].tier >= 4 ? Math.ceil(d.floors / 3) : 3 * (d.floors - 1));
+    if (d.floors > 5) add(c, 'maquina', Math.ceil((d.floors - 5) / 4));          // el ascensor
     if (d.columns) add(c, 'piedra', 2 * d.columns);
     if (d.porch) add(c, 'tabla', 3);
     if (d.chimney) add(c, 'piedra', 3);
@@ -145,7 +164,7 @@ export function finalize(d: Design): Design {
   }
   d.cost = c;
   const spec = BUILD[d.kind];
-  d.work = Math.round(spec.work * (0.6 + 0.4 * area) * (0.75 + 0.25 * d.floors) * (1 + WALL[d.wall].tier * 0.12));
+  d.work = Math.round(spec.work * (0.6 + 0.4 * area) * (0.75 + 0.25 * Math.min(d.floors, 4) + 0.45 * Math.max(0, d.floors - 4)) * (1 + WALL[d.wall].tier * 0.12));
   d.prestige = spec.prestige * 0.3 + WALL[d.wall].tier * 1.5 + ROOF[d.roof].tier + SHAPE[d.shape].tier + (d.floors - 1) * 2
     + d.columns * 0.6 + (d.porch ? 0.6 : 0) + (d.glass ? 2 : 0) + (d.orn === 'tallas' ? 1 : d.orn === 'rejas' ? 1.6 : 0) + (d.size - 1) * 1.2;
   d.name = nameOf(d);
@@ -169,13 +188,17 @@ export function baseDesign(kind: SKind, a: Agent, born: number): Design {
     arr.filter(x => tier(x) <= cap).sort((x, y) => tier(y) - tier(x))[0] ?? arr[0];
   d.wall = pick(o.walls, w => WALL[w].tier);
   d.roof = pick(o.roofs, r => ROOF[r].tier);
-  d.size = kind === 'choza' ? 1 : kind === 'ayuntamiento' ? 3 : kind === 'mercado' || kind === 'almacen' || kind === 'escuela' ? 2 : 1;
+  d.size = kind === 'choza' ? 1 : kind === 'ayuntamiento' || kind === 'universidad' || kind === 'fabrica' ? 3
+    : kind === 'mercado' || kind === 'almacen' || kind === 'escuela' || kind === 'hospital' || kind === 'laboratorio' || kind === 'usina' ? 2 : 1;
   const nonCone = o.shapes.find(x => x === 'dosaguas') ?? o.shapes.find(x => x !== 'conico');
   d.shape = kind === 'ayuntamiento' && o.shapes.includes('cupula') ? 'cupula' : (nonCone ?? 'conico');
   if (d.shape === 'conico') d.size = 1;
-  d.floors = kind === 'ayuntamiento' || kind === 'escuela' ? Math.min(2, o.maxFloors) : 1;
+  d.floors = kind === 'ayuntamiento' || kind === 'escuela' ? Math.min(2, o.maxFloors)
+    : kind === 'universidad' || kind === 'hospital' ? Math.min(3, o.maxFloors) : kind === 'laboratorio' ? Math.min(4, o.maxFloors) : 1;
+  if (kind === 'fabrica' || kind === 'usina') d.shape = o.shapes.includes('plano') ? 'plano' : d.shape;
   d.columns = kind === 'ayuntamiento' || kind === 'monumento' ? o.maxCols : 0;
   d.chimney = o.chimney && (kind === 'taller' || kind === 'panaderia' || kind === 'horno' || kind === 'fragua');
+  if (kind === 'laboratorio' || kind === 'hospital') d.glass = o.glass;
   return d;
 }
 
@@ -200,7 +223,8 @@ export function mutate(base: Design, a: Agent, rng: RNG, born: number): Design {
     if (roofs.length && !solid) opts.push([() => { d.roof = rng.pick(roofs); }, 0.6 + cur]);
     const shapes = o.shapes.filter(s => s !== d.shape && s !== 'conico');
     if (shapes.length && !solid) opts.push([() => { d.shape = rng.pick(shapes); }, 0.5 + cur * 1.2]);
-    if (d.floors < o.maxFloors && !solid) opts.push([() => { d.floors++; if (d.shape === 'conico') d.shape = firstRoofed(); }, 0.6 + amb * 1.6]);
+    const top = Math.min(o.maxFloors, WALL[d.wall].maxFloors);
+    if (d.floors < top && !solid) opts.push([() => { d.floors = Math.min(top, d.floors + (d.floors >= 3 ? rng.int(1, 3) : 1)); if (d.shape === 'conico') d.shape = firstRoofed(); }, 0.6 + amb * 1.6]);
     if (d.size < 3 && o.shapes.some(x => x !== 'conico')) opts.push([() => { d.size++; if (d.shape === 'conico') d.shape = firstRoofed(); }, 0.5 + amb * 1.4]);
     if (d.size > 1 && a.traits.codicia > 0.6) opts.push([() => { d.size--; }, 0.4]);
     if (d.columns < o.maxCols) opts.push([() => { d.columns += 2; }, 0.4 + amb]);

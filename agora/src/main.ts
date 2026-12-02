@@ -10,9 +10,10 @@ import { Sound } from './audio';
 import { Effects } from './fx';
 import { Dones } from './dones';
 import { Hitos } from './hitos';
+import { futuro } from './debug';
 
 // pasos de 15 min por segundo en cada velocidad: en la I se ve caminar a la gente; en la V pasan los años
-const TPS = [0, 0.15, 1, 6, 40, 240];
+const TPS = [0, 0.15, 1, 6, 40, 240, 1500];                 // VI: tan rápido como dé la compu (para ver pasar los siglos)
 
 // ---------------------------------------------------------------- inicio
 // ?seed=N&warp=Y arranca directo (isla N, Y años ya vividos); si no, se elige en la pantalla de inicio
@@ -24,7 +25,7 @@ const unlock = () => sound.unlock();
 addEventListener('pointerdown', unlock, { once: false, passive: true });
 addEventListener('keydown', unlock);
 if (params.has('seed') || params.has('warp')) {
-  boot.innerHTML = `<div class="menu"><div class="t">Ágora</div><div class="prog" id="m-prog" hidden><i id="m-bar"></i><span id="m-txt"></span></div></div>`;
+  boot.innerHTML = `<div class="menu"><div class="t">Ágora</div><div class="prog" id="m-prog" hidden><i id="m-bar"></i><span id="m-txt"></span><em id="m-ev"></em></div></div>`;
   start(Number(params.get('seed') ?? 0) || Math.floor(Math.random() * 1e6), Number(params.get('warp') ?? 0));
 } else menu();
 
@@ -36,11 +37,12 @@ function menu() {
     <label class="f" for="m-seed"><span>Isla nº</span><input id="m-seed" inputmode="numeric" autocomplete="off" value="${seed}"></label>
     <div class="opts">
       <button class="btn big" data-warp="0">Desde el desembarco</button>
-      <button class="btn big" data-warp="10">Diez años después</button>
       <button class="btn big" data-warp="25">Veinticinco años después</button>
+      <button class="btn big" data-warp="50">Medio siglo después</button>
+      <button class="btn big" data-warp="100">Un siglo después</button>
     </div>
     <div class="h">Saltar años lleva un rato: cada día de cada vida se vive igual, sólo que sin dibujarlo.</div>
-    <div class="prog" id="m-prog" hidden><i id="m-bar"></i><span id="m-txt"></span></div>
+    <div class="prog" id="m-prog" hidden><i id="m-bar"></i><span id="m-txt"></span><em id="m-ev"></em></div>
   </div>`;
   boot.querySelectorAll<HTMLButtonElement>('[data-warp]').forEach(b => b.addEventListener('click', () => {
     const v = Number((document.getElementById('m-seed') as HTMLInputElement).value.replace(/\D/g, '')) || seed;
@@ -54,14 +56,18 @@ function menu() {
 async function warpYears(sim: Sim, years: number) {
   const total = Math.round(years * TICKS_PER_YEAR);
   if (!total) return;
-  const prog = document.getElementById('m-prog'), bar = document.getElementById('m-bar'), txt = document.getElementById('m-txt');
+  const prog = document.getElementById('m-prog'), bar = document.getElementById('m-bar'), txt = document.getElementById('m-txt'), evl = document.getElementById('m-ev');
   if (prog) prog.hidden = false;
   let done = 0;
   while (done < total) {
     const until = performance.now() + 45;
     while (done < total && performance.now() < until) { sim.step(); done++; }
     if (bar) bar.style.width = `${(done / total) * 100}%`;
-    if (txt) txt.textContent = `Año ${Math.min(years, Math.floor(done / TICKS_PER_YEAR) + 1)} de ${years} · ${sim.living()} almas`;
+    if (txt) txt.textContent = `Año ${Math.min(years, Math.floor(done / TICKS_PER_YEAR) + 1)} de ${years} · ${sim.eraName()} · ${sim.living()} almas`;
+    // lo último que marcó a la isla (una era, un descubrimiento, el primer cohete): la espera se lee como una crónica
+    let big: (typeof sim.chron.entries)[number] | undefined;
+    for (let i = sim.chron.entries.length - 1; i >= 0 && !big; i--) { const e = sim.chron.entries[i]; if (e.tone === 'epic' || e.tone === 'tech') big = e; }
+    if (evl && big && evl.dataset.t !== String(big.t)) { evl.dataset.t = String(big.t); evl.textContent = `Año ${Math.floor(big.t / TICKS_PER_YEAR) + 1} · ${big.text}`; }
     await new Promise(r => setTimeout(r, 0));
   }
 }
@@ -170,7 +176,7 @@ async function start(seed: number, warp: number) {
     if (k === 'escape') { if (dones.armed) dones.disarm(); else { ui.selected = 0; rend.follow = 0; ui.followOn = false; } }
     if (k === 'f') { ui.followOn = !ui.followOn; rend.follow = ui.followOn ? ui.selected : 0; }
     const lv = Number(k);
-    if (lv >= 1 && lv <= 5) { speed = lv; paused = false; ui.speed = speed; ui.paused = false; }
+    if (lv >= 1 && lv <= 6) { speed = lv; paused = false; ui.speed = speed; ui.paused = false; }
   });
   addEventListener('keyup', e => keys.delete(e.key.toLowerCase()));
   addEventListener('resize', () => rend.resize());
@@ -237,5 +243,6 @@ async function start(seed: number, warp: number) {
   (window as any).ui = ui;
   (window as any).ev = ev;
   (window as any).dones = dones;
+  (window as any).agora = { futuro: () => futuro(sim) };
   (window as any).sound = sound;
 }

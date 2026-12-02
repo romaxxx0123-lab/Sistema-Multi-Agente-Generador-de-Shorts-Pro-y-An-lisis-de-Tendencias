@@ -154,6 +154,7 @@ body{font-family:'Spectral','Iowan Old Style',Georgia,serif;color:var(--ink);
 #boot .prog{width:min(360px,80vw);height:6px;background:rgba(0,0,0,.5);box-shadow:inset 0 0 0 1px rgba(176,141,79,.3);position:relative}
 #boot .prog i{position:absolute;inset:0 auto 0 0;width:0;background:linear-gradient(90deg,var(--bronze),var(--gold))}
 #boot .prog span{position:absolute;top:12px;left:0;right:0;font:10px 'JetBrains Mono',monospace;letter-spacing:.1em;color:var(--ink-dim);white-space:nowrap}
+#boot .prog em{position:absolute;top:30px;left:0;right:0;font:italic 13px 'Spectral',Georgia,serif;color:var(--ink);opacity:.85;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
 #tabs{display:none}
 #hud .panel,#right{z-index:2}
 #tag{z-index:1}
@@ -164,7 +165,7 @@ body{font-family:'Spectral','Iowan Old Style',Georgia,serif;color:var(--ink);
   .cell{min-width:0;flex:1 1 auto;padding:5px 8px}
   .cell .v{font-size:12px}
   .spd{flex:1 1 100%;justify-content:center;padding:5px 6px;border-top:1px solid rgba(176,141,79,.22)}
-  .btn{min-width:36px;height:30px}
+  .btn{min-width:32px;height:30px}
   #foot{display:none}
   #dossier,#right{display:none}
   body.sheet-alma #dossier{display:block;left:16px;right:16px;width:auto;top:auto;bottom:calc(58px + env(safe-area-inset-bottom,0px));max-height:52%}

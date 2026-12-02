@@ -4,9 +4,10 @@ import type { ResKind } from './world';
 
 export type Item =
   | 'madera' | 'tabla' | 'piedra' | 'baya' | 'grano' | 'pan' | 'hierba' | 'remedio' | 'hacha' | 'pico'
-  | 'barro' | 'paja' | 'adobe' | 'ladrillo' | 'teja' | 'arena' | 'vidrio' | 'mineral' | 'hierro';
+  | 'barro' | 'paja' | 'adobe' | 'ladrillo' | 'teja' | 'arena' | 'vidrio' | 'mineral' | 'hierro'
+  | 'libro' | 'acero' | 'cemento' | 'maquina' | 'circuito';
 export const ITEM_LIST: Item[] = ['madera', 'tabla', 'piedra', 'baya', 'grano', 'pan', 'hierba', 'remedio', 'hacha', 'pico',
-  'barro', 'paja', 'adobe', 'ladrillo', 'teja', 'arena', 'vidrio', 'mineral', 'hierro'];
+  'barro', 'paja', 'adobe', 'ladrillo', 'teja', 'arena', 'vidrio', 'mineral', 'hierro', 'libro', 'acero', 'cemento', 'maquina', 'circuito'];
 
 export const ITEMS: Record<Item, { label: string; value: number; food: number; glyph: string }> = {
   madera:   { label: 'Madera',   value: 1,  food: 0,    glyph: '▰' },
@@ -28,12 +29,22 @@ export const ITEMS: Record<Item, { label: string; value: number; food: number; g
   vidrio:   { label: 'Vidrio',   value: 10, food: 0,    glyph: '◇' },
   mineral:  { label: 'Mineral',  value: 4,  food: 0,    glyph: '⬢' },
   hierro:   { label: 'Hierro',   value: 12, food: 0,    glyph: '⚙' },
+  libro:    { label: 'Libro',    value: 8,  food: 0,    glyph: '▯' },
+  acero:    { label: 'Acero',    value: 18, food: 0,    glyph: '▬' },
+  cemento:  { label: 'Cemento',  value: 5,  food: 0,    glyph: '▩' },
+  maquina:  { label: 'Máquina',  value: 40, food: 0,    glyph: '◎' },
+  circuito: { label: 'Circuito', value: 30, food: 0,    glyph: '▣' },
 };
 
 export type Know = 'tala' | 'carpinteria' | 'mamposteria' | 'agricultura' | 'panaderia' | 'herboristeria' | 'medicina'
-  | 'comercio' | 'moneda' | 'gobierno' | 'arquitectura' | 'alfareria' | 'mineria' | 'vidrieria' | 'herreria' | 'escritura';
+  | 'comercio' | 'moneda' | 'gobierno' | 'arquitectura' | 'alfareria' | 'mineria' | 'vidrieria' | 'herreria' | 'escritura'
+  // la larga marcha: de la ciencia a las estrellas
+  | 'ciencia' | 'imprenta' | 'vapor' | 'hormigon' | 'medmoderna' | 'electricidad' | 'radio' | 'computacion' | 'robotica' | 'cohetes' | 'fusion';
 export const KNOW_LIST: Know[] = ['tala', 'carpinteria', 'mamposteria', 'agricultura', 'panaderia', 'herboristeria', 'medicina',
-  'comercio', 'moneda', 'gobierno', 'arquitectura', 'alfareria', 'mineria', 'vidrieria', 'herreria', 'escritura'];
+  'comercio', 'moneda', 'gobierno', 'arquitectura', 'alfareria', 'mineria', 'vidrieria', 'herreria', 'escritura',
+  'ciencia', 'imprenta', 'vapor', 'hormigon', 'medmoderna', 'electricidad', 'radio', 'computacion', 'robotica', 'cohetes', 'fusion'];
+/** La larga marcha: lo que sólo sale de investigar en la isla (ningún náufrago lo trae de afuera). */
+export const LONG_MARCH: Know[] = ['ciencia', 'imprenta', 'vapor', 'hormigon', 'medmoderna', 'electricidad', 'radio', 'computacion', 'robotica', 'cohetes', 'fusion'];
 export const KNOW: Record<Know, { label: string; req: Know[] }> = {
   tala:          { label: 'Tala',          req: [] },
   carpinteria:   { label: 'Carpintería',   req: ['tala'] },
@@ -51,24 +62,38 @@ export const KNOW: Record<Know, { label: string; req: Know[] }> = {
   vidrieria:     { label: 'Vidriería',     req: ['alfareria'] },
   herreria:      { label: 'Herrería',      req: ['mineria', 'carpinteria'] },
   escritura:     { label: 'Escritura',     req: ['comercio', 'gobierno'] },
+  ciencia:       { label: 'Ciencia',       req: ['escritura', 'arquitectura'] },
+  imprenta:      { label: 'Imprenta',      req: ['escritura', 'herreria'] },
+  vapor:         { label: 'Máquina de vapor', req: ['ciencia', 'herreria'] },
+  hormigon:      { label: 'Hormigón',      req: ['vapor', 'mamposteria'] },
+  medmoderna:    { label: 'Medicina moderna', req: ['ciencia', 'medicina'] },
+  electricidad:  { label: 'Electricidad',  req: ['vapor'] },
+  radio:         { label: 'Radio',         req: ['electricidad'] },
+  computacion:   { label: 'Computación',   req: ['radio', 'vidrieria'] },
+  robotica:      { label: 'Robótica',      req: ['computacion', 'vapor'] },
+  cohetes:       { label: 'Cohetes',       req: ['computacion', 'hormigon'] },
+  fusion:        { label: 'Fusión',        req: ['cohetes', 'electricidad'] },
 };
+/** Lo que vino después de las letras: se descubre más difícil y con ayuda de la universidad y el laboratorio. */
 /** ¿Puede aprenderlo de otro? Hace falta lo previo; a leer y escribir, en cambio, se le enseña a cualquiera. */
 export const canLearn = (know: Set<Know>, k: Know) => k === 'escritura' || KNOW[k].req.every(r => know.has(r));
 
 export type Skill = 'tala' | 'cantera' | 'carpinteria' | 'construccion' | 'agricultura' | 'cocina' | 'herboristeria'
-  | 'comercio' | 'retorica' | 'lucha' | 'alfareria' | 'herreria';
+  | 'comercio' | 'retorica' | 'lucha' | 'alfareria' | 'herreria' | 'ciencia' | 'mecanica';
 export const SKILL_LIST: Skill[] = ['tala', 'cantera', 'carpinteria', 'construccion', 'agricultura', 'cocina', 'herboristeria',
-  'comercio', 'retorica', 'lucha', 'alfareria', 'herreria'];
+  'comercio', 'retorica', 'lucha', 'alfareria', 'herreria', 'ciencia', 'mecanica'];
 export const SKILL_LABEL: Record<Skill, string> = {
   tala: 'Tala', cantera: 'Cantería', carpinteria: 'Carpintería', construccion: 'Construcción',
   agricultura: 'Agricultura', cocina: 'Cocina', herboristeria: 'Herboristería',
   comercio: 'Comercio', retorica: 'Retórica', lucha: 'Lucha', alfareria: 'Alfarería', herreria: 'Herrería',
+  ciencia: 'Ciencia', mecanica: 'Mecánica',
 };
 
 export type SKind = 'choza' | 'almacen' | 'taller' | 'granja' | 'panaderia' | 'botica' | 'mercado' | 'pozo'
-  | 'ayuntamiento' | 'monumento' | 'horno' | 'fragua' | 'escuela';
+  | 'ayuntamiento' | 'monumento' | 'horno' | 'fragua' | 'escuela'
+  | 'universidad' | 'fabrica' | 'usina' | 'hospital' | 'torre' | 'laboratorio' | 'plataforma';
 export const SKIND_LIST: SKind[] = ['choza', 'almacen', 'taller', 'granja', 'panaderia', 'botica', 'mercado', 'pozo',
-  'ayuntamiento', 'monumento', 'horno', 'fragua', 'escuela'];
+  'ayuntamiento', 'monumento', 'horno', 'fragua', 'escuela', 'universidad', 'fabrica', 'usina', 'hospital', 'torre', 'laboratorio', 'plataforma'];
 
 export interface BuildSpec {
   label: string;
@@ -80,6 +105,8 @@ export interface BuildSpec {
   sells: Item[];
   public?: boolean;
   prestige: number;
+  hire?: Know;                                    // para trabajar ahí hay que saber esto (la universidad, el laboratorio)
+  research?: boolean;                             // se va a investigar: lo que sale (libros, circuitos) es lo de menos
 }
 
 export const BUILD: Record<SKind, BuildSpec> = {
@@ -96,6 +123,13 @@ export const BUILD: Record<SKind, BuildSpec> = {
   horno:        { label: 'Horno',        fem: false, cost: { piedra: 10 },           know: 'alfareria',   work: 180, sells: ['ladrillo', 'teja', 'vidrio'], prestige: 5, produce: { in: { barro: 2 }, out: 'ladrillo', qty: 2, skill: 'alfareria' } },
   fragua:       { label: 'Fragua',       fem: true,  cost: { piedra: 12 },           know: 'herreria',    work: 220, sells: ['hierro', 'hacha', 'pico'], prestige: 7, produce: { in: { mineral: 2 }, out: 'hierro', qty: 1, skill: 'herreria' } },
   escuela:      { label: 'Escuela',      fem: true,  cost: { tabla: 6, piedra: 8 },  know: 'escritura',   work: 700, sells: [], prestige: 12, public: true },
+  universidad:  { label: 'Universidad',  fem: true,  cost: { tabla: 10, ladrillo: 8 }, know: 'ciencia',   work: 8000, sells: ['libro'], prestige: 18, public: true, hire: 'escritura', research: true, produce: { in: {}, out: 'libro', qty: 1, skill: 'ciencia' } },
+  fabrica:      { label: 'Fábrica',      fem: true,  cost: { hierro: 6, ladrillo: 10 }, know: 'vapor',    work: 4500, sells: ['acero', 'cemento', 'maquina'], prestige: 12, produce: { in: { hierro: 2 }, out: 'acero', qty: 1, skill: 'mecanica' } },
+  usina:        { label: 'Usina',        fem: true,  cost: { acero: 6, maquina: 2 }, know: 'electricidad', work: 7000, sells: [], prestige: 15, public: true },
+  hospital:     { label: 'Hospital',     fem: false, cost: { remedio: 6, tabla: 6 }, know: 'medmoderna', work: 6500, sells: [], prestige: 16, public: true },
+  torre:        { label: 'Antena',       fem: true,  cost: { acero: 8 },             know: 'radio',       work: 3600, sells: [], prestige: 10, public: true },
+  laboratorio:  { label: 'Laboratorio',  fem: false, cost: { acero: 4, vidrio: 6 },  know: 'computacion', work: 8000, sells: ['circuito'], prestige: 20, public: true, hire: 'ciencia', research: true, produce: { in: { vidrio: 1 }, out: 'circuito', qty: 1, skill: 'ciencia' } },
+  plataforma:   { label: 'Plataforma de lanzamiento', fem: true, cost: { acero: 16, circuito: 6, maquina: 2 }, know: 'cohetes', work: 20000, sells: [], prestige: 30, public: true },
 };
 
 /** Recetas: qué entra, qué sale, dónde se hace (null = a mano, en cualquier sitio) y qué saber pide. */
@@ -113,6 +147,11 @@ export const RECIPES: Partial<Record<Item, Recipe>> = {
   teja:     { in: { barro: 2 },            qty: 2, at: 'horno',     know: 'alfareria',   skill: 'alfareria' },
   vidrio:   { in: { arena: 2 },            qty: 1, at: 'horno',     know: 'vidrieria',   skill: 'alfareria' },
   hierro:   { in: { mineral: 2 },          qty: 1, at: 'fragua',    know: 'herreria',    skill: 'herreria' },
+  libro:    { in: {},                      qty: 1, at: 'universidad', know: 'ciencia',   skill: 'ciencia' },
+  acero:    { in: { hierro: 2 },           qty: 1, at: 'fabrica',   know: 'vapor',       skill: 'mecanica' },
+  cemento:  { in: { piedra: 2, arena: 1 }, qty: 2, at: 'fabrica',   know: 'hormigon',    skill: 'mecanica' },
+  maquina:  { in: { acero: 2 },            qty: 1, at: 'fabrica',   know: 'vapor',       skill: 'mecanica' },
+  circuito: { in: { vidrio: 1 },           qty: 1, at: 'laboratorio', know: 'computacion', skill: 'ciencia' },
 };
 
 /** De dónde sale cada materia prima en la naturaleza, y qué hay que saber para aprovecharla. */
@@ -129,7 +168,7 @@ export const NATURAL: Partial<Record<Item, { res: ResKind; know: Know | null; ve
 export type Inv = Partial<Record<Item, number>>;
 export const has = (inv: Inv, it: Item, n = 1) => (inv[it] ?? 0) >= n;
 export const add = (inv: Inv, it: Item, n: number) => { inv[it] = Math.max(0, (inv[it] ?? 0) + n); if (!inv[it]) delete inv[it]; };
-export const count = (inv: Inv) => ITEM_LIST.reduce((s, i) => s + (inv[i] ?? 0), 0);
+export const count = (inv: Inv) => { let n = 0; for (const k in inv) n += inv[k as Item] ?? 0; return n; };
 export const canPay = (inv: Inv, cost: Inv) => ITEM_LIST.every(i => (inv[i] ?? 0) >= (cost[i] ?? 0));
 export function payFrom(inv: Inv, cost: Inv) { for (const i of ITEM_LIST) if (cost[i]) add(inv, i, -(cost[i] as number)); }
 /** Cuánto alimenta lo que hay (cualquier comida cuenta). */
