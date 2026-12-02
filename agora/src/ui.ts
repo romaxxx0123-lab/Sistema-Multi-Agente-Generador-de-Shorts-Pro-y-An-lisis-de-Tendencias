@@ -1,5 +1,6 @@
 // HUD: dossier del alma, crónica del pueblo y mandos de tiempo.
 import { Sim } from './sim';
+import { HITOS } from './hitos';
 import { Agent, ageYears, isAdult, Part, PARTS, INJ_LABEL, worstInjury } from './agent';
 import { ITEMS, Item, KNOW, Know, SKILL_LABEL, Skill, SKILL_LIST, BUILD, SKind, SKIND_LIST, askPrice } from './economy';
 import { fmtDate, clamp, TICKS_PER_DAY } from './core';
@@ -62,6 +63,9 @@ export class UI {
   onSpeed: (n: number) => void = () => {};
   onFollow: () => void = () => {};
   onHelp: () => void = () => {};
+  onSound: () => void = () => {};
+  soundOn: () => boolean = () => true;
+  hitos: { got: Set<string> } | null = null;
   speed = 1; paused = false; followOn = false;
 
   constructor(private sim: Sim) {
@@ -107,6 +111,7 @@ export class UI {
       mk(lab, () => { this.speed = v; this.paused = false; this.onSpeed(v); }, `b-s${v}`);
     }
     mk('⌖', () => this.onFollow(), 'b-fol');
+    mk('♪', () => this.onSound(), 'b-snd');
     mk('?', () => this.onHelp(), 'b-help');
   }
 
@@ -131,6 +136,7 @@ export class UI {
     for (const v of [1, 2, 3, 4, 5]) document.getElementById(`b-s${v}`)?.classList.toggle('on', !this.paused && this.speed === v);
     document.getElementById('b-pause')?.classList.toggle('on', this.paused);
     document.getElementById('b-fol')?.classList.toggle('on', this.followOn);
+    document.getElementById('b-snd')?.classList.toggle('mute', !this.soundOn());
 
     this.renderChron();
     this.renderTown();
@@ -164,7 +170,10 @@ export class UI {
     const sites = s.sites().length;
     const know = (k: Know) => s.agents.filter(a => a.alive && a.know.has(k)).length;
     const techs = (Object.keys(KNOW) as Know[]).filter(k => know(k) > 0);
-    bd.innerHTML = `
+    const got = this.hitos?.got ?? new Set<string>();
+    const hitos = `<div class="sub">Hitos · ${got.size} de ${HITOS.length}</div>
+      <div class="hitos">${HITOS.map(h => got.has(h.id) ? `<span class="pill y">${h.name}</span>` : '<span class="pill lock">◇</span>').join('')}</div>`;
+    bd.innerHTML = `${hitos}
       <div class="kv"><span>Presidente</span><b>${pres ? `${esc(pres.name)} ${esc(pres.house)}` : '—'}</b></div>
       <div class="kv"><span>Tesoro · impuesto</span><b>${g.treasury} ⦿ · ${Math.round(g.tax * 100)}%</b></div>
       <div class="kv"><span>Guardias · proscritos</span><b>${g.guards.length} · ${g.outlaws.size}</b></div>

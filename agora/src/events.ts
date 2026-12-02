@@ -203,6 +203,7 @@ export function spawnCastaway(s: Sim) {
   s.castaways.push({ id: a.id, t: s.tick, place, met: new Set(), ignored: [], rescuer: 0, rare });
   s.wrecks.push({ x: p.x, z: p.z, t: s.tick, seed: s.rng.int(1, 1e6) });
   s.log(`El mar deja restos de un naufragio en ${place}`, 'neutral');
+  s.emit('naufrago', p.x, p.z, 'Un náufrago', a.id);
 }
 
 function watchCastaway(s: Sim, c: Castaway) {
@@ -915,6 +916,7 @@ function closeGathering(s: Sim, g: Gathering) {
     }
     s.log(`Boda de ${g.names[0]} y ${g.names[1]} en ${g.place}: ${n} ${n === 1 ? 'invitado' : 'invitados'}${g.gifts ? `, ${g.gifts} ${g.gifts === 1 ? 'regalo' : 'regalos'}` : ''}`
       + (g.served ? `; los novios convidan a ${g.served}` : n ? '; una boda sencilla, sin convite' : ''), 'good');
+    s.emit('boda', g.x, g.z, `Boda de ${g.names[0]} y ${g.names[1]}`, g.who[0]);
   }
 }
 
@@ -1156,7 +1158,7 @@ function getUp(s: Sim, a: Agent) {
 
 // ------------------------------------------------------------------ el fuego
 /** Arde lo que es de madera o tiene techo de ramas, paja o tablas (la piedra, el adobe, la teja y la losa, no). */
-function flammable(s: Sim, st: { kind: string; built: boolean; design: number }): boolean {
+export function flammable(s: Sim, st: { kind: string; built: boolean; design: number }): boolean {
   const d = s.designById(st.design);
   return !!d && st.built && st.kind === 'choza' && (d.wall === 'madera' || d.wall === 'tabla' || d.roof === 'ramas' || d.roof === 'paja' || d.roof === 'tablas');
 }
@@ -1180,6 +1182,7 @@ export function startFire(s: Sim, st: { id: number; x: number; z: number; owner:
   const water = Math.min(well ? dist(well.x, well.z, st.x, st.z) : Infinity, shore ? dist(shore.x, shore.z, st.x, st.z) : Infinity);
   s.fires.push({ id: EID++, sid: st.id, x: st.x, z: st.z, owner: st.owner, t: s.tick, heat: 0.12, cause, water: Math.min(water, 120),
     noticed: new Set(), fighters: new Set(), refused: [], done: false });
+  s.emit('incendio', st.x, st.z, '¡Fuego!', st.owner);
 }
 /** El fuego crece; quien lo ve decide si va con un balde; dormido no se ve, pero despiertan el humo, el perro o los gritos. */
 function tickFire(s: Sim, f: Fire) {
@@ -1258,7 +1261,13 @@ function thank(s: Sim, f: Fire, st: { id: number }): Agent[] {
   if (helpers.length) for (const k of fam) if (isAdult(k)) cs.grateful(s, k, helpers[0].id, `los vecinos vinieron con baldes`, 0.45);
   return helpers;
 }
-function extinguish(s: Sim, f: Fire) {
+/** La lluvia también apaga: baja el fuego y, si se apaga, cuenta quién vino con baldes (o que fue la lluvia). */
+export function douse(s: Sim, f: Fire, amt: number) {
+  if (f.done) return;
+  f.heat -= amt;
+  if (f.heat <= 0) extinguish(s, f, true);
+}
+function extinguish(s: Sim, f: Fire, rain = false) {
   f.done = true;
   const st = s.structById(f.sid);
   endFireDuties(s, f);
@@ -1267,7 +1276,8 @@ function extinguish(s: Sim, f: Fire) {
   const helpers = thank(s, f, st);
   const o = s.byId(f.owner);
   for (const k of s.agents) if (k.alive && k.home === st.id) { k.emo.inquietud = Math.max(0, k.emo.inquietud - 0.5); feel(k, 'alegria', 0.2, 'los vecinos apagaron el fuego'); }
-  s.log(`Apagan el fuego en la casa de ${o?.name ?? '?'}${helpers.length ? `: ${helpers.length === 1 ? `${helpers[0].name} vino` : `${helpers.length} vecinos vinieron`} con baldes` : '; lo apagan los de la casa solos'}`, 'good');
+  if (rain && !helpers.length) { s.log(`La lluvia apaga el fuego en la casa de ${o?.name ?? '?'}`, 'good'); return; }
+  s.log(`Apagan el fuego en la casa de ${o?.name ?? '?'}${helpers.length ? `: ${helpers.length === 1 ? `${helpers[0].name} vino` : `${helpers.length} vecinos vinieron`} con baldes` : '; lo apagan los de la casa solos'}${rain ? ', con ayuda de la lluvia' : ''}`, 'good');
 }
 /** Se quemó: de madera, no queda nada; de piedra, se va el techo. La familia queda sin techo y alguien le ofrece el suyo. */
 function burnDown(s: Sim, f: Fire, st: { id: number; x: number; z: number; rot: number; design: number; owner: number; integrity: number; stock: Record<string, number | undefined> }, wood: boolean) {

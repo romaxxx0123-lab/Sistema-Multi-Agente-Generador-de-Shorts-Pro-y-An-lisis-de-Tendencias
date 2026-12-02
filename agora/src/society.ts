@@ -163,6 +163,7 @@ export function fight(s: Sim, att: Agent, def: Agent, reason: string) {
   } else if (loser === def) cs.shame(s, def, 'lo detuvo la guardia', 0.5, 'Me detuvo la guardia, delante de todos.');
   const tone = reason === 'orden' ? 'gov' : 'war';
   s.log(`${att.name} agrede a ${def.name}${reason === 'orden' ? ' en nombre de la ley' : ''} — ${loser.name} queda con ${partHurt(part, kind === 'fractura' ? 'fracturado' : 'golpeado', kind === 'fractura' ? 'fracturada' : 'golpeada')}`, tone);
+  if (reason !== 'orden') s.emit('pelea', def.x, def.z, `${att.name} y ${def.name}`, att.id);
 
   for (const w of s.agentsNear(def.x, def.z, 22, def.id)) {
     if (w.id === att.id) continue;

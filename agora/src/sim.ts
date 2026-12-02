@@ -16,6 +16,7 @@ import * as nw from './news';
 import * as cs from './conscience';
 import * as life from './life';
 import * as land from './landing';
+import * as pw from './powers';
 import type { Camp, Boat } from './landing';
 import type { News } from './news';
 import type { Purse, Gathering, Grave, Wreck, Castaway, Lost, Fire, Ruin } from './events';
@@ -51,6 +52,11 @@ const MAX_STRUCT: Partial<Record<SKind, number>> = {
   taller: 3, granja: 7, panaderia: 3, botica: 2, mercado: 2, almacen: 3, pozo: 2, ayuntamiento: 1, monumento: 1, horno: 2, fragua: 2, escuela: 2,
 };
 
+/** Lo que pasó y dónde: la pantalla lo muestra (carteles, avisos, chispas) y suena. No cambia la simulación. */
+export type FxKind = 'nace' | 'muere' | 'pareja' | 'boda' | 'casa' | 'primera' | 'hallazgo' | 'fuego' | 'pelea' | 'incendio'
+  | 'naufrago' | 'descubre' | 'era' | 'lluvia' | 'escampa' | 'rayo' | 'frutos' | 'inspira';
+export interface Fx { id: number; k: FxKind; x: number; z: number; t: number; text: string; who: number; }
+
 export class Sim {
   rng: RNG;
   world: World;
@@ -85,6 +91,9 @@ export class Sim {
   story: { who: number; x: number; z: number; until: number; heard: Set<number> } | null = null;   // un viejo contando historias en la plaza
   camp: Camp | null = null; boat: Boat | null = null;   // el fuego de los primeros días en el claro, y la barca en que llegaron
   found = new Set<string>();                     // lo que ya se encontró al reconocer la isla el primer día
+  weather = { rain: 0, until: 0, natural: true, was: false };   // la lluvia: cuánto llueve ahora (0..1) y hasta cuándo
+  rainedAt = -1e9;                               // la última vez que llovió (la tierra rinde más unos días)
+  fx: Fx[] = []; private fxSeq = 0;
   shore: { x: number; z: number }[] | null = null;  // las playas de la isla grande (adonde el mar trae náufragos)          // cuándo se perdió (o se torció el tobillo) cada uno por última vez
   stats = { hungry: 0, hurt: 0, homeless: 0, loadAvg: 0 };
   landFull = false;
@@ -119,6 +128,11 @@ export class Sim {
   takenNames() { return new Set(this.agents.filter(x => x.alive).map(x => x.name)); }
   living() { return this.agents.reduce((n, a) => n + (a.alive ? 1 : 0), 0); }
   log(text: string, tone: Tone = 'neutral') { this.chron.add(this.tick, text, tone); }
+  /** Avisa a la pantalla que pasó algo en un lugar (no se usa para decidir nada). */
+  emit(k: FxKind, x: number, z: number, text: string, who = 0) {
+    this.fx.push({ id: ++this.fxSeq, k, x, z, t: this.tick, text, who });
+    if (this.fx.length > 120) this.fx.splice(0, 60);
+  }
   allStructs(kind: SKind) { return this.structs.filter(s => s.kind === kind); }
   sites() { return this.structs.filter(s => !s.built); }
   eraName() { return ERAS[this.era]; }
@@ -135,6 +149,7 @@ export class Sim {
     ev.onCouple(this, a, b, n);
     feel(a, 'alegria', 0.5, `se unió a ${b.name}`, b.id); feel(b, 'alegria', 0.5, `se unió a ${a.name}`, a.id);
     life.chapter(this, a, `se juntó con ${b.name}`, 0.85, 'pareja'); life.chapter(this, b, `se juntó con ${a.name}`, 0.85, 'pareja');
+    this.emit('pareja', (a.x + b.x) / 2, (a.z + b.z) / 2, `${a.name} y ${b.name}`, a.id);
   }
   /** De qué hablan dos que se encuentran (consolar, desahogarse, pedir consejo…). */
   talkTopic(a: Agent, b: Agent) { cg.talk(this, a, b); }
@@ -292,6 +307,7 @@ export class Sim {
     nudge(baby, mother.id, { aff: 0.7, trust: 0.6 }); nudge(baby, father.id, { aff: 0.6, trust: 0.5 });
     this.counters.births++;
     this.log(`Nace ${baby.name} ${baby.house}, de ${mother.name} y ${father.name}`, 'good');
+    this.emit('nace', x, z, `Nace ${baby.name}`, baby.id);
     const n = nw.report(this, 'nacimiento', baby.id, mother.id, `nació ${baby.name}, ${baby.sex === 'f' ? 'la hija' : 'el hijo'} de ${mother.name} y ${father.name}`, 0.5, { ids: [father.id] });
     nw.tellKin(this, n, mother); nw.tellKin(this, n, father); nw.witness(this, n, x, z, 16);
     return true;
@@ -306,6 +322,7 @@ export class Sim {
     if (cause === 'hambre' && ageYears(a) < 10) this.counters.childHunger++;
     const age = Math.floor(ageYears(a));
     this.log(`Muere ${a.name} ${a.house} ${age < 1 ? 'a los pocos meses' : age === 1 ? 'con un año' : `a los ${age} años`} — ${cause}`, 'bad');
+    this.emit('muere', a.x, a.z, `Muere ${a.name}`, a.id);
     // herencia: pareja, hijos, o el vecino de más confianza
     const heirs: Agent[] = [];
     const p = this.byId(a.partner); if (p && p.alive) heirs.push(p);
@@ -512,11 +529,14 @@ export class Sim {
       this.removeStruct(old);
       st.replaces = undefined;
       this.log(`${owner ? owner.name : '?'} estrena ${la} ${st.name.toUpperCase()}`, 'good');
+      this.emit('casa', st.x, st.z, st.kind === 'choza' ? 'Casa nueva' : `${BUILD[st.kind].label} nuev${la === 'la' ? 'a' : 'o'}`, st.owner);
     } else if (st.kind === 'choza' && owner && !this.structs.some(x => x !== st && x.built && x.kind === 'choza')) {
       this.log(`${owner.name} termina la primera choza de la isla: ya hay un techo`, 'epic');
+      this.emit('primera', st.x, st.z, 'El primer techo', owner.id);
       this.moveIn(owner, st);
     } else {
       this.log(`Se termina ${la} ${st.name.toUpperCase()}${owner ? ` — obra de ${owner.name}` : ''}`, spec.public || spec.prestige > 5 ? 'epic' : 'good');
+      this.emit('casa', st.x, st.z, st.kind === 'choza' ? 'Casa nueva' : BUILD[st.kind].label, st.owner);
       if (st.kind === 'choza' && owner) this.moveIn(owner, st);
     }
     for (const w of st.workers) { const a = this.byId(w); if (a) { a.fame += 0.4; remember(a, this.tick, `Ayudé a levantar ${la} ${st.name.toLowerCase()}`, 0.5, st.owner); } }
@@ -796,17 +816,47 @@ export class Sim {
         const f = practiced ? 1 : 0.5;
         const k = cands.find(c => this.rng.chance(0.0001 * f * (TIER[c] ?? 1) * (1 + a.traits.curiosidad * 2.4) * (0.2 + a.skills[skill])));
         if (!k) continue;
-        a.know.add(k); this.knownAlive.add(k);
-        a.fame += 4;
-        if (!this.knownEver.has(k)) { this.knownEver.add(k); this.onFirstKnow(k, a); }
-        remember(a, this.tick, `Descubrí ${KNOW[k].label.toLowerCase()}`, 1);
-        feel(a, 'alegria', 0.6, `descubrió ${KNOW[k].label.toLowerCase()}`);
-        cs.proud(this, a, `descubrió ${KNOW[k].label.toLowerCase()}`, 0.5, `Descubrí ${KNOW[k].label.toLowerCase()}. Nadie en la isla lo sabía.`);
-        life.chapter(this, a, `descubrió ${KNOW[k].label.toLowerCase()}, que nadie en la isla sabía`, 0.85, `saber:${k}`);
-        this.log(`${a.name} descubre ${KNOW[k].label.toUpperCase()}`, 'tech');
+        this.discovered(a, k);
         break;
       }
     }
+  }
+  private discovered(a: Agent, k: Know) {
+    a.know.add(k); this.knownAlive.add(k);
+    a.fame += 4;
+    if (!this.knownEver.has(k)) { this.knownEver.add(k); this.onFirstKnow(k, a); }
+    remember(a, this.tick, `Descubrí ${KNOW[k].label.toLowerCase()}`, 1);
+    feel(a, 'alegria', 0.6, `descubrió ${KNOW[k].label.toLowerCase()}`);
+    cs.proud(this, a, `descubrió ${KNOW[k].label.toLowerCase()}`, 0.5, `Descubrí ${KNOW[k].label.toLowerCase()}. Nadie en la isla lo sabía.`);
+    life.chapter(this, a, `descubrió ${KNOW[k].label.toLowerCase()}, que nadie en la isla sabía`, 0.85, `saber:${k}`);
+    this.log(`${a.name} descubre ${KNOW[k].label.toUpperCase()}`, 'tech');
+    this.emit('descubre', a.x, a.z, KNOW[k].label, a.id);
+  }
+  /** Un momento de lucidez (la isla lo inspira): descubre algo de lo suyo, entiende de golpe lo que estaba
+   *  aprendiendo o, si no, se le afina la mano. Devuelve qué le pasó, para contarlo. */
+  inspire(a: Agent): string {
+    // sólo se descubre el paso siguiente de lo que viene practicando, y con la mano ya hecha: la lucidez no regala oficios
+    const cands: [Know, number][] = [];
+    for (const skill of Object.keys(DISCOVERY) as Skill[]) {
+      if (this.tick - (a.practice.get(skill) ?? -1e9) > TICKS_PER_DAY * 20 || a.skills[skill] < 0.3) continue;
+      for (const k of DISCOVERY[skill]!) if (!this.knownAlive.has(k) && KNOW[k].req.every(r => a.know.has(r))) cands.push([k, a.skills[skill]]);
+    }
+    if (cands.length) {
+      const [k, sk] = this.rng.pick(cands);
+      if (this.rng.chance(clamp(0.2 + sk * 0.5, 0, 0.7))) { this.discovered(a, k); return `descubre ${KNOW[k].label.toLowerCase()}`; }
+    }
+    const learning = [...a.learning].sort((x, y) => y[1] - x[1])[0];
+    if (learning) {
+      const k = learning[0];
+      a.learning.delete(k); a.know.add(k);
+      remember(a, this.tick, `De golpe entendí ${KNOW[k].label.toLowerCase()}`, 0.8);
+      this.log(`${a.name} entiende de golpe ${KNOW[k].label.toLowerCase()}, que venía aprendiendo`, 'tech');
+      return `entiende de golpe ${KNOW[k].label.toLowerCase()}`;
+    }
+    const best = (Object.keys(a.skills) as Skill[]).sort((x, y) => a.skills[y] - a.skills[x])[0];
+    a.skills[best] = clamp(a.skills[best] + 0.12, 0, 1);
+    life.shape(this, a, 'curiosidad', 0.03, 'desde aquel día de lucidez', false, 'desde aquel día');
+    return 'se le afina la mano';
   }
 
   converse(a: Agent, b: Agent, conspiring: boolean) { soc.converse(this, a, b, conspiring); }
@@ -842,6 +892,7 @@ export class Sim {
     }
     ev.tickEvents(this);
     land.tickCamp(this);
+    pw.tickWeather(this);
     cg.tickMind(this);
     life.tickLife(this);
     tickDogs(this);
@@ -1050,6 +1101,7 @@ export class Sim {
     if (e > this.era && this.tick - this.eraSince >= ERA_MIN_YEARS[this.era + 1] * TICKS_PER_YEAR) {
       this.era++; this.eraSince = this.tick;
       this.log(`— ${ERAS[this.era].toUpperCase()} —`, 'epic');
+      this.emit('era', this.town.x, this.town.z, ERAS[this.era]);
     }
   }
 }

@@ -6,6 +6,10 @@ import { UI } from './ui';
 import { TICKS_PER_YEAR, hourOf } from './core';
 import * as ev from './events';
 import { Guide } from './guide';
+import { Sound } from './audio';
+import { Effects } from './fx';
+import { Dones } from './dones';
+import { Hitos } from './hitos';
 
 // pasos de 15 min por segundo en cada velocidad: en la I se ve caminar a la gente; en la V pasan los años
 const TPS = [0, 0.15, 1, 6, 40, 240];
@@ -14,6 +18,11 @@ const TPS = [0, 0.15, 1, 6, 40, 240];
 // ?seed=N&warp=Y arranca directo (isla N, Y años ya vividos); si no, se elige en la pantalla de inicio
 const params = new URLSearchParams(location.search);
 const boot = document.getElementById('boot') as HTMLElement;
+const sound = new Sound();
+// los navegadores no dejan sonar hasta que se toca algo: el primer toque o tecla lo habilita
+const unlock = () => sound.unlock();
+addEventListener('pointerdown', unlock, { once: false, passive: true });
+addEventListener('keydown', unlock);
 if (params.has('seed') || params.has('warp')) {
   boot.innerHTML = `<div class="menu"><div class="t">Ágora</div><div class="prog" id="m-prog" hidden><i id="m-bar"></i><span id="m-txt"></span></div></div>`;
   start(Number(params.get('seed') ?? 0) || Math.floor(Math.random() * 1e6), Number(params.get('warp') ?? 0));
@@ -36,6 +45,7 @@ function menu() {
   boot.querySelectorAll<HTMLButtonElement>('[data-warp]').forEach(b => b.addEventListener('click', () => {
     const v = Number((document.getElementById('m-seed') as HTMLInputElement).value.replace(/\D/g, '')) || seed;
     boot.querySelectorAll<HTMLButtonElement>('button').forEach(x => (x.disabled = true));
+    sound.unlock(); sound.play('click');
     start(v, Number(b.dataset.warp));
   }));
 }
@@ -73,8 +83,24 @@ async function start(seed: number, warp: number) {
     rend.yaw = Math.atan2(vx / d, vz / d);
     rend.dolly = Math.max(46, Math.min(80, d * 0.6 + 34));
   }
-  const guide = new Guide(sim, ui, rend);
+  const fx = new Effects(sim, rend, sound, () => (paused ? 0 : speed), () => ui.selected);
+  const dones = new Dones(sim, ui, rend, sound);
+  const hitos = new Hitos(sim, h => fx.announce(h.name, 'Hito', 'hito'));
+  ui.hitos = hitos;
+  ui.onSound = () => sound.toggle();
+  ui.soundOn = () => sound.on;
+  document.getElementById('hud')!.addEventListener('click', e => { if ((e.target as HTMLElement).closest('.btn')) sound.play('click'); });
+  const guide = new Guide(sim, ui, rend, () => dones.used);
   ui.onHelp = () => { if (!guide.on) guide.start(); };
+  // la entrada: desde el mar, la cámara se acerca a la playa donde quedó la barca
+  let intro: { t: number; dur: number; x0: number; z0: number; d0: number; p0: number; x1: number; z1: number; d1: number; p1: number } | null = null;
+  if (warp === 0 && sim.boat) {
+    const vx = sim.boat.x - sim.town.x, vz = sim.boat.z - sim.town.z, d = Math.hypot(vx, vz) || 1;
+    intro = { t: 0, dur: 5.5, x0: rend.target.x + (vx / d) * 60, z0: rend.target.z + (vz / d) * 60, d0: 170, p0: 0.36,
+      x1: rend.target.x, z1: rend.target.z, d1: rend.dolly, p1: rend.pitch };
+    fx.announce('Una isla sin nombre', 'Año 1 · Día 1', 'naufrago');
+  }
+  const endIntro = () => { if (!intro) return; rend.target.set(intro.x1, sim.world.heightAt(intro.x1, intro.z1), intro.z1); rend.dolly = intro.d1; rend.pitch = intro.p1; intro = null; };
   let speed = 1, paused = false;
   ui.onSpeed = n => { if (n === 0) { paused = true; } else { paused = false; speed = n; } };
   ui.onFollow = () => { ui.followOn = !ui.followOn; rend.follow = ui.followOn ? ui.selected : 0; };
@@ -84,6 +110,7 @@ async function start(seed: number, warp: number) {
   const pts = new Map<number, { x: number; y: number }>();
   let pinch = 0, lx = 0, ly = 0, downX = 0, downY = 0, panning = false, moved = false;
   canvas.addEventListener('pointerdown', e => {
+    endIntro();
     pts.set(e.pointerId, { x: e.clientX, y: e.clientY });
     canvas.setPointerCapture(e.pointerId);
     if (pts.size === 2) { const [p, q] = [...pts.values()]; pinch = Math.hypot(p.x - q.x, p.y - q.y); moved = true; return; }
@@ -91,6 +118,7 @@ async function start(seed: number, warp: number) {
     panning = e.button === 2 || e.button === 1 || e.shiftKey;
   });
   canvas.addEventListener('pointermove', e => {
+    dones.hover(e.clientX, e.clientY);
     if (!pts.has(e.pointerId)) return;
     pts.set(e.pointerId, { x: e.clientX, y: e.clientY });
     if (pts.size >= 2) {
@@ -101,7 +129,7 @@ async function start(seed: number, warp: number) {
     }
     const dx = e.clientX - lx, dy = e.clientY - ly;
     lx = e.clientX; ly = e.clientY;
-    if (Math.hypot(e.clientX - downX, e.clientY - downY) > 5) moved = true;
+    if (Math.hypot(e.clientX - downX, e.clientY - downY) > 5) { moved = true; rend.stopFly(); }
     if (panning) {
       const k = rend.dolly * 0.0016;
       const s = Math.sin(rend.yaw), c = Math.cos(rend.yaw);
@@ -118,6 +146,7 @@ async function start(seed: number, warp: number) {
     pts.delete(e.pointerId);
     if (pts.size) { pinch = 0; const [p] = [...pts.values()]; lx = p.x; ly = p.y; return; }
     if (!moved && !panning) {
+      if (dones.aimAt(e.clientX, e.clientY)) return;              // con un don en la mano, el toque es para el don
       const id = rend.pickAgent(e.clientX, e.clientY, e.pointerType === 'touch' ? 56 : 36);
       ui.selected = id;
       if (id && ui.followOn) rend.follow = id;
@@ -125,9 +154,9 @@ async function start(seed: number, warp: number) {
   };
   canvas.addEventListener('pointerup', up);
   canvas.addEventListener('pointercancel', up);
-  canvas.addEventListener('contextmenu', e => e.preventDefault());
+  canvas.addEventListener('contextmenu', e => { e.preventDefault(); if (dones.armed) dones.disarm(); });
   canvas.addEventListener('wheel', e => {
-    e.preventDefault();
+    e.preventDefault(); endIntro(); rend.stopFly();
     rend.dolly = Math.max(10, Math.min(260, rend.dolly * (1 + Math.sign(e.deltaY) * 0.1)));
   }, { passive: false });
 
@@ -137,7 +166,8 @@ async function start(seed: number, warp: number) {
     const k = e.key.toLowerCase();
     keys.add(k);
     if (k === ' ') { paused = !paused; ui.paused = paused; e.preventDefault(); }
-    if (k === 'escape') { ui.selected = 0; rend.follow = 0; ui.followOn = false; }
+    endIntro();
+    if (k === 'escape') { if (dones.armed) dones.disarm(); else { ui.selected = 0; rend.follow = 0; ui.followOn = false; } }
     if (k === 'f') { ui.followOn = !ui.followOn; rend.follow = ui.followOn ? ui.selected : 0; }
     const lv = Number(k);
     if (lv >= 1 && lv <= 5) { speed = lv; paused = false; ui.speed = speed; ui.paused = false; }
@@ -159,6 +189,7 @@ async function start(seed: number, warp: number) {
     if (keys.has('a') || keys.has('arrowleft')) mx -= 1;
     if (keys.has('d') || keys.has('arrowright')) mx += 1;
     if (mx || mz) {
+      rend.stopFly();
       const sn = Math.sin(rend.yaw), cs = Math.cos(rend.yaw);
       rend.target.x += (mx * cs - mz * sn) * k * dt * 12;
       rend.target.z += (mx * sn + mz * cs) * k * dt * 12;
@@ -174,7 +205,22 @@ async function start(seed: number, warp: number) {
     }
     rend.fastForward = !paused && TPS[speed] > 40;
     rend.alpha = Math.min(1, acc);
+    if (intro) {
+      intro.t += dt;
+      const f = Math.min(1, intro.t / intro.dur), e = 1 - Math.pow(1 - f, 3);
+      const x = intro.x0 + (intro.x1 - intro.x0) * e, z = intro.z0 + (intro.z1 - intro.z0) * e;
+      rend.target.set(x, Math.max(0, sim.world.heightAt(x, z)), z);
+      rend.dolly = intro.d0 + (intro.d1 - intro.d0) * e; rend.pitch = intro.p0 + (intro.p1 - intro.p0) * e;
+      if (f >= 1) intro = null;
+    }
     rend.frame(dt, ui.selected);
+    dones.tick(dt, !paused);
+    fx.update(now);
+    if (frame % 10 === 0) hitos.check();
+    if (frame % 6 === 0) {
+      const c = sim.camp, near = c && !c.out && c.lit ? Math.max(0, 1 - Math.hypot(c.x - rend.target.x, c.z - rend.target.z) / 70) * (rend.dolly < 110 ? 1 : 0) : 0;
+      sound.ambience({ hour: hourOf(sim.tick), zoom: rend.dolly, rain: rend.rainLevel, fire: near, running: !paused, fast: TPS[speed] > 40 });
+    }
     if (frame % 10 === 0) { rend.syncStructures(); rend.maybeSyncResources(true); }
     if (frame % 6 === 0) ui.update(rend);
     if (frame % 3 === 0) guide.tick();                    // la guía responde enseguida a lo que hace el jugador
@@ -183,11 +229,13 @@ async function start(seed: number, warp: number) {
   boot.style.opacity = '0';
   setTimeout(() => boot.remove(), 700);
   requestAnimationFrame(loop);
-  if (!Guide.seen()) setTimeout(() => guide.start(), 900);   // la primera vez, una guía corta
+  if (!Guide.seen()) setTimeout(() => guide.start(), intro ? 5200 : 900);   // la primera vez, una guía corta (después de la entrada)
 
   // consola: para fisgonear
   (window as any).sim = sim;
   (window as any).rend = rend;
   (window as any).ui = ui;
   (window as any).ev = ev;
+  (window as any).dones = dones;
+  (window as any).sound = sound;
 }

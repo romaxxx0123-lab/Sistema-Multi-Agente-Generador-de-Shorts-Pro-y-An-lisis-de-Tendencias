@@ -19,9 +19,32 @@ Al abrir aparece la pantalla de inicio: el número de isla (cada número es una 
 cuándo verla: el desembarco, diez o veinticinco años después (esos años se viven completos, sin dibujar, con una
 barra de avance). En el teléfono, los paneles salen de a uno desde abajo (Alma y Pueblo) y se acerca con dos dedos.
 
-La primera vez aparece una guía corta: seis pasos que avanzan con lo que hacés (tocar a alguien, cambiar el
-tiempo), con una marca sobre a quién tocar y un resaltado en lo que se explica. Se puede saltar, no vuelve a salir
-(se recuerda en el navegador) y se la pide de nuevo con «?» en la barra de arriba.
+La primera vez aparece una guía corta: siete pasos que avanzan con lo que hacés (tocar a alguien, cambiar el
+tiempo, usar un don), con una marca sobre a quién tocar y un resaltado en lo que se explica. Se puede saltar, no
+vuelve a salir (se recuerda en el navegador) y se la pide de nuevo con «?» en la barra de arriba.
+
+## Jugar: sos la isla
+
+Nadie obedece, pero la isla puede cambiar lo que les pasa. Abajo está la barra de **dones**, con la fuerza de la
+isla (se junta sola mientras corre el tiempo):
+
+| Don | Fuerza | Qué hace (y cómo reaccionan) |
+|---|---|---|
+| Lluvia | 30 | Llueve unas horas: reverdece lo comido, se apagan los fuegos, nadie pasa sed y la tierra rinde más unos días. También llueve sola, más o menos una vez por semana. |
+| Frutos | 25 | Se apunta un lugar: sus arbustos amanecen cargados de bayas; quien lo ve se alegra y lo recuerda. |
+| Inspirar | 20 | Se apunta a alguien (o al que tenés elegido): descubre el paso siguiente de lo que viene practicando, entiende de golpe lo que estaba aprendiendo o se le afina la mano. |
+| Náufrago | 45 | El mar trae a alguien a una playa; si lo ayudan, lo cargan o lo dejan, lo decide cada uno. |
+| Rayo | 35 | Se apunta un lugar: parte un árbol o prende una casa de madera (la de piedra aguanta); asusta a los que están cerca, y los vecinos deciden si vienen con baldes. |
+
+En el teléfono los dones sin blanco piden dos toques, para no gastarlos por error. Lo que hace la isla queda en la
+crónica en violeta.
+
+Lo que pasa se ve y se oye: carteles que suben desde el lugar (un nacimiento, una boda, una casa nueva, una pelea),
+avisos arriba que llevan la cámara hasta ahí, un estandarte en cada edad nueva y en cada **hito** (dieciséis, del
+primer fuego al imperio, en el panel del pueblo), y gestos sobre la gente que está cerca de la cámara (charla,
+duerme, hachea, construye, pelea). El sonido se hace en el momento, sin archivos: el mar, el viento, la lluvia,
+pájaros de día, grillos de noche, el fuego que crepita, campanas y acordes cuando pasa algo; «♪» lo apaga. Desde
+el desembarco, la partida empieza con la cámara entrando desde el mar.
 
 Prueba sin gráficos (¿la colonia sobrevive y progresa sola?):
 
@@ -31,7 +54,7 @@ node /tmp/h.cjs 150 7     # años, semilla
 ```
 
 Controles: arrastrar gira · rueda (o dos dedos) acerca · clic o toque elige un alma · WASD mueve · F sigue ·
-espacio pausa · 1–5 velocidad.
+espacio pausa · 1–5 velocidad · Esc (o clic derecho) suelta un don apuntado.
 
 **Tiempo:** cada paso son 15 minutos de la isla. Velocidad I = un paso cada 6,7 s (un día ≈ 11 min, al ritmo de
 RimWorld: se ve a cada uno caminar, trabajar, charlar); II = 1, III = 6, IV = 40 y V = 240 pasos por segundo para
@@ -206,6 +229,11 @@ construye en ladera sobre terrazas, y para lo esencial se derriba una casa aband
 | `sim.ts` | ciclo diario, nacimientos, muertes, herencias, eras |
 | `render.ts` / `ui.ts` / `style.css` | 3D con Three.js y HUD de juego (no web) |
 | `guide.ts` | la guía de la primera vez: pasos que avanzan con lo que hace el jugador |
+| `powers.ts` | los dones de la isla (lluvia, frutos, inspirar, náufrago, rayo) y la lluvia natural |
+| `dones.ts` | la barra de dones: la fuerza, apuntar con clic o toque |
+| `fx.ts` | carteles, avisos con ir-a, estandartes, fogonazo, chispas y gestos, a partir de lo que avisa la simulación |
+| `audio.ts` | el sonido, hecho en el momento con Web Audio |
+| `hitos.ts` | los dieciséis hitos del pueblo |
 
 ## Estado
 

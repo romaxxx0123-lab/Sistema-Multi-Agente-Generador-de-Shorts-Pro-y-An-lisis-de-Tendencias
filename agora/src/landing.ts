@@ -143,6 +143,7 @@ export function discover(s: Sim, a: Agent, kind: Scout, x: number, z: number) {
   const [log, mem, place] = what[kind];
   if (first) {
     s.log(log, 'good');
+    s.emit('hallazgo', x, z, { agua: 'Agua dulce', bosque: 'Bosque', bayas: 'Bayas', piedra: 'Piedra', alto: 'La isla entera' }[kind], a.id);
     remember(a, s.tick, mem, 0.6);
     feel(a, 'alegria', 0.2, kind === 'alto' ? 'vio la isla entera' : 'encontró algo bueno para todos');
     life.addPlace(s, a, x, z, place, 0.4);
@@ -176,6 +177,7 @@ export function stoke(s: Sim, a: Agent): boolean {
   if (!c.first) {
     c.first = s.tick;
     s.log(`${a.name} enciende un fuego en el claro: la primera noche la pasan todos juntos`, 'epic');
+    s.emit('fuego', c.x, c.z, 'El primer fuego', a.id);
     remember(a, s.tick, 'Encendí el primer fuego de la isla', 0.75);
     feel(a, 'orgullo', 0.25, 'encendió el primer fuego de la isla');
     a.fame += 1;

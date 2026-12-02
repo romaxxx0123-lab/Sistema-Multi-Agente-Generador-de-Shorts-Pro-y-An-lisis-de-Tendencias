@@ -286,6 +286,15 @@ export class Renderer {
   flames!: THREE.InstancedMesh;  // un incendio: llamas que se mueven en cada cuadro
   smoke!: THREE.InstancedMesh;
   fireLights: THREE.PointLight[] = [];   // el resplandor del fuego (siempre en escena, apagadas si no hay fuego)
+  rain!: THREE.InstancedMesh;     // la lluvia: gotas que caen alrededor de lo que se mira
+  private drops: Float32Array = new Float32Array(0);
+  rainLevel = 0;                  // cuánto llueve en pantalla (sigue al clima de a poco)
+  sparks!: THREE.InstancedMesh;   // chispas: frutos, inspiración, el golpe del rayo
+  private sp = { x: new Float32Array(360), y: new Float32Array(360), z: new Float32Array(360), vx: new Float32Array(360), vy: new Float32Array(360), vz: new Float32Array(360), life: new Float32Array(360), max: new Float32Array(360), col: new Uint32Array(360), n: 0 };
+  bolt!: THREE.Group;             // el rayo: unos tramos quebrados, un instante
+  private boltT = -1;
+  boltLight!: THREE.PointLight;
+  private fly: { x0: number; z0: number; x1: number; z1: number; d0: number; d1: number; t: number; dur: number } | null = null;
   private propsTick = -1;
   trees!: THREE.InstancedMesh; leaves!: THREE.InstancedMesh;
   rocks!: THREE.InstancedMesh; bushes!: THREE.InstancedMesh; herbs!: THREE.InstancedMesh;
@@ -517,6 +526,127 @@ export class Renderer {
     this.smoke.count = 0; this.smoke.frustumCulled = false;
     this.scene.add(this.props, this.glow, this.flames, this.smoke);
     for (let k = 0; k < 2; k++) { const l = new THREE.PointLight(0xff7a2a, 0, 24, 1.8); this.fireLights.push(l); this.scene.add(l); }
+    // la lluvia
+    const N = 2600;
+    this.rain = new THREE.InstancedMesh(new THREE.BoxGeometry(0.05, 1.15, 0.05),
+      new THREE.MeshBasicMaterial({ color: 0xb9c8d8, transparent: true, opacity: 0.5, depthWrite: false }), N);
+    this.rain.count = 0; this.rain.frustumCulled = false;
+    this.drops = new Float32Array(N * 3);
+    for (let k = 0; k < N; k++) { this.drops[k * 3] = (Math.random() - 0.5) * 140; this.drops[k * 3 + 1] = Math.random() * 46; this.drops[k * 3 + 2] = (Math.random() - 0.5) * 140; }
+    // chispas
+    this.sparks = new THREE.InstancedMesh(new THREE.OctahedronGeometry(0.13, 0), new THREE.MeshBasicMaterial(), 360);
+    this.sparks.count = 0; this.sparks.frustumCulled = false;
+    // el rayo
+    this.bolt = new THREE.Group(); this.bolt.visible = false;
+    const bm = new THREE.MeshBasicMaterial({ color: 0xf4f6ff });
+    for (let k = 0; k < 9; k++) this.bolt.add(new THREE.Mesh(new THREE.BoxGeometry(1, 1, 1), bm));
+    this.boltLight = new THREE.PointLight(0xdfe8ff, 0, 90, 1.4);
+    this.scene.add(this.rain, this.sparks, this.bolt, this.boltLight);
+  }
+  /** Chispas que saltan de un punto (frutos, inspiración, el golpe del rayo). */
+  burst(x: number, y: number, z: number, n: number, color: number, spread = 1.2, up = 2.2, life = 1.6) {
+    const p = this.sp;
+    for (let k = 0; k < n; k++) {
+      let i = p.n < 360 ? p.n++ : -1;
+      if (i < 0) { i = 0; for (let j = 1; j < 360; j++) if (p.life[j] < p.life[i]) i = j; }   // lleno: se reemplaza la más vieja
+      const a = Math.random() * Math.PI * 2, r = Math.random() * spread;
+      p.x[i] = x + Math.cos(a) * r * 0.4; p.y[i] = y + Math.random() * 0.6; p.z[i] = z + Math.sin(a) * r * 0.4;
+      p.vx[i] = Math.cos(a) * r; p.vz[i] = Math.sin(a) * r; p.vy[i] = up * (0.5 + Math.random());
+      p.max[i] = p.life[i] = life * (0.6 + Math.random() * 0.6); p.col[i] = color;
+    }
+  }
+  /** Un rayo que cae en un punto: tramos quebrados desde las nubes, un fogonazo y chispas. */
+  strike(x: number, z: number) {
+    const y0 = this.sim.world.heightAt(x, z);
+    let px = x + (Math.random() - 0.5) * 6, py = y0 + 70, pz = z + (Math.random() - 0.5) * 6;
+    const segs = this.bolt.children as THREE.Mesh[];
+    for (let k = 0; k < segs.length; k++) {
+      const f = (k + 1) / segs.length;
+      const nx = k === segs.length - 1 ? x : x + (Math.random() - 0.5) * 7 * (1 - f), ny = y0 + 70 * (1 - f), nz = k === segs.length - 1 ? z : z + (Math.random() - 0.5) * 7 * (1 - f);
+      const len = Math.hypot(nx - px, ny - py, nz - pz);
+      const m = segs[k];
+      m.position.set((px + nx) / 2, (py + ny) / 2, (pz + nz) / 2);
+      m.scale.set(0.34 - f * 0.12, len, 0.34 - f * 0.12);
+      m.quaternion.setFromUnitVectors(new THREE.Vector3(0, 1, 0), new THREE.Vector3(nx - px, ny - py, nz - pz).normalize());
+      px = nx; py = ny; pz = nz;
+    }
+    this.bolt.visible = true; this.boltT = 0;
+    this.boltLight.position.set(x, y0 + 6, z);
+    this.burst(x, y0 + 0.5, z, 26, 0xfff2b0, 3.5, 3.4, 0.9);
+  }
+  /** Lleva la cámara hasta un lugar, sin saltos. */
+  flyTo(x: number, z: number, dolly?: number) {
+    this.follow = 0;
+    this.fly = { x0: this.target.x, z0: this.target.z, x1: x, z1: z, d0: this.dolly, d1: dolly ?? Math.min(this.dolly, 52), t: 0, dur: 1.1 };
+  }
+  /** El jugador mueve la cámara: se corta el vuelo. */
+  stopFly() { this.fly = null; }
+  /** El suelo bajo un punto de la pantalla (para apuntar un don). */
+  groundAt(sx: number, sy: number): { x: number; z: number } | null {
+    const el = this.rr.domElement;
+    const v = new THREE.Vector2((sx / el.clientWidth) * 2 - 1, -(sy / el.clientHeight) * 2 + 1);
+    const ray = new THREE.Raycaster(); ray.setFromCamera(v, this.cam);
+    const o = ray.ray.origin, d = ray.ray.direction, w = this.sim.world;
+    let prev = 0;
+    for (let t = 0; t < 900; t += 1.5) {
+      const x = o.x + d.x * t, y = o.y + d.y * t, z = o.z + d.z * t;
+      if (y <= Math.max(w.heightAt(x, z), 0)) {
+        let lo = prev, hi = t;                                             // afinar dónde toca
+        for (let k = 0; k < 10; k++) { const m = (lo + hi) / 2; const qx = o.x + d.x * m, qz = o.z + d.z * m; if (o.y + d.y * m <= Math.max(w.heightAt(qx, qz), 0)) hi = m; else lo = m; }
+        return { x: o.x + d.x * hi, z: o.z + d.z * hi };
+      }
+      prev = t;
+    }
+    return null;
+  }
+  /** Cada cuadro: la lluvia, las chispas, el rayo y el vuelo de la cámara. */
+  private syncWeather(dt: number) {
+    const s = this.sim;
+    this.rainLevel += ((s.weather?.rain ?? 0) - this.rainLevel) * Math.min(1, dt * 0.8);
+    const n = Math.round((this.drops.length / 3) * this.rainLevel), d = this.dummy;
+    for (let k = 0; k < n; k++) {
+      const i = k * 3;
+      this.drops[i + 1] -= dt * 34;
+      if (this.drops[i + 1] < 0) { this.drops[i + 1] += 46; this.drops[i] = (Math.random() - 0.5) * 140; this.drops[i + 2] = (Math.random() - 0.5) * 140; }
+      const x = this.target.x + this.drops[i], z = this.target.z + this.drops[i + 2];
+      d.position.set(x, s.world.heightAt(x, z) + this.drops[i + 1], z); d.rotation.set(0.12, 0, 0.08); d.scale.set(1, 1, 1); d.updateMatrix();
+      this.rain.setMatrixAt(k, d.matrix);
+    }
+    this.rain.count = n;
+    if (n) this.rain.instanceMatrix.needsUpdate = true;
+    // chispas
+    const p = this.sp;
+    let live = 0;
+    for (let i = 0; i < p.n; i++) {
+      if (p.life[i] <= 0) continue;
+      p.life[i] -= dt;
+      p.vy[i] -= dt * 2.2; p.vx[i] *= 1 - dt * 0.8; p.vz[i] *= 1 - dt * 0.8;
+      p.x[i] += p.vx[i] * dt; p.y[i] += p.vy[i] * dt; p.z[i] += p.vz[i] * dt;
+      const k = Math.max(0, p.life[i] / p.max[i]);
+      d.position.set(p.x[i], p.y[i], p.z[i]); d.rotation.set(this.time * 3 + i, i, 0); const sc = 0.35 + k * 0.9; d.scale.set(sc, sc, sc); d.updateMatrix();
+      this.sparks.setMatrixAt(live, d.matrix); this.col.setHex(p.col[i]).multiplyScalar(0.55 + k * 0.6); this.sparks.setColorAt(live, this.col);
+      live++;
+    }
+    if (live === 0) p.n = 0;
+    this.sparks.count = live;
+    if (live) { this.sparks.instanceMatrix.needsUpdate = true; if (this.sparks.instanceColor) this.sparks.instanceColor.needsUpdate = true; }
+    // el rayo: un instante, con un parpadeo
+    if (this.boltT >= 0) {
+      this.boltT += dt;
+      const on = this.boltT < 0.09 || (this.boltT > 0.14 && this.boltT < 0.26);
+      this.bolt.visible = on && this.boltT < 0.3;
+      this.boltLight.intensity = on ? 190 : this.boltT < 0.5 ? 30 * (1 - this.boltT / 0.5) : 0;
+      if (this.boltT > 0.6) { this.boltT = -1; this.bolt.visible = false; this.boltLight.intensity = 0; }
+    }
+    // el vuelo de la cámara
+    if (this.fly) {
+      const f = this.fly; f.t = Math.min(1, f.t + dt / f.dur);
+      const e = f.t < 0.5 ? 2 * f.t * f.t : 1 - Math.pow(-2 * f.t + 2, 2) / 2;
+      this.target.x = f.x0 + (f.x1 - f.x0) * e; this.target.z = f.z0 + (f.z1 - f.z0) * e;
+      this.target.y = s.world.heightAt(this.target.x, this.target.z);
+      this.dolly = f.d0 + (f.d1 - f.d0) * e;
+      if (f.t >= 1) this.fly = null;
+    }
   }
   /** Un incendio: llamas que bailan y humo que sube (se mueve en cada cuadro). */
   private syncFire() {
@@ -839,15 +969,17 @@ export class Renderer {
     const day = clamp(Math.sin(t), -0.25, 1);
     this.sun.position.set(this.target.x + Math.cos(t) * 170, Math.max(-20, Math.sin(t) * 150), this.target.z + 60);
     this.sun.target.position.copy(this.target);
-    this.sun.intensity = clamp(day, 0, 1) * 2.3;
+    const wet = this.rainLevel;                                          // con lluvia: más oscuro, más gris, más niebla
+    this.sun.intensity = clamp(day, 0, 1) * 2.3 * (1 - wet * 0.58);
     const warm = clamp(1 - Math.abs(Math.sin(t)) * 1.4, 0, 1);
-    this.sun.color.setHSL(lerp(0.13, 0.06, warm), lerp(0.25, 0.75, warm), 0.62);
-    this.hemi.intensity = lerp(0.14, 0.62, clamp(day + 0.25, 0, 1));
+    this.sun.color.setHSL(lerp(0.13, 0.06, warm), lerp(0.25, 0.75, warm) * (1 - wet * 0.7), 0.62);
+    this.hemi.intensity = lerp(0.14, 0.62, clamp(day + 0.25, 0, 1)) * (1 - wet * 0.12);
     const skyMat = this.sky.material as THREE.ShaderMaterial;
-    const topC = new THREE.Color().setHSL(0.6, 0.55, lerp(0.07, 0.42, clamp(day + 0.15, 0, 1)));
-    const botC = new THREE.Color().setHSL(lerp(0.07, 0.56, clamp(day, 0, 1)), lerp(0.5, 0.25, clamp(day, 0, 1)), lerp(0.1, 0.84, clamp(day + 0.2, 0, 1)));
+    const topC = new THREE.Color().setHSL(0.6, 0.55 * (1 - wet * 0.8), lerp(0.07, 0.42, clamp(day + 0.15, 0, 1)) * (1 - wet * 0.35));
+    const botC = new THREE.Color().setHSL(lerp(0.07, 0.56, clamp(day, 0, 1)), lerp(0.5, 0.25, clamp(day, 0, 1)) * (1 - wet * 0.8), lerp(0.1, 0.84, clamp(day + 0.2, 0, 1)) * (1 - wet * 0.3));
     skyMat.uniforms.top.value.copy(topC); skyMat.uniforms.bot.value.copy(botC);
     (this.scene.fog as THREE.Fog).color.copy(botC).lerp(topC, 0.3);
+    (this.scene.fog as THREE.Fog).near = 120 - wet * 70; (this.scene.fog as THREE.Fog).far = 420 - wet * 200;
     (this.stars.material as THREE.PointsMaterial).opacity = clamp(-day * 2.4, 0, 0.9);
     (this.water.material as THREE.MeshPhongMaterial).color.setHSL(0.56, 0.45, lerp(0.07, 0.26, clamp(day, 0, 1)));
     this.water.position.y = 0.08 + Math.sin(this.time * 0.7) * 0.05;
@@ -910,6 +1042,7 @@ export class Renderer {
 
     this.syncProps(night);
     this.syncFire();
+    this.syncWeather(dt);
 
     let nd = 0;
     for (const dg of s.dogs) {

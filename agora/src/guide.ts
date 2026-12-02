@@ -1,6 +1,6 @@
-// La guía de la primera vez: seis pasos cortos, tallados en la misma piedra que el resto.
-// Avanza cuando el jugador hace lo que se le pide (tocar a alguien, cambiar el tiempo); se puede saltar y no vuelve
-// a aparecer (salvo que se la pida con «?»).
+// La guía de la primera vez: siete pasos cortos, tallados en la misma piedra que el resto.
+// Avanza cuando el jugador hace lo que se le pide (tocar a alguien, cambiar el tiempo, usar un don); se puede saltar
+// y no vuelve a aparecer (salvo que se la pida con «?»).
 import type { Sim } from './sim';
 import type { UI } from './ui';
 import type { Renderer } from './render';
@@ -8,24 +8,26 @@ import { TICKS_PER_DAY, TICKS_PER_YEAR } from './core';
 import { LANDING } from './landing';
 
 const KEY = 'agora.guia';
-type Wait = 'boton' | 'elegir' | 'tiempo' | 'pueblo';
+type Wait = 'boton' | 'elegir' | 'tiempo' | 'pueblo' | 'don';
 interface Paso { t: string; desk: string; touch?: string; on?: (narrow: boolean) => HTMLElement | null; wait: Wait; ok?: string; where?: 'centro' | 'abajo' | 'junto' }
 
 const $ = (sel: string) => document.querySelector(sel) as HTMLElement | null;
 const PASOS: Paso[] = [
   { t: 'Una isla sin nombre', where: 'abajo', wait: 'boton', ok: 'Empezar',
-    desk: 'Catorce personas acaban de desembarcar. Nadie las maneja: cada una piensa, siente y decide por su cuenta. Vos mirás cómo se arma un pueblo.' },
+    desk: 'Catorce personas acaban de desembarcar. Nadie las maneja: cada una piensa, siente y decide por su cuenta. Vos sos la isla.' },
   { t: 'Una vida', where: 'abajo', wait: 'elegir',
     desk: 'Hacé clic sobre una persona para leerle la mente.', touch: 'Tocá a una persona para leerle la mente.' },
   { t: 'Su alma', where: 'junto', wait: 'boton', ok: 'Seguir', on: () => $('#dossier'),
     desk: 'Qué hace y por qué, qué siente, qué pensó para hoy y todo lo que vivió. Nadie le dice qué hacer.' },
   { t: 'El tiempo', where: 'junto', wait: 'tiempo', on: () => $('#t-spd'),
     desk: 'Ahora el tiempo pasa despacio, para ver cada paso. Probá otra velocidad: en la V pasan los años.' },
+  { t: 'Los dones', where: 'junto', wait: 'don', on: () => $('#dones'),
+    desk: 'No das órdenes, pero podés cambiar lo que les pasa: lluvia, frutos, una inspiración, alguien que trae el mar, un rayo. La fuerza se junta sola. Probá uno.' },
   { t: 'La crónica', where: 'junto', wait: 'boton', ok: 'Seguir', on: n => (n ? $('#tabs [data-tab="pueblo"]') : $('#chron')),
     desk: 'A la derecha, la crónica: lo que pasa en la isla, mientras pasa.', touch: 'En «Pueblo» está la crónica: lo que pasa en la isla, mientras pasa.' },
   { t: 'Mirar', where: 'abajo', wait: 'boton', ok: 'Listo', on: () => $('#b-fol'),
-    desk: 'Arrastrá para girar · rueda para acercar · WASD o clic derecho para moverte · ⌖ sigue a quien elegiste.',
-    touch: 'Un dedo gira la vista · dos dedos acercan · ⌖ sigue a quien elegiste.' },
+    desk: 'Arrastrá para girar · rueda para acercar · WASD o clic derecho para moverte · ⌖ sigue a quien elegiste. Cuando pasa algo, tocá el aviso para ir a verlo.',
+    touch: 'Un dedo gira la vista · dos dedos acercan · ⌖ sigue a quien elegiste. Cuando pasa algo, tocá el aviso para ir a verlo.' },
 ];
 
 export class Guide {
@@ -33,11 +35,11 @@ export class Guide {
   private halo = document.createElement('div');
   private mark = document.createElement('div');
   private i = -1;
-  private spd0 = 0; private pau0 = false;
+  private spd0 = 0; private pau0 = false; private used0 = 0;
   private target: HTMLElement | null = null;
   private bye = 0;
 
-  constructor(private sim: Sim, private ui: UI, private rend: Renderer) {
+  constructor(private sim: Sim, private ui: UI, private rend: Renderer, private used: () => number = () => 0) {
     this.box.id = 'guia'; this.box.className = 'panel';
     this.halo.id = 'guia-halo'; this.mark.id = 'guia-mark';
     this.box.addEventListener('click', e => {
@@ -65,7 +67,7 @@ export class Guide {
     this.i++;
     if (this.i >= PASOS.length) { this.end(); return; }
     const p = PASOS[this.i], n = this.narrow();
-    this.spd0 = this.ui.speed; this.pau0 = this.ui.paused;
+    this.spd0 = this.ui.speed; this.pau0 = this.ui.paused; this.used0 = this.used();
     if (p.wait === 'elegir') this.ui.selected = 0;                  // que elija él
     let text = (this.touch() && p.touch) || p.desk;
     const lived = this.sim.tick - LANDING;
@@ -77,7 +79,7 @@ export class Guide {
     this.box.innerHTML = `<div class="hd"><span class="dot"></span>${p.t}<span class="r">${this.i + 1} / ${PASOS.length}</span></div>
       <div class="bd"><p>${text}</p><div class="row">
         ${this.i < PASOS.length - 1 ? '<span class="btn ghost" data-g="saltar">Saltar guía</span>' : ''}
-        ${p.wait === 'boton' ? `<span class="btn go" data-g="ok">${p.ok}</span>` : '<span class="wait">esperando…</span>'}
+        ${p.wait === 'boton' ? `<span class="btn go" data-g="ok">${p.ok}</span>` : p.wait === 'don' ? '<span class="btn ghost2" data-g="ok">Después</span>' : '<span class="wait">esperando…</span>'}
       </div></div>`;
     this.target = p.on ? p.on(n) : null;
     this.box.classList.remove('in'); void this.box.offsetWidth; this.box.classList.add('in');
@@ -90,6 +92,7 @@ export class Guide {
     const p = PASOS[this.i];
     if (p.wait === 'elegir' && this.ui.selected) { this.next(); return; }
     if (p.wait === 'tiempo' && (this.ui.speed !== this.spd0 || this.ui.paused !== this.pau0)) { this.next(); return; }
+    if (p.wait === 'don' && this.used() > this.used0) { this.next(); return; }
     if (p.wait === 'boton' && p.t === 'La crónica' && document.body.classList.contains('sheet-pueblo')) { this.next(); return; }
     // el resaltado sobre lo que se explica
     const t = this.target;

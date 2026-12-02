@@ -1368,7 +1368,8 @@ const OPS: Record<OpId, (a: Agent, st: Step, s: Sim) => Res> = {
     if (!src) return st.a2 > 0 ? 'ok' : 'fail';              // se acabó la materia prima: termina la jornada
     if (--a.opTimer > 0) return 'run';
     payFrom(src, rc.in);
-    const qty = Math.max(1, Math.round(rc.qty * (0.6 + a.skills[rc.skill]) * (0.4 + 0.6 * armStrength(a))));
+    const wet = out === 'grano' && s.tick - s.rainedAt < TICKS_PER_DAY * 3 ? 1.35 : 1;   // después de una lluvia, la tierra rinde más
+    const qty = Math.max(1, Math.round(rc.qty * (0.6 + a.skills[rc.skill]) * (0.4 + 0.6 * armStrength(a)) * wet));
     if (mine && !BUILD[sh.kind].sells.includes(out)) add(a.inv, out, qty);
     else { add(sh.stock, out, qty); sh.price[out] = askPrice(s.byId(sh.owner) ?? a, out, sh.stock[out] ?? 0); }
     learnChance(a, rc.skill);

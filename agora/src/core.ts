@@ -45,7 +45,7 @@ export function fmtDate(tick: number) {
 }
 export function fmtAge(days: number) { return Math.floor(days / DAYS_PER_YEAR); }
 
-export type Tone = 'neutral' | 'good' | 'bad' | 'epic' | 'social' | 'war' | 'tech' | 'gov';
+export type Tone = 'neutral' | 'good' | 'bad' | 'epic' | 'social' | 'war' | 'tech' | 'gov' | 'isla';   // isla: lo que hizo el jugador
 export interface Entry { t: number; text: string; tone: Tone; }
 
 export class Chronicle {
