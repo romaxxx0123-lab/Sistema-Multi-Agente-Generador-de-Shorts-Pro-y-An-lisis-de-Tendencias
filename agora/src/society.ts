@@ -505,7 +505,7 @@ export function governAct(s: Sim, pres: Agent) {
     const short = (Object.keys(needsOf(st)) as Item[]).map(it => ITEMS[it].label.toLowerCase()).join(', ');
     s.abandonSite(st);
     if (!st.replaces) g.shelved[st.kind] = s.tick + TICKS_PER_YEAR * 3;
-    s.log(`${pres.name} abandona la obra ${st.name.toLowerCase()}${short ? `: no hubo ${short}` : ''}`, 'gov');
+    s.log(`${pres.name} abandona la obra ${BUILD[st.kind].fem ? 'de la' : 'del'} ${st.name.toLowerCase()}${short ? `: no hubo ${short}` : ''}`, 'gov');
   }
   // sólo lo que alguien sabe levantar y con lo que se pueda conseguir
   const busy = s.structs.some(st => !st.built && BUILD[st.kind].public && s.tick - (st.lastWork ?? st.founded) < TICKS_PER_DAY * 60);
