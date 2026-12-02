@@ -450,6 +450,30 @@ export class Sim {
     }
     return null;
   }
+  /** El tesoro compra en tiendas y almacenes lo que le falta a una obra pública y lo hace llevar (lo público no se cobra). */
+  procure(site: Structure) {
+    const g = this.gov, need = needsOf(site);
+    for (const it of Object.keys(need) as Item[]) {
+      let want = need[it] ?? 0;
+      for (const st of this.structs) {
+        if (want <= 0) break;
+        if (!st.built || st === site || (st.kind !== 'almacen' && !BUILD[st.kind].sells.includes(it))) continue;
+        const have = st.stock[it] ?? 0;
+        if (have <= 0) continue;
+        const price = BUILD[st.kind].public ? 0 : (st.price[it] ?? ITEMS[it].value);
+        const n = Math.min(want, have, price ? Math.floor(g.treasury / price) : have);
+        if (n <= 0) continue;
+        add(st.stock, it, -n); add(site.delivered, it, n); want -= n;
+        if (price) { g.treasury -= n * price; const o = this.byId(st.owner); if (o && o.alive) o.coins += n * price; }
+      }
+    }
+  }
+  /** Una obra que no se pudo terminar se levanta: el solar queda libre. */
+  abandonSite(st: Structure) {
+    this.removeStruct(st); this.sidx.delete(st.id);
+    const o = this.byId(st.owner); if (o) o.owns = o.owns.filter(i => i !== st.id);
+    for (const a of this.agents) if (a.job?.at === st.id) a.job = null;
+  }
   removeStruct(st: Structure) {
     this.structs = this.structs.filter(x => x !== st); this.touched();
     this.sidx.delete(st.id);

@@ -3,7 +3,7 @@ import type { Sim } from './sim';
 import { metLongEnough } from './landing';
 import { Agent, opinion, nudge, remember, injure, isAdult, ageYears, Part, PARTS, learnChance, armStrength, partName, partHurt, feel } from './agent';
 import { Know, KNOW, KNOW_LIST, BUILD, Item, ITEMS, add, SKind, canLearn } from './economy';
-import { Structure } from './structures';
+import { Structure, needsOf } from './structures';
 import { designValue } from './design';
 import { guardDog } from './animals';
 import { clamp, dist, TICKS_PER_DAY, TICKS_PER_YEAR } from './core';
@@ -17,10 +17,11 @@ export interface Gov {
   laws: string[]; outlaws: Set<number>; guards: number[]; founded: number; scandals: number;
   since: number;                 // desde cuándo gobierna el presidente actual
   lastAct: number;               // último acto de gobierno (uno por día)
+  shelved: Partial<Record<SKind, number>>;   // obras abandonadas por falta de material: hasta cuándo no se vuelven a encargar
 }
 export const newGov = (): Gov => ({
   president: 0, term: 0, nextElection: 0, electionOpen: false, candidates: [], votes: new Map(),
-  tax: 0.08, treasury: 0, laws: [], outlaws: new Set(), guards: [], founded: 0, scandals: 0, since: 0, lastAct: -1e9,
+  tax: 0.08, treasury: 0, laws: [], outlaws: new Set(), guards: [], founded: 0, scandals: 0, since: 0, lastAct: -1e9, shelved: {},
 });
 
 export type PlotKind = 'paliza' | 'robo' | 'golpe';
@@ -492,13 +493,26 @@ export function governAct(s: Sim, pres: Agent) {
   // obra pública que falte
   const want: SKind[] = ['pozo', 'mercado', 'panaderia', 'botica', 'almacen', 'monumento', 'escuela',
     'universidad', 'hospital', 'usina', 'torre', 'laboratorio', 'plataforma'];             // y lo que trae cada saber nuevo
-  // sólo lo que alguien sabe levantar y con lo que se pueda conseguir: una obra parada por falta de material traba todas las demás
-  const busy = s.structs.some(st => !st.built && BUILD[st.kind].public);
+  // una obra pública parada no traba a las demás: el tesoro compra en los depósitos lo que le falta; si en un año no avanzó,
+  // se abandona (y esa obra no se vuelve a encargar por un tiempo)
+  for (const st of [...s.structs]) {
+    if (st.built || !BUILD[st.kind].public) continue;
+    const idle = s.tick - (st.lastWork ?? st.founded);
+    if (idle < TICKS_PER_DAY * 30) continue;
+    s.procure(st);
+    if (idle < TICKS_PER_YEAR) continue;
+    const short = (Object.keys(needsOf(st)) as Item[]).map(it => ITEMS[it].label.toLowerCase()).join(', ');
+    s.abandonSite(st);
+    if (!st.replaces) g.shelved[st.kind] = s.tick + TICKS_PER_YEAR * 3;
+    s.log(`${pres.name} abandona la obra ${st.name.toLowerCase()}${short ? `: no hubo ${short}` : ''}`, 'gov');
+  }
+  // sólo lo que alguien sabe levantar y con lo que se pueda conseguir
+  const busy = s.structs.some(st => !st.built && BUILD[st.kind].public && s.tick - (st.lastWork ?? st.founded) < TICKS_PER_DAY * 60);
   let missing: SKind | undefined, plan: ReturnType<Sim['pickDesign']> | undefined;
   if (g.treasury >= 40 && !busy) {
     const keep = pres.draft;
     for (const k of want) {
-      if (s.structs.some(st => st.kind === k) || (BUILD[k].know && !s.knownAlive.has(BUILD[k].know))) continue;
+      if (s.structs.some(st => st.kind === k) || (BUILD[k].know && !s.knownAlive.has(BUILD[k].know)) || (g.shelved[k] ?? 0) > s.tick) continue;
       const d = s.pickDesign(pres, k);
       if (s.islandCanBuild(d)) { missing = k; plan = d; break; }
     }

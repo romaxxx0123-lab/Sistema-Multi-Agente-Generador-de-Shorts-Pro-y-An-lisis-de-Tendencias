@@ -269,7 +269,7 @@ function pickRecipe(a: Agent, s: Sim, w: Structure): { it: Item; rc: Recipe } | 
   for (const it of ITEM_LIST) {
     const rc = RECIPES[it];
     if (!rc || rc.at !== w.kind) continue;
-    if (BUILD[w.kind].produce?.out !== it && !a.know.has(rc.know)) continue;   // lo de siempre lo hace cualquiera; lo demás, quien sabe
+    if (BUILD[w.kind].produce?.out !== it && !a.know.has(rc.know) && !s.byId(w.owner)?.know.has(rc.know)) continue;   // lo de siempre lo hace cualquiera; lo demás, quien sabe (o con el maestro al lado)
     const townHas = s.inStock(it);
     const base = (ITEMS[it].food > 0 || it === 'remedio' ? 30 : 12) + (townHas ? 0 : 10);
     const sc = (s.siteDemand[it] ?? 0) + base - (w.stock[it] ?? 0);
@@ -1290,7 +1290,7 @@ const OPS: Record<OpId, (a: Agent, st: Step, s: Sim) => Res> = {
     let moved = false, worth = 0;
     for (const k of Object.keys(need) as Item[]) {
       const n = Math.min(need[k] ?? 0, a.inv[k] ?? 0);
-      if (n > 0) { add(a.inv, k, -n); add(site.delivered, k, n); moved = true; worth += ITEMS[k].value * n; }
+      if (n > 0) { add(a.inv, k, -n); add(site.delivered, k, n); moved = true; worth += ITEMS[k].value * n; site.lastWork = s.tick; }
     }
     if (moved && site.owner !== a.id) { nudge(s.byId(site.owner)!, a.id, { aff: 0.06, trust: 0.05, debt: 2 }); }
     if (moved && BUILD[site.kind].public) payPublic(a, s, worth * 0.5);            // el ayuntamiento paga el material
@@ -1310,6 +1310,7 @@ const OPS: Record<OpId, (a: Agent, st: Step, s: Sim) => Res> = {
       * (isNight(s.tick) ? (s.power ? 0.9 : 0.5) : 1) * (s.knownAlive.has('robotica') ? 1.5 : 1);   // con máquinas y robots, la obra vuela
     const put = Math.min(labor, today, cap - site.progress);
     site.progress += Math.max(0, put); site.dayWork = (site.dayWork ?? 0) + Math.max(0, put);
+    site.lastWork = s.tick;
     s.tryDiscover(a, 'construccion');
     if (BUILD[site.kind].public && (s.tick + a.id) % 4 === 0) payPublic(a, s, 1);   // jornal de obra pública
     learnChance(a, 'construccion');

@@ -10,6 +10,7 @@ export interface Structure {
   design: number; cost: Inv;
   replaces?: number;             // reforma: al terminar, ocupa el lugar de este edificio
   done?: number;                 // cuándo se terminó
+  lastWork?: number;             // la última vez que alguien trabajó o trajo material (para ver si la obra está parada)
   crew?: Map<number, number>;
   dayAt?: number; dayWork?: number;   // lo trabajado hoy (lo de hormigón y acero no se apura: cada planta fragua)    // quiénes están trabajando ahora en la obra (y cuándo pusieron la última mano)
 }
