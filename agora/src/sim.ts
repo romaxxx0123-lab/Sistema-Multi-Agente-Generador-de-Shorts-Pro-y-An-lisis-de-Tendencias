@@ -41,7 +41,7 @@ const TIER: Partial<Record<Know, number>> = { medicina: 4, gobierno: 0.5, vidrie
 /** Lo de la larga marcha no sale de un golpe de suerte: se investiga durante años. Cuántas jornadas de investigación
  *  pide cada invento (uno curioso y con oficio rinde más que uno que va a cumplir horario). */
 const RESEARCH: Partial<Record<Know, number>> = {
-  vapor: 1400, medmoderna: 1100, hormigon: 1800, electricidad: 3200, radio: 2200, computacion: 2600, robotica: 4500, cohetes: 5500, fusion: 5000 };
+  vapor: 1400, medmoderna: 1100, hormigon: 1800, electricidad: 3200, radio: 1700, computacion: 2000, robotica: 4500, cohetes: 5000, fusion: 4200 };
 /** Quiénes investigan qué: la universidad y el laboratorio (ciencia), la fábrica (mecánica), la fragua, la botica y la cantera. */
 const RESEARCH_BY: Partial<Record<Skill, Know[]>> = {
   ciencia: ['vapor', 'medmoderna', 'hormigon', 'electricidad', 'radio', 'computacion', 'robotica', 'cohetes', 'fusion'],
