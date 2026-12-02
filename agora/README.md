@@ -95,9 +95,12 @@ fábrica, o en la fragua, la botica y la cantera sabiendo lo que hace falta, sum
 de los que puede encarar; el que completa lo que faltaba se lleva el descubrimiento. Uno curioso y con oficio rinde
 más, el laboratorio y los libros de la imprenta aceleran, y el don de inspirar a un investigador adelanta meses.
 El panel del pueblo muestra qué se está investigando y cuánto falta. Ningún náufrago trae estos saberes de afuera.
-Las obras grandes llevan semanas (no caben más de una cuadrilla trabajando a la vez), el gobierno sólo encarga lo que
-se puede conseguir, y cada cohete cuesta acero, circuitos y una máquina que el tesoro compra a la fábrica y al
-laboratorio: despega uno cada pocos meses.
+Las obras grandes llevan semanas (no caben más de una cuadrilla trabajando a la vez) y las torres de hormigón y vidrio
+suben planta por planta (cada una tiene que fraguar). El gobierno sólo encarga lo que la isla sabe conseguir; si una
+obra pública lleva un mes parada, el tesoro compra en tiendas y almacenes lo que le falta y lo hace llevar, y si en
+un año no avanzó, se abandona y no traba a las demás. Cada cohete cuesta acero, circuitos y una máquina que el tesoro
+compra a la fábrica y al laboratorio: despega uno cada pocos meses. Los talleres contratan de verdad: quien ayudó a
+levantar un edificio se lleva el mérito, pero no ocupa un puesto de trabajo en él.
 
 La arquitectura acompaña: muros de **hormigón** y de **vidrio y acero**, techos de chapa, terrazas y paneles solares,
 y edificios de hasta catorce plantas (con ascensor) que de noche se prenden ventana por ventana; en lo alto, una luz
