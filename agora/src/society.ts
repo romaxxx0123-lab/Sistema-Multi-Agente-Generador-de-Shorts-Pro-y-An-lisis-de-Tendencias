@@ -509,25 +509,25 @@ export function governAct(s: Sim, pres: Agent) {
   }
   // sólo lo que alguien sabe levantar y con lo que se pueda conseguir
   const busy = s.structs.some(st => !st.built && BUILD[st.kind].public && s.tick - (st.lastWork ?? st.founded) < TICKS_PER_DAY * 60);
-  let missing: SKind | undefined, plan: ReturnType<Sim['pickDesign']> | undefined;
+  let site: Structure | null = null, tried = false;
   if (g.treasury >= 40 && !busy) {
     const keep = pres.draft;
     for (const k of want) {
       if (s.structs.some(st => st.kind === k) || (BUILD[k].know && !s.knownAlive.has(BUILD[k].know)) || (g.shelved[k] ?? 0) > s.tick) continue;
       const d = s.pickDesign(pres, k);
-      if (s.islandCanBuild(d)) { missing = k; plan = d; break; }
+      if (!s.islandCanBuild(d)) continue;
+      tried = true;
+      site = s.foundSite(pres, d);                       // si no hay dónde levantarla, se prueba con la siguiente
+      if (site) break;
     }
-    if (!missing) pres.draft = keep;
+    if (!site) pres.draft = keep;
   }
-  if (missing && plan) {
-    const site = s.foundSite(pres, plan);
-    if (site) {
-      for (const k of Object.keys(site.cost) as Item[]) add(site.delivered, k, Math.ceil((site.cost[k] ?? 0) * 0.5));
-      g.treasury -= 40;
-      s.log(`${pres.name} ordena una obra pública: ${site.name}`, 'gov');
-      g.laws.push(`Obra pública: ${site.name}`);
-    }
-  } else if (g.treasury >= 60 && !s.structs.some(st => !st.built && BUILD[st.kind].public)) {
+  if (site) {
+    for (const k of Object.keys(site.cost) as Item[]) add(site.delivered, k, Math.ceil((site.cost[k] ?? 0) * 0.5));
+    g.treasury -= 40;
+    s.log(`${pres.name} ordena una obra pública: ${site.name}`, 'gov');
+    g.laws.push(`Obra pública: ${site.name}`);
+  } else if (!tried && g.treasury >= 60 && !s.structs.some(st => !st.built && BUILD[st.kind].public)) {
     // agua cerca de cada barrio: si varias casas quedan lejos de todo pozo y de la orilla, un pozo entre ellas
     const wells = s.structs.filter(st => st.kind === 'pozo');
     const far = s.structs.filter(st => st.built && st.kind === 'choza' && !wells.some(w => dist(w.x, w.z, st.x, st.z) < 24) && s.world.waterDist(st.x, st.z) > 6);
