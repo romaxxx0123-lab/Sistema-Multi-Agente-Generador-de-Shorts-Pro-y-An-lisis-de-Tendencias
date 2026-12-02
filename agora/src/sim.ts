@@ -453,6 +453,9 @@ export class Sim {
   /** El tesoro compra en tiendas y almacenes lo que le falta a una obra pública y lo hace llevar (lo público no se cobra). */
   procure(site: Structure) {
     const g = this.gov, need = needsOf(site);
+    // lo que no se toca: los sueldos de la guardia y de la universidad, y un fondo de un cuarto de lo holgado
+    const reserve = 60 + 3 * this.living() + g.guards.length * 40;
+    let budget = Math.max(0, g.treasury - reserve);
     for (const it of Object.keys(need) as Item[]) {
       let want = need[it] ?? 0;
       for (const st of this.structs) {
@@ -461,10 +464,10 @@ export class Sim {
         const have = st.stock[it] ?? 0;
         if (have <= 0) continue;
         const price = BUILD[st.kind].public ? 0 : (st.price[it] ?? ITEMS[it].value);
-        const n = Math.min(want, have, price ? Math.floor(g.treasury / price) : have);
+        const n = Math.min(want, have, price ? Math.floor(budget / price) : have);
         if (n <= 0) continue;
         add(st.stock, it, -n); add(site.delivered, it, n); want -= n;
-        if (price) { g.treasury -= n * price; const o = this.byId(st.owner); if (o && o.alive) o.coins += n * price; }
+        if (price) { g.treasury -= n * price; budget -= n * price; const o = this.byId(st.owner); if (o && o.alive) o.coins += n * price; }
       }
     }
   }
