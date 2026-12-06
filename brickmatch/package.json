@@ -10,6 +10,7 @@
     "model": "node scripts/build-model.mjs",
     "viewer": "node scripts/build-viewer.mjs",
     "render": "node scripts/render.mjs",
+    "diff": "node scripts/bom-diff.mjs",
     "serve": "node scripts/serve.mjs",
     "instructions": "node scripts/instructions.mjs"
   },

@@ -138,6 +138,49 @@ cajas las deja colgadas sin chocar en el modelo 3D, y no se dibuja nada que no
 esté comprobado. Tampoco hay geometría LDraw para las velas, la cabeza de
 dragón ni algunas pendientes nuevas.
 
+### Remodelar lo que ya está armado: el piso de la ciudad
+
+Otro uso del motor: rearmar en 3D algo que ya existe, a partir de fotos, y
+probar cómo mejorarlo sin comprar sets. `piso-ciudad-antes` es el piso de la
+ciudad multiverso tal como está en el escritorio (cinco placas base, la calle,
+la pileta, la plaza beige y la placa gris del buggy, medidos en las fotos con
+±1 stud de error). `piso-ciudad` son **las mismas placas en el mismo lugar**,
+mejoradas solo con piezas sueltas. Las dos versiones comparten las placas base,
+el pasillo de braseros y las siluetas en `models/piso-ciudad/placas.mjs`.
+
+![Antes y después del piso de la ciudad: mismas placas, mismo lugar](models/piso-ciudad/renders/antes_despues.jpg)
+
+- **Calle**: veredas, dos carriles de asfalto liso con la línea del medio
+  cortada, senda peatonal y tres faroles. Va de punta a punta de su placa y
+  desemboca en la placa gris de adelante.
+- **Placa gris de adelante**: veredas al frente y a la izquierda, dos faroles y
+  líneas blancas que marcan el lugar del buggy. El pasillo beige con los
+  braseros queda igual.
+- **Pileta**: borde de ladrillos en los tres lados y agua lisa con baldosas
+  celestes; el panel celeste del fondo queda donde estaba.
+- **Terraza del café** bajo las mesas y el banco, y **plaza beige** pareja, con
+  escalón al frente, las tres piedras ovaladas y dos faroles de piedra.
+- **Jardín de los mechas**: borde completo, sendero entre los dos mechas hasta
+  las piedras, bambú, un árbol y canteros con flores. La **plaza gris** suma un
+  árbol con cantero y dos bancos. Los studs libres quedan para las minifiguras.
+
+| La calle, la terraza y la pileta | El jardín de los mechas y la plaza gris |
+| --- | --- |
+| ![Calle y pileta](models/piso-ciudad/renders/det_calle.jpg) | ![Jardín](models/piso-ciudad/renders/det_jardin.jpg) |
+
+Lo que ya está arriba del piso (los dos mechas, el buggy, el puesto de comida,
+las mesas, el banco y el edificio gris) va como silueta de vidrio con su
+tamaño, así el validador comprueba que todo sigue entrando; el puesto se corre
+1 stud para dejar lugar a la vereda. El Daily Bugle y las minifiguras no están
+dibujados. Estos modelos no buscan sets (`--no-sets`): lo que importa es qué
+piezas sumar. Eso lo calcula `npm run diff`, restando las piezas del "antes" a
+las del "después": son **229 piezas en 52 lotes**, y sobran 8 (las tres placas
+2x10 del carril del medio, dos placas del borde viejo de la pileta y tres
+baldosas). Las baldosas grises 1x8 de la calle
+de hoy pasan a las veredas, y tres placas beige de la plaza vieja pasan a la
+terraza. La lista completa está en
+[`models/piso-ciudad/compras.md`](models/piso-ciudad/compras.md).
+
 ## Comandos
 
 ```bash
@@ -171,6 +214,8 @@ node scripts/budget.mjs base-universal 70751-1 --left   # sobregiros y qué qued
 node scripts/budget.mjs <modelo> <set> --copies=2       # lo mismo contando dos cajas iguales
 node scripts/budget.mjs ciudadela-ninja 70751-1+71848-1 --left --from=71848-1   # dos cajas distintas: qué queda de la segunda
 node scripts/budget.mjs ciudadela-ninja 70751-1+71848-1 --taken=71848-1 --csv=lista.csv   # qué piezas salen de la segunda caja
+npm run model -- piso-ciudad --no-sets         # arma y valida sin buscar sets
+npm run diff -- piso-ciudad-antes piso-ciudad --md=models/piso-ciudad/compras.md   # qué sumar y qué sobra para pasar de un modelo a otro
 node scripts/selftest.mjs                      # pruebas del validador
 ```
 
