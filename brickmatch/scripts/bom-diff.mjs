@@ -93,7 +93,10 @@ if (opt.bricklink) {
     'Reddish Brown': 88, 'Trans-Orange': 98, 'Medium Azure': 156,
   };
   // Números que BrickLink escribe distinto: plate redondo 1x1, pendiente 2x1 y cono 1x1 con ranura.
-  const BL_PART = { 6141: '4073', '3040b': '3040', 4589: '4589b' };
+  // Además, BrickLink juntó en el número sin "b" el ladrillo redondo 1x1 y las
+  // baldosas 1x1, 1x2 y 2x2 con ranura: "3069b" quedó solo como número
+  // alternativo y la carga de listas lo rechaza.
+  const BL_PART = { 6141: '4073', '3040b': '3040', 4589: '4589b', '3062b': '3062', '3068b': '3068', '3069b': '3069', '3070b': '3070' };
   const items = add.map((x) => {
     const color = BL_COLOR[x.colorName];
     if (color === undefined) throw new Error(`Falta el número de BrickLink del color ${x.colorName}`);

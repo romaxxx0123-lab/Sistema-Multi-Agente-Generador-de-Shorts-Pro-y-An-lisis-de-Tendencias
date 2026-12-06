@@ -219,7 +219,10 @@ Ninjago City (71837) traen 46 y la Herrería (71858) 29. Conviene comprarlas
 sueltas: [`compras-bricklink.xml`](models/piso-ciudad/compras-bricklink.xml) se
 sube tal cual como lista de deseos en BrickLink (Want → Upload), con los
 números de pieza y de color que usa esa página (donde difieren de Rebrickable,
-como el plate redondo 1x1 y la pendiente 2x1, ya van cambiados).
+como el plate redondo 1x1, la pendiente 2x1, el ladrillo redondo 1x1 y las
+baldosas 1x1, 1x2 y 2x2, ya van cambiados: BrickLink rechaza 3062b, 3068b, 3069b
+y 3070b, y pide 3062, 3068, 3069 y 3070). Si BrickLink dice "Content is not
+allowed in prolog", recibió otro archivo: hay que pegar el texto del `.xml`.
 
 ## Comandos
 
