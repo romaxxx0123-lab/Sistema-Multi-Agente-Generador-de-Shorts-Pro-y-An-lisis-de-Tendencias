@@ -151,20 +151,19 @@ el pasillo de braseros y las siluetas en `models/piso-ciudad/placas.mjs`.
 ![Antes y después del piso de la ciudad: mismas placas, mismo lugar](models/piso-ciudad/renders/antes_despues.jpg)
 
 - **Calle**: veredas, dos carriles de asfalto liso con la línea del medio
-  cortada, senda peatonal con dos semáforos y una línea de pare por carril,
-  rejillas negras junto al cordón, tres faroles y una boca de incendio. Va de
-  punta a punta de su placa y desemboca en la placa gris de adelante.
-- **Placa gris de adelante**: veredas al frente y a la izquierda con dos
-  faroles, un banco y una boca de incendio; líneas blancas para el buggy, y al
-  lado lugar para otro auto con tope amarillo, tapa de cloaca y tres conos. El
-  pasillo beige con los braseros queda igual.
+  cortada, senda peatonal con dos semáforos y una línea de pare por carril, dos
+  faroles y una boca de incendio. Va de punta a punta de su placa y desemboca
+  en la placa gris de adelante.
+- **Placa gris de adelante**: veredas al frente y a la izquierda con un farol y
+  un banco; líneas blancas para el buggy, y al lado lugar libre para otro auto
+  con su tope amarillo. El pasillo beige con los braseros queda igual.
 - **Jardín de los mechas**: borde completo; el sendero entra por un **torii**
   rojo (la viga de abajo deja pasar una minifigura) y llega a las piedras; un
   **estanque** con borde de piedras, peces koi, nenúfares, una flor de loto y un
-  **puente rojo** arqueado; un **cerezo** rosa, faroles de piedra, piedras
-  redondas para cruzar el pasto, rocas, bambú, canteros y matas de pasto.
-- **Plaza gris**: un árbol con cantero, dos bancos con su tacho, canteros con
-  pasto junto a la vereda y dos macetas con flores.
+  **puente rojo** arqueado; un **cerezo** rosa, dos faroles de piedra, piedras
+  redondas para cruzar el pasto y un rincón de bambú con una roca.
+- **Plaza gris**: un árbol con cantero, dos bancos con su tacho y un cantero
+  con pasto en cada punta de la vereda.
 - **Pileta**: borde de ladrillos en los tres lados y agua lisa con baldosas
   celestes; el panel celeste del fondo queda donde estaba.
 - **Terraza del café** bajo las mesas y el banco, con dos jardineras con
@@ -172,7 +171,11 @@ el pasillo de braseros y las siluetas en `models/piso-ciudad/placas.mjs`.
   ovaladas y dos faroles de piedra. Alrededor de cada piedra, un anillo de
   baldosas con rejilla hace de **arena rastrillada** (jardín zen), y al lado
   hay otro cerezo.
-- Los studs libres quedan para las minifiguras.
+- Los detalles van juntos en pocos lugares (el estanque, el torii, el árbol de
+  la plaza, la esquina de la senda peatonal, la terraza y el jardín zen) y el
+  resto queda libre para las minifiguras, así no se ve recargado. Una versión
+  anterior con matas de pasto, macetas, rocas, conos y rejillas desparramadas
+  llegaba a 592 piezas y se veía sucia; sin eso quedan 472.
 
 | La calle, la terraza y la pileta | El jardín de los mechas | El jardín zen |
 | --- | --- | --- |
@@ -184,7 +187,7 @@ tamaño, así el validador comprueba que todo sigue entrando; el puesto se corre
 1 stud para dejar lugar a la vereda. El Daily Bugle y las minifiguras no están
 dibujados. Estos modelos no buscan sets (`--no-sets`): lo que importa es qué
 piezas sumar. Eso lo calcula `npm run diff`, restando las piezas del "antes" a
-las del "después": son **500 piezas en 94 lotes**, y sobran 8 (las tres placas
+las del "después": son **380 piezas en 89 lotes**, y sobran 8 (las tres placas
 2x10 del carril del medio, dos placas del borde viejo de la pileta, dos
 baldosas y la planta verde lima). Las baldosas grises 1x8 de la calle de hoy
 pasan a las veredas, y tres placas beige de la plaza vieja pasan a la terraza.
@@ -193,12 +196,12 @@ La lista completa está en
 
 ¿De qué set salen? De ninguno que valga la pena: `npm run diff -- … --sets`
 compara la lista con todos los sets desde 2025, y el que más trae (la Estrella
-de la Muerte, 9031 piezas) cubre menos de la mitad: 196 de 500. Los Talleres de
-Ninjago City (71837) traen 56 y la Herrería (71858) 35. Conviene comprarlas
+de la Muerte, 9031 piezas) cubre menos de la mitad: 180 de 380. Los Talleres de
+Ninjago City (71837) traen 46 y la Herrería (71858) 29. Conviene comprarlas
 sueltas: [`compras-bricklink.xml`](models/piso-ciudad/compras-bricklink.xml) se
 sube tal cual como lista de deseos en BrickLink (Want → Upload), con los
 números de pieza y de color que usa esa página (donde difieren de Rebrickable,
-como el plate redondo 1x1, la pendiente 2x1 y el cono, ya van cambiados).
+como el plate redondo 1x1 y la pendiente 2x1, ya van cambiados).
 
 ## Comandos
 
