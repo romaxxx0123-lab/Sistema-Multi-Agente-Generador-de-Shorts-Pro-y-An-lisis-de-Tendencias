@@ -181,6 +181,14 @@ de hoy pasan a las veredas, y tres placas beige de la plaza vieja pasan a la
 terraza. La lista completa está en
 [`models/piso-ciudad/compras.md`](models/piso-ciudad/compras.md).
 
+¿De qué set salen? De ninguno que valga la pena: `npm run diff -- … --sets`
+compara la lista con todos los sets desde 2025, y el que más trae (Minas
+Tirith, 8278 piezas) cubre apenas la mitad. Los Talleres de Ninjago City
+(71837) traen 18 de las 229 y la Herrería (71858) 12. Conviene comprarlas
+sueltas: [`compras-bricklink.xml`](models/piso-ciudad/compras-bricklink.xml) se
+sube tal cual como lista de deseos en BrickLink (Want → Upload), con los
+números de pieza y de color que usa esa página.
+
 ## Comandos
 
 ```bash
@@ -216,6 +224,7 @@ node scripts/budget.mjs ciudadela-ninja 70751-1+71848-1 --left --from=71848-1   
 node scripts/budget.mjs ciudadela-ninja 70751-1+71848-1 --taken=71848-1 --csv=lista.csv   # qué piezas salen de la segunda caja
 npm run model -- piso-ciudad --no-sets         # arma y valida sin buscar sets
 npm run diff -- piso-ciudad-antes piso-ciudad --md=models/piso-ciudad/compras.md   # qué sumar y qué sobra para pasar de un modelo a otro
+npm run diff -- piso-ciudad-antes piso-ciudad --sets --min-year=2025 --check=71837-1,71858-1 --bricklink=models/piso-ciudad/compras-bricklink.xml   # qué sets traen esas piezas, y la lista para BrickLink
 node scripts/selftest.mjs                      # pruebas del validador
 ```
 

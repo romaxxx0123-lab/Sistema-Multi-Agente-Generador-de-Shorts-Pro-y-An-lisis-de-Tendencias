@@ -67,3 +67,23 @@
 | 1 | 3069b | Tan | Tile 1 x 2 with Groove |
 | 1 | 2431 | Medium Azure | Tile 1 x 4 with Groove |
 | 1 | 6636 | Light Bluish Gray | Tile 1 x 6 with Groove |
+
+## Sets que traen más de lo que hay que sumar (desde 2025)
+
+| Set | Nombre | Año | Piezas | Trae de la lista |
+|---|---|---:|---:|---|
+| 11377-1 | The Lord of the Rings: Minas Tirith | 2026 | 8278 | 120 de 229 (52 %) |
+| 75419-1 | Death Star | 2025 | 9031 | 97 de 229 (42 %) |
+| 21373-1 | Downton Abbey | 2026 | 4712 | 82 de 229 (36 %) |
+| 910039-1 | The Art of Chocolate | 2025 | 2615 | 81 de 229 (35 %) |
+| 11371-1 | Shopping Street | 2026 | 3457 | 78 de 229 (34 %) |
+| 10350-1 | Tudor Corner | 2025 | 3266 | 77 de 229 (34 %) |
+| 910040-1 | Harbormaster's Office | 2025 | 2419 | 65 de 229 (28 %) |
+| 910060-1 | Sushi Restaurant | 2026 | 3604 | 65 de 229 (28 %) |
+
+Sets pedidos aparte:
+
+| Set | Nombre | Año | Piezas | Trae de la lista |
+|---|---|---:|---:|---|
+| 71837-1 | NINJAGO City Workshops | 2025 | 3247 | 18 de 229 (8 %) |
+| 71858-1 | Four Weapons Blacksmith 15th Anniversary | 2026 | 1259 | 12 de 229 (5 %) |
