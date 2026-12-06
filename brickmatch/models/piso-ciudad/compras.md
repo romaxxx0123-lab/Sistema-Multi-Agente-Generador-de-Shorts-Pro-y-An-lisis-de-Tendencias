@@ -1,6 +1,6 @@
 # De "Piso de la ciudad (antes)" a "Piso de la ciudad (mejorado)"
 
-## Para sumar: 380 piezas en 89 lotes
+## Para sumar: 376 piezas en 89 lotes
 
 | Cant. | Pieza | Color | Nombre |
 |---:|---|---|---|
@@ -91,7 +91,7 @@
 | 1 | 98138 | Red | Tile Round 1 x 1 |
 | 1 | 98138 | White | Tile Round 1 x 1 |
 | 2 | 14769 | Black | Tile Round 2 x 2 with Bottom Stud Holder |
-| 8 | 14769 | Light Bluish Gray | Tile Round 2 x 2 with Bottom Stud Holder |
+| 4 | 14769 | Light Bluish Gray | Tile Round 2 x 2 with Bottom Stud Holder |
 | 24 | 2412b | Tan | Tile Special 1 x 2 Grille with Bottom Groove |
 
 ## Sobran: 8 piezas (se sacan y quedan para otra cosa)
@@ -109,18 +109,18 @@
 
 | Set | Nombre | Año | Piezas | Trae de la lista |
 |---|---|---:|---:|---|
-| 75419-1 | Death Star | 2025 | 9031 | 180 de 380 (47 %) |
-| 11377-1 | The Lord of the Rings: Minas Tirith | 2026 | 8278 | 172 de 380 (45 %) |
-| 910057-1 | Outlaw Forest Den | 2026 | 2623 | 123 de 380 (32 %) |
-| 10350-1 | Tudor Corner | 2025 | 3266 | 120 de 380 (32 %) |
-| 910039-1 | The Art of Chocolate | 2025 | 2615 | 118 de 380 (31 %) |
-| 910060-1 | Sushi Restaurant | 2026 | 3604 | 116 de 380 (31 %) |
-| 910043-1 | Forest Stronghold | 2025 | 3396 | 111 de 380 (29 %) |
-| 11371-1 | Shopping Street | 2026 | 3457 | 111 de 380 (29 %) |
+| 75419-1 | Death Star | 2025 | 9031 | 180 de 376 (48 %) |
+| 11377-1 | The Lord of the Rings: Minas Tirith | 2026 | 8278 | 172 de 376 (46 %) |
+| 910057-1 | Outlaw Forest Den | 2026 | 2623 | 122 de 376 (32 %) |
+| 10350-1 | Tudor Corner | 2025 | 3266 | 120 de 376 (32 %) |
+| 910060-1 | Sushi Restaurant | 2026 | 3604 | 116 de 376 (31 %) |
+| 910039-1 | The Art of Chocolate | 2025 | 2615 | 115 de 376 (31 %) |
+| 910043-1 | Forest Stronghold | 2025 | 3396 | 111 de 376 (30 %) |
+| 11371-1 | Shopping Street | 2026 | 3457 | 111 de 376 (30 %) |
 
 Sets pedidos aparte:
 
 | Set | Nombre | Año | Piezas | Trae de la lista |
 |---|---|---:|---:|---|
-| 71837-1 | NINJAGO City Workshops | 2025 | 3247 | 46 de 380 (12 %) |
-| 71858-1 | Four Weapons Blacksmith 15th Anniversary | 2026 | 1259 | 29 de 380 (8 %) |
+| 71837-1 | NINJAGO City Workshops | 2025 | 3247 | 46 de 376 (12 %) |
+| 71858-1 | Four Weapons Blacksmith 15th Anniversary | 2026 | 1259 | 29 de 376 (8 %) |

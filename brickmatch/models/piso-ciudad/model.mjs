@@ -8,14 +8,16 @@
 //   - terraza del café con jardineras, pileta y jardín zen de arena rastrillada
 //   - estacionamiento del buggy con lugar para otro auto y un banco
 // Lo que ya está arriba del piso (mechas, buggy, puesto, mesas, banco y el
-// edificio gris) va como siluetas de vidrio con su tamaño.
+// edificio gris) va como siluetas de vidrio con su tamaño, los mechas donde
+// están en las fotos del 1/12. Al final, 55 minifiguras de prueba repartidas
+// donde están hoy comprueban que todo entra.
 import { C, TOP, D_TOP, DX, placas, pasilloBeige, objetos } from './placas.mjs';
 
 export const meta = {
   order: 7,
   title: 'Piso de la ciudad (mejorado)',
   prompt: 'Las placas exactas como te las mostré, pero mejoradas; más detallado para comprarlo por BrickLink, sin que quede recargado',
-  description: 'Tus mismas placas, en el mismo lugar, mejoradas solo con piezas sueltas de BrickLink: jardín Ninjago con torii, estanque de peces koi, puente rojo y cerezo; plaza gris con árbol, bancos y canteros; calle con semáforos y senda peatonal; terraza del café con jardineras; pileta; jardín zen de arena rastrillada; lugar para otro auto junto al buggy. Los detalles van agrupados y queda lugar libre para las minifiguras. Comparalo con "Piso de la ciudad (antes)".',
+  description: 'Tus mismas placas, en el mismo lugar, mejoradas solo con piezas sueltas de BrickLink: jardín Ninjago con torii, estanque de peces koi, puente rojo y cerezo; plaza gris con árbol, bancos y canteros; calle con semáforos y senda peatonal; terraza del café con jardineras; pileta; jardín zen de arena rastrillada; lugar para otro auto junto al buggy. Los detalles van agrupados: entran los dos mechas donde están hoy y 55 minifiguras de prueba, todas paradas sobre studs. Comparalo con "Piso de la ciudad (antes)".',
 };
 
 const PINK = 'Bright Pink';
@@ -118,18 +120,20 @@ export default function build(m, h) {
   torii(19, TOP, 2, 5);
 
   m.step('Jardín: estanque y puente', 'Borde de piedras grises, agua celeste sobre una placa azul, peces koi y nenúfares. El puente rojo apoya sus dos patas en el borde, sobre dos placas.');
-  // Borde exterior x 4-14, z 7-13; el agua va de x 5 a 13 y de z 8 a 12.
-  for (const z of [7, 12]) {
+  // Borde exterior x 4-14, z 6-12; el agua va de x 5 a 13 y de z 7 a 11. Atrás
+  // queda una fila de pasto libre antes de los pies del mecha oscuro (z 13).
+  const pz = 6;
+  for (const z of [pz, pz + 5]) {
     rect('plate', C.asphalt, 4, TOP, z, 4, 1);
     rect('plate', C.asphalt, 10, TOP, z, 4, 1);
     rect('plate', C.asphalt, 8, TOP, z, 2, 1); // bajo cada pata del puente van dos placas
     rect('plate', C.asphalt, 8, TOP + 1, z, 2, 1);
   }
-  rect('plate', C.asphalt, 4, TOP, 8, 1, 4);
-  rect('plate', C.asphalt, 13, TOP, 8, 1, 4);
+  rect('plate', C.asphalt, 4, TOP, pz + 1, 1, 4);
+  rect('plate', C.asphalt, 13, TOP, pz + 1, 1, 4);
   const rim = [];
-  for (const x of [4, 5, 6, 7, 10, 11, 12, 13]) rim.push([x, 7, 'S'], [x, 12, 'N']);
-  for (const z of [8, 9, 10, 11]) rim.push([4, z, 'W'], [13, z, 'E']);
+  for (const x of [4, 5, 6, 7, 10, 11, 12, 13]) rim.push([x, pz, 'S'], [x, pz + 5, 'N']);
+  for (let z = pz + 1; z < pz + 5; z++) rim.push([4, z, 'W'], [13, z, 'E']);
   const deco = ['dark', 'round', 'light', 'dark', 'flat', 'light', 'round', 'dark'];
   rim.forEach(([x, z, face], i) => {
     const k = deco[i % deco.length];
@@ -138,24 +142,23 @@ export default function build(m, h) {
     else if (k === 'round') m.add('98138', C.pale, x, TOP + 1, z);
     else m.add('3070b', C.asphalt, x, TOP + 1, z);
   });
-  rect('plate', C.water, 5, TOP, 8, 8, 4);
-  const koi = [[6, 9, C.orange], [11, 10, C.white], [12, 8, C.orange]];
-  const pads = [[6, 11], [11, 8], [12, 11]];
-  fill('tile', C.glass, 5, TOP + 1, 8, 8, 4, { sizes: ['1x4', '1x2', '1x1'], skip: at([...koi, ...pads]) });
+  rect('plate', C.water, 5, TOP, pz + 1, 8, 4);
+  const koi = [[6, pz + 2, C.orange], [11, pz + 3, C.white], [12, pz + 1, C.orange]];
+  const pads = [[6, pz + 4], [11, pz + 1], [12, pz + 4]];
+  fill('tile', C.glass, 5, TOP + 1, pz + 1, 8, 4, { sizes: ['1x4', '1x2', '1x1'], skip: at([...koi, ...pads]) });
   for (const [x, z, color] of koi) m.add('98138', color, x, TOP + 1, z);
   for (const [x, z] of pads) m.add('6141', C.grassD, x, TOP + 1, z);
-  m.add('24866', PINK, 6, TOP + 2, 11); // flor de loto
+  m.add('24866', PINK, 6, TOP + 2, pz + 4); // flor de loto
   for (const x of [8, 9]) {
-    m.add('92950', C.red, x, TOP + 2, 7, { rot: 1 });
-    rect('tile', C.wood, x, TOP + 5, 7, 1, 6);
+    m.add('92950', C.red, x, TOP + 2, pz, { rot: 1 });
+    rect('tile', C.wood, x, TOP + 5, pz, 1, 6);
   }
 
-  m.step('Jardín: cerezo, piedras y bambú', 'Un cerezo rosa y un farol junto al estanque, piedras para cruzar el pasto hasta el sendero, otro farol donde termina el sendero y un rincón de bambú con una roca. El resto del pasto queda libre.');
-  rect('plate', C.grassD, 1, TOP, 3, 6, 4);
-  sakura(3, TOP + 1, 5);
-  flowers(TOP + 1, [[1, 3, PINK], [6, 3, PINK], [5, 6, PINK], [1, 6, C.white]]);
+  m.step('Jardín: cerezo, faroles y bambú', 'Un cerezo rosa y un farol junto al estanque, otro farol donde termina el sendero y un rincón de bambú con una roca. El pasto entre los mechas y al frente queda libre para las minifiguras.');
+  rect('plate', C.grassD, 1, TOP, 2, 6, 4);
+  sakura(3, TOP + 1, 4);
+  flowers(TOP + 1, [[1, 2, PINK], [6, 2, PINK], [5, 5, PINK], [1, 5, C.white]]);
   lantern(1, TOP, 9);
-  for (const [x, z] of [[8, 13], [11, 14], [14, 13], [17, 14]]) m.add('14769', C.pale, x, TOP, z);
   lantern(29, TOP, 28);
   rect('plate', C.grassD, 1, TOP, 27, 8, 4);
   bamboo(2, TOP + 1, 28);
@@ -324,4 +327,29 @@ export default function build(m, h) {
     move: { puesto: [1, 0] },
     on: { mesa1: [terrace[0], TOP + 1], mesa2: [terrace[1], TOP + 1], banco: [terrace[3], TOP + 1] },
   });
+
+  // Minifiguras de prueba en las zonas donde las tenés hoy (fotos del 1/12).
+  // No son piezas: sirven para comprobar que entran paradas sobre studs, sin
+  // chocar con los mechas ni con los detalles nuevos. En las baldosas lisas
+  // (calle, veredas, borde) también se paran, pero no quedan agarradas.
+  const crowd = [
+    // A: fila de adelante, frente al estanque, entre los mechas y al fondo
+    [7, TOP, 2], [11, TOP, 1], [15, TOP, 3], [21, TOP + 1, 3], [25, TOP, 4], [28, TOP, 5],
+    [17, TOP, 9], [14, TOP, 16], [15, TOP, 21, 'E'], [13, TOP, 27], [28, TOP, 24],
+    // B: plaza gris
+    [33, 1, 2], [36, 1, 4], [40, 1, 3], [43, 1, 6], [33, 1, 12, 'E'], [44, 1, 13],
+    [34, 1, 18], [42, 1, 24], [37, 1, 25], [41, 1, 28], [34, 1, 30],
+    // C1: cantero entre la calle y la pileta
+    [60, TOP, 2], [60, TOP, 15], [61, TOP, 19],
+    // C2: pasto, terraza del café y jardín zen
+    [66, TOP, 4], [78, TOP, 4], [92, TOP, 6], [80, TOP, 12], [93, TOP, 15], [76, TOP, 19], [94, TOP, 30],
+    [68, TOP + 1, 12], [70, TOP + 1, 14, 'E'], [64, TOP + 1, 19, 'E'], [73, TOP + 1, 17],
+    [77, TOP + 1, 16], [83, TOP + 1, 17], [79, TOP + 1, 21], [86, TOP + 1, 20], [90, TOP + 1, 21],
+    [79, TOP + 1, 24], [83, TOP + 1, 24], [78, TOP + 1, 27, 'E'], [80, TOP + 1, 31],
+    // D: alrededor del buggy y en el lugar del otro auto
+    [56, D_TOP, -25], [59, D_TOP, -20], [55, D_TOP, -12], [58, D_TOP, -8], [64, D_TOP, -24, 'W'],
+    [64, D_TOP, -15, 'W'], [40, D_TOP, -2], [47, D_TOP, -2], [52, D_TOP, -2], [60, D_TOP, -2],
+  ];
+  const suits = ['Red', 'Blue', 'Black', 'White', 'Green', 'Dark Bluish Gray', 'Orange', 'Tan', 'Dark Red', 'Medium Azure', 'Lime', 'Bright Pink'];
+  crowd.forEach(([x, y, z, face = 'S'], i) => m.fig(x, y, z, { face, color: suits[i % suits.length] }));
 }

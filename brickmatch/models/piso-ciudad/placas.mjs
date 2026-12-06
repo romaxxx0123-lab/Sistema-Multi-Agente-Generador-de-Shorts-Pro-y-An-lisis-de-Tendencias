@@ -1,7 +1,7 @@
 // Lo que ya está en el escritorio y no cambia entre el "antes" y el "después":
 // las placas base, la placa gris de adelante con sus placas 8x16, el pasillo
-// beige con los braseros, y las siluetas de vidrio de lo que va arriba (mechas,
-// buggy, puesto de comida, mesas y el edificio gris de la derecha).
+// beige con los braseros, y las siluetas de vidrio de lo que va arriba (los dos
+// mechas, buggy, puesto de comida, mesas y el edificio gris de la derecha).
 // Medidas sacadas de las fotos del 26/11 y del 1/12 (aproximadas, ±1 stud).
 //
 // Grilla en studs: x hacia la derecha, z hacia la pared (el frente mira a -z),
@@ -89,19 +89,27 @@ export function flame(m, x, y, z) {
 //   P: lo que devuelve placas()
 //   on: { clave: [pieza, y de su cara de arriba] } si en el "después" una
 //       silueta queda sobre otra pieza; move: { clave: [dx, dz] } si se corre.
+// Cada silueta es una o más cajas [x, z, ancho, fondo, alto, cuánto arranca
+// arriba del piso]; la primera es la que apoya.
 export function objetos(m, P, { on = {}, move = {} } = {}) {
-  const put = (key, base, top, x, z, w, d, h, label, color) => {
+  const put = (key, base, top, boxes, label, color) => {
     const [piece, y] = on[key] ?? [base, top];
     const [dx, dz] = move[key] ?? [0, 0];
-    const box = m.envelope(x + dx, y + 0.5, z + dz, w, d, h, { label, color });
-    m.propLinks.push([box, piece]);
+    boxes.forEach(([x, z, w, d, h, up = 0], i) => {
+      const box = m.envelope(x + dx, y + 0.5 + up, z + dz, w, d, h, { label, color });
+      if (i === 0) m.propLinks.push([box, piece]);
+    });
   };
-  put('mechaA', P.A, TOP, 8, 16, 11, 10, 52, 'mecha naranja', 'Trans-Orange');
-  put('mechaB', P.A, TOP, 23, 13, 8, 8, 58, 'mecha gris', 'Trans-Clear');
-  put('buggy', P.grey[4], D_TOP, DX + 2, -29, 17, 25, 30, 'buggy', 'Trans-Dark Blue');
-  put('puesto', P.C1, TOP, 58, 23, 5, 6, 14, 'puesto de comida', 'Trans-Red');
-  put('banco', P.C2, TOP, 67, 18, 6, 3, 7, 'banco rojo', 'Trans-Red');
-  put('mesa1', P.C2, TOP, 65, 13, 3, 3, 6, 'mesa blanca', 'Trans-Clear');
-  put('mesa2', P.C2, TOP, 72, 13, 3, 3, 6, 'mesa celeste', 'Trans-Light Blue');
+  // Los mechas, donde están en las fotos del 1/12: abajo los pies y, desde los
+  // tobillos para arriba, el cuerpo (ahí abajo no entra una minifigura).
+  // El oscuro (llamas y espadas naranjas) tiene los dos pies juntos contra el
+  // borde izquierdo; el dorado, un pie adelante y otro atrás contra la franja gris.
+  put('mechaA', P.A, TOP, [[0, 13, 10, 5, 9], [0, 12, 13, 11, 43, 9]], 'mecha oscuro', 'Trans-Orange');
+  put('mechaB', P.A, TOP, [[25, 10, 7, 4, 9], [26, 17, 5, 5, 9], [23, 10, 9, 12, 49, 9]], 'mecha dorado', 'Trans-Clear');
+  put('buggy', P.grey[4], D_TOP, [[DX + 2, -29, 17, 25, 30]], 'buggy', 'Trans-Dark Blue');
+  put('puesto', P.C1, TOP, [[58, 23, 5, 6, 14]], 'puesto de comida', 'Trans-Red');
+  put('banco', P.C2, TOP, [[67, 18, 6, 3, 7]], 'banco rojo', 'Trans-Red');
+  put('mesa1', P.C2, TOP, [[65, 13, 3, 3, 6]], 'mesa blanca', 'Trans-Clear');
+  put('mesa2', P.C2, TOP, [[72, 13, 3, 3, 6]], 'mesa celeste', 'Trans-Light Blue');
   m.envelope(DX + 33, 0, -18, 14, 14, 33, { label: 'edificio gris', color: 'Trans-Clear' });
 }

@@ -160,8 +160,8 @@ el pasillo de braseros y las siluetas en `models/piso-ciudad/placas.mjs`.
 - **Jardín de los mechas**: borde completo; el sendero entra por un **torii**
   rojo (la viga de abajo deja pasar una minifigura) y llega a las piedras; un
   **estanque** con borde de piedras, peces koi, nenúfares, una flor de loto y un
-  **puente rojo** arqueado; un **cerezo** rosa, dos faroles de piedra, piedras
-  redondas para cruzar el pasto y un rincón de bambú con una roca.
+  **puente rojo** arqueado; un **cerezo** rosa, dos faroles de piedra y un
+  rincón de bambú con una roca. El pasto entre los dos mechas queda libre.
 - **Plaza gris**: un árbol con cantero, dos bancos con su tacho y un cantero
   con pasto en cada punta de la vereda.
 - **Pileta**: borde de ladrillos en los tres lados y agua lisa con baldosas
@@ -175,7 +175,7 @@ el pasillo de braseros y las siluetas en `models/piso-ciudad/placas.mjs`.
   la plaza, la esquina de la senda peatonal, la terraza y el jardín zen) y el
   resto queda libre para las minifiguras, así no se ve recargado. Una versión
   anterior con matas de pasto, macetas, rocas, conos y rejillas desparramadas
-  llegaba a 592 piezas y se veía sucia; sin eso quedan 472.
+  llegaba a 592 piezas y se veía sucia; sin eso quedan 468.
 
 | La calle, la terraza y la pileta | El jardín de los mechas | El jardín zen |
 | --- | --- | --- |
@@ -184,10 +184,28 @@ el pasillo de braseros y las siluetas en `models/piso-ciudad/placas.mjs`.
 Lo que ya está arriba del piso (los dos mechas, el buggy, el puesto de comida,
 las mesas, el banco y el edificio gris) va como silueta de vidrio con su
 tamaño, así el validador comprueba que todo sigue entrando; el puesto se corre
-1 stud para dejar lugar a la vereda. El Daily Bugle y las minifiguras no están
-dibujados. Estos modelos no buscan sets (`--no-sets`): lo que importa es qué
+1 stud para dejar lugar a la vereda. El Daily Bugle no está dibujado.
+
+**¿Entran los mechas y las minifiguras?** Sí. Cada mecha va donde está en las
+fotos del 1/12, con dos o tres cajas: los pies abajo y el cuerpo desde los
+tobillos para arriba (ahí abajo no entra una minifigura). El oscuro, el de las
+llamas y las espadas naranjas, tiene los dos pies juntos contra el borde
+izquierdo, 13 filas detrás del frente; el dorado tiene un pie adelante y otro
+atrás, contra la franja gris. Para que el oscuro entre con aire, el estanque y
+el cerezo se corrieron 1 stud hacia adelante y se sacaron las piedras redondas
+que quedaban bajo su pie. Además hay **55 minifiguras de prueba** repartidas
+donde están hoy (11 en el jardín, 11 en la plaza gris, 3 junto a la calle, 20
+entre el pasto, la terraza y el jardín zen, y 10 alrededor del buggy), todas
+paradas sobre studs y sin chocar con nada. Paradas una al lado de la otra
+necesitan 4 studs entre centros, porque los brazos ocupan 3. En la calle, las
+veredas y los bordes también se paran, pero sobre baldosa lisa no quedan
+agarradas.
+
+![Los dos mechas (cajas de vidrio) y las minifiguras en el jardín](models/piso-ciudad/renders/mechas.jpg)
+
+Estos modelos no buscan sets (`--no-sets`): lo que importa es qué
 piezas sumar. Eso lo calcula `npm run diff`, restando las piezas del "antes" a
-las del "después": son **380 piezas en 89 lotes**, y sobran 8 (las tres placas
+las del "después": son **376 piezas en 89 lotes**, y sobran 8 (las tres placas
 2x10 del carril del medio, dos placas del borde viejo de la pileta, dos
 baldosas y la planta verde lima). Las baldosas grises 1x8 de la calle de hoy
 pasan a las veredas, y tres placas beige de la plaza vieja pasan a la terraza.
@@ -196,7 +214,7 @@ La lista completa está en
 
 ¿De qué set salen? De ninguno que valga la pena: `npm run diff -- … --sets`
 compara la lista con todos los sets desde 2025, y el que más trae (la Estrella
-de la Muerte, 9031 piezas) cubre menos de la mitad: 180 de 380. Los Talleres de
+de la Muerte, 9031 piezas) cubre menos de la mitad: 180 de 376. Los Talleres de
 Ninjago City (71837) traen 46 y la Herrería (71858) 29. Conviene comprarlas
 sueltas: [`compras-bricklink.xml`](models/piso-ciudad/compras-bricklink.xml) se
 sube tal cual como lista de deseos en BrickLink (Want → Upload), con los
