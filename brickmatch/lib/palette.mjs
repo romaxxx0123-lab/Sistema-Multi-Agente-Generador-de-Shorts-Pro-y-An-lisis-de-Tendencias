@@ -51,6 +51,7 @@ export const PARTS = {
   '24866': { box: CELL(8) }, // flor de 5 pétalos
   '32607': { box: CELL(8) }, // plate redondo con 3 hojas
   '33291': { box: CELL(8) }, // flor de 4 pétalos
+  '15279': { box: { min: [-10, -64, -10], max: [10, 0, 10] } }, // mata de pasto: crece 8 plates hacia arriba
   '15070': { box: CELL(8) }, // plate 1x1 con garra hacia abajo
   '49668': { box: CELL(8), front: S }, // plate 1x1 con diente al frente
   '2540': { box: { min: [-20, 0, -10], max: [20, 8, 10] }, front: S }, // plate 1x2 con manija al frente

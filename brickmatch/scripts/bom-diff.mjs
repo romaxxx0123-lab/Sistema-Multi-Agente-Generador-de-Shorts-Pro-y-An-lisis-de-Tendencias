@@ -87,11 +87,13 @@ if (opt.sets) {
 if (opt.bricklink) {
   const BL_COLOR = {
     White: 1, Tan: 2, Yellow: 3, Orange: 4, Red: 5, Green: 6, Blue: 7, Black: 11, 'Trans-Clear': 12,
-    'Trans-Light Blue': 15, 'Trans-Yellow': 19, Lime: 34, 'Bright Green': 36, 'Dark Orange': 68,
+    'Trans-Red': 17, 'Trans-Light Blue': 15, 'Trans-Yellow': 19, 'Trans-Green': 20, Lime: 34, 'Bright Green': 36,
+    'Dark Orange': 68, 'Bright Pink': 104, 'Olive Green': 155,
     'Dark Tan': 69, 'Dark Green': 80, 'Dark Bluish Gray': 85, 'Light Bluish Gray': 86,
     'Reddish Brown': 88, 'Trans-Orange': 98, 'Medium Azure': 156,
   };
-  const BL_PART = { 6141: '4073' }; // plate redondo 1x1
+  // Números que BrickLink escribe distinto: plate redondo 1x1, pendiente 2x1 y cono 1x1 con ranura.
+  const BL_PART = { 6141: '4073', '3040b': '3040', 4589: '4589b' };
   const items = add.map((x) => {
     const color = BL_COLOR[x.colorName];
     if (color === undefined) throw new Error(`Falta el número de BrickLink del color ${x.colorName}`);
