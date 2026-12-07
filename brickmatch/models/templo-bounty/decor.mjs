@@ -27,8 +27,9 @@ export function adornos(m, h, stock) {
   // entrenando en el patio de adelante de la pagoda
   figura(m, 'Nya', 1, -28, { face: 'E', legs: ['970c75pr0018', 'Pearl Titanium'], torso: ['973c75h03pr0005', 'Pearl Titanium'], head: ['3626cpr9888', 'Yellow'], hat: ['76917pat0001', 'Black'], neck: ['7104pat0001', 'Dark Azure'], R: ['21459', C.gold], L: ['25111', C.gold] });
   figura(m, 'Wyldfyre', 11, -28, { face: 'S', legs: ['970c10pr0004', 'Dark Red'], torso: ['973c01h03pr0006', 'Dark Red'], head: ['28621pr3996', 'Yellow'], hat: ['5311', 'Red'], neck: ['5501', C.gold], R: ['7182pat0001', C.gold] });
-  // en el patio, con la sartén y la cuchilla
-  figura(m, 'Rogue', 1, -14, { face: 'S', legs: ['970c05pr0013', 'Dark Blue'], torso: ['973e140pr0001', 'Dark Blue'], head: ['28621pr9756', 'Yellow'], hat: ['5987', 'Dark Blue'], neck: ['15619', 'Dark Blue'], R: ['4528', C.roof], L: ['79811', 'Flat Silver'] });
+  // en el patio, con la sartén y la cuchilla, yendo a la casa de té (mirando
+  // al sur, la cuchilla entraba por la ventana de atrás de la pagoda)
+  figura(m, 'Rogue', 1, -14, { face: 'E', legs: ['970c05pr0013', 'Dark Blue'], torso: ['973e140pr0001', 'Dark Blue'], head: ['28621pr9756', 'Yellow'], hat: ['5987', 'Dark Blue'], neck: ['15619', 'Dark Blue'], R: ['4528', C.roof], L: ['79811', 'Flat Silver'] });
   // junto al pozo, con un farol de mano
   figura(m, 'Zarkt', 29, -9, { face: 'S', legs: ['36036pr0083', 'Dark Green'], torso: ['973c35h03pr0005', 'Dark Green'], head: ['28621pr9714', 'Black'], hat: ['5988', 'Black'], R: ['36017', C.gold], L: ['37776', 'Pearl Titanium'] });
 }

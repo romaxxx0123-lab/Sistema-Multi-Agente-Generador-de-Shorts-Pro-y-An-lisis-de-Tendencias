@@ -5,11 +5,11 @@ import { pagoda } from './pagoda.mjs';
 import { hall } from './salon.mjs';
 import { well } from './aljibe.mjs';
 import { shrine } from './santuario.mjs';
-import { topLayer, paths, bottomLayer, restingCells, seenCells, pathCells, darkEdges } from './piso.mjs';
+import { topLayer, paths, bottomLayer, restingCells, seenCells, pathCells, darkEdges, reserveFront } from './piso.mjs';
 import { fillCavity } from './bloque.mjs';
 import { cellsOf } from '../../lib/stock.mjs';
 import { C } from './comun.mjs';
-import { sala, salaCells, SALAS, RESERVA } from './salas.mjs';
+import { sala, salasPorton, salaCells, SALAS, RESERVA } from './salas.mjs';
 import { adornos } from './decor.mjs';
 import { plantar } from './adornos.mjs';
 import { entrenamiento } from './entrenamiento.mjs';
@@ -33,16 +33,18 @@ export default function build(m, h) {
   const need = new Set([...restingCells(m, start), ...main, ...toHall]);
   // huecos cerrados que no llevan piso: se rellenan desde la mesa
   const hallVoid = cellsOf(2, -10, 14, 6), pagodaVoid = cellsOf(2, -21, 5, 5);
-  const rooms = ['oeste', 'este', 'deposito'];
+  const rooms = ['este', 'oeste', 'deposito']; // la este primero: su cara de afuera da a la ciudad
   const skip = new Set([...hallVoid, ...pagodaVoid, ...rooms.flatMap((r) => [...salaCells(SALAS[r])])]);
+  const releaseFront = reserveFront(stock); // las negras largas del frente de la capa de abajo
   const { gaps: gapTop, pieces: topPieces, covered: topCovered } = topLayer(m, stock, need, skip, seenCells(m, start));
   paths(m, stock);
+  releaseFront();
   const bottomStart = m.placements.length;
   const gapBottom = bottomLayer(m, stock, skip, topPieces);
   const bottomPieces = m.placements.slice(bottomStart);
   const sueltas = plantar(m);
   if (sueltas.length) console.warn('Minifiguras mal paradas:', sueltas.join('; '));
-  const bloques = rooms.map((r) => sala(m, stock, r));
+  const bloques = [...salasPorton(m, stock, ['este', 'oeste']), sala(m, stock, 'deposito')];
   m.step('Salón: relleno debajo del piso', 'Antes del zócalo: el hueco debajo del piso del salón se llena con piezas apiladas, hasta la altura del piso. No se ve y lo hace firme.');
   const fillStart = m.placements.length;
   fillCavity(m, stock, hallVoid, 0, 5, { exclude: RESERVA });

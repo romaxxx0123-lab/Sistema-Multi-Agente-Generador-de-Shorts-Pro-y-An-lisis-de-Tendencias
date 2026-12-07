@@ -58,7 +58,7 @@ export function restingCells(m, from = 0) {
 // Celdas donde se apoya algo que no tapa toda la placa de abajo (una base
 // redonda, los pies de una minifigura): ahí se ven las puntas de la placa, así
 // que tiene que ser del color de la zona.
-const ROUND = new Set(['6141', '4032', '3062b', '85861', '98138', '14769', '4740', '33492']);
+const ROUND = new Set(['6141', '4032', '3062b', '85861', '98138', '14769', '4740', '33492', '24866']);
 export function seenCells(m, from = 0) {
   const out = new Set();
   for (let i = from; i < m.placements.length; i++) {
@@ -191,6 +191,16 @@ export function bottomLayer(m, stock, skip = new Set(), top = [], { allow = (r) 
   const under = new Map(); // placa de arriba → sus celdas
   for (const p of top) under.set(p.index, cellsOfPiece(p));
   const freeUnder = (ow) => under.get(ow).filter((k) => free.has(k)).length;
+  // La fila de adelante se ve de lleno (una franja al pie del podio, mirando a
+  // la punta de la mesa): va primero, con placas oscuras a lo largo, y las
+  // juntas corridas respecto de las de la capa de arriba.
+  for (const p of darkFront(m, stock, free, owner)) {
+    layer.push(p);
+    for (const k of cellsOfPiece(p)) {
+      free.delete(k);
+      if (owner.has(k)) supported.add(owner.get(k));
+    }
+  }
   const order = [...top].sort((p, q) => cellsOfPiece(q).length - cellsOfPiece(p).length);
   // primero solo placas raras; las comunes, para lo que las raras no alcanzan
   for (const phase of ['rare', 'std']) {
@@ -223,9 +233,13 @@ export function bottomLayer(m, stock, skip = new Set(), top = [], { allow = (r) 
               }
               if ([...covered].some(([ow, n]) => freeUnder(ow) <= n)) continue;
               // trabar muchas de arriba; entre iguales, la pieza que ocupe más (así se gasta);
-              // en el borde, mejor oscura (su cara de afuera se ve)
+              // en el borde, oscura (su cara de afuera se ve): en el frente, sí o sí;
+              // en los otros bordes, una clara solo si no hay oscura que trabe.
+              // Adentro no se ve: mejor clara, así las oscuras quedan para el borde.
               const edgy = pr.cells.some(([i, j]) => onEdge(x0 + i, z0 + j));
-              const score = hit.size * 100 + (o.rare ? pr.cells.length : -pr.cells.length) + (edgy ? (DARK.includes(o.r.color) ? 40 : -40) : 0);
+              const dark = DARK.includes(o.r.color);
+              if (!dark && pr.cells.some(([, j]) => z0 + j === AREA.z0)) continue;
+              const score = hit.size * 100 + (o.rare ? pr.cells.length : -pr.cells.length) + (edgy ? (dark ? 40 : -150) : (dark ? -60 : 0));
               if (!best || score > best.score) best = { score, o, pr, rot, x0, z0, hit, tk };
             }
           });
@@ -249,6 +263,76 @@ export function bottomLayer(m, stock, skip = new Set(), top = [], { allow = (r) 
   flatFill(m, stock, edge, 0, { allow: (r) => plain(r) && DARK.includes(r.color), check: true, near: layer });
   flatFill(m, stock, edge, 0, { allow: plain, check: true, near: layer });
   return top.filter((p) => !supported.has(p.index)).length; // placas de arriba sin apoyo
+}
+
+// Placas negras largas para la fila de adelante de la capa de abajo (34 studs):
+// se guardan antes de la capa de arriba, que si no las gasta donde no se ven.
+// Devuelve la función que las suelta (justo antes de la capa de abajo).
+export function reserveFront(stock) {
+  const held = [];
+  for (const sz of ['1x12', '1x10', '1x6', '1x6']) {
+    const id = SIZES_PLATE[sz];
+    const c = DARK.find((c) => stock.left(id, c) > 0);
+    if (!c) continue;
+    stock.hold(id, c);
+    held.push([id, c]);
+  }
+  return () => { for (const [id, c] of held) stock.release(id, c); };
+}
+
+// Fila de adelante de la capa de abajo: placas oscuras de 1×N acostadas a lo
+// largo de x. Elige los largos (de los que quedan en la caja) para cubrir cada
+// tramo libre sin huecos y sin que una junta caiga justo debajo de una junta
+// de la capa de arriba (owner: celda → pieza de arriba). Devuelve las piezas.
+function darkFront(m, stock, free, owner) {
+  const z = AREA.z0;
+  const xs = [...free].map((k) => k.split(',').map(Number)).filter(([, zz]) => zz === z).map(([x]) => x).sort((a, b) => a - b);
+  const runs = [];
+  for (const x of xs) {
+    const r = runs.at(-1);
+    if (r && x === r[1] + 1) r[1] = x;
+    else runs.push([x, x]);
+  }
+  const joint = (x) => owner.get(`${x - 1},${z}`) !== owner.get(`${x},${z}`); // arriba se corta entre x-1 y x
+  const avail = new Map(); // largo → [{ id, color }]
+  for (const [sz, id] of Object.entries(SIZES_PLATE)) {
+    const [a, b] = sz.split('x').map(Number);
+    if (a !== 1) continue;
+    for (const color of DARK) for (let n = stock.left(id, color); n > 0; n--) {
+      if (!avail.has(b)) avail.set(b, []);
+      avail.get(b).push({ id, color });
+    }
+  }
+  const placed = [];
+  for (const [s, e] of runs) {
+    // costo: celda sin cubrir 10, junta encima de otra 3, cada pieza 1
+    const lens = [...avail.keys()].filter((L) => avail.get(L).length).sort((a, b) => b - a);
+    const count = new Map(lens.map((L) => [L, avail.get(L).length]));
+    let best = null, nodes = 0;
+    const path = [];
+    const dfs = (pos, cost) => {
+      if (++nodes > 200000 || (best && cost >= best.cost)) return;
+      if (pos > e) { best = { cost, path: [...path] }; return; }
+      for (const L of lens) {
+        if (!count.get(L) || pos + L - 1 > e) continue;
+        const end = pos + L;
+        count.set(L, count.get(L) - 1);
+        path.push([pos, L]);
+        dfs(end, cost + 1 + (end <= e && joint(end) ? 3 : 0));
+        path.pop();
+        count.set(L, count.get(L) + 1);
+      }
+      dfs(pos + 1, cost + 10); // la deja para después
+    };
+    dfs(s, 0);
+    for (const [x, L] of best?.path ?? []) {
+      const { id, color } = avail.get(L).pop();
+      const box = m.localBox(m.partDef(id));
+      const fw = Math.round((box.max[0] - box.min[0]) / 20);
+      placed.push(m.add(id, color, x, 0, z, { rot: fw === L ? 0 : 1 }));
+    }
+  }
+  return placed;
 }
 
 // Tiles que sirven para tapar un hueco del borde en la capa de abajo: llenan la

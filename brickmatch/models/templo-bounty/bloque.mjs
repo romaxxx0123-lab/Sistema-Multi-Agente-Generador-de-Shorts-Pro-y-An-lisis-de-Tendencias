@@ -87,13 +87,14 @@ export class Bloque {
   }
 
   // Piezas limpias (cajas enteras, studs arriba en grilla) que quedan en la caja.
-  clean({ colors = null, prefer = [], exclude = new Set(), maxH = 99, kinds = null } = {}) {
+  //   studs: solo las que tienen studs arriba (para que agarre lo que va encima)
+  clean({ colors = null, prefer = [], exclude = new Set(), maxH = 99, kinds = null, studs = false } = {}) {
     const out = [];
     for (const r of this.stock.remaining()) {
       if (exclude.has(r.part) || exclude.has(`${r.part}|${r.color}`)) continue;
       if (colors && !colors.includes(r.color)) continue;
       const s = this._shape(r.part);
-      if (!s || s.h > maxH) continue;
+      if (!s || s.h > maxH || (studs && !s.top)) continue;
       if (kinds && !kinds.test(this._desc(r.part))) continue;
       const order = colors || prefer;
       out.push({ ...r, ...s, rank: order.includes(r.color) ? order.indexOf(r.color) : 99 });
@@ -202,7 +203,10 @@ export class Bloque {
   //   flush: lo que no tiene studs arriba tiene que llegar justo a la altura final
   //   (no deja el plate de aire de abajo de un techo); check: valida contra las
   //   vecinas cada pieza que llega arriba de todo (lo de encima ya está puesto)
-  fill(region, yTop, { colors = null, prefer = [], exclude = new Set(), maxH = 99, kinds = null, odd = false, oddTop = null, oddExclude = new Set(), look = null, tight = false, flush = false, check = false } = {}) {
+  //   noIsland: si no quedan 1×1, primero se prueban las piezas que no dejan
+  //   sola una celda vecina (sin otra libre a su altura, nadie más la tapa)
+  //   studs: solo piezas limpias con studs arriba
+  fill(region, yTop, { colors = null, prefer = [], exclude = new Set(), maxH = 99, kinds = null, odd = false, oddTop = null, oddExclude = new Set(), look = null, tight = false, flush = false, check = false, noIsland = false, studs = false } = {}) {
     const { H } = this;
     this.flush = flush;
     const top = typeof yTop === 'number' ? () => yTop : (k) => yTop.get(k);
@@ -221,7 +225,7 @@ export class Bloque {
         const n = ([x, z]) => Object.values(SIDE).filter(([dx, dz]) => at.has(key(x + dx, z + dz))).length;
         level.sort((a, b) => n(a) - n(b) || a[1] - b[1] || a[0] - b[0]);
       } else level.sort((a, b) => a[1] - b[1] || a[0] - b[0]);
-      const list = this.clean({ colors, prefer, exclude, maxH, kinds });
+      const list = this.clean({ colors, prefer, exclude, maxH, kinds, studs });
       const oddList = odd ? this.oddCands({ exclude: oddExclude }) : [];
       let done = false;
       if (oddList.length) {
@@ -235,34 +239,39 @@ export class Bloque {
         }
         if (done) continue;
       }
+      const island = noIsland && !list.some((c) => c.w === 1 && c.d === 1 && c.top > 0);
       for (const [x, z] of level) {
-        for (const c of list) {
-          if (L + c.h > top(key(x, z))) continue;
-          const rots = look ? [0, 1, 2, 3] : c.w === c.d ? [0] : [0, 1];
-          for (const rot of rots) {
-            const [w, d] = rot % 2 ? [c.d, c.w] : [c.w, c.d];
-            // cualquier posición que cubra la celda (así una pieza grande puentea un hueco)
-            const grip = gripOf(this.m, c.part, rot);
-            let at = null;
-            for (let i = 0; i < w && !at; i++) for (let j = 0; j < d && !at; j++) {
-              if (!this._fits(region, x - i, z - j, w, d, L, grip, c.h, top, !c.top)) continue;
-              if (look && !look(c, rot, x - i, z - j, w, d, L)) continue;
-              at = [x - i, z - j];
+        for (const strict of island ? [true, false] : [false]) {
+          for (const c of list) {
+            if (L + c.h > top(key(x, z))) continue;
+            const rots = look ? [0, 1, 2, 3] : c.w === c.d ? [0] : [0, 1];
+            for (const rot of rots) {
+              const [w, d] = rot % 2 ? [c.d, c.w] : [c.w, c.d];
+              // cualquier posición que cubra la celda (así una pieza grande puentea un hueco)
+              const grip = gripOf(this.m, c.part, rot);
+              let at = null;
+              for (let i = 0; i < w && !at; i++) for (let j = 0; j < d && !at; j++) {
+                if (!this._fits(region, x - i, z - j, w, d, L, grip, c.h, top, !c.top)) continue;
+                if (look && !look(c, rot, x - i, z - j, w, d, L)) continue;
+                if (strict && this._isolates(region, x - i, z - j, w, d, L, top)) continue;
+                at = [x - i, z - j];
+              }
+              if (!at) continue;
+              const [x0, z0] = at;
+              const p = this.m.add(c.part, c.color, x0, L, z0, { rot });
+              if (check && L + c.h >= top(key(x0, z0))) {
+                this.tries++;
+                const bad = localCheck(this.m, p, { margin: 12, needEdge: false });
+                if (bad.length) { undo(this.m, p); continue; }
+              }
+              const tops = new Set();
+              for (const st of this.m.studsOf(p)) if (st.axis[1] < -0.99 && Math.abs(-st.base[1] / 8 - (L + c.h)) < 0.1) tops.add(key(Math.floor(st.base[0] / 20) - x0, Math.floor(st.base[2] / 20) - z0));
+              this._mark(x0, z0, w, d, L, c.h, [...tops].map((k) => k.split(',').map(Number)), coverOf(this.m, c.part, rot));
+              this.placed.push(p);
+              done = true;
+              break;
             }
-            if (!at) continue;
-            const [x0, z0] = at;
-            const p = this.m.add(c.part, c.color, x0, L, z0, { rot });
-            if (check && L + c.h >= top(key(x0, z0))) {
-              this.tries++;
-              const bad = localCheck(this.m, p, { margin: 12, needEdge: false });
-              if (bad.length) { undo(this.m, p); continue; }
-            }
-            const tops = new Set();
-            for (const st of this.m.studsOf(p)) if (st.axis[1] < -0.99 && Math.abs(-st.base[1] / 8 - (L + c.h)) < 0.1) tops.add(key(Math.floor(st.base[0] / 20) - x0, Math.floor(st.base[2] / 20) - z0));
-            this._mark(x0, z0, w, d, L, c.h, [...tops].map((k) => k.split(',').map(Number)), coverOf(this.m, c.part, rot));
-            this.placed.push(p);
-            done = true;
-            break;
+            if (done) break;
           }
           if (done) break;
         }
@@ -273,11 +282,26 @@ export class Bloque {
     return this.placed.slice(before);
   }
 
+  // ¿La pieza de w×d en (x0, z0) deja sola una celda vecina de su mismo nivel?
+  _isolates(region, x0, z0, w, d, L, top) {
+    const inside = (x, z) => x >= x0 && x < x0 + w && z >= z0 && z < z0 + d;
+    const free = (x, z) => {
+      const k = key(x, z);
+      return region.has(k) && !this.dead.has(k) && this.H.get(k) === L && L < top(k) && !inside(x, z);
+    };
+    for (let i = -1; i <= w; i++) for (let j = -1; j <= d; j++) {
+      if ((i === -1 || i === w) === (j === -1 || j === d)) continue; // solo las de los costados
+      const [x, z] = [x0 + i, z0 + j];
+      if (free(x, z) && !Object.values(SIDE).some(([dx, dz]) => free(x + dx, z + dz))) return true;
+    }
+    return false;
+  }
+
   // Tapa de arriba: placas que cruzan los pozos apoyadas en lo macizo.
   cap(region, yTop, opts = {}) {
     for (const k of region) {
       if (this.shafts.has(k)) { this.H.set(k, yTop); this.S.set(k, false); this.cells.add(k); }
-      else if (this.H.get(k) !== yTop) { this.H.set(k, yTop); this.S.set(k, false); }
+      else if (this.H.get(k) < yTop) { this.H.set(k, yTop); this.S.set(k, false); } // lo que ya pasó la tapa (una cara) queda
       this.dead.delete(k);
     }
     return this.fill(region, yTop + 1, { ...opts, maxH: 1, odd: false });
