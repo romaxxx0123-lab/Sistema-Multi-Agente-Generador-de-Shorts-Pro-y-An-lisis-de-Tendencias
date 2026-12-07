@@ -4,7 +4,7 @@
 //  3. verificar que todo queda unido y apoyado (nada flotando)
 //  4. comprobar las uniones declaradas a mano (clips, barras, bisagras): las dos
 //     piezas tienen que tocarse y no atravesarse, igual que cualquier otra
-import { transformTris } from './ldraw.mjs';
+import { transformTris, applyPoint, applyDir } from './ldraw.mjs';
 
 const EPS = 0.5; // LDU: tolerancia para distinguir "se tocan" de "se atraviesan"
 
@@ -224,6 +224,47 @@ export function validate(model, { ground = 0 } = {}) {
     return false;
   };
 
+  // Ejes y pernos Technic: su eje (X local) en el mundo, o null si la pieza no es uno.
+  const shaftOf = (p) => {
+    if (p._shaft !== undefined) return p._shaft;
+    const d = lib.description(`${p.def.ld}.dat`) || '';
+    let s = null;
+    if (/Technic (Axle \d|Axle Pin|Pin\b(?! Joiner| Connector))/.test(d)) {
+      const bb = lib.geometry(`${p.def.ld}.dat`).bbox;
+      if (bb.max[1] - bb.min[1] < 20 && bb.max[2] - bb.min[2] < 20) {
+        const e = applyDir(p.matrix, 1, 0, 0), n = Math.hypot(...e);
+        s = { o: applyPoint(p.matrix, 0, 0, 0), e: e.map((v) => v / n), lo: bb.min[0], hi: bb.max[0] };
+      }
+    }
+    p._shaft = s;
+    return s;
+  };
+  // ¿Todo lo que se cruza entre dos piezas unidas a mano es la pared de un
+  // agujero (de eje o de perno) pegada a un eje o perno Technic? El agujero en
+  // cruz o con ranuras se dibuja con otra cantidad de caras que el eje: se
+  // tocan, pero los triángulos se pisan unas décimas.
+  const shaftOnly = (a, b, ta, tb) => {
+    for (const [sh, ts, to] of [[a, ta, tb], [b, tb, ta]]) {
+      const s = shaftOf(P[sh]);
+      if (!s) continue;
+      let any = false, ok = true;
+      for (let j = 0; j < to.length && ok; j += 9) {
+        let crosses = false;
+        for (let i = 0; i < ts.length; i += 9) if (triCross(ts, i, to, j)) { crosses = true; break; }
+        if (!crosses) continue;
+        any = true;
+        for (let v = 0; v < 9 && ok; v += 3) {
+          const r = [to[j + v] - s.o[0], to[j + v + 1] - s.o[1], to[j + v + 2] - s.o[2]];
+          const h = r[0] * s.e[0] + r[1] * s.e[1] + r[2] * s.e[2];
+          const rad = Math.hypot(r[0] - h * s.e[0], r[1] - h * s.e[1], r[2] - h * s.e[2]);
+          if (rad > 6.6 || h < s.lo - 1 || h > s.hi + 1) ok = false;
+        }
+      }
+      if (any && ok) return true;
+    }
+    return false;
+  };
+
   // --- 1. duplicados y choques ---------------------------------------------
   let pairsTested = 0;
   const crowded = []; // pares cuyas cajas casi coinciden sin tocarse: se avisan si tampoco encastran
@@ -251,7 +292,7 @@ export function validate(model, { ground = 0 } = {}) {
       }
       // Una barra metida en un stud hueco entra más hondo de lo que LDraw dibuja
       // (el agujero real es pasante): eso no es un choque.
-      if (hit && linked.has(pairKey(a, b)) && boreOnly(a, b, ta, tb)) hit = false;
+      if (hit && linked.has(pairKey(a, b)) && (boreOnly(a, b, ta, tb) || shaftOnly(a, b, ta, tb))) hit = false;
       const sameNest = P[a].nest && P[a].nest === P[b].nest;
       // Las partes de una misma minifigura o silueta de prueba se solapan a propósito.
       const sameProp = sameNest && P[a].fig !== undefined && P[a].fig === P[b].fig;

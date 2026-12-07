@@ -18,6 +18,7 @@ export const COLOR_NAMES = [
   'Trans-Clear', 'Trans-Light Blue', 'Trans-Dark Blue', 'Trans-Yellow', 'Trans-Orange', 'Trans-Red',
   'Trans-Green', 'Trans-Neon Orange', 'Lavender', 'Magenta', 'Coral', 'Light Aqua', 'Sand Blue',
   'Dark Purple', 'Trans-Dark Pink', 'Medium Blue',
+  'Pearl Titanium', 'Dark Azure', 'Bright Light Blue', 'Trans-Black', 'Opal Trans-Clear',
 ];
 
 const S = [0, -1]; // frente local hacia -z
@@ -121,13 +122,110 @@ export const PARTS = {
   '38799': { box: CELL(8) }, // platito con stud hueco
   '4460b': { front: S }, // pendiente 75° 2x1x3: el frente es la cara inclinada
   '44375b': { box: { min: [-60, 0, -60], max: [60, 16, 60] } }, // plato 6x6 (pila de la fuente)
+
+  // Piezas del Temple Bounty que la librería LDraw instalada (2023) no trae: se
+  // dibujan con una pieza parecida, del mismo tamaño y con los mismos encastres
+  // (o con un archivo propio de ldraw-extra/), pero cuentan con su número real.
+  '1927': { ld: '2429c01', rb: '1927', proxy: true }, // bisagra 1x4 giratoria
+  '2310': { ld: '3665b', rb: '2310', proxy: true, front: S }, // pendiente invertida 2x1
+  '2752': { ld: '3747b', rb: '2752', proxy: true, front: S }, // pendiente invertida 3x2
+  '3005pr9865': { ld: '3005', rb: '3005pr9865', proxy: true }, // ladrillo 1x1 con bolsitas de té
+  '30237b': { ld: '30237', rb: '30237b', proxy: true, box: { min: [-20, 0, -10], max: [20, 24, 10] }, front: S }, // ladrillo 1x2 con clip vertical
+  '3069bpr9910': { ld: '3069b', rb: '3069bpr9910', proxy: true }, // tile 1x2 con dragón
+  '3069bpr9989': { ld: '3069b', rb: '3069bpr9989', proxy: true }, // tile 1x2 con carta y sello
+  '3171': { ld: '92220', rb: '3171', proxy: true }, // garra con clip
+  '3386': { ld: '86996', rb: '3386', proxy: true }, // plate 1x1x2/3 medio redondo
+  '3484': { ld: '11090', rb: '3484', proxy: true }, // barra 1L con clip
+  '3544': { ld: '50305', rb: '3544', proxy: true }, // cuña 8x3 izquierda
+  '3545': { ld: '50304', rb: '3545', proxy: true }, // cuña 8x3 derecha
+  '3563': { ld: '11477', rb: '3563', proxy: true }, // curva 1x2x2/3
+  '3567': { ld: '14769', rb: '3567', proxy: true }, // tile redondo 2x2
+  '3573': { ld: '61678', rb: '3573', proxy: true }, // curva 1x4x1 2/3
+  '36017': { ld: '18673', rb: '36017', proxy: true }, // empuñadura con cabeza de dragón
+  '42195': { ld: '6539', rb: '42195', proxy: true }, // conector anillo Technic
+  '4304': { ld: '99206', rb: '4304', proxy: true }, // plate 2x2x2/3 con 2 studs al costado
+  '4569': { ld: '3009', rb: '4569', proxy: true }, // pendiente 1x6x1 con corte (se usa como remate)
+  '4790b': { ld: '4790', rb: '4790b', proxy: true }, // timón
+  '49153': { ld: '2460', rb: '49153', proxy: true }, // tile 2x2 con perno
+  '5091': { ld: '3069b', rb: '5091', proxy: true }, // tile 1x2 con muesca
+  '5092': { ld: '3069b', rb: '5092', proxy: true },
+  '5123': { ld: '11295', rb: '5123', proxy: true }, // fuselaje 6x8
+  '5404': { ld: '61409', rb: '5404', proxy: true }, // pendiente 18° 2x1x2/3
+  '5405': { ld: '32072', rb: '5405', proxy: true }, // rueda de perillas
+  '5532': { ld: '48092', rb: '5532', proxy: true }, // macarrón 5x5 (se dibuja el de 4x4)
+  '5654': { ld: '60477', rb: '5654', proxy: true, front: S }, // pendiente 1x4
+  '5711': { ld: '41747', rb: '5711', proxy: true }, // cuña curva 6x2 derecha
+  '5830': { ld: '41748', rb: '5830', proxy: true }, // cuña curva 6x2 izquierda
+  '53923': { ld: '30552', rb: '53923', proxy: true }, // bisagra cilíndrica 1x2
+  '57360': { ld: '30553', rb: '57360', proxy: true }, // bisagra cilíndrica 1x2
+  '5741': { ld: '32190', rb: '5741', proxy: true }, // carenado Technic
+  '5742': { ld: '32191', rb: '5742', proxy: true },
+  '5845': { ld: 'bm5845', rb: '5845', proxy: true }, // arco 1x5x3 1/3
+  '5904': { ld: '33291', rb: '5904', proxy: true, box: { min: [-10, 0, -10], max: [10, 8, 10] } }, // flor peonía
+  '5907': { ld: '6091', rb: '5907', proxy: true }, // curva 1x2x1 2/3
+  '65080pat0001': { ld: '18673', rb: '65080pat0001', proxy: true }, // empuñadura blanca
+  '65304': { ld: '32054', rb: '65304', proxy: true }, // perno largo con tope
+  '6806': { ld: 'bm6806', rb: '6806', proxy: true }, // curva invertida 2x6
+  '68888': { ld: '48723', rb: '68888', proxy: true }, // cubo con 4 barras
+  '7052': { ld: '6190', rb: '7052', proxy: true }, // barra curva en U (se dibuja una barra 1x3)
+  '7105': { ld: '64647', rb: '7105', proxy: true }, // llama
+  '7126': { ld: '49307', rb: '7126', proxy: true }, // curva 1x1
+  '7182pat0001': { ld: '59', rb: '7182pat0001', proxy: true }, // espada ancha
+  '7229': { ld: '32523', rb: '7229', proxy: true }, // viga Technic 1x3
+  '7243pr0003': { ld: '43900', rb: '7243pr0003', proxy: true }, // cabeza de dragón
+  '72869': { ld: '11090', rb: '72869', proxy: true }, // soporte de barra con clip
+  '73682': { ld: 'bm73682', rb: '73682', proxy: true, box: { min: [-50, 0, -50], max: [10, 16, 10] } }, // esquina de alero curvo: cuelga 1 plate
+  '76919': { ld: '87747', rb: '76919', proxy: true }, // aleta dentada
+  '76959': { ld: '3660', rb: '76959', proxy: true, front: S }, // pendiente invertida 2x2
+  '77844': { ld: 'bm77844', rb: '77844', proxy: true }, // plate esquina 3x3
+  '79180': { ld: '11215', rb: '79180', proxy: true }, // escuadra 5x2
+  '79491': { ld: '2420', rb: '79491', proxy: true }, // plate redondo esquina 2x2
+  '79743': { ld: '33051', rb: '79743', proxy: true }, // cupcake
+  '79811': { ld: '98369', rb: '79811', proxy: true }, // cuchilla
+  '85984pr0002': { ld: '85984', rb: '85984pr0002', proxy: true, front: S }, // pendiente 1x2 impresa
+  '92338': { ld: '92338-f1', rb: '92338', proxy: true }, // cadena 6L
+  '93058b': { ld: '98138', rb: '93058b', proxy: true }, // shuriken
+  '98138pr0121': { ld: '98138', rb: '98138pr0121', proxy: true }, // tile redondo waffle
+  '98138pr0274': { ld: '98138', rb: '98138pr0274', proxy: true }, // tile redondo sushi
+  '113944': { ld: 'bm113944', rb: '113944', proxy: true }, // vela 17x28
+  '113945': { ld: 'bm113945', rb: '113945', proxy: true }, // vela 12x16
+  '113946': { ld: 'bm113945', rb: '113946', proxy: true },
+  '113947': { ld: 'bm113947', rb: '113947', proxy: true }, // vela 13x13
+  '113948': { ld: 'bm113947', rb: '113948', proxy: true },
+  // Minifiguras del Bounty: cuerpo, piernas y cabezas impresas se dibujan lisas.
+  '28621pr3996': { ld: '28621', rb: '28621pr3996', proxy: true, box: CELL(24) },
+  '28621pr9714': { ld: '28621', rb: '28621pr9714', proxy: true, box: CELL(24) },
+  '28621pr9756': { ld: '28621', rb: '28621pr9756', proxy: true, box: CELL(24) },
+  '3626cpr0412': { ld: '3626c', rb: '3626cpr0412', proxy: true, box: CELL(24) },
+  '3626cpr2258': { ld: '3626c', rb: '3626cpr2258', proxy: true, box: CELL(24) },
+  '3626cpr9888': { ld: '3626c', rb: '3626cpr9888', proxy: true, box: CELL(24) },
+  '25378': { ld: '20595', rb: '25378', proxy: true }, // pelo
+  '25379': { ld: '20597', rb: '25379', proxy: true },
+  '5311': { ld: '13251', rb: '5311', proxy: true },
+  '76917pat0001': { ld: '30114', rb: '76917pat0001', proxy: true },
+  '5987': { ld: '30167', rb: '5987', proxy: true }, // sombrero ala ancha
+  '5988': { ld: '93059', rb: '5988', proxy: true }, // sombrero ronin
+  '5501': { ld: '30174', rb: '5501', proxy: true }, // hombrera con vaina
+  '7104pat0001': { ld: '11438', rb: '7104pat0001', proxy: true }, // hombreras con dragón
+  '36036pr0083': { ld: '36036', rb: '36036pr0083', proxy: true }, // cadera con túnica
+  '970c03pr0066': { ld: '3815c01', rb: '970c03pr0066', proxy: true }, // piernas
+  '970c05pr0013': { ld: '3815c01', rb: '970c05pr0013', proxy: true },
+  '970c10pr0004': { ld: '3815c01', rb: '970c10pr0004', proxy: true },
+  '970c27pr0034': { ld: '3815c01', rb: '970c27pr0034', proxy: true },
+  '970c75pr0018': { ld: '3815c01', rb: '970c75pr0018', proxy: true },
+  '973c01h03pr0006': { ld: '973c01', rb: '973c01h03pr0006', proxy: true }, // torsos
+  '973c27h03pr0020': { ld: '973c01', rb: '973c27h03pr0020', proxy: true },
+  '973c35h03pr0005': { ld: '973c01', rb: '973c35h03pr0005', proxy: true },
+  '973c75h03pr0005': { ld: '973c01', rb: '973c75h03pr0005', proxy: true },
+  '973c75h03pr0006': { ld: '973c01', rb: '973c75h03pr0006', proxy: true },
+  '973e140pr0001': { ld: '973c01', rb: '973e140pr0001', proxy: true },
 };
 
 // Esquinas de techo (3675, 3045): rot según qué esquina del techo ocupan.
 export const CORNER = { SE: 0, SW: 1, NW: 2, NE: 3 };
 
 // Colores cuyo nombre en LDraw no coincide con el de Rebrickable: código LDraw a mano.
-const LD_CODE = { 'Flat Silver': 179, 'Dark Purple': 85 };
+const LD_CODE = { 'Flat Silver': 179, 'Dark Purple': 85, 'Pearl Titanium': 87 };
 
 const norm = (s) => s.toLowerCase().replace(/grey/g, 'gray').replace(/[^a-z0-9]/g, '');
 

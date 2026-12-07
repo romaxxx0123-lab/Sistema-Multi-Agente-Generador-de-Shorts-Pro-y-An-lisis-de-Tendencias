@@ -1,0 +1,45 @@
+import antes from '../piso-ciudad-antes/model.mjs';
+import { Stock } from '../../lib/stock.mjs';
+import { gate } from './puerta.mjs';
+import { pagoda } from './pagoda.mjs';
+import { hall } from './salon.mjs';
+import { well } from './aljibe.mjs';
+import { shrine } from './santuario.mjs';
+import { topLayer, paths, bottomLayer, restingCells, pathCells } from './piso.mjs';
+import { fillCavity } from './bloque.mjs';
+import { cellsOf } from '../../lib/stock.mjs';
+import { C } from './comun.mjs';
+import { sala, salaCells, SALAS, RESERVA } from './salas.mjs';
+import { cerro, CERRO } from './cerro.mjs';
+
+export const meta = { title: 'Templo del Bounty (prueba)', donors: ['71848-1'] };
+
+export default function build(m, h) {
+  antes(m, h);
+  const start = m.placements.length;
+  const stock = new Stock(m, '71848-1');
+  m.stock = stock;
+  gate(m, h);
+  pagoda(m, h, stock, 0, -23);
+  hall(m, h, stock);
+  well(m, h, 25, -8);
+  shrine(m, h, stock, 25, -16);
+  // piso: primero la capa de arriba (con studs donde se apoya algo), después los senderos y la de abajo
+  const { main, hall: toHall } = pathCells();
+  const need = new Set([...restingCells(m, start), ...main, ...toHall]);
+  // huecos cerrados que no llevan piso: se rellenan desde la mesa
+  const hallVoid = cellsOf(2, -10, 14, 6), pagodaVoid = cellsOf(2, -21, 5, 5);
+  const rooms = ['oeste', 'este', 'deposito'];
+  const skip = new Set([...hallVoid, ...pagodaVoid, ...rooms.flatMap((r) => [...salaCells(SALAS[r])]), ...CERRO.keys()]);
+  const { gaps: gapTop, pieces: topPieces } = topLayer(m, stock, need, skip);
+  paths(m, stock);
+  const gapBottom = bottomLayer(m, stock, skip, topPieces);
+  const bloques = rooms.map((r) => sala(m, stock, r));
+  m.step('Salón: relleno debajo del piso', 'Antes del zócalo: el hueco debajo del piso del salón se llena con piezas apiladas, hasta la altura del piso. No se ve y lo hace firme.');
+  fillCavity(m, stock, hallVoid, 0, 5, { exclude: RESERVA });
+  m.step('Pagoda: columna del medio', 'Adentro de la planta baja va una columna maciza, como el pilar central de las pagodas de verdad.');
+  fillCavity(m, stock, pagodaVoid, 0, 14, { prefer: [C.roof, C.dark, C.wood, C.stone, C.wall], exclude: RESERVA });
+  bloques.push(cerro(m, stock, { exclude: RESERVA }));
+  m.bloques = bloques;
+  m.floorGaps = { top: [...gapTop], sinApoyo: gapBottom };
+}

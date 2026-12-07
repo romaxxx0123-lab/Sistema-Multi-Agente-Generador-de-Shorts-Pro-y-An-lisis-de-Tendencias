@@ -3,8 +3,12 @@
 // en un único .mpd que el visor puede abrir sin red.
 import fs from 'node:fs';
 import path from 'node:path';
+import { fileURLToPath } from 'node:url';
 
 const SUBDIRS = ['parts', 'parts/s', 'p', 'p/48', 'p/8', 'models'];
+// Piezas que la librería oficial todavía no trae (salieron después de 2023):
+// se dibujan con archivos propios en brickmatch/ldraw-extra, misma estructura.
+export const EXTRA_ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '../ldraw-extra');
 
 // Matrices como [a,b,c, d,e,f, g,h,i, x,y,z]: p' = R·p + t (R por filas).
 export const IDENTITY = [1, 0, 0, 0, 1, 0, 0, 0, 1, 0, 0, 0];
@@ -56,14 +60,19 @@ export function bboxOfTris(tris) {
 }
 
 export class LDrawLibrary {
-  constructor(root) {
+  constructor(root, { extra = [EXTRA_ROOT] } = {}) {
     this.root = root;
     this.index = new Map();
-    for (const dir of SUBDIRS) {
-      const abs = path.join(root, dir);
-      if (!fs.existsSync(abs)) continue;
-      for (const name of fs.readdirSync(abs)) {
-        if (/\.(dat|ldr|mpd)$/i.test(name)) this.index.set(`${dir}/${name}`.toLowerCase(), `${dir}/${name}`);
+    this.files = new Map(); // ruta relativa → archivo en disco (librería oficial o extra)
+    for (const base of [root, ...extra]) {
+      for (const dir of SUBDIRS) {
+        const abs = path.join(base, dir);
+        if (!fs.existsSync(abs)) continue;
+        for (const name of fs.readdirSync(abs)) {
+          if (!/\.(dat|ldr|mpd)$/i.test(name)) continue;
+          this.index.set(`${dir}/${name}`.toLowerCase(), `${dir}/${name}`);
+          this.files.set(`${dir}/${name}`, path.join(abs, name));
+        }
       }
     }
     if (!this.index.size) throw new Error(`No hay librería LDraw en ${root}. Corre "npm run data".`);
@@ -95,7 +104,7 @@ export class LDrawLibrary {
   text(rel) {
     let t = this._text.get(rel);
     if (t === undefined) {
-      t = fs.readFileSync(path.join(this.root, rel), 'latin1').replace(/\r/g, '');
+      t = fs.readFileSync(this.files.get(rel) ?? path.join(this.root, rel), 'latin1').replace(/\r/g, '');
       this._text.set(rel, t);
     }
     return t;

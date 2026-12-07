@@ -1,6 +1,8 @@
-// Uso: node scripts/budget.mjs <modelo> <set>[+<set>…] [--left] [--cat=Plates] [--copies=2] [--taken=<set> [--csv=archivo.csv]]
+// Uso: node scripts/budget.mjs <modelo> <set>[+<set>…] [--left] [--all] [--minus=<modelo>] [--cat=Plates] [--copies=2] [--taken=<set> [--csv=archivo.csv]]
 // Con varios sets (70751-1+71848-1) se suman sus cajas; --from=<set> con --left
-// muestra solo lo que queda de esa caja.
+// muestra solo lo que queda de esa caja. --minus=<modelo> descuenta las piezas
+// de otro modelo que va incluido (por ejemplo, el piso que ya está armado) y
+// --all lista también lo que sobra aunque no tenga dibujo 3D.
 // Presupuesto de piezas al diseñar con una caja: qué pide el modelo de más
 // (sobregiros) y, con --left, qué queda sin usar en la caja por categoría.
 import fs from 'node:fs';
@@ -16,6 +18,11 @@ const opt = Object.fromEntries(args.filter((a) => a.startsWith('--')).map((a) =>
 const lib = new LDrawLibrary(defaultLibraryRoot(root));
 const cat = new Catalog(defaultIndexDir(root));
 const report = JSON.parse(fs.readFileSync(path.join(root, 'models', pos[0], 'report.json'), 'utf8'));
+if (opt.minus) {
+  const base = JSON.parse(fs.readFileSync(path.join(root, 'models', opt.minus, 'report.json'), 'utf8'));
+  const less = new Map(base.bom.map((b) => [`${b.part}|${b.color}`, b.qty]));
+  report.bom = report.bom.map((b) => ({ ...b, qty: b.qty - (less.get(`${b.part}|${b.color}`) || 0) })).filter((b) => b.qty > 0);
+}
 const copies = +(opt.copies || 1);
 const nums = pos[1].split('+');
 const sis = nums.map((n) => {
@@ -111,7 +118,7 @@ if (opt.left) {
         if (n === opt.from) rest = q - take;
       }
     }
-    if (rest <= 0 || !lib.has(`${e.part[0]}.dat`)) continue;
+    if (rest <= 0 || (!opt.all && !lib.has(`${e.part[0]}.dat`))) continue;
     if (opt.cat && !e.part[2].toLowerCase().includes(String(opt.cat).toLowerCase())) continue;
     left += rest;
     if (!groups.has(e.part[2])) groups.set(e.part[2], new Map());
@@ -120,6 +127,6 @@ if (opt.left) {
     if (!g.has(key)) g.set(key, []);
     g.get(key).push(`${short(e.color.name)}×${rest}${e.used ? `(de ${e.qty})` : ''}`);
   }
-  console.log(`\nQueda en la caja (${left} piezas dibujables):`);
+  console.log(`\nQueda en la caja (${left} piezas${opt.all ? '' : ' dibujables'}):`);
   for (const [name, g] of [...groups].sort()) console.log(`[${name}] ` + [...g].sort().map(([k, cols]) => `${k}: ${cols.join(',')}`).join(' | '));
 }
