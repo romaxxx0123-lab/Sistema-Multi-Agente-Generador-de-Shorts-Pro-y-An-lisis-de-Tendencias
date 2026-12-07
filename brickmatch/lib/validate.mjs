@@ -294,8 +294,9 @@ export function validate(model, { ground = 0 } = {}) {
       // (el agujero real es pasante): eso no es un choque.
       if (hit && linked.has(pairKey(a, b)) && (boreOnly(a, b, ta, tb) || shaftOnly(a, b, ta, tb))) hit = false;
       const sameNest = P[a].nest && P[a].nest === P[b].nest;
-      // Las partes de una misma minifigura o silueta de prueba se solapan a propósito.
-      const sameProp = sameNest && P[a].fig !== undefined && P[a].fig === P[b].fig;
+      // Las partes de una misma minifigura o silueta de prueba se solapan a propósito;
+      // las de una minifigura de verdad también (piernas en el torso, manija en la mano).
+      const sameProp = sameNest && ((P[a].fig !== undefined && P[a].fig === P[b].fig) || String(P[a].nest).startsWith('minifig:'));
       if (hit && !sameProp) {
         errors.push(`Choque: ${label(P[a])} atraviesa a ${label(P[b])}`);
       } else if (!hit && !sameNest && !linked.has(pairKey(a, b)) && !skew(P[a]) && !skew(P[b])) {
@@ -331,8 +332,8 @@ export function validate(model, { ground = 0 } = {}) {
         if (b === a) continue;
         const B = boxes[b];
         if (q[0] < B.min[0] - 6.5 || q[0] > B.max[0] + 6.5 || q[1] < B.min[1] - 6.5 || q[1] > B.max[1] + 6.5 || q[2] < B.min[2] - 6.5 || q[2] > B.max[2] + 6.5) continue;
-        // Los pies de una minifigura de prueba ya se comprobaron stud por stud.
-        if (P[b].fig !== undefined && linked.has(pairKey(a, b))) continue;
+        // Los pies de una minifigura (de prueba o de verdad) se comprueban stud por stud aparte.
+        if ((P[b].fig !== undefined || String(P[b].nest).startsWith('minifig:')) && linked.has(pairKey(a, b))) continue;
         const tb = trisIn(P[b], [q[0] - 9, q[1] - 9, q[2] - 9], [q[0] + 9, q[1] + 9, q[2] + 9]);
         // Una pieza unida a mano (plato giratorio, bisagra) puede tener una cara al
         // ras de la base del stud; cualquier otra cosa tan abajo lo está aplastando.

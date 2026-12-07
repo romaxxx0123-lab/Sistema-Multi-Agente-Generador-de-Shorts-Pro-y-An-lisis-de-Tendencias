@@ -126,7 +126,7 @@ export class Bloque {
     for (let i = 0; i < w; i++) for (let j = 0; j < d; j++) {
       const k = key(x + i, z + j);
       if (!region.has(k) || this.dead.has(k) || this.H.get(k) !== L) return false;
-      if (top) { const t = top(k); if (L + h > t || (last && L + h < t - 1)) return false; }
+      if (top) { const t = top(k); if (L + h > t || (last && L + h < t - (this.flush ? 0 : 1))) return false; }
       const s = this.S.get(k);
       if (!grip) { if (s) held = true; continue; }
       const g = grip[j][i];
@@ -199,8 +199,12 @@ export class Bloque {
   //   look(c, rot, x0, z0, w, d, L): false si la pieza no queda bien ahí (color
   //   de lo que se ve, para dónde baja una pendiente); con look se prueban los
   //   cuatro giros
-  fill(region, yTop, { colors = null, prefer = [], exclude = new Set(), maxH = 99, kinds = null, odd = false, oddTop = null, oddExclude = new Set(), look = null, tight = false } = {}) {
+  //   flush: lo que no tiene studs arriba tiene que llegar justo a la altura final
+  //   (no deja el plate de aire de abajo de un techo); check: valida contra las
+  //   vecinas cada pieza que llega arriba de todo (lo de encima ya está puesto)
+  fill(region, yTop, { colors = null, prefer = [], exclude = new Set(), maxH = 99, kinds = null, odd = false, oddTop = null, oddExclude = new Set(), look = null, tight = false, flush = false, check = false } = {}) {
     const { H } = this;
+    this.flush = flush;
     const top = typeof yTop === 'number' ? () => yTop : (k) => yTop.get(k);
     const oddTopOf = (k) => (oddTop ?? top(k) - 2);
     this.dead = new Set(); // una pasada nueva puede llenar lo que la anterior no pudo
@@ -248,6 +252,11 @@ export class Bloque {
             if (!at) continue;
             const [x0, z0] = at;
             const p = this.m.add(c.part, c.color, x0, L, z0, { rot });
+            if (check && L + c.h >= top(key(x0, z0))) {
+              this.tries++;
+              const bad = localCheck(this.m, p, { margin: 12, needEdge: false });
+              if (bad.length) { undo(this.m, p); continue; }
+            }
             const tops = new Set();
             for (const st of this.m.studsOf(p)) if (st.axis[1] < -0.99 && Math.abs(-st.base[1] / 8 - (L + c.h)) < 0.1) tops.add(key(Math.floor(st.base[0] / 20) - x0, Math.floor(st.base[2] / 20) - z0));
             this._mark(x0, z0, w, d, L, c.h, [...tops].map((k) => k.split(',').map(Number)), coverOf(this.m, c.part, rot));

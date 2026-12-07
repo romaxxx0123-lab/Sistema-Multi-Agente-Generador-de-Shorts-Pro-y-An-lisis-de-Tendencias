@@ -11,19 +11,25 @@ import { C } from './comun.mjs';
 export const SALAS = {
   oeste: { x0: 10, z0: -23, w: 7, d: 7, top: 26, extra: cellsOf(12, -24, 4, 1), rows: [-21, -19], vis: [[16, null], [null, -17]] },
   este: { x0: 27, z0: -23, w: 7, d: 7, top: 26, extra: cellsOf(28, -24, 4, 1), rows: [-21, -19], vis: [[27, null], [null, -17]] },
-  deposito: { x0: 0, z0: -3, w: 20, d: 3, top: 30, extra: new Set(), rows: [-2], vis: [[19, null], [null, -1]] },
+  // el depósito: abajo con un pozo a lo largo; arriba (desde mid), macizo hasta el alero del salón
+  deposito: { x0: 0, z0: -3, w: 20, d: 3, top: 25, mid: 12, extra: new Set(), rows: [-2], vis: [[0, null], [19, null], [null, -1]] },
+  // terrazas de piedra a los costados del sendero, adelante del portón (sin altillo: arriba está el techo del portón)
+  terrazaO: { x0: 0, z0: -32, w: 20, d: 6, top: 5, attic: false, extra: new Set(), rows: [-30], vis: [[0, null], [19, null], [null, -32], [null, -27]] },
+  terrazaE: { x0: 24, z0: -32, w: 10, d: 6, top: 5, attic: false, extra: new Set(), rows: [-30], vis: [[24, null], [33, null], [null, -32], [null, -27]] },
 };
 
 export function salaCells(s) {
   return new Set([...cellsOf(s.x0, s.z0, s.w, s.d), ...s.extra]);
 }
 
-export const salasOrder = ['Sala oeste del portón', 'Sala este del portón', 'Depósito detrás del salón'];
-const TITLE = { oeste: salasOrder[0], este: salasOrder[1], deposito: salasOrder[2] };
+export const salasOrder = ['Sala oeste del portón', 'Sala este del portón', 'Depósito detrás del salón', 'Terraza oeste', 'Terraza este'];
+const TITLE = { oeste: salasOrder[0], este: salasOrder[1], deposito: salasOrder[2], terrazaO: salasOrder[3], terrazaE: salasOrder[4] };
 const NOTE = {
   oeste: 'Una sala cerrada a la izquierda del pasaje, detrás de la bahía cerrada. Se arma desde la mesa, capa por capa, con lo que sobra. Las filas marcadas quedan huecas: ahí miran las caras con studs de los soportes y las bisagras. Arriba, una tapa de placas.',
   este: 'Igual que la sala oeste, del otro lado del pasaje.',
-  deposito: 'Contra la pared de atrás del salón, un depósito macizo: capas de lo que sobra, con un pozo hueco a lo largo del medio para las piezas con cosas de costado. Arriba, la tapa.',
+  deposito: 'Contra la pared de atrás del salón, un depósito macizo: capas de lo que sobra, con un pozo hueco a lo largo del medio para las piezas con cosas de costado. A media altura, una tapa; de ahí para arriba, macizo hasta debajo del alero del salón.',
+  terrazaO: 'A la izquierda del sendero de entrada, una terraza de piedra de cuatro plates sobre el piso, armada desde la mesa con lo que sobra. Por fuera, piezas oscuras; adentro, una fila hueca para las piezas con cosas de costado. Arriba, la tapa: ahí va el patio de entrenamiento.',
+  terrazaE: 'Igual que la terraza oeste, del otro lado del sendero. Arriba va el gong.',
 };
 
 // Piezas apartadas para la decoración (faroles, espadas, flores): el relleno no las toca.
@@ -43,9 +49,22 @@ export function sala(m, stock, name, { exclude = RESERVA } = {}) {
     const [x, z] = k.split(',').map(Number);
     return s.vis.some(([vx, vz]) => (vx !== null && x === vx) || (vz !== null && z === vz));
   }));
-  b.fill(vis, s.top, { colors: [C.roof, C.dark, C.wood, C.wall], exclude });
-  b.fill(cells, s.top, { odd: true, oddTop: s.top - 2, exclude, oddExclude: exclude, prefer: [C.roof, C.dark, C.wood] });
-  b.cap(all, s.top, { exclude, prefer: [C.roof, C.dark, C.wood] });
+  const mid = s.mid ?? s.top;
+  b.fill(vis, mid, { colors: [C.roof, C.dark, C.wood, C.wall], exclude });
+  b.fill(cells, mid, { odd: true, oddTop: mid - 2, exclude, oddExclude: exclude, prefer: [C.roof, C.dark, C.wood] });
+  b.cap(all, mid, { exclude, prefer: [C.roof, C.dark, C.wood] });
+  if (s.mid) {
+    // de la tapa para arriba, macizo (sin pozos): entran las piezas grandes
+    b.shafts = new Set();
+    const vis2 = new Set([...all].filter((k) => {
+      const [x, z] = k.split(',').map(Number);
+      return s.vis.some(([vx, vz]) => (vx !== null && x === vx) || (vz !== null && z === vz));
+    }));
+    b.fill(vis2, s.top, { colors: [C.roof, C.dark, C.wood, C.wall], exclude, check: true });
+    b.fill(all, s.top, { exclude, prefer: [C.roof, C.dark, C.wood], check: true });
+    b.cap(all, s.top, { exclude, prefer: [C.roof, C.dark, C.wood], check: true });
+  }
+  if (s.attic === false) return b;
   // altillo: lo que queda libre entre la tapa y el techo de arriba (si hay techo)
   const roof = techo(m, all, s.top + 1, new Set(b.placed.map((p) => p.index)));
   const attic = new Map();

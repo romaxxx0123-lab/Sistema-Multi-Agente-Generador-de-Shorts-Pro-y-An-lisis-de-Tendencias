@@ -121,3 +121,69 @@ export function shaftOf(lib, ld) {
   SHAFTS.set(ld, res);
   return res;
 }
+
+// ---------------------------------------------------------------- armado
+// Matriz que lleva un marco local (origen lo, ejes lx, ly) a uno del mundo
+// (origen wo, ejes wx, wy). Los ejes tienen que ser unitarios y perpendiculares.
+const cross = (a, b) => [a[1] * b[2] - a[2] * b[1], a[2] * b[0] - a[0] * b[2], a[0] * b[1] - a[1] * b[0]];
+const r6 = (v) => Math.round(v * 1e4) / 1e4 + 0;
+export function frameMatrix(lo, lx, ly, wo, wx, wy) {
+  const lz = cross(lx, ly), wz = cross(wx, wy);
+  const R = [];
+  for (let r = 0; r < 3; r++) for (let c = 0; c < 3; c++) R.push(r6(wx[r] * lx[c] + wy[r] * ly[c] + wz[r] * lz[c]));
+  const t = [0, 1, 2].map((r) => r6(wo[r] - (R[r * 3] * lo[0] + R[r * 3 + 1] * lo[1] + R[r * 3 + 2] * lo[2])));
+  return [...R, ...t];
+}
+
+// Un eje del mundo perpendicular a d (el pedido, si sirve; si no, otro).
+export function perpTo(d, want = [0, 1, 0]) {
+  for (const w of [want, [0, 1, 0], [1, 0, 0], [0, 0, 1]]) {
+    const dot = w[0] * d[0] + w[1] * d[1] + w[2] * d[2];
+    if (Math.abs(dot) < 0.01) return w;
+  }
+  const u = cross(d, [0, 1, 0]);
+  const n = Math.hypot(...u) || 1;
+  return u.map((v) => v / n);
+}
+
+// Agujero i de una pieza ya colocada, en el mundo: { c, a, len, kind }.
+export function worldHole(m, p, i) {
+  const h = holesOf(m.lib, p.def.ld)[i];
+  if (!h) throw new Error(`${p.def.name} no tiene agujero #${i}`);
+  const M = p.matrix;
+  const c = mul(M, h.c);
+  const a = [M[0] * h.a[0] + M[1] * h.a[1] + M[2] * h.a[2], M[3] * h.a[0] + M[4] * h.a[1] + M[5] * h.a[2], M[6] * h.a[0] + M[7] * h.a[1] + M[8] * h.a[2]];
+  return { c, a, len: h.len, kind: h.kind };
+}
+
+// Mete un perno o un eje (eje X local) en el agujero i de host. La punta `end`
+// ('lo' o 'hi') entra `depth` LDU por la boca `mouth` (+1: la del lado +a del
+// agujero; -1: la otra); el resto sale hacia afuera. roll: hacia dónde mira la
+// Y local (para los ejes en cruz). Declara la unión con host.
+export function insert(m, part, color, host, i, { mouth = 1, depth = 20, end = 'lo', roll = [0, 1, 0], note = '' } = {}) {
+  const h = worldHole(m, host, i);
+  const s = shaftOf(m.lib, m.partDef(part).ld);
+  if (!s) throw new Error(`${part} no es un perno ni un eje`);
+  const d = h.a.map((v) => v * mouth);
+  const tip = h.c.map((v, k) => v + d[k] * (h.len / 2 - depth));
+  const out = end === 'lo' ? d : d.map((v) => -v);
+  const M = frameMatrix([end === 'lo' ? s.lo : s.hi, 0, 0], [1, 0, 0], [0, 1, 0], tip, out, perpTo(out, roll));
+  return m.addRaw(part, color, M, { on: host, note });
+}
+
+// Pone una pieza con su agujero i centrado en wc y con el eje del agujero en
+// wa; su eje local lp mira hacia wu. Devuelve la pieza (sin declarar uniones).
+export function mount(m, part, color, i, wc, wa, lp, wu, opts = {}) {
+  const h = holesOf(m.lib, m.partDef(part).ld)[i];
+  if (!h) throw new Error(`${part} no tiene agujero #${i}`);
+  return m.addRaw(part, color, frameMatrix(h.c, h.a, lp, wc, wa, wu), opts);
+}
+
+// Punto del mundo a lo largo de un perno o eje ya colocado (x en su eje local).
+export function alongShaft(p, x) {
+  return mul(p.matrix, [x, 0, 0]);
+}
+export function shaftDir(p) {
+  const M = p.matrix;
+  return [M[0], M[3], M[6]];
+}

@@ -10,7 +10,15 @@
 import { C, G } from './comun.mjs';
 import { cellsOf } from '../../lib/stock.mjs';
 import { SIZES } from '../../lib/helpers.mjs';
+import { flatFill, flatProfile, crowds } from './plano.mjs';
+import { localCheck, undo } from './bloque.mjs';
 const SIZES_PLATE = SIZES.plate;
+
+// Placas raras que van en la capa de abajo (no se ven): esquinas, cruz, cuñas,
+// redondeadas, lisas con pocos studs y las de 1 stud corrido (el stud cae en la
+// grilla y el cuerpo queda medio corrido, abajo no molesta).
+export const BOTTOM_OK = new Set(['77844', '2420', '15397', '30565', '79491', '24299', '24307', '2450', '26601', '41769', '41770',
+  '47397', '47398', '54383', '54384', '65426', '65429', '33909', '65509', '34103', '15573', '1745', '18674', '32028']);
 
 export const floorOrder = ['Piso: capa de abajo', 'Piso: capa de arriba', 'Piso: sendero principal', 'Piso: sendero al salón'];
 
@@ -92,12 +100,12 @@ export function paths(m, stock) {
   return new Set([...main, ...hall]);
 }
 
-// Capa de abajo: no alcanza para cubrir todo, así que va donde hace falta.
-// Cada placa de arriba tiene que quedar encastrada en al menos una de abajo
-// (así llega a la mesa); se eligen placas que crucen juntas para trabar dos o
-// más de arriba a la vez. Lo que sobra queda para los rellenos.
-export function bottomLayer(m, stock, skip = new Set(), top = []) {
-  m.step('Piso: capa de abajo', 'Directo sobre la mesa. No se ve, así que va de cualquier color y con huecos: alcanza con que cada placa de arriba quede encastrada en alguna de abajo, cruzando las juntas.');
+// Capa de abajo: no se ve. Primero se traba cada placa de arriba con alguna
+// de abajo que cruce juntas (si se puede, con una placa rara: esquina, cuña,
+// redondeada, de pocos studs); después se llena lo que queda libre con las
+// placas raras que sobren.
+export function bottomLayer(m, stock, skip = new Set(), top = [], { allow = (r) => BOTTOM_OK.has(r.part) } = {}) {
+  m.step('Piso: capa de abajo', 'Directo sobre la mesa. No se ve: van las placas raras que sobran (esquinas, cuñas, redondeadas, las de pocos studs) y algunas comunes. Cada placa de arriba tiene que quedar encastrada en alguna de abajo, cruzando las juntas.');
   const area = cellsOf(AREA.x0, AREA.z0, AREA.x1 - AREA.x0 + 1, AREA.z1 - AREA.z0 + 1, (x, z) => skip.has(`${x},${z}`));
   const owner = new Map();
   const cellsOfPiece = (p) => {
@@ -106,46 +114,70 @@ export function bottomLayer(m, stock, skip = new Set(), top = []) {
     return out;
   };
   for (const p of top) for (const k of cellsOfPiece(p)) owner.set(k, p.index);
-  const supported = new Set(), used = new Set();
-  const tables = [SIZES_PLATE]; // las lisas no: sus puntas no tienen studs
+  const supported = new Set();
+  const free = new Set(area);
+  const standard = new Set(Object.values(SIZES_PLATE));
   const options = () => {
     const out = [];
-    for (const t of tables) for (const [size, id] of Object.entries(t)) {
-      const [a, b] = size.split('x').map(Number);
-      for (const r of stock.remaining()) if (r.part === id) out.push({ id, color: r.color, a, b });
+    for (const r of stock.remaining()) {
+      const rare = allow(r);
+      if (!rare && !standard.has(r.part)) continue;
+      const profs = [0, 1, 2, 3].map((rot) => flatProfile(m, r.part, rot));
+      if (profs.some(Boolean)) out.push({ r, profs, rare });
     }
     return out;
   };
+  const tried = new Set();
+  const layer = []; // las de esta capa
+  const under = new Map(); // placa de arriba → sus celdas
+  for (const p of top) under.set(p.index, cellsOfPiece(p));
+  const freeUnder = (ow) => under.get(ow).filter((k) => free.has(k)).length;
   const order = [...top].sort((p, q) => cellsOfPiece(q).length - cellsOfPiece(p).length);
-  for (const P of order) {
-    if (supported.has(P.index)) continue;
-    let best = null;
-    const opts = options();
-    for (const c of cellsOfPiece(P)) {
-      const [cx, cz] = c.split(',').map(Number);
-      for (const o of opts) {
-        for (const [w, d] of o.a === o.b ? [[o.a, o.b]] : [[o.a, o.b], [o.b, o.a]]) {
-          for (let ox = cx - w + 1; ox <= cx; ox++) for (let oz = cz - d + 1; oz <= cz; oz++) {
-            let ok = true; const hit = new Set();
-            for (let i = 0; i < w && ok; i++) for (let j = 0; j < d; j++) {
-              const k = `${ox + i},${oz + j}`;
-              if (!area.has(k) || used.has(k)) { ok = false; break; }
-              const ow = owner.get(k);
-              if (ow !== undefined && !supported.has(ow)) hit.add(ow);
+  // primero solo placas raras; las comunes, para lo que las raras no alcanzan
+  for (const phase of ['rare', 'std']) {
+    for (const P of order) {
+      if (supported.has(P.index)) continue;
+      for (let attempt = 0; attempt < 6 && !supported.has(P.index); attempt++) {
+        let best = null;
+        const mine = cellsOfPiece(P).map((c) => c.split(',').map(Number));
+        for (const o of options()) {
+          if ((phase === 'rare') !== o.rare) continue;
+          o.profs.forEach((pr, rot) => {
+            if (!pr) return;
+            for (const [si, sj] of pr.studs) for (const [cx, cz] of mine) {
+              const x0 = cx - si, z0 = cz - sj;
+              const tk = `${o.r.part}|${o.r.color}|${rot}|${x0},${z0}`;
+              if (tried.has(tk)) continue;
+              if (!pr.cells.every(([i, j]) => free.has(`${x0 + i},${z0 + j}`))) continue;
+              const hit = new Set();
+              for (const [i, j] of pr.studs) {
+                const ow = owner.get(`${x0 + i},${z0 + j}`);
+                if (ow !== undefined && !supported.has(ow)) hit.add(ow);
+              }
+              // no tapar del todo el lugar de abajo de otra placa que todavía no está trabada
+              const covered = new Map();
+              for (const [i, j] of pr.cells) {
+                const ow = owner.get(`${x0 + i},${z0 + j}`);
+                if (ow !== undefined && !supported.has(ow) && !hit.has(ow)) covered.set(ow, (covered.get(ow) || 0) + 1);
+              }
+              if ([...covered].some(([ow, n]) => freeUnder(ow) <= n)) continue;
+              // trabar muchas de arriba; entre iguales, la pieza que ocupe más (así se gasta)
+              const score = hit.size * 100 + (o.rare ? pr.cells.length : -pr.cells.length);
+              if (!best || score > best.score) best = { score, o, pr, rot, x0, z0, hit, tk };
             }
-            if (!ok) continue;
-            const score = hit.size * 100 - w * d;
-            if (!best || score > best.score) best = { score, o, w, d, ox, oz, hit };
-          }
+          });
         }
+        if (!best) break;
+        const { o, pr, x0, z0 } = best;
+        const p = m.addRaw(o.r.part, o.r.color, [...pr.R, x0 * 20 + pr.offset[0], pr.offset[1], z0 * 20 + pr.offset[2]]);
+        if (crowds(m, p, layer) || (o.rare && localCheck(m, p, { margin: 12, needEdge: false }).length)) { undo(m, p); tried.add(best.tk); continue; }
+        layer.push(p);
+        for (const [i, j] of pr.cells) free.delete(`${x0 + i},${z0 + j}`);
+        for (const h of best.hit) supported.add(h);
       }
     }
-    if (!best) continue;
-    const def = m.partDef(best.o.id), box = m.localBox(def);
-    const fw = Math.round((box.max[0] - box.min[0]) / 20);
-    m.add(best.o.id, best.o.color, best.ox, 0, best.oz, { rot: fw === best.w ? 0 : 1 });
-    for (let i = 0; i < best.w; i++) for (let j = 0; j < best.d; j++) used.add(`${best.ox + i},${best.oz + j}`);
-    for (const h of best.hit) supported.add(h);
   }
+  // lo que queda libre: placas raras que sobren, donde entren
+  flatFill(m, stock, free, 0, { allow, check: true, near: layer });
   return top.filter((p) => !supported.has(p.index)).length; // placas de arriba sin apoyo
 }
