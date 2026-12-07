@@ -21,6 +21,20 @@ export class World {
   private cell = 8;
   nextId = 1;
   noGrow: { x: number; z: number; r: number }[] = [];   // claros del pueblo: el bosque no vuelve
+  /** El suelo pisado: por donde se camina seguido se abre un sendero (una casilla por unidad de mundo). */
+  static readonly WEAR = WORLD;
+  wear = new Float32Array(WORLD * WORLD);
+  /** Un paso: gasta un poco el suelo donde se pisa (repartido entre las cuatro casillas vecinas, para que el sendero sea parejo). */
+  tread(x: number, z: number) {
+    const N = World.WEAR, fx = x + WORLD / 2 - 0.5, fz = z + WORLD / 2 - 0.5;
+    const i = Math.floor(fx), j = Math.floor(fz), tx = fx - i, tz = fz - j;
+    if (i < 0 || j < 0 || i >= N - 1 || j >= N - 1) return;
+    const w = this.wear, k = 0.004, a = j * N + i;
+    w[a] += k * (1 - tx) * (1 - tz) * (1 - w[a]); w[a + 1] += k * tx * (1 - tz) * (1 - w[a + 1]);
+    w[a + N] += k * (1 - tx) * tz * (1 - w[a + N]); w[a + N + 1] += k * tx * tz * (1 - w[a + N + 1]);
+  }
+  /** Cada día, lo que no se pisa vuelve a crecer de a poco. */
+  fadeWear() { const w = this.wear; for (let k = 0; k < w.length; k++) if (w[k] > 0.001) w[k] *= 0.99; else w[k] = 0; }
   nav!: Uint8Array;            // 1 = transitable
   comp!: Int32Array;           // componente conexa por casilla
   mainComp = 0;

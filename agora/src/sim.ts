@@ -1044,6 +1044,7 @@ export class Sim {
     for (const a of this.agents) {
       if (!a.alive) continue;
       updateBody(a, this.tick, night);
+      if (a.moving > 0.3 && !a.stranded) this.world.tread(a.x, a.z);   // el sendero se hace al andar
       const still = ev.noThink(a);                // tendido en la playa, en brazos, perdido o en cama: no decide
       if (ageYears(a) < 8 && !a.lost) this.care(a);
       else if (!still && a.needs.hambre > 0.75 && (this.tick + a.id) % 4 === 0) this.shareFood(a);
@@ -1162,6 +1163,7 @@ export class Sim {
     // la nómina al día: sólo quienes siguen vivos y trabajando ahí (el que heredó el taller no hereda al empleado que se fue)
     for (const st of this.structs) if (st.built && st.workers.length) st.workers = st.workers.filter(w => { const x = this.byId(w); return !!x && x.alive && x.job?.at === st.id; });
     this.modernDaily();
+    this.world.fadeWear();
     this.discover();
     dailyDogs(this);
     ev.dailyEvents(this);
