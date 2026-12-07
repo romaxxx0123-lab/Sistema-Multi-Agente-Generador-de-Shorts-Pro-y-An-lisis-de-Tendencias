@@ -5,7 +5,7 @@ import { pagoda } from './pagoda.mjs';
 import { hall } from './salon.mjs';
 import { well } from './aljibe.mjs';
 import { shrine } from './santuario.mjs';
-import { topLayer, paths, bottomLayer, restingCells, seenCells, pathCells, darkEdges, reserveFront } from './piso.mjs';
+import { topLayer, paths, bottomLayer, restingCells, seenCells, pathCells, darkEdges, zoneColors, reserveFront } from './piso.mjs';
 import { fillCavity } from './bloque.mjs';
 import { cellsOf } from '../../lib/stock.mjs';
 import { C } from './comun.mjs';
@@ -52,6 +52,8 @@ export default function build(m, h) {
   fillCavity(m, stock, pagodaVoid, 0, 14, { prefer: [C.roof, C.dark, C.wood, C.stone, C.wall], exclude: RESERVA });
   // la franja de abajo del podio, oscura: cambia colores con piezas iguales de los rellenos cerrados
   darkEdges(m, bottomPieces, [...topCovered, ...m.placements.slice(fillStart)]);
+  // lo que se ve de la capa de arriba, del color de su zona (igual: con piezas escondidas)
+  zoneColors(m, topPieces, bottomPieces, [...topCovered, ...m.placements.slice(fillStart)]);
   m.bloques = bloques;
   m.floorGaps = { top: [...gapTop], sinApoyo: gapBottom };
 }

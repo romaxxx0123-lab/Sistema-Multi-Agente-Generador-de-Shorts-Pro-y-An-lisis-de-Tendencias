@@ -345,12 +345,14 @@ const EDGE_TILES = new Set(['3070b', '3069b', '25269', '3068b', '63864', '2431']
 // en los rellenos cerrados). bottom: las piezas de la capa de abajo; pool:
 // otras piezas escondidas.
 const DARK = [C.roof, C.stone, C.dark];
+// ¿La pieza llega al borde del área? (su cara de afuera se ve)
+function touchesEdge(m, p) {
+  const b = m.boxOf(p);
+  return b.min[0] / 20 < AREA.x0 + 0.1 || b.max[0] / 20 > AREA.x1 + 0.9 || b.min[2] / 20 < AREA.z0 + 0.1 || b.max[2] / 20 > AREA.z1 + 0.9;
+}
 export function darkEdges(m, bottom, pool = []) {
   const name = (p) => p.color.name;
-  const touches = (p) => {
-    const b = m.boxOf(p);
-    return b.min[0] / 20 < AREA.x0 + 0.1 || b.max[0] / 20 > AREA.x1 + 0.9 || b.min[2] / 20 < AREA.z0 + 0.1 || b.max[2] / 20 > AREA.z1 + 0.9;
-  };
+  const touches = (p) => touchesEdge(m, p);
   const inner = [...bottom.filter((p) => !touches(p)), ...pool].filter((p) => DARK.includes(name(p)));
   let n = 0;
   for (const p of bottom) {
@@ -359,6 +361,46 @@ export function darkEdges(m, bottom, pool = []) {
     if (!q) continue;
     [p.color, q.color] = [q.color, p.color];
     inner.splice(inner.indexOf(q), 1);
+    n++;
+  }
+  return n;
+}
+
+// Placas de la capa de arriba que se ven en un color que no es el de su zona
+// (las puso la capa de arriba cuando ya no quedaban de los colores buenos, como
+// el naranja oscuro alrededor del aljibe): se les cambia el color con una igual
+// escondida. En la tierra, si no hay de un color tierra, piedra oscura: queda
+// como un cordón alrededor de las losas. Se llama al final, con todo apoyado.
+// top y bottom: las piezas de las dos capas; pool: otras piezas que no se ven.
+const ZONE_OK = { stone: STONE, earth: [C.wood, C.dark, C.ground, C.floor, C.roof, C.stone] };
+export function zoneColors(m, top, bottom, pool = []) {
+  const covered = restingCells(m);
+  const cells = (p) => {
+    const b = m.boxOf(p), out = [];
+    for (let x = Math.floor(b.min[0] / 20 + 0.05); x < b.max[0] / 20 - 0.05; x++) {
+      for (let z = Math.floor(b.min[2] / 20 + 0.05); z < b.max[2] / 20 - 0.05; z++) out.push(`${x},${z}`);
+    }
+    return out;
+  };
+  const free = [...bottom.filter((q) => !touchesEdge(m, q)), ...pool].filter((q) => !top.includes(q) || cells(q).every((k) => covered.has(k)));
+  const xz = (k) => k.split(',').map(Number);
+  const seenOf = (p) => cells(p).filter((k) => !covered.has(k));
+  const okOf = (p) => ZONE_OK[zone(...xz(seenOf(p)[0]))];
+  // bordes que se ven de afuera (el frente y los costados; el fondo da a la pared)
+  const outer = (p) => seenOf(p).some((k) => { const [x, z] = xz(k); return x === AREA.x0 || x === AREA.x1 || z === AREA.z0; });
+  const depth = (p) => Math.min(...cells(p).map((k) => { const [x, z] = xz(k); return Math.min(x - AREA.x0, AREA.x1 - x, z - AREA.z0); }));
+  let n = 0;
+  for (const p of top) {
+    if (!seenOf(p).length || okOf(p).includes(p.color.name)) continue;
+    let q = okOf(p).map((c) => free.find((q) => q.def.ld === p.def.ld && q.color.name === c)).find(Boolean);
+    if (q) free.splice(free.indexOf(q), 1);
+    // si no hay escondida y está en un borde de afuera: una igual del medio del patio, que se ve menos
+    else if (outer(p)) {
+      q = top.filter((q) => q.def.ld === p.def.ld && seenOf(q).length && !outer(q) && okOf(q) === okOf(p) && okOf(q).includes(q.color.name))
+        .sort((a, b) => depth(b) - depth(a))[0];
+    }
+    if (!q) continue;
+    [p.color, q.color] = [q.color, p.color];
     n++;
   }
   return n;

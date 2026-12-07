@@ -49,7 +49,7 @@ export function shrine(m, { rect }, stock, ox = 1, oz = -23) {
   add('85975', C.gold, 5, 5, 3);
   void head;
 
-  m.step('Santuario: techo de paja', 'Los últimos cuatro paneles curvos del casco, dos de cada lado. Arriba, placas que atan las barras, los rollizos claros y tejas lisas.');
+  m.step('Santuario: techo de paja', 'Los últimos cuatro paneles curvos del casco, dos de cada lado. Arriba, placas que atan las barras, los rollizos claros, tejas lisas en los bordes y, al medio, cuatro lingotes dorados como el lomo del portón.');
   for (const x of [0, 4]) {
     add('18910', C.wood, x, 23, 2);
     add('18910', C.wood, x, 23, 5, { face: 'N' });
@@ -63,5 +63,6 @@ export function shrine(m, { rect }, stock, ox = 1, oz = -23) {
     add('63864', C.roof, x, 25, 2, { rot: 1 });
     add('3070b', C.roof, x, 25, 5);
   }
-  box('tile', C.roof, 3, 25, 2, 2, 4);
+  // al medio, lingotes dorados a lo largo, como el lomo del portón: es el único techo de paja con oro
+  for (let z = 2; z <= 5; z++) add('99563', C.gold, 3, 25, z);
 }
