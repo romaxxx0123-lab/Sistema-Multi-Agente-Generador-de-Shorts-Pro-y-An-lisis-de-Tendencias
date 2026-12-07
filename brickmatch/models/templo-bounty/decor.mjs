@@ -15,7 +15,6 @@ export function adornos(m, h, stock) {
   for (const x of [6, 11]) farol(m, x, -14, { post: '3062b', postColor: C.roof, top: '20482', topColor: C.red });
   // patio de entrenamiento (adelante de la pagoda)
   farol(m, 1, -31, { post: '3062b', postColor: 'Green', top: '59900', topColor: C.gold, flame: '7105' });
-  farol(m, 8, -31, { post: '3062b', postColor: 'Opal Trans-Clear', top: '59900', topColor: 'Trans-Black', flame: '7105' });
   // costado del salón y entre el santuario y el pozo: faroles angostos (sin techito)
   farol(m, 19, -11, { post: 'platos', top: '59900', topColor: C.wood });
   farol(m, 24, -9, { post: 'platos', cap: null, top: '59900', topColor: 'Tan' });

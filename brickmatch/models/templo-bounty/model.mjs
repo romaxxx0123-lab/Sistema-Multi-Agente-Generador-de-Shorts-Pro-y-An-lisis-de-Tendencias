@@ -5,13 +5,14 @@ import { pagoda } from './pagoda.mjs';
 import { hall } from './salon.mjs';
 import { well } from './aljibe.mjs';
 import { shrine } from './santuario.mjs';
-import { topLayer, paths, bottomLayer, restingCells, pathCells } from './piso.mjs';
+import { topLayer, paths, bottomLayer, restingCells, seenCells, pathCells, darkEdges } from './piso.mjs';
 import { fillCavity } from './bloque.mjs';
 import { cellsOf } from '../../lib/stock.mjs';
 import { C } from './comun.mjs';
 import { sala, salaCells, SALAS, RESERVA } from './salas.mjs';
 import { adornos } from './decor.mjs';
 import { plantar } from './adornos.mjs';
+import { entrenamiento } from './entrenamiento.mjs';
 
 export const meta = { title: 'Templo del Bounty (prueba)', donors: ['71848-1'] };
 
@@ -26,6 +27,7 @@ export default function build(m, h) {
   well(m, h, 25, -8);
   shrine(m, h, stock, 25, -16);
   adornos(m, h, stock);
+  entrenamiento(m);
   // piso: primero la capa de arriba (con studs donde se apoya algo), después los senderos y la de abajo
   const { main, hall: toHall } = pathCells();
   const need = new Set([...restingCells(m, start), ...main, ...toHall]);
@@ -33,16 +35,21 @@ export default function build(m, h) {
   const hallVoid = cellsOf(2, -10, 14, 6), pagodaVoid = cellsOf(2, -21, 5, 5);
   const rooms = ['oeste', 'este', 'deposito'];
   const skip = new Set([...hallVoid, ...pagodaVoid, ...rooms.flatMap((r) => [...salaCells(SALAS[r])])]);
-  const { gaps: gapTop, pieces: topPieces } = topLayer(m, stock, need, skip);
+  const { gaps: gapTop, pieces: topPieces, covered: topCovered } = topLayer(m, stock, need, skip, seenCells(m, start));
   paths(m, stock);
+  const bottomStart = m.placements.length;
   const gapBottom = bottomLayer(m, stock, skip, topPieces);
+  const bottomPieces = m.placements.slice(bottomStart);
   const sueltas = plantar(m);
   if (sueltas.length) console.warn('Minifiguras mal paradas:', sueltas.join('; '));
   const bloques = rooms.map((r) => sala(m, stock, r));
   m.step('Salón: relleno debajo del piso', 'Antes del zócalo: el hueco debajo del piso del salón se llena con piezas apiladas, hasta la altura del piso. No se ve y lo hace firme.');
+  const fillStart = m.placements.length;
   fillCavity(m, stock, hallVoid, 0, 5, { exclude: RESERVA });
   m.step('Pagoda: columna del medio', 'Adentro de la planta baja va una columna maciza, como el pilar central de las pagodas de verdad.');
   fillCavity(m, stock, pagodaVoid, 0, 14, { prefer: [C.roof, C.dark, C.wood, C.stone, C.wall], exclude: RESERVA });
+  // la franja de abajo del podio, oscura: cambia colores con piezas iguales de los rellenos cerrados
+  darkEdges(m, bottomPieces, [...topCovered, ...m.placements.slice(fillStart)]);
   m.bloques = bloques;
   m.floorGaps = { top: [...gapTop], sinApoyo: gapBottom };
 }

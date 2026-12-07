@@ -24,6 +24,9 @@ export const floorOrder = ['Piso: capa de abajo', 'Piso: capa de arriba', 'Piso:
 
 export const AREA = { x0: 0, x1: 33, z0: -32, z1: -1 };
 const inArea = (x, z) => x >= AREA.x0 && x <= AREA.x1 && z >= AREA.z0 && z <= AREA.z1;
+// Celdas del borde: sus caras de afuera se ven (el frente da a la punta de la mesa).
+const onEdge = (x, z) => x === AREA.x0 || x === AREA.x1 || z === AREA.z0 || z === AREA.z1;
+const edgeKey = (k) => onEdge(...k.split(',').map(Number));
 
 // Placas lisas en parte, de la más grande a la más chica.
 const FLAT = { '3x4': '88646', '4x6': '6180', '2x4': '65509', '1x4': '41740', '2x2': '33909', '1x3': '34103', '1x2': '15573' };
@@ -52,6 +55,24 @@ export function restingCells(m, from = 0) {
   return out;
 }
 
+// Celdas donde se apoya algo que no tapa toda la placa de abajo (una base
+// redonda, los pies de una minifigura): ahí se ven las puntas de la placa, así
+// que tiene que ser del color de la zona.
+const ROUND = new Set(['6141', '4032', '3062b', '85861', '98138', '14769', '4740', '33492']);
+export function seenCells(m, from = 0) {
+  const out = new Set();
+  for (let i = from; i < m.placements.length; i++) {
+    const p = m.placements[i];
+    if (!ROUND.has(p.def.ld) && !String(p.nest || '').startsWith('minifig:')) continue;
+    const b = m.boxOf(p);
+    if (Math.abs(-b.max[1] / 8 - G) > 0.05) continue;
+    for (let x = Math.floor(b.min[0] / 20 + 0.05); x < b.max[0] / 20 - 0.05; x++) {
+      for (let z = Math.floor(b.min[2] / 20 + 0.05); z < b.max[2] / 20 - 0.05; z++) if (inArea(x, z)) out.add(`${x},${z}`);
+    }
+  }
+  return out;
+}
+
 // Zona de cada celda, para el color de lo que se ve.
 function zone(x, z) {
   if (x >= 10 && z <= -26) return 'stone'; // explanada de adelante del portón
@@ -66,14 +87,25 @@ const WOOD = [C.wood, C.dark, 'Dark Orange', 'Medium Nougat'];
 
 // Capa de arriba. need: celdas que tienen que tener studs (se apoya algo).
 // skip: celdas sin piso (huecos cerrados que se rellenan desde la mesa).
-export function topLayer(m, stock, need, skip = new Set()) {
+export function topLayer(m, stock, need, skip = new Set(), seen = new Set()) {
   const first = m.placements.length;
   m.step('Piso: capa de arriba', 'La capa que se ve. Adelante del portón, placas negras lisas como losas de piedra; en el patio, placas color tierra. Debajo de los edificios y de los senderos van placas comunes de cualquier color: no se ven.');
   const all = cellsOf(AREA.x0, AREA.z0, AREA.x1 - AREA.x0 + 1, AREA.z1 - AREA.z0 + 1, (x, z) => skip.has(`${x},${z}`));
-  const hidden = new Set([...need].filter((k) => all.has(k)));
-  const open = new Set([...all].filter((k) => !hidden.has(k)));
+  const hidden = new Set([...need].filter((k) => all.has(k) && !seen.has(k) && !edgeKey(k)));
+  const shown = new Set([...need].filter((k) => all.has(k) && (seen.has(k) || edgeKey(k))));
+  const open = new Set([...all].filter((k) => !hidden.has(k) && !shown.has(k)));
   const byZone = (cells, name) => new Set([...cells].filter((k) => zone(...k.split(',').map(Number)) === name));
   const stone = byZone(open, 'stone'), earth = byZone(open, 'earth');
+  // debajo de faroles y figuras: una placa común (con studs) del color de la
+  // zona, que agarra también celdas libres de al lado
+  const free = new Set(all);
+  for (const k of [...shown].sort()) {
+    if (!free.has(k)) continue;
+    const z = zone(...k.split(',').map(Number));
+    const p = anchor(m, stock, k, free, z === 'stone' ? STONE : [...EARTH, ...WOOD]);
+    if (!p) { hidden.add(k); continue; } // no hay: de cualquier color
+    for (const c of p) for (const set of [open, hidden, stone, earth]) set.delete(c);
+  }
   // piedra: primero las lisas negras, después placas comunes grises y negras
   stock.pack('plate', [C.roof], stone, 1, { ids: FLAT });
   stock.pack('plate', STONE, stone, 1);
@@ -82,11 +114,37 @@ export function topLayer(m, stock, need, skip = new Set()) {
   stock.pack('plate', WOOD, earth, 1, { ids: FLAT });
   stock.pack('plate', WOOD, earth, 1);
   // escondido: placas comunes de cualquier color (lo que menos se usa primero)
-  stock.pack('plate', HIDDEN, hidden, 1);
+  const covered = stock.pack('plate', HIDDEN, hidden, 1); // tapadas del todo (debajo de edificios y senderos)
   const rest = new Set([...stone, ...earth, ...hidden]);
   stock.pack('plate', [...HIDDEN], rest, 1, { ids: FLAT });
   stock.pack('plate', [...HIDDEN, 'Trans-Clear', 'Trans-Light Blue', 'Bright Green', 'Light Bluish Gray', 'Dark Bluish Gray'], rest, 1, { ids: { '1x1': '6141' } });
-  return { gaps: rest, pieces: m.placements.slice(first) }; // celdas sin cubrir y placas puestas
+  return { gaps: rest, pieces: m.placements.slice(first), covered }; // celdas sin cubrir, placas puestas y las tapadas
+}
+
+// Pone una placa común que cubra la celda k y otras celdas libres de al lado
+// (la medida más larga que haya, en el primer color que alcance). Devuelve las
+// celdas que tapó, o null.
+const ANCHOR = [[1, 3], [1, 2], [2, 2], [1, 4], [1, 5], [1, 6], [1, 1]];
+function anchor(m, stock, k, free, colors) {
+  const [cx, cz] = k.split(',').map(Number);
+  for (const [a, b] of ANCHOR) {
+    const id = SIZES_PLATE[`${a}x${b}`];
+    for (const color of colors) {
+      if (stock.left(id, color) <= 0) continue;
+      for (const [w, d] of a === b ? [[a, b]] : [[b, a], [a, b]]) {
+        for (let ox = 0; ox < w; ox++) for (let oz = 0; oz < d; oz++) {
+          const bx = cx - ox, bz = cz - oz, cells = [];
+          for (let i = 0; i < w; i++) for (let j = 0; j < d; j++) cells.push(`${bx + i},${bz + j}`);
+          if (!cells.every((c) => free.has(c))) continue;
+          const box = m.localBox(m.partDef(id));
+          m.add(id, color, bx, 1, bz, { rot: Math.round((box.max[0] - box.min[0]) / 20) === w ? 0 : 1 });
+          for (const c of cells) free.delete(c);
+          return cells;
+        }
+      }
+    }
+  }
+  return null;
 }
 
 // Tiles del sendero (encima de la capa de arriba).
@@ -105,6 +163,7 @@ export function paths(m, stock) {
 // redondeada, de pocos studs); después se llena lo que queda libre con las
 // placas raras que sobren.
 export function bottomLayer(m, stock, skip = new Set(), top = [], { allow = (r) => BOTTOM_OK.has(r.part) } = {}) {
+  const first = m.placements.length;
   m.step('Piso: capa de abajo', 'Directo sobre la mesa. No se ve: van las placas raras que sobran (esquinas, cuñas, redondeadas, las de pocos studs) y algunas comunes. Cada placa de arriba tiene que quedar encastrada en alguna de abajo, cruzando las juntas.');
   const area = cellsOf(AREA.x0, AREA.z0, AREA.x1 - AREA.x0 + 1, AREA.z1 - AREA.z0 + 1, (x, z) => skip.has(`${x},${z}`));
   const owner = new Map();
@@ -149,6 +208,8 @@ export function bottomLayer(m, stock, skip = new Set(), top = [], { allow = (r) 
               const tk = `${o.r.part}|${o.r.color}|${rot}|${x0},${z0}`;
               if (tried.has(tk)) continue;
               if (!pr.cells.every(([i, j]) => free.has(`${x0 + i},${z0 + j}`))) continue;
+              // en el borde, solo placas comunes: una rara deja huecos o puntas que se ven
+              if (o.rare && pr.cells.some(([i, j]) => onEdge(x0 + i, z0 + j))) continue;
               const hit = new Set();
               for (const [i, j] of pr.studs) {
                 const ow = owner.get(`${x0 + i},${z0 + j}`);
@@ -161,8 +222,10 @@ export function bottomLayer(m, stock, skip = new Set(), top = [], { allow = (r) 
                 if (ow !== undefined && !supported.has(ow) && !hit.has(ow)) covered.set(ow, (covered.get(ow) || 0) + 1);
               }
               if ([...covered].some(([ow, n]) => freeUnder(ow) <= n)) continue;
-              // trabar muchas de arriba; entre iguales, la pieza que ocupe más (así se gasta)
-              const score = hit.size * 100 + (o.rare ? pr.cells.length : -pr.cells.length);
+              // trabar muchas de arriba; entre iguales, la pieza que ocupe más (así se gasta);
+              // en el borde, mejor oscura (su cara de afuera se ve)
+              const edgy = pr.cells.some(([i, j]) => onEdge(x0 + i, z0 + j));
+              const score = hit.size * 100 + (o.rare ? pr.cells.length : -pr.cells.length) + (edgy ? (DARK.includes(o.r.color) ? 40 : -40) : 0);
               if (!best || score > best.score) best = { score, o, pr, rot, x0, z0, hit, tk };
             }
           });
@@ -177,7 +240,42 @@ export function bottomLayer(m, stock, skip = new Set(), top = [], { allow = (r) 
       }
     }
   }
-  // lo que queda libre: placas raras que sobren, donde entren
+  // lo que queda libre: placas raras que sobren, donde entren (adentro)
+  const edge = new Set([...free].filter(edgeKey));
+  for (const k of edge) free.delete(k);
   flatFill(m, stock, free, 0, { allow, check: true, near: layer });
+  // en el borde: placas comunes y, si no alcanzan, tiles de 1x1 o 1x2 (de abajo no hace falta que agarren)
+  const plain = (r) => standard.has(r.part) || EDGE_TILES.has(r.part);
+  flatFill(m, stock, edge, 0, { allow: (r) => plain(r) && DARK.includes(r.color), check: true, near: layer });
+  flatFill(m, stock, edge, 0, { allow: plain, check: true, near: layer });
   return top.filter((p) => !supported.has(p.index)).length; // placas de arriba sin apoyo
+}
+
+// Tiles que sirven para tapar un hueco del borde en la capa de abajo: llenan la
+// celda entera del lado de afuera.
+const EDGE_TILES = new Set(['3070b', '3069b', '25269', '3068b', '63864', '2431']);
+
+// Las caras de afuera de la capa de abajo se ven como una franja al pie del
+// podio: ahí van colores oscuros. Si una pieza del borde es de otro color, se
+// le cambia el color con una igual que no se ve (adentro de la capa de abajo o
+// en los rellenos cerrados). bottom: las piezas de la capa de abajo; pool:
+// otras piezas escondidas.
+const DARK = [C.roof, C.stone, C.dark];
+export function darkEdges(m, bottom, pool = []) {
+  const name = (p) => p.color.name;
+  const touches = (p) => {
+    const b = m.boxOf(p);
+    return b.min[0] / 20 < AREA.x0 + 0.1 || b.max[0] / 20 > AREA.x1 + 0.9 || b.min[2] / 20 < AREA.z0 + 0.1 || b.max[2] / 20 > AREA.z1 + 0.9;
+  };
+  const inner = [...bottom.filter((p) => !touches(p)), ...pool].filter((p) => DARK.includes(name(p)));
+  let n = 0;
+  for (const p of bottom) {
+    if (!touches(p) || DARK.includes(name(p))) continue;
+    const q = inner.find((q) => q.def.ld === p.def.ld);
+    if (!q) continue;
+    [p.color, q.color] = [q.color, p.color];
+    inner.splice(inner.indexOf(q), 1);
+    n++;
+  }
+  return n;
 }
