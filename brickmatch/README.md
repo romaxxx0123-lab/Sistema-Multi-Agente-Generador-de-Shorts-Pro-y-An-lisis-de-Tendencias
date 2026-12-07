@@ -41,6 +41,7 @@ con lo que trae. Los modelos de ejemplo muestran la diferencia:
 | `base-universal` (para 30 minifiguras) | 574 | 70751 Temple of Airjitzu (2.033 piezas) | 574 de 574, **100 %** |
 | `fortaleza-ninja` (cuartel amurallado de 50 × 54 cm) | 1.099 | 70751 Temple of Airjitzu (2.033 piezas) | 1.099 de 1.099, **100 %** |
 | `ciudadela-ninja` (variante **archivada**: la base ampliada con un segundo set, 73 × 57 cm) | 1.855 | 70751 Temple of Airjitzu + 71848 The Temple Bounty | 1.855 de 1.855, **100 %** entre las dos |
+| `templo-bounty` (el Temple Bounty rearmado en el escritorio, 27 × 26 cm) | 1.613 | 71848 The Temple Bounty (2.388 piezas) | 1.613 de 1.613, **100 %** |
 
 `base-universal` y `fortaleza-ninja` usan como donante un set retirado: el
 original se consigue usado, y es de los más copiados por marcas alternativas,
@@ -223,6 +224,57 @@ como el plate redondo 1x1, la pendiente 2x1, el ladrillo redondo 1x1 y las
 baldosas 1x1, 1x2 y 2x2, ya van cambiados: BrickLink rechaza 3062b, 3068b, 3069b
 y 3070b, y pide 3062, 3068, 3069 y 3070). Si BrickLink dice "Content is not
 allowed in prolog", recibió otro archivo: hay que pegar el texto del `.xml`.
+
+### Darle otro uso a un set armado: el Templo del Bounty
+
+`templo-bounty` desarma el Temple Bounty (71848) y lo vuelve a armar como un
+templo Ninjago en el lugar libre del escritorio: 34 × 32 studs (unos 27 × 26
+cm) adelante de la placa verde de los mechas, sobre un podio de dos capas de
+placas. Se dibuja encima de `piso-ciudad-antes`, el escritorio como está hoy,
+así el validador comprueba que no choca con nada de lo que ya está.
+
+![Templo del Bounty en el escritorio: portón, pagoda, salón, aljibe y santuario](models/templo-bounty/renders/hero_real.jpg)
+
+- **Portón** con techo curvo negro, lomo de lingotes dorados y remates dorados
+  en las puntas. A los lados del pasaje van las dos puertas de empalizada y, a
+  los costados, vanos con celosía dorada.
+- **Pagoda** de tres techos a la izquierda, detrás del patio de entrenamiento,
+  hechos con las doce esquinas curvas y los dieciséis aleros curvos del barco, y
+  remate dorado.
+- **Salón** con techo de paja y mostradores de cajones al frente; adentro,
+  tatamis, mesa y almohadones.
+- **Aljibe** con torno, cadena y balde, y **santuario** con la cabeza de dragón
+  roja sobre un pedestal, mesas de ofrendas con copas y velas doradas, y una
+  franja de lingotes dorados en el techo. Los dos dan a la ciudad, y desde ahí
+  se ve adentro.
+- **Patio de entrenamiento** con tatami, muñeco de paja, soporte de katanas y
+  flores doradas. Faroles a lo largo del sendero y las seis minifiguras del set
+  (Cole, Zane, Nya, Wyldfyre, Rogue y Zarkt), todas paradas sobre studs.
+
+| El patio de entrenamiento | El santuario y el aljibe, desde la ciudad | Desde arriba |
+| --- | --- | --- |
+| ![Tatami, muñeco de paja y soporte de katanas al pie de la pagoda](models/templo-bounty/renders/det_patio.jpg) | ![Santuario con la mesa de ofrendas y aljibe con su torno](models/templo-bounty/renders/det_ciudad.jpg) | ![Techos del portón, la pagoda, el salón y los dos pabellones](models/templo-bounty/renders/arriba_real.jpg) |
+
+**Cuánto del Bounty se usa.** 1.613 de sus 2.388 piezas (68 %), todas con el
+mismo número y color que trae la caja. La idea era usar casi todas, pero se
+priorizó que quede lindo: sobran 775. Unas 230 son Technic (el mecanismo del
+barco), 131 son placas especiales (escuadras y placas de un stud) y unas 150
+son pendientes y curvas que no hacían falta; además están las cinco velas de
+tela. Lo que no se ve también se aprovecha: las dos salas cerradas a los
+costados del pasaje, el depósito detrás del salón, el hueco debajo del piso del
+salón y la columna del medio de la pagoda se llenan desde la mesa con piezas
+que sobran. Las caras de esas salas que se ven van en negro y colores oscuros,
+y las placas del piso que quedan a la vista van del color de su zona (piedra
+negra adelante del portón, tierra en el patio, marrón parejo en el borde que da
+a la ciudad).
+
+**Validación.** Sin errores: 2.025 uniones y 105 uniones especiales comprobadas
+(bisagras, clips, ejes). Nada se sale del lugar libre, salvo las armas de tres
+minifiguras, que apuntan hacia adelante, y el remate dorado del portón, que
+cuelga alto sobre la ciudad; nada pasa a la placa verde de los mechas. Las
+instrucciones (310 pasos en 61 capítulos y siete partes: el escritorio, el
+podio, el portón, la pagoda, el salón, el aljibe y el santuario, y el patio con
+las figuras) están en el botón Instrucciones de la mini app.
 
 ## Comandos
 
