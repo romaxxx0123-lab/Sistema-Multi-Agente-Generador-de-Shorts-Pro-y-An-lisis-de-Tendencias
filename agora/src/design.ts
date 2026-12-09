@@ -248,3 +248,39 @@ export function foundersDesign(): Design {
     inventor: 0, inventorName: 'los colonos', house: '—', born: 0, uses: 0, cost: {}, work: 0, prestige: 0,
   });
 }
+
+// ------------------------------------------------------------ la planta en el suelo
+/** Lo que un edificio ocupa en el suelo: un rectángulo orientado con el alero, y adelante el pórtico, la galería o los
+ *  puestos; al costado el anexo del oficio (banco, horno, fragua, la torre de la usina); atrás, los surcos de la granja. */
+export interface Foot { cx: number; cz: number; sx: number; sz: number; fx: number; fz: number; hw: number; hd: number }
+const ANNEX: Partial<Record<SKind, number>> = { taller: 1.8, panaderia: 2.2, almacen: 0.9, horno: 2.8, fragua: 1.7, fabrica: 1.1, usina: 5.4 };
+export function footprint(d: Design, x: number, z: number, rot: number, pad = 0): Foot {
+  let W: number, D: number, front = 0, back = 0, side = 0;
+  if (d.kind === 'pozo') { W = D = 2.4 + d.size * 0.5; }
+  else if (d.kind === 'monumento') { W = D = 4.2 * (0.8 + d.size * 0.35); }
+  else if (d.kind === 'torre') { W = D = 4; }
+  else if (d.kind === 'plataforma') { W = D = 10; }
+  else {
+    const w0 = [0, 3.0, 4.4, 6.0][d.size];
+    W = w0 + 0.7; D = [0, 2.6, 3.6, 4.8][d.size] + 0.7;
+    front = d.kind === 'mercado' ? 2.2 : d.columns || d.porch ? 1.0 : 0;
+    if (d.kind === 'granja') { back = 7.1; side = Math.max(0, 5.3 - w0); }
+    side = Math.max(side, ANNEX[d.kind] ?? 0);
+  }
+  // la figura mira hacia +z local; girada, el frente apunta a (sin rot, cos rot) y el costado a (cos rot, -sin rot)
+  const sx = Math.cos(rot), sz = -Math.sin(rot), fx = Math.sin(rot), fz = Math.cos(rot);
+  const ox = side / 2, oz = (front - back) / 2;
+  return { cx: x + sx * ox + fx * oz, cz: z + sz * ox + fz * oz, sx, sz, fx, fz, hw: (W + side) / 2 + pad, hd: (D + front + back) / 2 + pad };
+}
+/** ¿Se pisan dos plantas? (ejes separadores: si en alguno no se tocan, no se cruzan). */
+export function footsCross(A: Foot, B: Foot): boolean {
+  const dx = A.cx - B.cx, dz = A.cz - B.cz;
+  const rr = Math.hypot(A.hw, A.hd) + Math.hypot(B.hw, B.hd);
+  if (dx * dx + dz * dz > rr * rr) return false;
+  for (const [ax, az] of [[A.sx, A.sz], [A.fx, A.fz], [B.sx, B.sz], [B.fx, B.fz]]) {
+    const ra = A.hw * Math.abs(A.sx * ax + A.sz * az) + A.hd * Math.abs(A.fx * ax + A.fz * az);
+    const rb = B.hw * Math.abs(B.sx * ax + B.sz * az) + B.hd * Math.abs(B.fx * ax + B.fz * az);
+    if (Math.abs(dx * ax + dz * az) > ra + rb) return false;
+  }
+  return true;
+}

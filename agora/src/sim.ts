@@ -7,7 +7,7 @@ import {
 } from './agent';
 import { Item, Inv, ITEMS, Know, KNOW, KNOW_LIST, Skill, SKind, SKIND_LIST, BUILD, RECIPES, NATURAL, add, count, foodValue } from './economy';
 import { Structure, makeStructure, resetSid, needsOf, materialsReady } from './structures';
-import { Design, WALL, allowed, feasible, hasNewTech, finalize, mutate, baseDesign, designValue, art, foundersDesign } from './design';
+import { Design, WALL, allowed, feasible, hasNewTech, finalize, mutate, baseDesign, designValue, art, foundersDesign, footprint, footsCross } from './design';
 import { think, act } from './mind';
 import { Dog, tickDogs, dailyDogs, ownerDied, resetDogIds } from './animals';
 import * as ev from './events';
@@ -428,7 +428,19 @@ export class Sim {
     this.structs.push(st); this.sidx.set(st.id, st); this.touched();
     return st;
   }
-  findSpot(x: number, z: number, minD: number): { x: number; z: number } | null {
+  /** ¿Entra este edificio acá, así orientado, sin pisar a ningún otro (ni a una obra) y dejando `pad` de paso alrededor?
+   *  `except`: el que se va a reemplazar (y la obra que ya lo reemplaza) no cuentan. */
+  fits(d: Design, x: number, z: number, rot: number, pad: number, except?: Structure): boolean {
+    const A = footprint(d, x, z, rot, pad);
+    for (const st of this.structs) {
+      if (except && (st === except || st.replaces === except.id)) continue;
+      const sd = this.designById(st.design);
+      if (sd && footsCross(A, footprint(sd, st.x, st.z, st.rot))) return false;
+    }
+    return true;
+  }
+  /** Un solar libre cerca del pueblo. Con diseño, además, que la planta entera quepa (mirando a la plaza, como se levanta). */
+  findSpot(x: number, z: number, minD: number, d?: Design): { x: number; z: number } | null {
     const comp = this.world.compAt(this.town.x, this.town.z);
     for (let k = 0; k < 400; k++) {
       const ang = this.rng.range(0, 6.283);
@@ -443,6 +455,7 @@ export class Sim {
       let ok = true;
       for (const s of this.structs) if (dist(s.x, s.z, px, pz) < Math.max(md, s.kind === 'granja' ? 11 : 0)) { ok = false; break; }
       if (!ok) continue;
+      if (d && !this.fits(d, px, pz, Math.atan2(this.town.x - px, this.town.z - pz), k > 250 ? 0.6 : 1.1)) continue;
       for (const r2 of this.world.res) {
         if ((r2.kind === 'roca' || r2.kind === 'cueva') && r2.amount > 0 && dist(r2.x, r2.z, px, pz) < 3) { ok = false; break; }
       }
@@ -499,6 +512,7 @@ export class Sim {
   foundReform(a: Agent, old: Structure, d0: Design): Structure | null {
     const cur = this.designById(old.design)?.prestige ?? 0;
     if (d0.kind !== old.kind || d0.prestige <= cur + 1) return null;
+    if (!this.fits(d0, old.x, old.z, old.rot, 0.3, old)) return null;        // más grande no entra: los vecinos están ahí
     const d = d0.id ? d0 : this.register(d0, a);
     if (a.draft === d0) a.draft = null;
     d.uses++;
@@ -518,6 +532,7 @@ export class Sim {
   publicReform(by: Agent, old: Structure, d0: Design): Structure | null {
     const cur = this.designById(old.design)?.prestige ?? 0;
     if (d0.kind !== old.kind || d0.prestige <= cur + 1 || this.structs.some(x => !x.built && x.replaces === old.id)) return null;
+    if (!this.fits(d0, old.x, old.z, old.rot, 0.3, old)) return null;
     const d = d0.id ? d0 : this.register(d0, by);
     if (by.draft === d0) by.draft = null;
     d.uses++;
@@ -536,6 +551,7 @@ export class Sim {
     let best: Structure | null = null, bs = Infinity;
     for (const st of this.structs) {
       if (!st.built || st.kind !== 'choza' || occupied.has(st.id)) continue;
+      if (!this.fits(d, st.x, st.z, Math.atan2(this.town.x - st.x, this.town.z - st.z), 0.4, st)) continue;   // que lo nuevo quepa ahí
       const sc = dist(st.x, st.z, this.town.x, this.town.z) + (this.designById(st.design)?.prestige ?? 0) * 2;
       if (sc < bs) { bs = sc; best = st; }
     }
@@ -855,11 +871,12 @@ export class Sim {
     const minD = d0.kind === 'choza' ? 5 + d0.size * 0.5 : d0.kind === 'granja' ? 11 : 7.5 + d0.size;
     // en el mismo lugar (levantar la casa donde estaba la que se quemó), si está libre
     const free = exact && at && this.world.walkable(at.x, at.z) && this.world.compAt(at.x, at.z) === this.world.compAt(this.town.x, this.town.z)
-      && !this.structs.some(x => dist(x.x, x.z, at.x, at.z) < Math.max(minD * 0.8, x.kind === 'granja' ? 11 : 0));
-    let spot = free ? { x: at!.x, z: at!.z } : this.findSpot(at ? at.x : a.x, at ? at.z : a.z, minD);
+      && !this.structs.some(x => dist(x.x, x.z, at.x, at.z) < Math.max(minD * 0.8, x.kind === 'granja' ? 11 : 0))
+      && this.fits(d0, at.x, at.z, Math.atan2(this.town.x - at.x, this.town.z - at.z), 0.6);
+    let spot = free ? { x: at!.x, z: at!.z } : this.findSpot(at ? at.x : a.x, at ? at.z : a.z, minD, d0);
     const essential = d0.kind !== 'choza' && (BUILD[d0.kind].public || !this.structs.some(x => x.kind === d0.kind));
     if (!spot && essential) spot = this.demolishFor(d0);
-    if (!spot && essential) spot = this.findSpot(a.x, a.z, 3.5);            // ciudad llena: lo esencial se levanta apretado
+    if (!spot && essential) spot = this.findSpot(a.x, a.z, 3.5, d0);        // ciudad llena: lo esencial se levanta apretado (pero sin pisar a nadie)
     if (!spot) return null;
     const d = d0.id ? d0 : this.register(d0, a);
     if (a.draft === d0) a.draft = null;
