@@ -225,6 +225,15 @@ baldosas 1x1, 1x2 y 2x2, ya van cambiados: BrickLink rechaza 3062b, 3068b, 3069b
 y 3070b, y pide 3062, 3068, 3069 y 3070). Si BrickLink dice "Content is not
 allowed in prolog", recibió otro archivo: hay que pegar el texto del `.xml`.
 
+Si la calle va en una base aparte (por ejemplo, las Road Plates 60304 de LEGO
+City), alcanza con decorar las dos placas base verdes: el jardín de los mechas
+y la placa de la pileta. Eso son **220 piezas en 64 lotes**, en
+[`compras-bases-verdes.md`](models/piso-ciudad/compras-bases-verdes.md) y
+[`compras-bases-verdes-bricklink.xml`](models/piso-ciudad/compras-bases-verdes-bricklink.xml).
+Tampoco hay un set que convenga: en los colores justos, el que más trae
+(Outlaw Forest Den, 2.623 piezas) cubre 74 de 220. Si se aceptan otros colores,
+los que más traen son cajas de 2.300 a 3.500 piezas.
+
 ### Darle otro uso a un set armado: el Templo del Bounty
 
 `templo-bounty` desarma el Temple Bounty (71848) y lo vuelve a armar como un
