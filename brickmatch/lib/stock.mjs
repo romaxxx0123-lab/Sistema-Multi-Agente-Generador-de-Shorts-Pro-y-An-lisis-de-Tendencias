@@ -12,19 +12,24 @@ let catalog = null;
 export class Stock {
   // from: índice de la primera pieza del modelo que sale de esta caja (lo de
   // antes, por ejemplo el piso que ya está armado, no cuenta).
+  // setNum puede ser una lista: las cajas se suman (por ejemplo, dos sets chicos).
   constructor(model, setNum, { from = model.placements.length } = {}) {
     catalog ??= new Catalog(defaultIndexDir(root));
-    const si = catalog.sets.findIndex((s) => s[0] === setNum);
-    if (si < 0) throw new Error(`Set no encontrado: ${setNum}`);
     this.m = model;
     this.from = from;
     this.have = new Map(); // "pieza|color" → cantidad (sin repuestos)
     this.rows = [];
-    for (let r = catalog.offsets[si]; r < catalog.offsets[si + 1]; r++) {
-      const p = catalog.parts[catalog.rowPart[r]], c = catalog.colors[catalog.rowColor[r]];
-      const key = `${p[0]}|${c.name}`;
-      this.have.set(key, (this.have.get(key) || 0) + catalog.rowQty[r]);
-      this.rows.push({ part: p[0], name: p[1], category: p[2], color: c.name });
+    this.total = 0;
+    for (const num of [setNum].flat()) {
+      const si = catalog.sets.findIndex((s) => s[0] === num);
+      if (si < 0) throw new Error(`Set no encontrado: ${num}`);
+      for (let r = catalog.offsets[si]; r < catalog.offsets[si + 1]; r++) {
+        const p = catalog.parts[catalog.rowPart[r]], c = catalog.colors[catalog.rowColor[r]];
+        const key = `${p[0]}|${c.name}`;
+        this.have.set(key, (this.have.get(key) || 0) + catalog.rowQty[r]);
+        this.rows.push({ part: p[0], name: p[1], category: p[2], color: c.name });
+        this.total += catalog.rowQty[r];
+      }
     }
     this.used = new Map();
     this.seen = from;
@@ -38,6 +43,13 @@ export class Stock {
       const key = `${p.def.rb}|${p.color.name}`;
       this.used.set(key, (this.used.get(key) || 0) + 1);
     }
+  }
+
+  // Vuelve a contar lo usado (por ejemplo, después de sacar piezas del modelo).
+  recount() {
+    this.used = new Map();
+    this.seen = this.from;
+    this.sync();
   }
 
   left(part, color) {

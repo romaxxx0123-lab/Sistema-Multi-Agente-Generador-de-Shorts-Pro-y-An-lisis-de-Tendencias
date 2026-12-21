@@ -234,6 +234,35 @@ Tampoco hay un set que convenga: en los colores justos, el que más trae
 (Outlaw Forest Den, 2.623 piezas) cubre 74 de 220. Si se aceptan otros colores,
 los que más traen son cajas de 2.300 a 3.500 piezas.
 
+#### Las bases verdes con las piezas de un set (sin copiar el diseño)
+
+Si no hace falta esa decoración exacta, sirve cualquier set cuyas piezas,
+puestas en las bases, queden lindas y hagan parecer más ciudad. Cuatro opciones
+armadas en 3D sobre el escritorio de hoy, cada una solo con piezas de su caja
+(`Stock` avisa si falta algo). Todas validan sin errores y dejan lugar para los
+dos mechas y para 12 o 13 minifiguras de prueba:
+
+| Modelo | Set | Precio (EE.UU.) | Piezas que usa | Qué pone |
+|---|---|---|---|---|
+| `bases-verdes-cerezos` | Cherry Blossoms 40725 | US$15 | 289 de 430 (67 %) | seis cerezos chicos atrás y a la derecha, dos arbustos y canteros al pie |
+| `bases-verdes-floreria` | Creative Flower Shop 42693 | US$30 | 109 de 377 (29 %) | jardineras con flores, un sendero beige, piedras y un cantero de flores grandes |
+| `bases-verdes-jardin` | Tranquil Garden 10315 | US$110 | 265 de 1363 (19 %) | estanque con nenúfares, torii, faroles, cerezo grande, bambú, pinos y cercas |
+| `bases-verdes-otono` | Autumn Cottage Garden 11372 | US$120 | 228 de 1102 (21 %) | arce rojo, árbol de otoño, estanque con rocas y rana, camino de piedras, macetas, vereda, canteros y animales |
+
+![Comparación de las cuatro opciones](models/bases-verdes/comparacion.jpg)
+
+Lo común está en `models/bases-verdes/`: `comun.mjs` (el escritorio de hoy más
+la caja, `prune` para sacar lo que choca, incluidas las minifiguras de prueba y
+las siluetas de los mechas, y `quitar`) y `ramas.mjs` (barras que se encastran
+en studs huecos). Los árboles se arman como los de LEGO: una hoja, un separador
+redondo sobre su stud del medio, otra hoja girada, y así.
+
+Piezas nuevas que la librería 3D (2023) no trae y se dibujan con otra parecida:
+las hojas apiladas 5058 se ven como la hoja 6x5, el tile medio círculo 5520
+como el tile 1x2 de puntas redondas y el girasol 6901 como un tile redondo 2x2;
+el helecho 2682 se dibuja con una planta de tres hojas más ancha que el
+helecho real. En la lista de piezas cuentan con su número de verdad.
+
 ### Darle otro uso a un set armado: el Templo del Bounty
 
 `templo-bounty` desarma el Temple Bounty (71848) y lo vuelve a armar como un
@@ -296,6 +325,7 @@ npm run serve                    # la abre en http://localhost:4173
 npm run instructions -- fortaleza-ninja   # cuadernillo PDF: una página por paso de armado (después de npm run viewer)
 npm run render -- pabellon-zen   # capturas para revisar (hero, lado, frente, atras, arriba, detalle)
 npm run render -- base-universal --no-figs   # lo mismo, sin las minifiguras de prueba
+npm run render -- bases-verdes-otono --no-gente   # sin las minifiguras, pero con las siluetas de los mechas
 npm run render -- fortaleza-ninja --no-vol   # sin el volumen de prueba del vehículo
 npm run render -- fortaleza-ninja --real     # vista real: sin bordes dibujados ni siluetas de vidrio
 npm run render -- fortaleza-ninja --views=-70:18:1 --focus=50,6,-16,30 --name=armeria   # de cerca: punto (studs, plates, studs) y distancia

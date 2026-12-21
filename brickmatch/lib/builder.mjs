@@ -17,9 +17,24 @@ export function rotY(k) {
 
 const DIRS = { E: [1, 0], W: [-1, 0], N: [0, 1], S: [0, -1] };
 
-// Matriz que lleva el "arriba" local (0,-1,0) a un eje dado (alineado a los ejes).
+// Matriz que lleva el "arriba" local (0,-1,0) a un eje dado. Los ejes alineados
+// usan una tabla fija; uno inclinado (un stud en una pieza en ángulo) usa el
+// giro más corto entre los dos (Rodrigues).
 function upTo(axis) {
   const [ax, ay, az] = axis.map(Math.round);
+  if (axis.some((v, k) => Math.abs(v - [ax, ay, az][k]) > 1e-3)) {
+    const l = Math.hypot(...axis);
+    const b = axis.map((v) => v / l);
+    const v = [-b[2], 0, b[0]]; // (0,-1,0) × b
+    const c = -b[1]; // (0,-1,0) · b
+    if (c < -0.999) return [1, 0, 0, 0, -1, 0, 0, 0, -1, 0, 0, 0];
+    const K = [0, -v[2], v[1], v[2], 0, -v[0], -v[1], v[0], 0];
+    const K2 = new Array(9).fill(0);
+    for (let r = 0; r < 3; r++) for (let q = 0; q < 3; q++) for (let k = 0; k < 3; k++) K2[r * 3 + q] += K[r * 3 + k] * K[k * 3 + q];
+    const f = 1 / (1 + c);
+    const R = [1, 0, 0, 0, 1, 0, 0, 0, 1].map((x, i) => x + K[i] + K2[i] * f);
+    return [...R, 0, 0, 0];
+  }
   if (ay === -1) return rotY(0);
   if (ay === 1) return [1, 0, 0, 0, -1, 0, 0, 0, -1, 0, 0, 0];
   if (az === -1) return [1, 0, 0, 0, 0, -1, 0, 1, 0, 0, 0, 0];
@@ -129,13 +144,15 @@ export class Model {
   // Encastra una pieza sobre un stud concreto de otra (sirve para studs laterales).
   //   cell: qué celda de la base de la pieza nueva recibe el stud, [i, j]
   //   twist: cuartos de vuelta alrededor del eje del stud
+  //   center: la pieza es redonda y va centrada en su origen (flores, coronas…),
+  //           no en la primera celda de su caja
   onStud(parent, studIndex, part, color, opts = {}) {
     const def = this.partDef(part);
     const stud = this.studsOf(parent)[studIndex];
     if (!stud) throw new Error(`La pieza ${parent.def.name} no tiene stud #${studIndex}`);
     const box = this.localBox(def);
     const [ci, cj] = opts.cell ?? [0, 0];
-    const anti = [box.min[0] + 10 + 20 * ci, box.max[1], box.min[2] + 10 + 20 * cj];
+    const anti = opts.center ? [0, box.max[1], 0] : [box.min[0] + 10 + 20 * ci, box.max[1], box.min[2] + 10 + 20 * cj];
     const R = compose(upTo(stud.axis), rotY(opts.twist ?? 0));
     const a = applyPoint(R, anti[0], anti[1], anti[2]);
     const M = R.slice();

@@ -19,6 +19,7 @@ export const COLOR_NAMES = [
   'Trans-Green', 'Trans-Neon Orange', 'Lavender', 'Magenta', 'Coral', 'Light Aqua', 'Sand Blue',
   'Dark Purple', 'Trans-Dark Pink', 'Medium Blue',
   'Pearl Titanium', 'Dark Azure', 'Bright Light Blue', 'Trans-Black', 'Opal Trans-Clear',
+  'Nougat', 'Medium Lavender', 'Blue Violet', 'Yellowish Green', 'Bright Light Yellow', 'Reddish Orange',
 ];
 
 const S = [0, -1]; // frente local hacia -z
@@ -162,7 +163,18 @@ export const PARTS = {
   '5742': { ld: '32191', rb: '5742', proxy: true },
   '5845': { ld: 'bm5845', rb: '5845', proxy: true }, // arco 1x5x3 1/3
   '5904': { ld: '33291', rb: '5904', proxy: true, box: { min: [-10, 0, -10], max: [10, 8, 10] } }, // flor peonía
+  '2682': { ld: '6255', rb: '2682', proxy: true, box: { min: [-10, 0, -10], max: [10, 16, 10] } }, // helecho 2x3x2 (en LDraw, 2682 es otra pieza)
+  '5903': { ld: '33291', rb: '5903', proxy: true, box: { min: [-10, 0, -10], max: [10, 8, 10] } }, // tulipán (se dibuja la flor 1x1 con pétalos)
+  '6901': { ld: '14769', rb: '6901', proxy: true }, // girasol 2x2 (se dibuja un tile redondo 2x2)
+  '4367': { ld: '32606', rb: '4367', proxy: true, box: { min: [-10, -16, -10], max: [10, 0, 10] } }, // flor de 7 pétalos con perno (versión nueva de la 32606)
   '5907': { ld: '6091', rb: '5907', proxy: true }, // curva 1x2x1 2/3
+  // Set 11372 Autumn Cottage Garden
+  '5520': { ld: '1126', rb: '5520', proxy: true }, // tile medio círculo 2x2 (se dibuja el tile 1x2 de puntas redondas)
+  '5058': { ld: '2417', rb: '5058', proxy: true }, // hojas apiladas 4x5x1 2/3 (se dibuja la hoja 6x5)
+  '51138': { ld: '32125', rb: '51138', proxy: true }, // rotor de 3 aspas con 6 studs
+  '41835pr0004': { ld: '41835', rb: '41835pr0004', proxy: true }, // petirrojo (pájaro liso)
+  '41835pr0005': { ld: '41835', rb: '41835pr0005', proxy: true }, // trepador (pájaro liso)
+  '80679pr0001': { ld: '80679', rb: '80679pr0001', proxy: true }, // ardilla
   '65080pat0001': { ld: '18673', rb: '65080pat0001', proxy: true }, // empuñadura blanca
   '65304': { ld: '32054', rb: '65304', proxy: true }, // perno largo con tope
   '6806': { ld: 'bm6806', rb: '6806', proxy: true }, // curva invertida 2x6
@@ -225,7 +237,9 @@ export const PARTS = {
 export const CORNER = { SE: 0, SW: 1, NW: 2, NE: 3 };
 
 // Colores cuyo nombre en LDraw no coincide con el de Rebrickable: código LDraw a mano.
-const LD_CODE = { 'Flat Silver': 179, 'Dark Purple': 85, 'Pearl Titanium': 87 };
+// Colores que LDraw (2023) no trae o nombra distinto: el más parecido. El visor
+// usa el color de Rebrickable; esto es solo para los archivos .ldr.
+const LD_CODE = { 'Flat Silver': 179, 'Dark Purple': 85, 'Pearl Titanium': 87, 'Reddish Orange': 366 };
 
 const norm = (s) => s.toLowerCase().replace(/grey/g, 'gray').replace(/[^a-z0-9]/g, '');
 

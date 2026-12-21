@@ -3,7 +3,8 @@
 //
 // Uso: npm run render -- <id> [--views=hero,lado,frente,atras,arriba,detalle] [--size=1400x1000]
 //      (una vista también puede ser azimut:elevación:zoom, p. ej. --views=-34:22:1.4)
-//                              [--step=N] [--no-edges] [--no-figs] [--no-vol] [--real] [--png] [--out=carpeta]
+//                              [--step=N] [--no-edges] [--no-figs] [--no-gente] [--no-vol] [--real] [--png] [--out=carpeta]
+//                              (--no-gente: sin minifiguras de prueba, pero con las siluetas de vidrio)
 //                              (--real: vista real, sin bordes dibujados ni siluetas de vidrio)
 //                              [--focus=x,y,z,dist] mira de cerca un punto (studs, plates, studs; distancia en studs)
 import fs from 'node:fs';
@@ -73,7 +74,7 @@ for (const name of names) {
   const v = VIEWS[name] || name.split(':').map(Number);
   await page.evaluate(
     ([a, e, z, step, edges, figs, volumes, focus, real]) => window.brickmatch.shot({ azimuth: a, elevation: e, zoom: z, step, edges, figs, volumes, focus, real }),
-    [v[0], v[1], v[2] ?? 1, opt.step !== undefined ? Number(opt.step) : null, !opt['no-edges'], !opt['no-figs'], !opt['no-vol'] && !opt['no-figs'], opt.focus ? opt.focus.split(',').map(Number) : null, !!opt.real],
+    [v[0], v[1], v[2] ?? 1, opt.step !== undefined ? Number(opt.step) : null, !opt['no-edges'], !opt['no-figs'] && !opt['no-gente'], !opt['no-vol'] && !opt['no-figs'], opt.focus ? opt.focus.split(',').map(Number) : null, !!opt.real],
   );
   const base = `${opt.name || name.replace(/[^a-z0-9]+/gi, '_')}${opt.step !== undefined ? `_paso${opt.step}` : ''}${opt['no-figs'] ? '_vacia' : ''}${opt.real ? '_real' : ''}`;
   const file = path.join(outDir, `${base}.${opt.png ? 'png' : 'jpg'}`);
