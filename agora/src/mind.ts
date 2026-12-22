@@ -122,8 +122,9 @@ function withdrawFrom(a: Agent, s: Sim, it: Item, qty: number): Step[] | null {
   for (const st of depots(a, s)) {
     if (tried(a, s, 'retirar', st.id)) continue;
     if ((st.stock[it] ?? 0) >= Math.min(qty, 2)) {
-      return [goS(st, `sacar ${ITEMS[it].label.toLowerCase()} del ${BUILD[st.kind].label.toLowerCase()}`),
-              S('retirar', `coger ${ITEMS[it].label.toLowerCase()}`, st.id, qty, it)];
+      const del = st.kind === 'choza' ? 'de la casa' : `${BUILD[st.kind].fem ? 'de la' : 'del'} ${BUILD[st.kind].label.toLowerCase()}`;
+      return [goS(st, `sacar ${ITEMS[it].label.toLowerCase()} ${del}`),
+              S('retirar', `agarrar ${ITEMS[it].label.toLowerCase()}`, st.id, qty, it)];
     }
   }
   return null;
@@ -150,13 +151,13 @@ function planMoney(a: Agent, s: Sim, need: number, depth: number): Step[] | null
   const job = workplace(a, s);
   const spec = job ? BUILD[job.kind].produce : undefined;
   if (job && spec && !tried(a, s, 'turno', job.id) && (canPay(job.stock, spec.in) || canPay(a.inv, spec.in)) && (BUILD[job.kind].research || (job.stock[spec.out] ?? 0) < (s.siteDemand[spec.out] ?? 0) + 30))
-    return [goS(job, `cumplir su turno en ${BUILD[job.kind].label.toLowerCase()}`), S('turno', 'trabajar la jornada', job.id)];
+    return [goS(job, `ir a trabajar ${alla(job)}`), S('turno', TURN[spec.out] ?? `trabajar en ${la(job)}`, job.id)];
   const hiring = s.nearestStruct(SKIND_LIST, a.x, a.z, st => st.built && !!BUILD[st.kind].produce && st.owner !== a.id && st.workers.length < (BUILD[st.kind].public ? 4 : 3)
     && knows(a, st) && !tried(a, s, 'empleo', st.id) && (!BUILD[st.kind].hire || a.know.has(BUILD[st.kind].hire!))
     && (BUILD[st.kind].public ? s.gov.treasury >= 120 + 60 * st.workers.length : (s.byId(st.owner)?.coins ?? 0) >= 3));   // lo público contrata si hay con qué pagar
   if (hiring) {
     const own = s.byId(hiring.owner);
-    return [goS(hiring, `pedir trabajo a ${own ? own.name : '?'}`), S('empleo', 'pedir empleo', hiring.id)];
+    return [goS(hiring, `pedirle trabajo a ${own ? own.name : '?'}`), S('empleo', 'pedir empleo', hiring.id)];
   }
   if (depth === 0 && s.gov.treasury >= 100) {
     const pub = s.sites().filter(st => BUILD[st.kind].public && knows(a, st)).sort((x, y) => dist(a.x, a.z, x.x, x.z) - dist(a.x, a.z, y.x, y.z))[0];
@@ -171,8 +172,9 @@ function planMoney(a: Agent, s: Sim, need: number, depth: number): Step[] | null
 }
 
 const NAT_OP: Record<ResKind, OpId> = { arbol: 'talar', roca: 'minar', arbusto: 'forrajear', hierba: 'hierba', barro: 'cavar', arena: 'cavar', cueva: 'excavar' };
-const la = (st: Structure) => `${st.kind === 'choza' || BUILD[st.kind].fem ? 'la' : 'el'} ${st.name.toLowerCase()}`;
-const alla = (st: Structure) => `${st.kind === 'choza' || BUILD[st.kind].fem ? 'a la' : 'al'} ${st.name.toLowerCase()}`;
+const plain = (st: Structure) => st.name.replace(/ · .*$/, '').toLowerCase();
+const la = (st: Structure) => `${st.kind === 'choza' || BUILD[st.kind].fem ? 'la' : 'el'} ${plain(st)}`;
+const alla = (st: Structure) => `${st.kind === 'choza' || BUILD[st.kind].fem ? 'a la' : 'al'} ${plain(st)}`;
 
 /** Conseguir un bien: zurrón, depósito, naturaleza, taller, tienda (o trueque) o un amigo. Encadena hacia atrás. */
 function acquire(a: Agent, s: Sim, it: Item, qty: number, depth = 0, urgent = false): Step[] | null {
@@ -339,6 +341,13 @@ function bestSite(a: Agent, s: Sim): { st: Structure; sc: number } | null {
   return best ? { st: best, sc: bs } : null;
 }
 /** Trabajo en obra: entregar lo que lleva, poner el lomo si hay material apilado, o ir a buscar lo que falta. */
+/** Cómo se llama el turno según lo que sale de ese trabajo ("hacer grano" no lo dice nadie). */
+const TURN: Partial<Record<Item, string>> = {
+  grano: 'trabajar la tierra', tabla: 'cortar tablas', pan: 'hacer pan', remedio: 'preparar remedios', ladrillo: 'hacer ladrillos',
+  hierro: 'forjar hierro', libro: 'estudiar', acero: 'hacer acero', circuito: 'armar circuitos', vidrio: 'soplar vidrio', teja: 'hacer tejas',
+};
+/** Lo que hay que hacer para dar una mano en una obra (traer lo que falta o ponerse a levantarla). */
+export function siteWork(a: Agent, s: Sim, site: Structure): Step[] | null { return workSite(a, s, site); }
 function workSite(a: Agent, s: Sim, site: Structure): Step[] | null {
   const need = needsOf(site);
   const items = Object.keys(need) as Item[];
@@ -596,9 +605,9 @@ export const GOALS: GoalDef[] = [
       const well = s.nearestStruct(['pozo'], a.x, a.z, st => st.built, 70);
       const w = s.world.nearestWater(a.x, a.z);
       const dWell = well ? s.world.travel(a.x, a.z, well.x, well.z) : Infinity, dShore = w ? s.world.travel(a.x, a.z, w.x, w.z) : Infinity;
-      if (well && dWell <= dShore + 6) return [goS(well, 'ir al pozo'), S('beber', 'beber del pozo', well.id)];
+      if (well && dWell <= dShore + 6) return [goS(well, 'ir al pozo'), S('beber', 'tomar agua del pozo', well.id)];
       if (!w) return null;
-      return [S('ir', 'ir a la orilla', 0, 0, '', w.x, w.z), S('beber', 'beber agua')];
+      return [S('ir', 'ir a la orilla', 0, 0, '', w.x, w.z), S('beber', 'tomar agua')];
     },
   },
   {
@@ -629,7 +638,7 @@ export const GOALS: GoalDef[] = [
       // desesperado: ir al matorral agotado y esperar que rebrote
       const bush = s.world.nearestRes('arbusto', a.x, a.z, 400, true);
       if (bush) return [S('irRec', 'ir al matorral', bush.id, 0, '', bush.x, bush.z),
-                        S('esperar', 'esperar que rebrote', 0, 24),
+                        S('esperar', 'esperar a que vuelvan a salir bayas', 0, 24),
                         S('forrajear', 'rebuscar bayas', bush.id, 2),
                         S('comer', 'comer lo que haya', 0, 0, 'baya')];
       return null;
@@ -866,7 +875,7 @@ export const GOALS: GoalDef[] = [
           if (!sub) { ok = false; break; }
           pre.push(...sub);
         }
-        if (ok) return [...pre, goS(wp.w, `ir ${alla(wp.w)}`), S('turno', `hacer ${ITEMS[wp.it].label.toLowerCase()}`, wp.w.id, 0, wp.it)];
+        if (ok) return [...pre, goS(wp.w, `ir ${alla(wp.w)}`), S('turno', TURN[wp.it] ?? `hacer ${ITEMS[wp.it].label.toLowerCase()}`, wp.w.id, 0, wp.it)];
       }
       if (bs) { const st = workSite(a, s, bs.st); if (st) return st; }              // con el negocio atendido, ayudar a otros
       // 3) acopio, sólo si va liviano: cargar sin destino no tiene sentido
@@ -1100,7 +1109,7 @@ export const GOALS: GoalDef[] = [
         const m = life.cardMate(s, a);
         return m ? [S('irAg', `ir a buscar a ${m.name}`, m.id), S('pasatiempo', `jugar a los dados con ${m.name}`, m.id, 6)] : null;
       }
-      return [S('ir', `ir a ${spot.name}`, 0, 0, '', spot.x, spot.z), S('pasatiempo', life.pastimeText(a).replace(/^caminar hasta su lugar$/, 'mirar el paisaje'), 0, 8)];
+      return [S('ir', `ir a ${spot.name}`, 0, 0, '', spot.x, spot.z), S('pasatiempo', life.pastimeText(a).replace(/^salir a caminar$/, 'mirar el paisaje'), 0, 8)];
     },
   },
   {
@@ -1419,7 +1428,7 @@ const OPS: Record<OpId, (a: Agent, st: Step, s: Sim) => Res> = {
     learnChance(a, 'comercio'); learnChance(own, 'comercio');
     s.tryDiscover(a, 'comercio'); s.tryDiscover(own, 'comercio');
     remember(a, s.tick, swapped ? `Le cambié ${swapped} por ${ITEMS[it].label.toLowerCase()} a ${own.name}`
-      : `Compré ${ITEMS[it].label.toLowerCase()} a ${own.name} por ${price * bought} monedas`, 0.35, own.id);
+      : `Le compré ${ITEMS[it].label.toLowerCase()} a ${own.name} por ${price * bought} monedas`, 0.35, own.id);
     s.counters.trades++;
     return 'ok';
   },

@@ -79,6 +79,7 @@ export interface Emo {
   esperanza: number;   // le falta poco para lo que quiere
   why: Partial<Record<EmoKind, string>>;      // por qué está así (lo último que más lo movió)
   about: Partial<Record<EmoKind, number>>;    // con quién tiene que ver
+  at: Partial<Record<EmoKind, number>>;       // cuándo pasó eso (para decir "ayer", "el otro día")
 }
 /** Lo que prometió: ayudar con una obra, enseñar algo, pasar a ver a alguien. */
 export interface Promesa {
@@ -216,7 +217,7 @@ export function makeAgent(rng: RNG, tick: number, x: number, z: number, y: numbe
     maxAge: clamp(rng.gauss(64, 9), 42, 94) * DAYS_PER_YEAR, deathTick: 0, cause: '',
     x, z, y, rx: x, rz: z, ry: y, facing: rng.range(0, 6.28), moving: 0, px: x, pz: z, py: y, trail: [], holdUntil: 0, pregnant: 0, pregFather: 0, trip: null,
     duties: [], stranded: 0, escort: 0, carrying: 0, guestOf: 0, lost: 0, lodged: 0,
-    emo: { alegria: 0, pena: 0, enojo: 0, inquietud: 0, culpa: 0, verguenza: 0, orgullo: 0, envidia: 0, gratitud: 0, esperanza: 0, why: {}, about: {} }, aspir: [], agenda: [], agendaDay: -1, reviewed: -1,
+    emo: { alegria: 0, pena: 0, enojo: 0, inquietud: 0, culpa: 0, verguenza: 0, orgullo: 0, envidia: 0, gratitud: 0, esperanza: 0, why: {}, about: {}, at: {} }, aspir: [], agenda: [], agendaDay: -1, reviewed: -1,
     beliefs: [], lastReflect: tick + rng.int(0, 3 * 96), achieved: [], dreamAt: -1e9,
     heard: new Map(), promesas: [], faltas: [], inner: [], dear: [],
     bio: [], base: null as unknown as Traits, places: [], pastime: '', idol: 0, vocation: '', childFriend: 0, lifeSat: 0.5, lifeWhy: '',
@@ -276,10 +277,13 @@ export function remember(a: Agent, t: number, text: string, weight: number, othe
 }
 
 /** Sentir: lo que le pasa mueve el ánimo; queda anotado el porqué (lo último que más lo movió) y con quién. */
+/** La hora del mundo, para anotar cuándo pasó lo que se siente (la pone la simulación en cada paso). */
+let CLOCK = 0;
+export function setClock(t: number) { CLOCK = t; }
 export function feel(a: Agent, k: EmoKind, amount: number, why: string, about = 0) {
   const e = a.emo;
   e[k] = clamp(e[k] + amount, 0, 1);
-  if (amount >= 0.12 || !e.why[k]) { e.why[k] = why; if (about) e.about[k] = about; else delete e.about[k]; }
+  if (amount >= 0.12 || !e.why[k]) { e.why[k] = why; e.at[k] = CLOCK; if (about) e.about[k] = about; else delete e.about[k]; }
 }
 
 /** Una lesión concreta, en una parte concreta: después duele. */

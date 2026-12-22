@@ -97,7 +97,11 @@ export function tellSome(s: Sim, a: Agent, b: Agent, max: number): News[] {
   }
   if (!picks.length) return told;
   picks.sort((p, q) => q.r - p.r);
-  for (const p of picks.slice(0, max)) if (learn(s, b, p.n, a.id)) { s.counters.told++; told.push(p.n); }
+  for (const p of picks) {
+    if (told.length >= max) break;
+    if (told.some(q => q.kind === p.n.kind && q.who === p.n.who)) continue;     // dos veces lo mismo de la misma persona, no
+    if (learn(s, b, p.n, a.id)) { s.counters.told++; told.push(p.n); }
+  }
   return told;
 }
 

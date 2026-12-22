@@ -277,7 +277,8 @@ export function dailyConscience(s: Sim) {
   }
 }
 /** Le pide perdón. El otro perdona o no, según su carácter, lo que lo quiere y lo grave que fue. */
-export function apologize(s: Sim, a: Agent, b: Agent, gift: string) {
+/** a le pide perdón a b. Si b es quien vive el jugador, decide él (decided); si no, depende de cómo es b. */
+export function apologize(s: Sim, a: Agent, b: Agent, gift: string, decided?: boolean) {
   dropDuty(a, 'disculpa', b.id);
   const f = a.faltas.find(x => x.to === b.id);
   if (!f) return;
@@ -285,7 +286,7 @@ export function apologize(s: Sim, a: Agent, b: Agent, gift: string) {
   const ob = opinion(b, a.id);
   const p = clamp(0.3 + b.traits.empatia * 0.5 - b.traits.agresion * 0.3 + ob.aff * 0.3 + ob.trust * 0.2 - f.w * 0.3
     + (gift ? 0.15 : 0) - (b.grudge === a.id ? 0.15 : 0), 0.05, 0.95);
-  const ok = s.rng.chance(p);
+  const ok = decided ?? s.rng.chance(p);
   s.counters.apologies++; if (ok) s.counters.forgiven++;
   const what = gift ? ` y le trajo ${gift}` : '';
   if (ok) {
@@ -371,7 +372,7 @@ export function keepPromise(s: Sim, a: Agent, kind: Promesa['kind'], to: number)
   nudge(b, a.id, { aff: 0.1, trust: 0.15, debt: 3 });
   grateful(s, b, a.id, `${a.name} cumplió lo que prometió`, 0.25);
   feel(a, 'orgullo', 0.06, 'cumplió su palabra');
-  remember(b, s.tick, `${a.name} cumplió: ${kind === 'ayudar' ? `vino a ayudarme con ${p.what2}` : kind === 'ensenar' ? `me enseñó ${p.what2}` : 'vino a verme'}`, 0.55, a.id);
+  remember(b, s.tick, `${a.name} ${kind === 'ayudar' ? `vino a ayudarme con ${p.what2}` : kind === 'ensenar' ? `me enseñó ${p.what2}` : 'vino a verme'}, como me había prometido`, 0.55, a.id);
   think(b, s, kind === 'ayudar' ? `${a.name} vino a ayudarme, como había dicho.` : kind === 'ensenar' ? `${a.name} cumplió: me está enseñando ${p.what2}.` : `${a.name} vino a verme, como había dicho.`);
 }
 /** Se le pasó la hora: ¿tenía excusa? Si no, falló. */

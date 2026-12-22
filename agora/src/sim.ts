@@ -3,7 +3,7 @@ import { RNG, Chronicle, Tone, clamp, dist, TICKS_PER_DAY, DAYS_PER_YEAR, TICKS_
 import { World, ResKind } from './world';
 import {
   Agent, makeAgent, resetIds, updateBody, isAdult, ageYears, opinion, nudge, remember,
-  injure, Part, CARRY, fertility, speedOf, feel,
+  injure, Part, CARRY, fertility, speedOf, feel, setClock,
 } from './agent';
 import { Item, Inv, ITEMS, Know, KNOW, KNOW_LIST, Skill, SKind, SKIND_LIST, BUILD, RECIPES, NATURAL, add, count, foodValue } from './economy';
 import { Structure, makeStructure, resetSid, needsOf, materialsReady } from './structures';
@@ -80,6 +80,9 @@ export interface Fx { id: number; k: FxKind; x: number; z: number; t: number; te
 const MIN_WALL: Partial<Record<SKind, number>> = { universidad: 2.4, fabrica: 3, usina: 3, hospital: 3, laboratorio: 3 };
 /** ¿Alguna obra está esperando alguno de estos materiales? */
 function s_siteNeeds(s: Sim, items: Item[]): boolean { return items.some(i => (s.siteDemand[i] ?? 0) > 0); }
+
+/** El nombre de un diseño como lo dice la gente: sin el "· estilo …" ni el número que lo distingue en la crónica. */
+const plainName = (n: string) => n.replace(/ · .*$/, '').toLowerCase();
 
 export class Sim {
   rng: RNG;
@@ -184,7 +187,7 @@ export class Sim {
     const n = nw.report(this, 'pareja', a.id, b.id, `${a.name} y ${b.name} se juntaron`, 0.6);
     nw.tellKin(this, n, a); nw.tellKin(this, n, b);
     ev.onCouple(this, a, b, n);
-    feel(a, 'alegria', 0.5, `se unió a ${b.name}`, b.id); feel(b, 'alegria', 0.5, `se unió a ${a.name}`, a.id);
+    feel(a, 'alegria', 0.5, `se juntó con ${b.name}`, b.id); feel(b, 'alegria', 0.5, `se juntó con ${a.name}`, a.id);
     life.chapter(this, a, `se juntó con ${b.name}`, 0.85, 'pareja'); life.chapter(this, b, `se juntó con ${a.name}`, 0.85, 'pareja');
     this.emit('pareja', (a.x + b.x) / 2, (a.z + b.z) / 2, `${a.name} y ${b.name}`, a.id);
   }
@@ -295,7 +298,7 @@ export class Sim {
     m.pregnant = this.tick; m.pregFather = f.id;
     remember(m, this.tick, `Espero un hijo de ${f.name}`, 0.9, f.id); remember(f, this.tick, `${m.name} espera un hijo mío`, 0.9, m.id);
     nudge(m, f.id, { aff: 0.1 }); nudge(f, m.id, { aff: 0.1 });
-    feel(m, 'esperanza', 0.4, `espera un hijo de ${f.name}`, f.id); feel(f, 'esperanza', 0.35, `${m.name} espera un hijo suyo`, m.id);
+    feel(m, 'esperanza', 0.4, 'va a tener un hijo', f.id); feel(f, 'esperanza', 0.35, `va a ser ${f.sex === 'f' ? 'madre' : 'padre'}`, m.id);
     cg.think(m, this, `Voy a tener un hijo de ${f.name}.`); cg.think(f, this, `${m.name} está esperando. Voy a ser padre.`);
   }
   /** El parto: nueve meses después. Sin botica ni quien sepa de medicina, a veces la madre no sobrevive. */
@@ -526,7 +529,7 @@ export class Sim {
     }
     a.owns.push(st.id); a.seen.add(st.id);
     this.log(`${a.name} ${a.house} rehace su ${old.name.toLowerCase()}: será ${art(d)} ${d.name.toLowerCase()}`, 'good');
-    remember(a, this.tick, `Empecé a rehacer mi casa: ${d.name.toLowerCase()}`, 0.85);
+    remember(a, this.tick, `Empecé a rehacer mi casa: ${plainName(d.name)}`, 0.85);
     return st;
   }
   /** El ayuntamiento rehace un edificio público en el mismo solar; sigue siendo de quien era. */
@@ -628,10 +631,10 @@ export class Sim {
       this.emit('casa', st.x, st.z, st.kind === 'choza' ? 'Casa nueva' : BUILD[st.kind].label, st.owner);
       if (st.kind === 'choza' && owner) this.moveIn(owner, st);
     }
-    for (const w of builders) { const a = this.byId(w); if (a) { a.fame += 0.4; remember(a, this.tick, `Ayudé a levantar ${la} ${st.name.toLowerCase()}`, 0.5, st.owner); } }
+    for (const w of builders) { const a = this.byId(w); if (a) { a.fame += 0.4; remember(a, this.tick, `Ayudé a levantar ${la} ${plainName(st.name)}`, 0.5, st.owner); } }
     if (owner) {
-      owner.fame += spec.prestige * 0.3; remember(owner, this.tick, `Levanté ${la} ${st.name.toLowerCase()}`, 0.9);
-      feel(owner, 'alegria', st.kind === 'choza' ? 0.5 : 0.4, `terminó ${la} ${st.name.toLowerCase()}`);
+      owner.fame += spec.prestige * 0.3; remember(owner, this.tick, `Levanté ${la} ${plainName(st.name)}`, 0.9);
+      feel(owner, 'alegria', st.kind === 'choza' ? 0.5 : 0.4, st.kind === 'choza' ? 'terminó su casa' : `terminó ${la} ${plainName(st.name)}`);
       if (!spec.public) {
         const nm = st.name.replace(/ · .*$/, '').toLowerCase(), d = this.designById(st.design);
         const una = d ? art(d) : 'una';
@@ -778,7 +781,7 @@ export class Sim {
     this.designs.push(d); this.didx.set(d.id, d);
     if (by) {
       by.fame += 3;
-      remember(by, this.tick, `Diseñé ${art(d)} ${d.name.toLowerCase()}`, 0.95);
+      remember(by, this.tick, `Diseñé ${art(d)} ${plainName(d.name)}`, 0.95);
       this.log(`${by.name} ${by.house} diseña ${art(d)} ${d.name.toUpperCase()}`, 'tech');
     }
     return d;
@@ -894,7 +897,7 @@ export class Sim {
     a.owns.push(st.id); a.seen.add(st.id);
     this.log(d.kind === 'choza' && !a.home ? `${a.name} ${a.house} elige dónde vivir y empieza ${art(d)} ${d.name.toLowerCase()}`
       : `${a.name} ${a.house} empieza ${art(d)} ${d.name.toLowerCase()}`, d.kind === 'choza' ? 'neutral' : 'good');
-    remember(a, this.tick, `Empecé a levantar ${art(d)} ${d.name.toLowerCase()}`, 0.8);
+    remember(a, this.tick, `Empecé a levantar ${art(d)} ${plainName(d.name)}`, 0.8);
     return st;
   }
 
@@ -1055,6 +1058,7 @@ export class Sim {
   // -------------------------------------------------------------------- ciclo
   step() {
     this.tick++;
+    setClock(this.tick);
     this.day = Math.floor(this.tick / TICKS_PER_DAY);
     const night = isNight(this.tick);
 

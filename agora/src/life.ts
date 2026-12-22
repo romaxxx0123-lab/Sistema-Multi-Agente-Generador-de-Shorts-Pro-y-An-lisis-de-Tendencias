@@ -196,7 +196,7 @@ const PAST_DONE: Record<Pastime, string> = {
 };
 const PAST: Record<Pastime, string> = {
   mar: 'mirar el mar', tallar: 'tallar madera en la puerta de casa', cantar: 'cantar en la plaza', historias: 'contarles historias a los chicos',
-  dados: 'jugar a los dados con los amigos', pasear: 'caminar hasta su lugar', perro: 'jugar con el perro',
+  dados: 'jugar a los dados con los amigos', pasear: 'salir a caminar', perro: 'jugar con el perro',
 };
 export const pastimeText = (a: Agent) => (a.pastime ? PAST[a.pastime] : '');
 /** Lo que le gusta hacer, según cómo es (y lo que tiene cerca). */
@@ -607,7 +607,7 @@ export function dailyLife(s: Sim) {
     if (a.wed && s.tick - a.wed >= YEAR && Math.floor((s.tick - a.wed) / TICKS_PER_DAY) % DAYS_PER_YEAR === 0) {
       const n = Math.floor((s.tick - a.wed) / YEAR), p = s.byId(a.partner);
       const ys = n === 1 ? 'un año' : `${n} años`;
-      if (p && p.alive) { feel(a, 'alegria', 0.2, `hace ${ys} que se casó con ${p.name}`, p.id); nudge(a, p.id, { aff: 0.04 }); think(a, s, `Hoy hace ${ys} que nos casamos con ${p.name}.`); }
+      if (p && p.alive) { feel(a, 'alegria', 0.2, `cumplió ${ys} de casad${o_(a)} con ${p.name}`, p.id); nudge(a, p.id, { aff: 0.04 }); think(a, s, `Hoy hace ${ys} que nos casamos con ${p.name}.`); }
       else if (a.bio.some(e => e.kind === 'viudez')) { feel(a, 'pena', 0.2, 'el aniversario de su casamiento'); think(a, s, `Hoy hace ${n} años que me casé. ${a.bio.filter(e => e.kind === 'viudez').slice(-1)[0].text.replace(/^murió /, '').replace(/,.*$/, '')}... cuánto l${o_(a) === 'o' ? 'a' : 'o'} extraño.`); }
     }
     // la pareja que no comparte la mesa en días se va enfriando

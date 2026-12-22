@@ -46,7 +46,7 @@ export function converse(s: Sim, a: Agent, b: Agent, conspiring: boolean) {
 
   // --- rumor sobre un tercero
   const juicy = a.mem.filter(m => m.other && m.other !== b.id && m.weight > 0.42 && !m.secret);
-  if (juicy.length && s.rng.chance(0.65)) {
+  if (juicy.length && ageYears(a) >= 6 && ageYears(b) >= 5 && s.rng.chance(0.65)) {
     const m = s.rng.pick(juicy);
     const third = s.byId(m.other);
     if (third) {
@@ -55,7 +55,7 @@ export function converse(s: Sim, a: Agent, b: Agent, conspiring: boolean) {
       const claim = lying ? -0.5 - a.traits.agresion * 0.3 : clamp(mine.aff, -1, 1);
       const credit = clamp(0.25 + opinion(b, a.id).trust * 0.9, 0, 1);
       nudge(b, third.id, { aff: claim * credit * 0.3, trust: claim < 0 ? -0.08 * credit : 0.04 * credit });
-      remember(b, s.tick, lying ? `${a.name} me contó algo turbio de ${third.name}`
+      remember(b, s.tick, lying ? `${a.name} me contó algo feo de ${third.name}`
         : claim > 0.2 ? `${a.name} me habló bien de ${third.name}` : claim < -0.2 ? `${a.name} me habló mal de ${third.name}` : `${a.name} me habló de ${third.name}`, 0.45, third.id);
       if (lying) { s.counters.lies++; if (third.status > 15 && s.rng.chance(0.02)) s.log(`${a.name} difunde una calumnia sobre ${third.name}`, 'social'); }
       // la calumnia puede volver a oídos del calumniado (si el oyente le aprecia)
@@ -190,13 +190,20 @@ export function fight(s: Sim, att: Agent, def: Agent, reason: string) {
   }
 }
 
+/** "la granja de Hesa", "mi casa": el lugar dicho como lo diría la gente, sin el nombre del estilo. */
+function placeOf(st: Structure, owner?: Agent | null, mine = false): string {
+  const noun = st.kind === 'choza' ? 'casa' : BUILD[st.kind].label.toLowerCase();
+  if (mine) return `mi ${noun}`;
+  return `${st.kind === 'choza' || BUILD[st.kind].fem ? 'la' : 'el'} ${noun}${owner ? ` de ${owner.name}` : ''}`;
+}
+
 export function rob(s: Sim, thief: Agent, target: Structure) {
   const owner = s.byId(target.owner);
   const dog = guardDog(s, target.x, target.z, target.owner);
   if (dog && s.rng.chance(0.6)) {
     thief.needs.miedo = clamp(thief.needs.miedo + 0.4, 0, 1);
     remember(thief, s.tick, `Me ladró ${dog.name}, el perro de ${owner ? owner.name : '?'}, y salí corriendo`, 0.6, target.owner);
-    if (owner) remember(owner, s.tick, `${dog.name} espantó a alguien que rondaba ${target.name.toLowerCase()}`, 0.5);
+    if (owner) remember(owner, s.tick, `${dog.name} espantó a alguien que rondaba ${placeOf(target, null, true)}`, 0.5);
     s.log(`${dog.name}, el perro de ${owner ? owner.name : '?'}, ladra y espanta a ${thief.name}, que quería robar`, 'social');
     return;
   }
@@ -207,7 +214,7 @@ export function rob(s: Sim, thief: Agent, target: Structure) {
   add(target.stock, it, -n); add(thief.inv, it, n);
   thief.crimes++; thief.lastCrime = s.tick;
   s.counters.thefts++;
-  remember(thief, s.tick, `Robé ${ITEMS[it].label.toLowerCase()} en ${target.name.toLowerCase()}`, 0.6, target.owner, true);
+  remember(thief, s.tick, `Robé ${ITEMS[it].label.toLowerCase()} en ${placeOf(target, owner)}`, 0.6, target.owner, true);
   if (owner) cs.wrong(s, thief, owner.id, `le robó a ${owner.name}`, 'haberle robado', opinion(thief, owner.id).aff < -0.3 ? 0.2 : 0.45,
     `Le robé a ${owner.name}. Si se entera...`);
   const seen = s.agentsNear(target.x, target.z, 18, thief.id);
@@ -218,15 +225,15 @@ export function rob(s: Sim, thief: Agent, target: Structure) {
       life.chapter(s, owner, `${thief.name} le robó`, 0.5, 'robado');
       life.shape(s, owner, 'codicia', 0.03, 'desde que le robaron', false, 'desde que me robaron');
     }
-    if (owner) { const n = nw.report(s, 'robo', thief.id, owner.id, `${thief.name} robó en ${target.name.toLowerCase()} de ${owner.name}`, 0.7); for (const w of seen) nw.learn(s, w, n, 0); }
+    if (owner) { const n = nw.report(s, 'robo', thief.id, owner.id, `${thief.name} robó en ${placeOf(target, owner)}`, 0.7); for (const w of seen) nw.learn(s, w, n, 0); }
     for (const w of seen) {
       nudge(w, thief.id, { aff: -0.3, trust: -0.35 });
-      remember(w, s.tick, `Pillé a ${thief.name} robando en ${target.name.toLowerCase()}`, 0.85, thief.id);
+      remember(w, s.tick, `Pillé a ${thief.name} robando en ${w === owner ? placeOf(target, null, true) : placeOf(target, owner)}`, 0.85, thief.id);
     }
-    s.log(`${thief.name} es visto robando en ${target.name.toLowerCase()} de ${owner ? owner.name : '?'}`, 'bad');
+    s.log(`${thief.name} es visto robando en ${placeOf(target, owner)}`, 'bad');
     if (owner) { nudge(owner, thief.id, { aff: -0.6, trust: -0.5 }); owner.grudge = thief.id; feel(owner, 'enojo', 0.5, `${thief.name} le robó`, thief.id); }
   } else {
-    s.log(`Desaparece mercancía de ${target.name.toLowerCase()}`, 'bad');
+    s.log(`Desaparece mercancía de ${placeOf(target, owner)}`, 'bad');
     if (owner && s.rng.chance(0.4)) owner.suspects.set(thief.id, (owner.suspects.get(thief.id) ?? 0) + 0.25);
   }
 }

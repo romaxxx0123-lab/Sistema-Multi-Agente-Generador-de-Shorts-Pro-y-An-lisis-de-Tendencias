@@ -5,6 +5,7 @@ import type { Sim } from './sim';
 import type { Avatar, Act, Idea } from './avatar';
 import { Agent, ageYears } from './agent';
 import { relation } from './talk';
+import { looks } from './topics';
 import { moodText } from './cognition';
 import { GOAL_NAME, portrait } from './ui';
 import { clamp, dist, hourOf } from './core';
@@ -218,14 +219,15 @@ export class Play {
     if (!t) { this.sig.talk = ''; this.opts = []; return; }
     const s = this.sim, a = t.a, b = t.b;
     this.opts = t.options();
-    const sig = `${b.id}|${t.lines.length}|${t.done}|${this.opts.map(o => o.label).join('|')}`;
+    const look = looks(s, b);
+    const sig = `${b.id}|${t.lines.length}|${t.done}|${look}|${this.opts.map(o => o.label).join('|')}`;
     if (sig === this.sig.talk) return;
     this.sig.talk = sig;
     const y = Math.floor(ageYears(b));
     this.talk.innerHTML = `
       <div class="who">${portrait(s, b, 34, 41)}
         <div class="id"><div class="nm">${esc(b.name)}</div><div class="hs">${esc(relation(s, a, b))} · ${y} años</div>
-          <div class="loc">${esc(cap(moodText(b, s)))}</div></div>
+          <div class="loc">${esc(cap(look))}</div></div>
         <div class="btn x" data-opt="chau" title="Irte (Esc)">✕</div>
       </div>
       <div class="lines">${t.lines.slice(-7).map(l => l.who === 'n'

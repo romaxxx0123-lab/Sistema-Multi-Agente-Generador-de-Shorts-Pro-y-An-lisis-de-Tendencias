@@ -907,7 +907,7 @@ function closeGathering(s: Sim, g: Gathering) {
       life.addPlace(s, h, g.x, g.z, `nos casamos con ${other?.name ?? '?'}`, 0.7);
       h.wed = s.tick;
       remember(h, s.tick, `Nos casamos en ${g.place}: vinieron ${n}`, 0.9, g.who.find(x => x !== h.id) ?? 0);
-      feel(h, 'alegria', 0.45, `su boda (vinieron ${n})`);
+      feel(h, 'alegria', 0.45, `se casó con ${other?.name ?? '?'}`, other?.id ?? 0);
       for (const b of absent) { nudge(h, b.id, { aff: -0.1 }); remember(h, s.tick, `${b.name} no vino a nuestra boda`, 0.5, b.id); }
     }
     for (const [id] of g.came) {
