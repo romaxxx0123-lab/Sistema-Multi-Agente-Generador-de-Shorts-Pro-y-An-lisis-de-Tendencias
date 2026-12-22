@@ -16,7 +16,10 @@ import { Structure, deliveredFrac } from './structures';
 import { Design, Wall, Roof } from './design';
 import type { Res } from './world';
 import { STONE, WOOD, DOOR, COLUMN, IRON, GOLD, STEEL, WALL_COLOR, ROOF_COLOR, Pat, WALL_PAT, ROOF_PAT, WALL_DEN, MODERN, hash3, tintHue, Kit, box } from './kit';
-import { occupancy, spotWorld, buildRoom, roomKey, toLocal, Room, Pose, WOOL } from './interior';
+import { occupancy, spotWorld, buildRoom, roomKey, toLocal, Room, Pose, WOOL, type Place } from './interior';
+import { Walls, destOf } from './walls';
+import type { Agent } from './agent';
+import type { Dog } from './animals';
 import { bedridden } from './events';
 
 const TINTS = [0x8d5a3b, 0x6b7f8f, 0x8a7f5c, 0x7a5b6e, 0x5f7a5e, 0x9a6b4a, 0x4f5f78, 0x7d7468];
@@ -407,6 +410,10 @@ export class Renderer {
   private room: Room | null = null;
   /** Dónde y cómo está cada uno cuando no está de pie: en su cama, a la mesa, sentado en el suelo; b: cuánto ya se acomodó. */
   private placed = new Map<number, { x: number; z: number; fy: number; sy: number; rot: number; pose: Pose; b: number; st: number; f: number; wool: number }>();
+  /** Las paredes para los que caminan: rodean las casas y entran por la puerta. */
+  readonly walls: Walls;
+  private walkC = new Map<number, { t: number; n: number; p: number; tr: number[] }>();
+  private inDoor = new Map<number, number>();
   roomLight = new THREE.PointLight(0xffa860, 0, 10, 1.6);      // el fuego o la lámpara de la pieza abierta
   winIn = new THREE.MeshBasicMaterial({ color: 0xd6e6ef });    // las ventanas vistas de adentro: claras de día, negras de noche
   glowIn = new THREE.MeshBasicMaterial({ vertexColors: true }); // brasas, pantallas, la lámpara
@@ -417,6 +424,7 @@ export class Renderer {
   private MAXA = 440;
 
   constructor(canvas: HTMLCanvasElement, private sim: Sim) {
+    this.walls = new Walls(sim);
     this.rr = new THREE.WebGLRenderer({ canvas, antialias: true, powerPreference: 'high-performance' });
     this.rr.setPixelRatio(Math.min(devicePixelRatio, 2));
     this.rr.shadowMap.enabled = true;
@@ -1432,6 +1440,7 @@ export class Renderer {
     return g;
   }
   syncStructures() {
+    this.walls.sync();
     const alive = new Set(this.sim.structs.map(st => st.id));
     for (const [id, g] of this.structGroups) if (!alive.has(id)) {           // derribados
       this.scene.remove(g);
@@ -1558,7 +1567,8 @@ export class Renderer {
       if (!a.alive) { this.placed.delete(a.id); continue; }
       if (i >= this.MAXA) continue;
       if (this.fastForward) { a.rx = lerp(a.rx, a.x, 0.5); a.rz = lerp(a.rz, a.z, 0.5); a.ry = lerp(a.ry, a.y, 0.5); }
-      else this.alongTrail(a);
+      else if (a.id === this.ctrl) this.alongTrail(a);                      // a quien manejás lo frenan las paredes de verdad
+      else { this.alongTrail(a, this.walk(a, occ.get(a.id))); const fl = this.walls.floorUnder(a.rx, a.rz); if (fl > a.ry) a.ry = fl; }
       const y = ageYears(a);
       const sc = (y < 16 ? lerp(0.52, 1, clamp(y / 16, 0, 1)) : 1) * a.height;
       const carrier = a.stranded && a.escort ? s.byId(a.escort) : undefined;
@@ -1579,7 +1589,8 @@ export class Renderer {
         } else if (m.st !== 0) {                                         // recién se acomoda al raso: ahí donde está
           m.x = a.x; m.z = a.z; m.fy = a.y; m.sy = 0.04; m.rot = a.facing + (outPose === 'tendido' ? Math.PI : 0); m.pose = outPose || 'suelo'; m.st = 0; m.f = 0; m.wool = -2;
         }
-        m.b = Math.min(1, m.b + dt * 1.6);
+        if (!pl || a.id === this.ctrl || this.fastForward || !this.walls.has(pl.st.id) || this.walls.inside(pl.st.id, a.rx, a.rz) || this.alpha > 0.995)
+          m.b = Math.min(1, m.b + dt * 1.6);                                   // adentro, recién cuando entró por la puerta
       } else if (m) { m.b -= dt * 1.6; if (m.b <= 0) { this.placed.delete(a.id); m = undefined; } }
       if (m && this.cut && m.st === this.cut && m.f > this.cutFloor) continue;   // en una planta de arriba de la abierta: no se ve
       if (a.stranded) {
@@ -1681,7 +1692,7 @@ export class Renderer {
     for (const dg of s.dogs) {
       if (!dg.alive || nd >= 96) continue;
       if (this.fastForward) { dg.rx = lerp(dg.rx, dg.x, 0.5); dg.rz = lerp(dg.rz, dg.z, 0.5); dg.ry = lerp(dg.ry, dg.y, 0.5); }
-      else this.alongTrail(dg);
+      else this.alongTrail(dg, this.walkDog(dg));
       const pup = Math.min(1, (s.tick - dg.born) / (TICKS_PER_DAY * 72 * 1.2));
       const sc = dg.size * (0.55 + 0.45 * pup);
       const bob = dg.moving > 0.1 ? Math.abs(Math.sin(this.time * 11 + dg.id)) * 0.05 : 0;
@@ -1736,9 +1747,30 @@ export class Renderer {
     } else rl.intensity = 0;
   }
 
+  /** El camino de este cuarto de hora, con las paredes: rodea las casas ajenas y entra (o sale) por la puerta de la suya. */
+  private walk(a: Agent, pl?: Place): number[] {
+    const t = this.sim.tick, n = a.trail.length, p = pl ? pl.st.id : 0;
+    const c = this.walkC.get(a.id);
+    if (c && c.t === t && c.n === n && c.p === p) return c.tr;
+    const m = this.placed.get(a.id);
+    const was = m && m.st > 0 ? m.st : this.inDoor.get(a.id) ?? 0;
+    const r = this.walls.route(n >= 4 ? a.trail : [a.px, a.pz, a.x, a.z], was, destOf(this.sim, this.walls, a, p, was));
+    this.inDoor.set(a.id, r.inside);
+    this.walkC.set(a.id, { t, n, p, tr: r.tr });
+    if (this.walkC.size > 2 * this.sim.agents.length + 200) for (const k of this.walkC.keys()) if (k > 0 && !this.sim.byId(k)?.alive) { this.walkC.delete(k); this.inDoor.delete(k); }
+    return r.tr;
+  }
+  private walkDog(d: Dog): number[] {
+    const t = this.sim.tick, n = d.trail.length, c = this.walkC.get(-d.id);
+    if (c && c.t === t && c.n === n) return c.tr;
+    const r = this.walls.route(n >= 4 ? d.trail : [d.px, d.pz, d.x, d.z], 0, () => false);
+    this.walkC.set(-d.id, { t, n, p: 0, tr: r.tr });
+    return r.tr;
+  }
+
   /** Dónde dibujarlo entre un paso y el siguiente: a lo largo del camino que hizo, doblando las esquinas. */
-  private alongTrail(o: { px: number; pz: number; py: number; x: number; z: number; y: number; trail: number[]; rx: number; rz: number; ry: number }) {
-    const tr = o.trail;
+  private alongTrail(o: { px: number; pz: number; py: number; x: number; z: number; y: number; trail: number[]; rx: number; rz: number; ry: number }, path?: number[]) {
+    const tr = path ?? o.trail;
     if (tr.length < 4) { const t = this.alpha; o.rx = o.px + (o.x - o.px) * t; o.rz = o.pz + (o.z - o.pz) * t; o.ry = o.py + (o.y - o.py) * t; return; }
     let total = 0;
     for (let i = 2; i < tr.length; i += 2) total += Math.hypot(tr[i] - tr[i - 2], tr[i + 1] - tr[i - 1]);
