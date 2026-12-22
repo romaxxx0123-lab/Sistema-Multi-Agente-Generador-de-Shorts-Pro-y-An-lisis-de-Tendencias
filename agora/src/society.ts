@@ -240,7 +240,8 @@ export function rob(s: Sim, thief: Agent, target: Structure) {
 
 // ------------------------------------------------------------------- conjuras
 let PID = 1;
-export function resetPid() { PID = 1; }
+export function resetPid(n = 1) { PID = n; }
+export const peekPid = () => PID;
 
 export function foundPlot(s: Sim, leader: Agent, target: number): Plot | null {
   if (leader.plot) return s.plotById(leader.plot) ?? null;

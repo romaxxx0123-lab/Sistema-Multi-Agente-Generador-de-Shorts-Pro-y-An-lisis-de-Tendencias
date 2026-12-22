@@ -16,7 +16,8 @@ export interface Structure {
 }
 
 let SID = 1;
-export function resetSid() { SID = 1; }
+export function resetSid(n = 1) { SID = n; }
+export const peekSid = () => SID;
 
 export function makeStructure(d: Design, x: number, z: number, y: number, owner: number, tick: number, rot: number): Structure {
   return {

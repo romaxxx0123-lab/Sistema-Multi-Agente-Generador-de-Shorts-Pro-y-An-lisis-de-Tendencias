@@ -16,6 +16,7 @@ import { Play } from './play';
 import { relation, TALK_RANGE } from './talk';
 import { dist } from './core';
 import { layoutOf } from './interior';
+import { listSaves, readSave, restore, snapshot, writeSave, deleteSave, metaOf, type SaveView } from './save';
 
 // pasos de 15 min por segundo en cada velocidad: en la I se ve caminar a la gente; en la V pasan los años
 const TPS = [0, 0.15, 1, 6, 40, 240, 1500];                 // VI: tan rápido como dé la compu (para ver pasar los siglos)
@@ -39,6 +40,7 @@ function menu() {
   boot.innerHTML = `<div class="menu">
     <div class="t">Ágora</div>
     <div class="s">Catorce personas desembarcan en una isla sin nombre</div>
+    <div class="saves" id="m-saves" hidden></div>
     <label class="f" for="m-seed"><span>Isla nº</span><input id="m-seed" inputmode="numeric" autocomplete="off" value="${seed}"></label>
     <div class="opts">
       <button class="btn big" data-warp="0">Desde el desembarco</button>
@@ -55,6 +57,57 @@ function menu() {
     sound.unlock(); sound.play('click');
     start(v, Number(b.dataset.warp));
   }));
+  showSaves();
+}
+
+/** Las islas que se dejaron a medias: se retoman donde quedaron (cada vida sigue desde ese mismo cuarto de hora). */
+async function showSaves() {
+  const box = document.getElementById('m-saves');
+  const saves = await listSaves();
+  if (!box || !saves.length || !document.getElementById('m-seed')) return;
+  const esc = (t: string) => t.replace(/[&<>"]/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' }[c]!));
+  box.innerHTML = `<div class="k">Seguir</div>` + saves.slice(0, 4).map(m => `<div class="sv">
+      <button class="btn big save" data-slot="${esc(m.slot)}"><b>Isla nº ${m.seed}</b><span>Año ${m.year} · ${esc(m.era)} · ${m.alive} almas${m.who ? ` · eras ${esc(m.who)}` : ''}</span><em>${ago(m.savedAt)}</em></button>
+      <button class="btn x" data-del="${esc(m.slot)}" title="Olvidar esta isla" aria-label="Olvidar esta isla">×</button></div>`).join('')
+    + `<div class="k">O una isla nueva</div>`;
+  box.hidden = false;
+  box.querySelectorAll<HTMLButtonElement>('[data-del]').forEach(b => b.addEventListener('click', async () => {
+    if (!b.dataset.sure) { b.dataset.sure = '1'; b.textContent = '¿Olvidar?'; b.classList.add('sure'); return; }
+    await deleteSave(b.dataset.del!);
+    b.closest('.sv')?.remove();
+    if (!box.querySelector('.sv')) box.hidden = true;
+  }));
+  box.querySelectorAll<HTMLButtonElement>('[data-slot]').forEach(b => b.addEventListener('click', async () => {
+    boot.querySelectorAll<HTMLButtonElement>('button').forEach(x => (x.disabled = true));
+    sound.unlock(); sound.play('click');
+    const txt = document.getElementById('m-txt'), prog = document.getElementById('m-prog');
+    if (prog) prog.hidden = false;
+    if (txt) txt.textContent = 'Abriendo la isla…';
+    await new Promise(r => setTimeout(r, 30));
+    try {
+      const text = await readSave(b.dataset.slot!);
+      if (!text) throw new Error('vacía');
+      const { sim, view } = restore(text);
+      const meta = saves.find(m => m.slot === b.dataset.slot);
+      start(sim.seed, 0, { sim, view, slot: b.dataset.slot!, started: meta?.started ?? Date.now() });
+    } catch (e) {
+      console.warn('no se pudo abrir la isla', e);
+      if (txt) txt.textContent = 'No se pudo abrir esta isla';
+      boot.querySelectorAll<HTMLButtonElement>('button').forEach(x => (x.disabled = false));
+    }
+  }));
+}
+
+/** Hace cuánto: como lo diría alguien. */
+function ago(t: number) {
+  const m = Math.max(0, (Date.now() - t) / 60000);
+  if (m < 2) return 'recién';
+  if (m < 60) return `hace ${Math.round(m)} minutos`;
+  const h = m / 60;
+  if (h < 1.5) return 'hace una hora';
+  if (h < 24) return `hace ${Math.round(h)} horas`;
+  const d = h / 24;
+  return d < 1.5 ? 'ayer' : d < 30 ? `hace ${Math.round(d)} días` : 'hace mucho';
 }
 
 /** Vive los años pedidos de a pedazos, para que la pantalla muestre el avance. */
@@ -77,15 +130,17 @@ async function warpYears(sim: Sim, years: number) {
   }
 }
 
-async function start(seed: number, warp: number) {
+async function start(seed: number, warp: number, from?: { sim: Sim; view?: SaveView; slot: string; started: number }) {
   const canvas = document.getElementById('view') as HTMLCanvasElement;
-  const sim = new Sim(seed);
-  await warpYears(sim, warp);
-  if (warp > 0) while (hourOf(sim.tick) < 8) sim.step();      // que se vea de día: arranca a la mañana
+  const sim = from?.sim ?? new Sim(seed);
+  if (!from) {
+    await warpYears(sim, warp);
+    if (warp > 0) while (hourOf(sim.tick) < 8) sim.step();    // que se vea de día: arranca a la mañana
+  }
   const rend = new Renderer(canvas, sim);
   const ui = new UI(sim);
   // recién desembarcados: desde el mar, con la barca y la gente adelante y la isla detrás
-  if (warp === 0 && sim.boat) {
+  if (!from && warp === 0 && sim.boat) {
     const live = sim.agents.filter(a => a.alive);
     const fx = live.reduce((n, a) => n + a.x, 0) / live.length, fz = live.reduce((n, a) => n + a.z, 0) / live.length;
     const vx = fx - sim.town.x, vz = fz - sim.town.z, d = Math.hypot(vx, vz) || 1;
@@ -125,7 +180,7 @@ async function start(seed: number, warp: number) {
   avatar.onEnd = (_why, name) => { play.show(false); ui.selected = 0; ui.followOn = false; fx.announce(name, 'Su vida terminó', 'muere'); };
   // la entrada: desde el mar, la cámara se acerca a la playa donde quedó la barca
   let intro: { t: number; dur: number; x0: number; z0: number; d0: number; p0: number; x1: number; z1: number; d1: number; p1: number } | null = null;
-  if (warp === 0 && sim.boat) {
+  if (!from && warp === 0 && sim.boat) {
     const vx = sim.boat.x - sim.town.x, vz = sim.boat.z - sim.town.z, d = Math.hypot(vx, vz) || 1;
     intro = { t: 0, dur: 5.5, x0: rend.target.x + (vx / d) * 60, z0: rend.target.z + (vz / d) * 60, d0: 170, p0: 0.36,
       x1: rend.target.x, z1: rend.target.z, d1: rend.dolly, p1: rend.pitch };
@@ -222,6 +277,37 @@ async function start(seed: number, warp: number) {
   addEventListener('blur', () => keys.clear());                  // que no quede caminando solo al cambiar de ventana
   addEventListener('resize', () => rend.resize());
 
+  // ------------------------------------------------------------------ guardar
+  // la isla se guarda sola cada dos minutos y al salir (cerrar, cambiar de pestaña): la próxima vez, "Seguir"
+  const slot = from?.slot ?? `isla-${sim.seed}-${Date.now().toString(36)}`, started = from?.started ?? Date.now();
+  let savedTick = from ? sim.tick : -1, saving = false, savedAt = performance.now();
+  const badge = document.createElement('div');
+  badge.className = 'saved'; badge.title = 'Isla guardada';
+  badge.innerHTML = `<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M5 3h11l3 3v15H5z" fill="none" stroke="currentColor" stroke-width="1.6"/><path d="M8 3v5h7V3M8 21v-7h8v7" fill="none" stroke="currentColor" stroke-width="1.6"/></svg>`;
+  document.body.appendChild(badge);
+  const saveNow = async () => {
+    if (saving || sim.tick === savedTick || intro) return false;
+    saving = true;
+    try {
+      const view: SaveView = { x: rend.target.x, z: rend.target.z, yaw: rend.yaw, pitch: rend.pitch, dolly: rend.dolly, sel: ui.selected || 0, live: avatar.id || 0, speed };
+      await writeSave(metaOf(sim, slot, started, avatar.agent?.name), snapshot(sim, view));
+      savedTick = sim.tick;
+      badge.classList.remove('on'); void badge.offsetWidth; badge.classList.add('on');
+      return true;
+    } catch (e) { console.warn('no se pudo guardar la isla', e); return false; }
+    finally { saving = false; savedAt = performance.now(); }
+  };
+  document.addEventListener('visibilitychange', () => { if (document.visibilityState === 'hidden') saveNow(); });
+  addEventListener('pagehide', () => { saveNow(); });
+  if (from?.view) {                                               // seguir exactamente donde se dejó
+    const v = from.view;
+    rend.target.set(v.x, sim.world.heightAt(v.x, v.z), v.z);
+    rend.yaw = v.yaw; rend.pitch = v.pitch; rend.dolly = v.dolly;
+    if (v.speed >= 1 && v.speed <= 6) { speed = v.speed; ui.speed = speed; }
+    if (v.sel && sim.byId(v.sel)?.alive) ui.selected = v.sel;
+    if (v.live && sim.byId(v.live)?.alive) live(v.live);
+  }
+
   // -------------------------------------------------------------------- bucle
   let acc = 0, last = performance.now(), frame = 0;
   function loop(now: number) {
@@ -276,6 +362,7 @@ async function start(seed: number, warp: number) {
     if (frame % 10 === 0) { rend.syncStructures(); rend.maybeSyncResources(true); }
     if (frame % (avatar.id ? 15 : 6) === 0) ui.update(rend);
     if (frame % 3 === 0 && !avatar.id) guide.tick();      // la guía responde enseguida a lo que hace el jugador
+    if (now - savedAt > 120000) { savedAt = now; saveNow(); }
     requestAnimationFrame(loop);
   }
   boot.style.opacity = '0';
@@ -293,4 +380,5 @@ async function start(seed: number, warp: number) {
   (window as any).sound = sound;
   (window as any).avatar = avatar;
   (window as any).play = play;
+  (window as any).agora.save = saveNow;
 }

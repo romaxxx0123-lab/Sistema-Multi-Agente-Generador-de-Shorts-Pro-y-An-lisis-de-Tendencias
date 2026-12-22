@@ -180,7 +180,8 @@ const NAMES_M = ['Oren', 'Tobal', 'Iker', 'Brun', 'Caleb', 'Darn', 'Eneko', 'Fal
 const HOUSES = ['del Valle', 'Pedrahita', 'Ferro', 'Olmedo', 'Arriaga', 'Cienfuegos', 'Barrena', 'Laguna', 'Mirabal', 'Ocaña', 'Tordesa', 'Zurbano', 'Herrán', 'Quiroga'];
 
 let AID = 1;
-export function resetIds() { AID = 1; }
+export function resetIds(n = 1) { AID = n; }
+export const peekIds = () => AID;
 
 /** Nombres: primero los clásicos; si ya están en uso, se inventa uno con sílabas de la isla. */
 function genName(rng: RNG, sex: 'f' | 'm'): string {

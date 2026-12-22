@@ -24,7 +24,8 @@ export interface News {
 }
 
 let NID = 1;
-export function resetNewsIds() { NID = 1; }
+export function resetNewsIds(n = 1) { NID = n; }
+export const peekNewsIds = () => NID;
 
 const asleep = (a: Agent) => a.plan?.steps[a.plan.i]?.op === 'dormir';
 const kin = (a: Agent, b: Agent) => a !== b && (a.partner === b.id || b.partner === a.id || a.parents.includes(b.id) || a.children.includes(b.id)

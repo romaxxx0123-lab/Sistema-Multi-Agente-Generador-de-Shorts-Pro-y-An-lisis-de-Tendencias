@@ -31,7 +31,8 @@ export const COATS = [0x8b5a2b, 0x2b2622, 0xe2d9c6, 0xc49a5a, 0x77746e, 0xa0522d
 const FOODS: Item[] = ['grano', 'baya', 'pan'];
 
 let DID = 1;
-export function resetDogIds() { DID = 1; }
+export function resetDogIds(n = 1) { DID = n; }
+export const peekDogIds = () => DID;
 
 export const dogOf = (s: Sim, a: Agent) => s.dogs.find(d => d.alive && d.owner === a.id);
 export const keptBy = (s: Sim, a: Agent) => s.dogs.filter(d => d.alive && d.keeper === a.id);

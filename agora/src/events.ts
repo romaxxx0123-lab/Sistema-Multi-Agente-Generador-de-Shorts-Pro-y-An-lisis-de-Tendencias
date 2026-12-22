@@ -41,7 +41,8 @@ export interface Lost {
 }
 
 let EID = 1;
-export function resetEventIds() { EID = 1; }
+export function resetEventIds(n = 1) { EID = n; }
+export const peekEventIds = () => EID;
 const S = (op: Step['op'], label: string, a1 = 0, a2 = 0, s1 = '', x = 0, z = 0): Step => ({ op, label, a1, a2, s1, x, z });
 const FOOD: Item[] = ['pan', 'baya', 'grano'];
 const FOREIGN = ['Albamar', 'Salitre', 'del Faro', 'Costaluz', 'Brumal', 'Ultramar', 'Arrecife', 'Lejanía', 'Marjal', 'Escollera'];

@@ -1449,6 +1449,9 @@ function gDar(t: Ctx): Topic[] {
 }
 /** Las monedas que prestaste y todavía no te devolvieron: quien prestó (lender) a quien (borrower). */
 const paid = new Map<string, number>();
+/** Para guardar la isla: los préstamos ya devueltos (quién a quién y cuándo). */
+export const paidLoans = () => [...paid];
+export function setPaidLoans(e: [string, number][]) { paid.clear(); for (const [k, v] of e) paid.set(k, v); }
 function owed(s: Sim, lender: Agent, borrower: Agent): { n: number; t: number } | null {
   const re = new RegExp(`^${esc(lender.name)} me prestó (\\d+) monedas`);
   for (let i = borrower.mem.length - 1; i >= 0; i--) {

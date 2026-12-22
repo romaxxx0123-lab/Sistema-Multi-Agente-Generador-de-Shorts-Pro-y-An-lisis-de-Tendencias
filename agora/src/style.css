@@ -389,3 +389,18 @@ body.play.talking .pl-acts,body.play.talking .pl-say{display:none}
 body.play.talking .pl-keys{display:none}
 @media (max-width:1100px){.pl-keys{display:none}}
 body.play.asleep .pl-ideas,body.play.asleep .pl-keys{display:none}
+
+/* islas guardadas: seguir donde se dejó */
+#boot .saves{display:grid;gap:8px;width:min(440px,100%)}
+#boot .saves .k{font-family:'Cinzel',serif;font-size:10px;letter-spacing:.3em;text-transform:uppercase;color:var(--bronze);margin-top:4px}
+#boot .saves .sv{display:flex;gap:6px;align-items:stretch}
+#boot .btn.big.save{flex:1;height:auto;min-height:58px;display:grid;align-content:center;justify-items:start;gap:2px;padding:9px 14px;text-align:left;letter-spacing:.04em;text-transform:none}
+#boot .btn.big.save b{font-family:'Cinzel',serif;font-weight:600;font-size:13px;letter-spacing:.14em;color:var(--gold)}
+#boot .btn.big.save span{font:12px 'Spectral',Georgia,serif;color:var(--ink)}
+#boot .btn.big.save em{font:italic 11px 'Spectral',Georgia,serif;color:var(--ink-low)}
+#boot .btn.x{min-width:40px;height:auto;padding:0 10px;font-size:16px;color:var(--ink-low);outline:none}
+#boot .btn.x.sure{font-size:11px;color:var(--blood)}
+.saved{position:fixed;left:12px;bottom:12px;width:22px;height:22px;color:var(--gold);opacity:0;pointer-events:none;z-index:6}
+.saved svg{width:100%;height:100%}
+.saved.on{animation:saved 1.8s ease-out}
+@keyframes saved{0%{opacity:0;transform:scale(.8)}15%{opacity:.85;transform:scale(1)}70%{opacity:.85}100%{opacity:0}}

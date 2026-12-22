@@ -129,6 +129,8 @@ const ahead = (r: { x: number; z: number; phi: number }, dd: number, side = 0) =
 
 /** El plano de un edificio terminado: muebles y lugares. Se guarda hasta que cambia la casa o la familia. */
 const LAY = new Map<number, Layout>();
+/** Al abrir una isla guardada: ningún plano viejo sirve. */
+export function clearLayouts() { LAY.clear(); }
 export function layoutOf(s: Sim, st: Structure): Layout | null {
   const d = s.designById(st.design);
   if (!st.built || !roomy(d)) return null;
