@@ -15,6 +15,7 @@ import { Hitos } from './hitos';
 import { futuro } from './debug';
 import { Avatar } from './avatar';
 import { Play } from './play';
+import { Legacy } from './legacy';
 import { relation, TALK_RANGE } from './talk';
 import { dist } from './core';
 import { layoutOf } from './interior';
@@ -164,8 +165,12 @@ async function start(seed: number, warp: number, from?: { sim: Sim; view?: SaveV
   const avatar = new Avatar(sim, rend);
   const bubbles = new Bubbles(sim, rend, sound, () => (paused ? 0 : speed), () => avatar.id);   // lo que se oye al pasar
   const play = new Play(sim, avatar);
-  const live = (id: number) => {
+  const legacy = new Legacy(sim);                                   // cuando muere quien vivías: su legado y quién sigue
+  const live = (id: number, heir = false) => {
     if (!avatar.possess(id)) return;
+    const nm = avatar.agent!.name;
+    legacy.line = heir ? [...legacy.line, nm] : [nm];
+    if (legacy.on) legacy.hide();
     endIntro();
     if (dones.armed) dones.disarm();
     play.show(true);
@@ -180,7 +185,18 @@ async function start(seed: number, warp: number, from?: { sim: Sim; view?: SaveV
   };
   ui.onLive = live;
   play.onExit = unlive;
-  avatar.onEnd = (_why, name) => { play.show(false); ui.selected = 0; ui.followOn = false; fx.announce(name, 'Su vida terminó', 'muere'); };
+  avatar.onEnd = (_why, _name, id) => {
+    play.show(false); ui.selected = 0; ui.followOn = false;
+    paused = true; ui.paused = true;                               // la isla espera mientras leés su vida
+    const a = sim.byId(id);
+    if (a) { rend.follow = 0; rend.ease = { dolly: 26, pitch: 0.78 }; rend.flyTo(a.x, a.z); }
+    sound.play('muere');
+    legacy.show(id);
+  };
+  legacy.onPick = id => live(id, true);
+  legacy.onClose = () => { legacy.hide(); paused = false; ui.paused = false; };
+  play.onDream = label => fx.announce(label.charAt(0).toUpperCase() + label.slice(1), 'Cumpliste tu sueño', 'hito');
+  play.onStep = label => { avatar.note = `✓ ${label}`; avatar.noteUntil = performance.now() + 3200; sound.play('hallazgo'); };
   // la entrada: desde el mar, la cámara se acerca a la playa donde quedó la barca
   let intro: { t: number; dur: number; x0: number; z0: number; d0: number; p0: number; x1: number; z1: number; d1: number; p1: number } | null = null;
   if (!from && warp === 0 && sim.boat) {
@@ -267,6 +283,7 @@ async function start(seed: number, warp: number, from?: { sim: Sim; view?: SaveV
     if ((e.target as HTMLElement)?.tagName === 'INPUT') return;
     const k = e.key.toLowerCase();
     keys.add(k);
+    if (legacy.on) { if (k === 'escape' || k === 'enter') legacy.onClose(); e.preventDefault(); return; }
     if (play.key(k)) { e.preventDefault(); return; }            // viviendo una vida: E, Q, 1-9 en la charla, Esc
     if (k === ' ') { paused = !paused; ui.paused = paused; e.preventDefault(); }
     if (avatar.id && (k === 'arrowup' || k === 'arrowdown' || k === 'arrowleft' || k === 'arrowright')) e.preventDefault();
@@ -292,7 +309,7 @@ async function start(seed: number, warp: number, from?: { sim: Sim; view?: SaveV
     if (saving || sim.tick === savedTick || intro) return false;
     saving = true;
     try {
-      const view: SaveView = { x: rend.target.x, z: rend.target.z, yaw: rend.yaw, pitch: rend.pitch, dolly: rend.dolly, sel: ui.selected || 0, live: avatar.id || 0, speed };
+      const view: SaveView = { x: rend.target.x, z: rend.target.z, yaw: rend.yaw, pitch: rend.pitch, dolly: rend.dolly, sel: ui.selected || 0, live: avatar.id || 0, speed, line: avatar.id ? legacy.line : undefined };
       await writeSave(metaOf(sim, slot, started, avatar.agent?.name), snapshot(sim, view));
       savedTick = sim.tick;
       badge.classList.remove('on'); void badge.offsetWidth; badge.classList.add('on');
@@ -308,7 +325,7 @@ async function start(seed: number, warp: number, from?: { sim: Sim; view?: SaveV
     rend.yaw = v.yaw; rend.pitch = v.pitch; rend.dolly = v.dolly;
     if (v.speed >= 1 && v.speed <= 6) { speed = v.speed; ui.speed = speed; }
     if (v.sel && sim.byId(v.sel)?.alive) ui.selected = v.sel;
-    if (v.live && sim.byId(v.live)?.alive) live(v.live);
+    if (v.live && sim.byId(v.live)?.alive) { live(v.live); if (v.line?.length) legacy.line = v.line; }
   }
 
   // -------------------------------------------------------------------- bucle

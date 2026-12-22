@@ -5,8 +5,9 @@ import type { Sim } from './sim';
 import type { Avatar, Act, Idea } from './avatar';
 import { Agent, ageYears } from './agent';
 import { relation } from './talk';
-import { looks } from './topics';
-import { moodText } from './cognition';
+import { looks, secretOf } from './topics';
+import { gerund } from './speech';
+import { moodText, projectOf, Project } from './cognition';
 import { GOAL_NAME, portrait } from './ui';
 import { clamp, dist, hourOf } from './core';
 import { BUILD, ITEMS, Item } from './economy';
@@ -16,10 +17,15 @@ const esc = (s: string) => s.replace(/[&<>"]/g, c => ({ '&': '&amp;', '<': '&lt;
 const hhmm = (h: number) => { const m = Math.round(h * 60); return `${String(Math.floor(m / 60) % 24).padStart(2, '0')}:${String(m % 60).padStart(2, '0')}`; };
 const pct = (v: number) => Math.round(clamp(v, 0, 1) * 100);
 const cap = (t: string) => t.charAt(0).toUpperCase() + t.slice(1);
+/** El sueño y sus pasos, dichos a vos: "tener tu propia casa", "mudarte", "quién te enseñe". */
+const tuyo = (t: string) => t.replace(/\bsus\b/g, 'tus').replace(/\bsu\b/g, 'tu').replace(/\bque (lo|la) (respeten|conozca)/g, 'que te $2')
+  .replace(/\ble enseñe\b/g, 'te enseñe').replace(/\bganarse\b/g, 'ganarte').replace(/\bmudarse\b/g, 'mudarte').replace(/\(tiene (\d+)\)/, '(tenés $1)');
 const bar = (label: string, v: number, bad = true) => {
   const col = bad ? (v > 0.75 ? 'var(--blood)' : v > 0.45 ? '#c99a4e' : 'var(--moss)') : (v > 0.6 ? 'var(--moss)' : v > 0.3 ? '#c99a4e' : 'var(--blood)');
   return `<div class="bar"><span class="l">${label}</span><span class="t"><i class="f" style="width:${pct(v)}%;background:${col}"></i></span><span class="n">${pct(v)}</span></div>`;
 };
+
+const isAdultish = (a: Agent) => ageYears(a) >= 14;
 
 export class Play {
   root = el('div');
@@ -33,7 +39,8 @@ export class Play {
   private stick = el('div', 'pl-stick', '<i></i>');
   private runB = el('div', 'btn pl-run', 'Correr');
   private ideasB = el('div', 'btn pl-q', '¿Qué haría?');
-  private keysHint = el('div', 'pl-keys', '<span><b>WASD</b> caminar</span><span><b>Shift</b> correr</span><span><b>E</b> hacer</span><span><b>Q</b> qué haría</span><span><b>clic</b> hablar con alguien</span><span><b>Esc</b> salir</span>');
+  private keysHint = el('div', 'pl-keys', '<span><b>WASD</b> caminar</span><span><b>Shift</b> correr</span><span><b>E</b> hacer</span><span><b>Q</b> qué haría</span><span><b>G</b> tu gente</span><span><b>clic</b> hablar con alguien</span><span><b>Esc</b> salir</span>');
+  private tab: 'ideas' | 'gente' = 'ideas';
   private sig = { card: '', say: '', acts: '', ideas: '', talk: '' };
   private shown: Act[] = [];
   private ideaList: Idea[] = [];
@@ -41,6 +48,11 @@ export class Play {
   private lastIdeas = 0;
   private doneAt = 0;
   private talkEnded = 0;               // recién terminó una charla: el Esc de más no te saca de la vida
+  private proj: Project | null = null; private projAt = 0; private projOf = 0;
+  private stepsDone = new Set<string>(); private dreamsSeen = 0; private lastDream = ''; private aspNow = '';
+  /** Cumpliste un sueño (lo celebra el juego) o un paso de él (un aviso corto). */
+  onDream: (label: string) => void = () => {};
+  onStep: (label: string) => void = () => {};
   ideasOpen = !matchMedia('(max-width: 820px)').matches;
   stickOn = false;
   on = false;
@@ -52,7 +64,7 @@ export class Play {
     document.getElementById('hud')!.appendChild(this.root);
     // los botones responden al apoyar (la lista cambia sola cuando te movés: no hay que esperar al soltar)
     this.root.addEventListener('pointerdown', e => {
-      const t = (e.target as HTMLElement).closest('[data-act],[data-idea],[data-opt],[data-x],[data-q]') as HTMLElement | null;
+      const t = (e.target as HTMLElement).closest('[data-act],[data-idea],[data-opt],[data-x],[data-q],[data-tab],[data-seek]') as HTMLElement | null;
       if (!t) return;
       e.preventDefault();
       const d = t.dataset;
@@ -61,6 +73,8 @@ export class Play {
       else if (d.opt !== undefined) this.pickOpt(d.opt);
       else if (d.x !== undefined) this.onExit();
       else if (d.q !== undefined) this.toggleIdeas();
+      else if (d.tab !== undefined) this.setTab(d.tab === 'gente' ? 'gente' : 'ideas');
+      else if (d.seek !== undefined) { const b = this.sim.byId(+d.seek); if (b) this.av.seek(b); this.sig.ideas = ''; this.lastIdeas = 0; }
     });
     this.runB.addEventListener('pointerdown', e => { e.preventDefault(); this.av.run = !this.av.run; this.runB.classList.toggle('on', this.av.run); });
     this.ideasB.addEventListener('pointerdown', e => { e.preventDefault(); this.toggleIdeas(); });
@@ -88,6 +102,11 @@ export class Play {
     this.sig = { card: '', say: '', acts: '', ideas: '', talk: '' };
     this.lastIdeas = 0; this.doneAt = 0;
     this.av.run = false; this.runB.classList.remove('on');
+  }
+  private setTab(t: 'ideas' | 'gente') {
+    this.tab = t;
+    if (!this.ideasOpen) this.toggleIdeas();
+    this.lastIdeas = 0; this.sig.ideas = '';
   }
   private toggleIdeas() {
     this.ideasOpen = !this.ideasOpen;
@@ -118,7 +137,8 @@ export class Play {
       return false;
     }
     if (k === 'e') { this.runAct(this.shown[0]); return true; }
-    if (k === 'q') { this.toggleIdeas(); return true; }
+    if (k === 'q') { if (this.ideasOpen && this.tab !== 'ideas') this.setTab('ideas'); else { this.tab = 'ideas'; this.toggleIdeas(); } return true; }
+    if (k === 'g') { if (this.ideasOpen && this.tab === 'gente') this.toggleIdeas(); else this.setTab('gente'); return true; }
     if (k === 'escape') { if (performance.now() - this.talkEnded > 1500) this.onExit(); return true; }
     return false;
   }
@@ -137,6 +157,7 @@ export class Play {
     b.toggle('asleep', asleep);
     this.sleep.classList.toggle('on', asleep);
     if (asleep) (this.sleep.querySelector('span') as HTMLElement).textContent = hhmm(hourOf(s.tick));
+    if (now - this.projAt > 700 || this.projOf !== a.id) this.watchDream(a, now);
     this.renderCard(a);
     this.renderSay();
     this.renderActs();
@@ -147,6 +168,23 @@ export class Play {
     if (n && this.note.textContent !== n) this.note.textContent = n;
   }
 
+  /** El sueño de esta vida: qué pasos van, y si se cumplió algo desde la última vez. */
+  private watchDream(a: Agent, now: number) {
+    const fresh = this.projOf !== a.id;
+    this.projAt = now; this.projOf = a.id;
+    const p = isAdultish(a) ? projectOf(a, this.sim) : null;
+    const last = a.achieved[a.achieved.length - 1] ?? '';
+    const keys = (q: Project | null) => new Set(q ? q.steps.filter(x => x.done).map(x => x.label) : []);
+    if (fresh) { this.dreamsSeen = a.achieved.length; this.lastDream = last; this.aspNow = p?.asp.label ?? ''; this.stepsDone = keys(p); this.proj = p; return; }
+    // un sueño cumplido (la lista guarda los últimos seis: también cuenta si cambió el último)
+    if (last && (a.achieved.length > this.dreamsSeen || last !== this.lastDream)) this.onDream(tuyo(last));
+    this.dreamsSeen = a.achieved.length; this.lastDream = last;
+    // un paso del sueño de ahora; si el sueño cambió, lo que ya estaba hecho no se anuncia
+    const asp = p?.asp.label ?? '';
+    if (asp !== this.aspNow) { this.aspNow = asp; this.stepsDone = keys(p); }
+    else if (p) for (const x of p.steps) if (x.done && !this.stepsDone.has(x.label)) { this.stepsDone.add(x.label); this.onStep(tuyo(x.label)); }
+    this.proj = p;
+  }
   /** Dónde estás, como lo diría uno. */
   private where(a: Agent): string {
     const s = this.sim, ins = this.av.inside;
@@ -172,7 +210,9 @@ export class Play {
     if (a.health < 0.8) bars.push(['salud', a.health, false]);
     const where = this.where(a), mood = moodText(a, s);
     const inv = (Object.keys(a.inv) as Item[]).filter(i => (a.inv[i] ?? 0) > 0).slice(0, 6);
-    const sig = [a.id, y, where, mood, a.coins, inv.map(i => `${i}${a.inv[i]}`).join(), ...bars.map(x => `${x[0]}${Math.round(x[1] * 40)}`)].join('|');
+    const p = this.proj;
+    const psig = p ? `${p.asp.label}:${p.blocked}:${p.steps.map(x => `${x.done ? 1 : 0}${Math.round(x.prog * 20)}`).join('.')}:${a.achieved.length}` : `-${a.achieved.length}`;
+    const sig = [a.id, y, where, mood, a.coins, psig, inv.map(i => `${i}${a.inv[i]}`).join(), ...bars.map(x => `${x[0]}${Math.round(x[1] * 40)}`)].join('|');
     if (sig === this.sig.card) return;
     this.sig.card = sig;
     const job = a.job ? s.structById(a.job.at) : null;
@@ -186,7 +226,17 @@ export class Play {
       </div>
       <div class="mood">${esc(cap(mood))}${tags.length ? ` · <span>${esc(tags.join(' · '))}</span>` : ''}</div>
       <div class="bars">${bars.map(x => bar(x[0], x[1], x[2])).join('')}</div>
+      ${this.goalHtml(a, p)}
       <div class="inv"><span class="pill y">⦿ ${a.coins}</span>${inv.map(i => `<span class="pill">${ITEMS[i].glyph} ${a.inv[i]}</span>`).join('')}</div>`;
+  }
+  /** Tu sueño y sus pasos (el que sigue, resaltado), o los que ya cumpliste. */
+  private goalHtml(a: Agent, p: Project | null): string {
+    const n = a.achieved.length, got = n ? `<em>${n} ${n === 1 ? 'cumplido' : 'cumplidos'}</em>` : '';
+    if (!p) return n ? `<div class="sueno"><div class="gh"><b>Cumpliste</b>${esc(cap(tuyo(a.achieved[n - 1])))}${got}</div></div>` : '';
+    const next = p.steps.find(x => !x.done);
+    return `<div class="sueno"><div class="gh"><b>Tu sueño</b>${esc(cap(tuyo(p.asp.label)))}${got}</div>
+      ${p.steps.map(x => `<div class="gs${x.done ? ' ok' : x === next ? ' now' : ''}"><i style="width:${x.done ? 0 : pct(x.prog)}%"></i><s>${x.done ? '✓' : x === next ? '▸' : '·'}</s><span>${esc(cap(tuyo(x.label)))}</span></div>`).join('')}
+      ${p.blocked ? `<div class="gb">${esc(cap(p.blocked))}</div>` : ''}</div>`;
   }
   private renderSay() {
     const now = this.av.now(), voice = this.av.voice();
@@ -204,14 +254,47 @@ export class Play {
     this.acts.innerHTML = acts.map((x, i) => `<div class="btn${i === 0 ? ' first' : ''}" data-act="${esc(x.label)}">${i === 0 ? '<kbd>E</kbd>' : ''}${esc(x.label)}</div>`).join('');
   }
   private renderIdeas(a: Agent) {
+    const first = a.name.split(' ')[0];
+    const head = `<div class="hd pl-tabs"><span class="dot"></span><span class="tab${this.tab === 'ideas' ? ' on' : ''}" data-tab="ideas">¿Qué haría ${esc(first)}?</span>
+      <span class="tab${this.tab === 'gente' ? ' on' : ''}" data-tab="gente">Tu gente</span><span class="btn x" data-q>✕</span></div>`;
+    if (this.tab === 'gente') {
+      const rows = this.people(a);
+      const sig = 'g|' + rows.map(r => `${r.b.id}:${r.rel}:${r.what}:${r.where}:${r.near}`).join('|') + `|${this.av.seeking}`;
+      if (sig === this.sig.ideas) return;
+      this.sig.ideas = sig;
+      this.ideas.innerHTML = `${head}<div class="bd">${rows.map(r => `<div class="pl-p${this.av.seeking === r.b.id ? ' going' : ''}" data-seek="${r.b.id}">${portrait(this.sim, r.b, 26, 32)}
+        <div class="t"><div><b>${esc(r.b.name)}</b><span class="rl">${esc(r.rel)}</span></div><span>${esc(cap(r.what))} · ${esc(r.where)}</span></div>
+        <span class="btn">${this.av.seeking === r.b.id ? 'Yendo' : r.near ? 'Hablar' : 'Ir'}</span></div>`).join('')
+        || '<div class="pl-i"><span>Todavía no tenés familia ni amigos en la isla.</span></div>'}</div>`;
+      return;
+    }
     this.ideaList = this.av.ideas(GOAL_NAME);
-    const sig = this.ideaList.map(x => `${x.id}:${x.why}`).join('|');
+    const sig = 'i|' + this.ideaList.map(x => `${x.id}:${x.why}`).join('|');
     if (sig === this.sig.ideas) return;
     this.sig.ideas = sig;
-    const first = a.name.split(' ')[0];
-    this.ideas.innerHTML = `<div class="hd"><span class="dot"></span>¿Qué haría ${esc(first)}?<span class="r">Q</span><span class="btn x" data-q>✕</span></div>
+    this.ideas.innerHTML = `${head}
       <div class="bd">${this.ideaList.map(x => `<div class="pl-i" data-idea="${esc(x.id)}"><b>${esc(x.name)}</b>${x.why ? `<span>${esc(cap(x.why))}</span>` : ''}</div>`).join('')
         || '<div class="pl-i"><span>Nada lo apura. Puede hacer lo que quiera.</span></div>'}</div>`;
+  }
+  /** Tu gente: la familia (pareja, hijos, padres, hermanos, nietos, abuelos), los amigos y los que no te quieren; qué hacen y dónde. */
+  private people(a: Agent): { b: Agent; rel: string; what: string; where: string; near: boolean }[] {
+    const s = this.sim, seen = new Set<number>([a.id]), list: Agent[] = [];
+    const add = (id: number) => { const b = id ? s.byId(id) : undefined; if (b && b.alive && !seen.has(id)) { seen.add(id); list.push(b); } };
+    add(a.partner); a.children.forEach(add); a.parents.forEach(add);
+    if (a.parents.length) for (const b of s.agents) if (b.alive && b.parents.some(p => a.parents.includes(p))) add(b.id);
+    for (const c of a.children) for (const g of s.byId(c)?.children ?? []) add(g);
+    for (const p of a.parents) for (const g of s.byId(p)?.parents ?? []) add(g);
+    const ops = [...a.op.entries()].filter(([id]) => !seen.has(id) && !!s.byId(id)?.alive);
+    ops.filter(([, o]) => o.aff > 0.45).sort((x, y) => y[1].aff - x[1].aff).slice(0, 4).forEach(([id]) => add(id));
+    add(a.grudge);
+    ops.filter(([, o]) => o.aff < -0.4).sort((x, y) => x[1].aff - y[1].aff).slice(0, 2).forEach(([id]) => add(id));
+    return list.slice(0, 12).map(b => {
+      const st = b.plan?.steps[b.plan.i], d = dist(a.x, a.z, b.x, b.z);
+      const what = st?.op === 'dormir' ? 'durmiendo' : secretOf(b) ? 'por ahí' : st ? gerund(st.label) : 'sin hacer nada';
+      const town = dist(b.x, b.z, s.town.x, s.town.z) < 30 && s.structs.some(x => x.built && dist(x.x, x.z, b.x, b.z) < 14);
+      const where = d < 14 ? 'cerca' : `${town ? 'en el pueblo' : `en ${s.placeName(b.x, b.z)}`} · ${Math.round(d)} m`;
+      return { b, rel: relation(s, a, b), what, where, near: d < 3.4 };
+    });
   }
   private renderTalk() {
     const t = this.av.talk;

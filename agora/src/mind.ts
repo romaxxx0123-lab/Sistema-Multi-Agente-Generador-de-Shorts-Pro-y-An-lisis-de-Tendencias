@@ -1224,7 +1224,7 @@ export function act(a: Agent, s: Sim) {
   if (p.i >= p.steps.length) { a.plan = null; return; }
   const st = p.steps[p.i];
   a.thought = st.label;
-  if (a.holdUntil > s.tick && !VITAL.has(p.goal) && HELD.has(st.op)) { a.moving = 0; return; }   // le están hablando: espera
+  if (a.holdUntil > s.tick && !VITAL.has(p.goal) && HELD.has(st.op) && !(p.mine && s.ctrl === a.id)) { a.moving = 0; return; }   // le están hablando: espera (salvo que vos lo mandes a otro lado)
   const r = OPS[st.op](a, st, s);
   if (r === 'ok') {
     p.i++; a.opTimer = 0; a.fails = 0;

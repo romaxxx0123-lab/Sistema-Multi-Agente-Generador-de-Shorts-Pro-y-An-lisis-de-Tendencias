@@ -88,7 +88,9 @@ export class Avatar {
   sprint = false;                   // Shift apretado
   talk: Talk | null = null;
   note = ''; noteUntil = 0;         // un aviso corto ("ahora no se puede")
-  onEnd: ((why: string, name: string) => void) | null = null;
+  onEnd: ((why: string, name: string, id: number) => void) | null = null;
+  /** A quién fuiste a buscar: al llegar, se abre la charla. */
+  seeking = 0;
   private lastPlace: { st: number; f: number; lx: number; lz: number; y: number } | null = null;
   private manual = false;
   private speed = 0;
@@ -127,7 +129,7 @@ export class Avatar {
   update(dt: number) {
     if (!this.id) return;
     const a = this.agent;
-    if (!a) { const name = this.name; this.release(false); this.onEnd?.('murió', name); return; }
+    if (!a) { const name = this.name, id = this.id; this.release(false); this.onEnd?.('murió', name, id); return; }
     const s = this.sim;
     // cambió lo que hace (se levantó, se sentó) sin que pase un paso del reloj: que se vea ya
     if (a.plan !== this.seenPlan || (a.plan?.i ?? -1) !== this.seenStep) { this.seenPlan = a.plan; this.seenStep = a.plan?.i ?? -1; dirtyOcc(); }
@@ -155,6 +157,7 @@ export class Avatar {
     }
     if (mv > 0.08 && !stuck) {
       if (a.plan) { a.plan = null; a.opTimer = 0; a.path = null; }
+      this.seeking = 0;
       prefer.delete(a.id);
       if (this.talk) this.talk = null;
       this.manual = true;
@@ -184,6 +187,13 @@ export class Avatar {
       a.px = a.x; a.pz = a.z; a.py = a.y; a.trail.length = 0;
     } else if (a.plan) this.manual = false;                      // la vida sigue sola: va a dormir, trabaja
     if (!pl) this.detectInside(a);
+    // fuiste a buscar a alguien: al llegar le hablás; si no se pudo llegar, se avisa
+    if (this.seeking) {
+      const b = s.byId(this.seeking);
+      if (!b || !b.alive || this.talk) this.seeking = 0;
+      else if (dist(a.x, a.z, b.x, b.z) < TALK_RANGE + 0.4) { this.seeking = 0; this.startTalk(b); }
+      else if (!a.plan || a.plan.steps[a.plan.i]?.op !== 'irAg') { this.seeking = 0; this.tell(`No llegué hasta ${b.name}`); }
+    }
     // la charla: el otro se queda, mirándote
     if (this.talk) {
       const b = this.talk.b;
@@ -523,6 +533,16 @@ export class Avatar {
     if (n.social > 0.8) return `Me siento sol${gx('o', 'a')}. Necesito hablar con alguien.`;
     const t = a.inner[a.inner.length - 1];
     return t && this.sim.tick - t.t < 96 * 2 ? t.text : '';
+  }
+  /** Ir a buscar a alguien (camina solo, por donde se puede) y hablarle al llegar. */
+  seek(b: Agent) {
+    const a = this.agent; if (!a || b.id === a.id || !b.alive) return;
+    if (dist(a.x, a.z, b.x, b.z) < TALK_RANGE + 0.4) { this.startTalk(b); return; }
+    if (bedridden(a) || a.stranded || a.escort || ageYears(a) < 1.2) { this.tell('No puedo ir'); return; }
+    this.talk = null; this.manual = false;
+    prefer.delete(a.id);
+    order(a, 'compania', [mkStep('irAg', `ir a buscar a ${b.name}`, b.id)]);
+    this.seeking = b.id;
   }
   startTalk(b: Agent) {
     const a = this.agent; if (!a) return;

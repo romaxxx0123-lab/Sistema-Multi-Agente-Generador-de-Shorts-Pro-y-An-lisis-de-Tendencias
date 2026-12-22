@@ -6,6 +6,7 @@ import type { Renderer } from './render';
 import type { Sound, Cue } from './audio';
 import { ageYears } from './agent';
 import { TALKING } from './bubbles';
+import { occupancy, FH, BASE } from './interior';
 
 interface Lbl { el: HTMLElement; x: number; y: number; z: number; until: number; }
 interface Kind { glyph: string; cls: string; label: boolean; toast: string; cue: Cue | ''; major: boolean; }
@@ -146,27 +147,33 @@ export class Effects {
   private updateGestures(pick: boolean) {
     const s = this.sim, r = this.rend;
     if (pick) {
-      const near: { id: number; d: number }[] = [];
+      let near: { id: number; d: number; k: string; x: number; z: number }[] = [];
       if (r.dolly < 85) {
         for (const a of s.agents) {
           if (!a.alive) continue;
           const d = Math.hypot(a.rx - r.target.x, a.rz - r.target.z);
-          if (d < 34 + r.dolly * 0.2 && a.id !== this.selected() && !TALKING.has(a.id) && gestureOf(s, a.id)) near.push({ id: a.id, d });   // el elegido ya tiene su nombre encima; al que habla se le ve el globo
+          const k = d < 34 + r.dolly * 0.2 && a.id !== this.selected() && !TALKING.has(a.id) ? gestureOf(s, a.id) : '';   // el elegido ya tiene su nombre encima; al que habla se le ve el globo
+          if (k) near.push({ id: a.id, d, k, x: a.rx, z: a.rz });
         }
         near.sort((p, q) => p.d - q.d);
+        // los que duermen bajo un mismo techo: una sola marca
+        near = near.filter((n, i) => n.k !== 'zz' || !near.slice(0, i).some(o => o.k === 'zz' && Math.hypot(o.x - n.x, o.z - n.z) < 4.5));
       }
       this.shown = near.slice(0, this.gestures.length).map((n, i) => ({ el: this.gestures[i], id: n.id }));
       for (let i = this.shown.length; i < this.gestures.length; i++) this.gestures[i].style.display = 'none';
       for (const g of this.shown) {
         const kind = gestureOf(s, g.id);
-        if (g.el.dataset.k !== kind) { g.el.dataset.k = kind; g.el.innerHTML = ICON[kind] ?? `<span>${kind === 'zz' ? 'z' : kind === 'charla' ? '…' : kind === 'amor' ? '♥' : kind === 'pelea' ? '✕' : kind === 'mira' ? '?' : kind === 'fuego' ? '◆' : ''}</span>`; }
+        if (g.el.dataset.k !== kind) { g.el.dataset.k = kind; g.el.innerHTML = ICON[kind] ?? `<span>${kind === 'zz' ? 'z<i>z</i><b>z</b>' : kind === 'charla' ? '…' : kind === 'amor' ? '♥' : kind === 'pelea' ? '✕' : kind === 'mira' ? '?' : kind === 'fuego' ? '◆' : ''}</span>`; }
       }
     }
+    const occ = this.shown.length ? occupancy(s, r.cut) : null;
     for (const g of this.shown) {
       const a = s.byId(g.id);
       if (!a || !a.alive) { g.el.style.display = 'none'; continue; }
       const sc = ageYears(a) < 16 ? 0.75 : 1;
-      const p = r.project(a.rx, a.ry + 2.15 * sc, a.rz);
+      const pl = occ?.get(a.id);                                    // adentro de una casa cerrada: la marca, sobre el techo
+      const p = pl && pl.st.id !== r.cut ? r.project(pl.st.x, pl.st.y + BASE + FH * (s.designById(pl.st.design)?.floors ?? 1) + 1.1, pl.st.z)
+        : r.project(a.rx, a.ry + 2.15 * sc, a.rz);
       g.el.style.display = p.vis ? 'grid' : 'none';
       g.el.style.transform = `translate(${p.x}px, ${p.y}px)`;
     }

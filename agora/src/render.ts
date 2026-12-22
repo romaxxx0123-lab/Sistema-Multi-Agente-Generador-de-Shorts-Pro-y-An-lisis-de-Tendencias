@@ -39,9 +39,15 @@ function prism(len: number, halfDepth: number, height: number, steps = 5): THREE
   g.rotateY(Math.PI / 2);
   return g;
 }
+/** Un cono partido en hileras. El ConeGeometry de three (r169) con más de una hilera se saltea la mitad de los
+ *  triángulos de cada hilera (sólo los arma si el radio de arriba es mayor que cero): los techos quedaban con agujeros
+ *  en estrella por donde se veía la madera de abajo. Con una punta de radio mínimo sale entero. */
+function cone(r: number, h: number, seg: number, rows: number): THREE.BufferGeometry {
+  return new THREE.CylinderGeometry(1e-4, r, h, seg, rows);
+}
 /** Techo a cuatro aguas: pirámide de base rectangular. */
 function pyramid(w: number, d: number, h: number): THREE.BufferGeometry {
-  const g = new THREE.ConeGeometry(Math.SQRT2, h, 4, 4);
+  const g = cone(Math.SQRT2, h, 4, 4);
   g.rotateY(Math.PI / 4);
   g.scale(w / 2, 1, d / 2);
   return g;
@@ -50,7 +56,7 @@ function pyramid(w: number, d: number, h: number): THREE.BufferGeometry {
 function roof(k: Kit, d: Design, W: number, D: number, top: number, c: number, pat: Pat) {
   const ov = 0.35;
   switch (d.shape) {
-    case 'conico': { const r = Math.max(W, D) * 0.78, h = 1.9; k.add(new THREE.ConeGeometry(r, h, 10, 4), c, pat, 0, top + h / 2, 0); break; }
+    case 'conico': { const r = Math.max(W, D) * 0.74, h = Math.max(1.9, r * 0.62); k.add(cone(r, h, 14, 3), c, pat, 0, top + h / 2, 0); break; }
     case 'dosaguas': k.add(prism(W + ov * 2, D / 2 + ov, 0.55 * D + 0.4), c, pat, 0, top, 0); break;
     case 'cuatroaguas': { const h = 0.5 * Math.min(W, D) + 0.5; k.add(pyramid(W + ov * 2, D + ov * 2, h), c, pat, 0, top + h / 2, 0); break; }
     case 'plano': {
@@ -382,6 +388,10 @@ export class Renderer {
   caves = new Map<number, THREE.Group>();
   designCache = new Map<number, { body: THREE.BufferGeometry; wins: THREE.BufferGeometry | null }>();
   bodyMat = new THREE.MeshLambertMaterial({ vertexColors: true, flatShading: true });
+  roomMat = new THREE.MeshLambertMaterial({ vertexColors: true, flatShading: true });   // el edificio abierto: ése no se transparenta
+  /** Lo que tapa lo que se mira (árboles, rocas, edificios) se abre a lo largo de la línea de la cámara: cámara, mirada, ancho. */
+  seeU = { cam: { value: new THREE.Vector3() }, tgt: { value: new THREE.Vector3() }, r: { value: 0 } };
+  private lift = 0;                     // cuánto sube la cámara para ver por encima del edificio que tapa (inclinación extra)
   winOpen = new THREE.MeshBasicMaterial({ color: 0x241c14 });
   winGlass = new THREE.MeshBasicMaterial({ color: 0x8fb4c8 });
   plinthGeo = new THREE.BoxGeometry(1, 1, 1);
@@ -693,11 +703,13 @@ export class Renderer {
     this.herbs = mk(new THREE.ConeGeometry(0.3, 0.75, 5), 0x8fae5a, 2500, false);
     this.clay = mk(new THREE.CylinderGeometry(1.0, 1.25, 0.3, 9), 0x6b4a30, 120, false);
     this.sand = mk(new THREE.ConeGeometry(1.5, 0.45, 9), 0xd8c79a, 120, false);
+    for (const m of [this.trees, this.leaves, this.crowns, this.rocks]) this.seeThrough(m.material as THREE.Material);
     this.syncResources();
   }
   /** El viento: la copa se mece (más arriba, más), cada árbol a su ritmo; con lluvia, más fuerte. */
   private sway(mat: THREE.Material, base: number, height: number) {
     const wind = this.windU;
+    mat.customProgramCacheKey = () => `sway${base}:${height}`;          // cada uno con su programa (la copa y el pino se mecen distinto)
     mat.onBeforeCompile = sh => {
       sh.uniforms.uTime = wind.time; sh.uniforms.uWind = wind.wind;
       sh.vertexShader = sh.vertexShader.replace('#include <common>', '#include <common>\nuniform float uTime; uniform float uWind;')
@@ -712,6 +724,38 @@ export class Renderer {
           transformed.x += (sin(ph) * 0.07 + sin(ph * 2.3 + 1.7) * 0.025) * hf * hf * uWind;
           transformed.z += (cos(ph * 0.9 + 0.6) * 0.05) * hf * hf * uWind;`);
     };
+  }
+  /** Que se vea a través: lo que queda entre la cámara y lo que se mira se deshace en un tramado (sin transparencias que
+   *  ordenar), más ancho cerca de la cámara y nada pegado a lo que se mira. */
+  private seeThrough(mat: THREE.Material) {
+    const prev = mat.onBeforeCompile.bind(mat), key = mat.customProgramCacheKey(), U = this.seeU;
+    mat.customProgramCacheKey = () => `${key}|see`;
+    mat.onBeforeCompile = (sh, r) => {
+      prev(sh, r);
+      sh.uniforms.uSeeCam = U.cam; sh.uniforms.uSeeTgt = U.tgt; sh.uniforms.uSeeR = U.r;
+      sh.vertexShader = sh.vertexShader.replace('#include <common>', '#include <common>\nvarying vec3 vSeeW;')
+        .replace('#include <project_vertex>', `{ vec4 seeP = vec4(transformed, 1.0);
+          #ifdef USE_INSTANCING
+            seeP = instanceMatrix * seeP;
+          #endif
+          vSeeW = (modelMatrix * seeP).xyz; }
+          #include <project_vertex>`);
+      sh.fragmentShader = sh.fragmentShader.replace('#include <common>', `#include <common>
+        varying vec3 vSeeW; uniform vec3 uSeeCam; uniform vec3 uSeeTgt; uniform float uSeeR;
+        float seeB2(vec2 a) { a = floor(a); return fract(dot(a, vec2(0.5, a.y * 0.75))); }`)
+        .replace('#include <clipping_planes_fragment>', `#include <clipping_planes_fragment>
+          if (uSeeR > 0.0) {
+            vec3 sd = uSeeTgt - uSeeCam; float sl = max(length(sd), 0.001); sd /= sl;
+            float st = dot(vSeeW - uSeeCam, sd);
+            if (st > 0.0 && st < sl - 1.3) {
+              float rr = uSeeR * (0.55 + 0.45 * st / sl);
+              float k = smoothstep(rr * 0.45, rr, length(vSeeW - uSeeCam - sd * st));
+              k = min(k, smoothstep(uSeeR * 1.1, uSeeR * 2.1, length(vSeeW - uSeeCam)));   // lo pegado al lente, aunque no esté en la línea
+              if (k < seeB2(gl_FragCoord.xy * 0.5) * 0.25 + seeB2(gl_FragCoord.xy) + 0.03) discard;
+            }
+          }`);
+    };
+    mat.needsUpdate = true;
   }
   syncResources() {
     const d = this.dummy;
@@ -1340,14 +1384,14 @@ export class Renderer {
   }
 
   // --------------------------------------------------------------- edificios
-  private buildingMesh(st: Structure, cut = -1): THREE.Group {
+  private buildingMesh(st: Structure, cut = -1, mat: THREE.Material = this.bodyMat): THREE.Group {
     const g = new THREE.Group();
     const d = this.sim.designById(st.design);
     if (d) {
       const ck = `${d.id}:${cut}`;
       let geo = cut >= 0 ? this.cutCache.get(ck) : this.designCache.get(d.id);
       if (!geo) { geo = designGeometry(d, cut); if (cut >= 0) this.cutCache.set(ck, geo); else this.designCache.set(d.id, geo); }
-      const body = new THREE.Mesh(geo.body, this.bodyMat);
+      const body = new THREE.Mesh(geo.body, mat);
       body.castShadow = true; body.receiveShadow = true;
       g.add(body);
       if (geo.wins) g.add(new THREE.Mesh(geo.wins, d.glass ? this.winGlass : this.winOpen));
@@ -1431,8 +1475,8 @@ export class Renderer {
   /** El edificio abierto: lo de afuera cortado a la altura de la planta, y adentro el cuarto con sus muebles. */
   private openMesh(st: Structure): THREE.Group {
     const g = new THREE.Group();
-    g.add(this.buildingMesh(st, this.cutFloor));
-    const room = buildRoom(this.sim, st, this.cutFloor, { body: this.bodyMat, glow: this.glowIn, win: this.winIn });
+    g.add(this.buildingMesh(st, this.cutFloor, this.roomMat));
+    const room = buildRoom(this.sim, st, this.cutFloor, { body: this.roomMat, glow: this.glowIn, win: this.winIn });
     if (room) {
       room.group.traverse(o => { if ((o as THREE.Mesh).isMesh) o.userData.own = true; });
       g.add(room.group); g.userData.room = room;
@@ -1458,6 +1502,8 @@ export class Renderer {
       }
       const g = open ? this.openMesh(st) : st.built ? this.buildingMesh(st) : this.scaffold(st);
       g.userData.state = want;
+      g.updateMatrixWorld(true);
+      g.userData.box = new THREE.Box3().setFromObject(g);
       this.scene.add(g); this.structGroups.set(st.id, g);
     }
     const og = this.cut ? this.structGroups.get(this.cut) : undefined;
@@ -1554,10 +1600,14 @@ export class Renderer {
       }
       if (e.dolly === undefined && e.pitch === undefined && e.yaw === undefined) this.ease = null;
     }
+    // si un edificio queda entre la cámara y lo que se mira, la cámara sube hasta verlo por encima del techo
+    const need = this.fastForward ? 0 : this.overBuildings();
+    this.lift = need > this.lift ? lerp(this.lift, need, Math.min(1, dt * 7)) : lerp(this.lift, need, Math.min(1, dt * 1.6));
+    const pitch = Math.min(1.36, this.pitch + this.lift);
     this.cam.position.set(
-      this.target.x + Math.sin(this.yaw) * Math.cos(this.pitch) * this.dolly,
-      this.target.y + Math.sin(this.pitch) * this.dolly,
-      this.target.z + Math.cos(this.yaw) * Math.cos(this.pitch) * this.dolly);
+      this.target.x + Math.sin(this.yaw) * Math.cos(pitch) * this.dolly,
+      this.target.y + Math.sin(pitch) * this.dolly,
+      this.target.z + Math.cos(this.yaw) * Math.cos(pitch) * this.dolly);
     this.cam.lookAt(this.target);
     this.syncRoom(dt, night);
 
@@ -1714,6 +1764,10 @@ export class Renderer {
     // la cámara nunca debajo del suelo (detrás de un cerro, se levanta)
     const ground = s.world.heightAt(this.cam.position.x, this.cam.position.z) + 1.6;
     if (this.cam.position.y < ground) { this.cam.position.y = ground; this.cam.lookAt(this.target); }
+    // lo que tapa: de cerca se abre (a quien vivís, siempre; mirando desde arriba, sólo al acercarse)
+    const close = this.ctrl ? 1 : 1 - clamp((this.dolly - 36) / 18, 0, 1);
+    this.seeU.r.value = close > 0.01 ? (this.ctrl ? 2.4 : 1.9 + this.dolly * 0.05) * close : 0;
+    this.seeU.cam.value.copy(this.cam.position); this.seeU.tgt.value.copy(this.target);
     this.nightGlow = lerp(this.nightGlow, night ? 1 : 0, Math.min(1, dt * 1.5));
     if (this.composer && this.bloom && this.nightGlow > 0.02) {
       this.bloom.strength = 0.85 * this.nightGlow;
@@ -1721,6 +1775,34 @@ export class Renderer {
     } else this.rr.render(this.scene, this.cam);
   }
 
+  /** Cuánto más hay que inclinar la cámara para que ningún edificio tape lo que se mira (0: nada tapa). */
+  private overBuildings(): number {
+    const tx = this.target.x, ty = this.target.y, tz = this.target.z;
+    const hx = Math.sin(this.yaw), hz = Math.cos(this.yaw), L = Math.cos(this.pitch) * this.dolly;
+    const camY = (along: number) => ty + Math.tan(this.pitch) * along;
+    let need = this.pitch;
+    for (const [id, g] of this.structGroups) {
+      if (id === this.cut) continue;
+      const b = g.userData.box as THREE.Box3 | undefined;
+      if (!b || b.max.y < ty + 0.4) continue;
+      const cx = (b.min.x + b.max.x) / 2, cz = (b.min.z + b.max.z) / 2;
+      const rad = Math.hypot(b.max.x - b.min.x, b.max.z - b.min.z) / 2 * 0.86;
+      const dx = cx - tx, dz = cz - tz, along = dx * hx + dz * hz;
+      if (along + rad < 0.3 || along - rad > L) continue;                    // ni entre la cámara y lo que se mira
+      if (Math.abs(dx * hz - dz * hx) > rad + 0.35) continue;                // ni cruzado por la línea
+      if (Math.hypot(dx, dz) < rad * 0.7) continue;                          // lo que se mira está adentro (o pegado)
+      const near = Math.max(0.8, along - rad);
+      if (camY(near) > b.max.y + 0.4) continue;                              // ya se ve por encima
+      need = Math.max(need, Math.atan2(b.max.y - ty + 0.7, near));
+    }
+    // un cerro en el medio: también se sube
+    const W = this.sim.world;
+    for (let k = 1; k <= 10; k++) {
+      const along = (L * k) / 10, gy = W.heightAt(tx + hx * along, tz + hz * along) + 0.5;
+      if (gy > camY(along)) need = Math.max(need, Math.atan2(gy - ty, along));
+    }
+    return Math.max(0, Math.min(1.36, need) - this.pitch);
+  }
   /** La pieza abierta: las paredes del lado de la cámara se bajan (para ver adentro); el fuego o la lámpara alumbran. */
   private syncRoom(dt: number, night: boolean) {
     const r = this.room, rl = this.roomLight;

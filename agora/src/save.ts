@@ -19,7 +19,7 @@ const SKIP = new Set(['world', 'idx', 'ridx', 'sidx', 'didx', 'newsById', 'liv']
 const WORLD_KEEP = ['rng', 'res', 'nextId', 'noGrow', 'wear'];
 
 /** Dónde quedó la cámara y a quién se miraba o se vivía, para seguir exactamente ahí. */
-export interface SaveView { x: number; z: number; yaw: number; pitch: number; dolly: number; sel: number; live: number; speed: number }
+export interface SaveView { x: number; z: number; yaw: number; pitch: number; dolly: number; sel: number; live: number; speed: number; line?: string[] }
 /** Lo que se muestra en el menú sin abrir la isla. */
 export interface SaveMeta { slot: string; seed: number; year: number; era: string; alive: number; savedAt: number; started: number; who?: string }
 

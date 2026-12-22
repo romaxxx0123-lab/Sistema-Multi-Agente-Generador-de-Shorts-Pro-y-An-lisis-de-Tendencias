@@ -299,12 +299,13 @@ export function recruit(s: Sim, a: Agent, b: Agent): 'si' | 'no' | 'tanteo' | ''
 
 export function leak(s: Sim, p: Plot, victim: Agent, source: Agent) {
   const leader = s.byId(p.leader); if (!leader) return;
+  const knew = p.secrecy === 0 && victim.suspects.get(leader.id) === 1;   // ya lo sabía: otro se lo confirma
   victim.suspects.set(leader.id, 1);
   nudge(victim, leader.id, { aff: -0.5, trust: -0.6, fear: 0.3 });
   victim.needs.miedo = clamp(victim.needs.miedo + 0.5, 0, 1);
-  remember(victim, s.tick, `Me enteré: ${leader.name} conspira contra mí`, 1, leader.id);
+  if (!knew) remember(victim, s.tick, `Me enteré: ${leader.name} conspira contra mí`, 1, leader.id);
   nudge(victim, source.id, { aff: 0.15, trust: 0.2, debt: -6 });
-  s.log(`${victim.name} descubre la conjura de ${leader.name}`, 'bad');
+  if (!knew) s.log(`${victim.name} descubre la conjura de ${leader.name}`, 'bad');
   p.secrecy = 0;
   if (victim.traits.valor > 0.6 && opinion(victim, leader.id).fear < 0.5) { victim.grudge = leader.id; }
 }

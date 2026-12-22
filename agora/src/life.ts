@@ -45,6 +45,11 @@ export function deathText(a: Agent, cause: string): string {
   if (cause === 'vejez') return `murió de ${gx(a, 'viejo', 'vieja')}`;
   if (cause === 'hambre' || cause === 'sed') return `murió de ${cause}`;
   if (cause === 'el parto' || cause === 'el naufragio') return `murió en ${cause}`;
+  if (cause === 'enfermedad') return 'murió de una enfermedad';
+  if (cause === 'fiebres de la infancia') return 'murió de fiebres';
+  if (cause === 'sus heridas') return 'murió de sus heridas';
+  const fight = cause.match(/^heridas tras la pelea con (.+)$/);
+  if (fight) return `murió de las heridas de la pelea con ${fight[1]}`;
   return `murió: ${cause}`;
 }
 /** Aprendió un saber: de grande, con quién; de chico, todo junto ("de chico aprendió herboristería, medicina y moneda"). */
