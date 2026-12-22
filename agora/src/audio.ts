@@ -169,7 +169,7 @@ export class Sound {
 
   private hits: number[] = [];
   /** El golpe de un trabajo, cerca: el hacha en la madera, el pico en la piedra, el martillo, la pala en la tierra. */
-  hit(kind: 'hacha' | 'pico' | 'martillo' | 'pala', vol: number, pan: number) {
+  hit(kind: 'hacha' | 'pico' | 'martillo' | 'pala' | 'agua', vol: number, pan: number) {
     const c = this.ctx; if (!c || c.state !== 'running' || !this.on || vol < 0.02) return;
     const t = c.currentTime;
     this.hits = this.hits.filter(x => t - x < 0.3);
@@ -198,6 +198,7 @@ export class Sound {
       case 'pico': noise(2600, 3, 'bandpass', 0.35 * v, 0.05); tone(2100 + Math.random() * 300, 0.12 * v, 0.18, 'triangle'); tone(120, 0.2 * v, 0.07, 'sine', 0.7); break;
       case 'martillo': tone(1500 + Math.random() * 200, 0.14 * v, 0.22, 'triangle'); tone(2450, 0.06 * v, 0.15); noise(3000, 2, 'bandpass', 0.18 * v, 0.03); break;
       case 'pala': noise(520, 0.9, 'lowpass', 0.45 * v, 0.16); break;
+      case 'agua': noise(1700 + Math.random() * 500, 1.4, 'bandpass', 0.42 * v, 0.24); tone(320 + Math.random() * 80, 0.28 * v, 0.13, 'sine', 0.3); break;   // el chapoteo: espuma y un «plop»
     }
   }
 

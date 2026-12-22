@@ -28,7 +28,7 @@ export interface Dog {
 const NAMES = ['Canela', 'Tobi', 'Luna', 'Rayo', 'Negra', 'Lobo', 'Chispa', 'Trueno', 'Nube', 'Pirata', 'Manchas', 'Sombra',
   'Bruma', 'Pelusa', 'Lucero', 'Tizón', 'Copo', 'Barro', 'Ámbar', 'Duque', 'Brisa', 'Faro', 'Rulo', 'Trufa', 'Ceniza', 'Bigote'];
 export const COATS = [0x8b5a2b, 0x2b2622, 0xe2d9c6, 0xc49a5a, 0x77746e, 0xa0522d, 0x5a4636];
-const FOODS: Item[] = ['grano', 'baya', 'pan'];
+const FOODS: Item[] = ['grano', 'baya', 'pescado', 'pan'];
 
 let DID = 1;
 export function resetDogIds(n = 1) { DID = n; }

@@ -10,6 +10,7 @@ import { resetSid, peekSid } from './structures';
 import { paidLoans, setPaidLoans } from './topics';
 import { clearLayouts } from './interior';
 import { yearOf } from './core';
+import { SKILL_LIST } from './economy';
 
 const VERSION = 1;
 const KEEP = 6;                                   // cuántas islas se recuerdan (se olvida la más vieja)
@@ -145,6 +146,7 @@ export function restore(text: string): { sim: Sim; view?: SaveView } {
   const ids = data.ids ?? {};
   resetIds(ids.a ?? 1); resetDogIds(ids.d ?? 1); resetEventIds(ids.e ?? 1); resetNewsIds(ids.n ?? 1); resetPid(ids.p ?? 1); resetSid(ids.s ?? 1);
   setPaidLoans(data.paid ?? []);
+  for (const a of sim.agents) for (const k of SKILL_LIST) if (typeof a.skills[k] !== 'number') a.skills[k] = 0;   // destrezas nuevas (la pesca): de cero
   clearLayouts();
   return { sim, view: data.view };
 }

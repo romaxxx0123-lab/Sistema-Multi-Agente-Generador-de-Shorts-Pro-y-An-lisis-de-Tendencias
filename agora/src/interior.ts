@@ -799,6 +799,16 @@ function decor(k: Kit, s: Sim, st: Structure, L: Layout, f: number) {
     const P = new Pack(L, 0);
     const spot = (w: number, d: number, walls = 'blr') => { const r = P.fit(w, d, walls, (x, z) => hash3(st.id, Math.round(x * 10), Math.round(z * 10))); if (r) P.take({ ...r, hw: r.hw, hd: r.hd }); return r; };
     if (res.some(a => a.pastime === 'cantar')) { const r = spot(0.3, 0.2); if (r) { const p = frameAt(k, r.x, r.z, r.phi); p(new THREE.CylinderGeometry(0.15, 0.15, 0.08, 10), 0xa0703a, 'liso', 0, 0.3, 0, Math.PI / 2 - 0.25, 0, 0); p(box(0.05, 0.5, 0.03, 1), DARK, 'liso', 0, 0.7, -0.08, -0.25, 0, 0); } }
+    if (res.some(a => a.pastime === 'pescar' || a.skills.pesca > 0.35)) {       // la red colgada (con sus corchos) y la caña contra la pared
+      const r = spot(0.7, 0.14, 'blr');
+      if (r) {
+        const p = frameAt(k, r.x, r.z, r.phi), NET = 0x6e6a58;
+        for (let i = 0; i < 4; i++) p(box(0.5, 0.012, 0.012, 1), NET, 'liso', 0.08, 1.05 + i * 0.16, -0.045);
+        for (let i = 0; i < 5; i++) p(box(0.012, 0.5, 0.012, 1), NET, 'liso', -0.14 + i * 0.11, 1.29, -0.045, 0, 0, (i - 2) * 0.05);
+        for (const x of [-0.1, 0.08, 0.26]) p(box(0.05, 0.04, 0.03, 1), 0xc8783a, 'liso', x, 1.55, -0.04);
+        p(box(0.03, 1.75, 0.03, 1), 0x7a5634, 'liso', -0.28, 0.88, -0.02, 0.06, 0, 0.1);
+      }
+    }
     if (res.some(a => a.pastime === 'mar')) { const r = spot(0.6, 0.12, 'blr'); if (r) { const p = frameAt(k, r.x, r.z, r.phi); p(box(0.6, 0.5, 0.02, 1), 0x8a7a58, 'liso', 0, 1.3, -0.04); } }
     if (res.some(a => ageYears(a) >= 1 && ageYears(a) < 10)) { const r = spot(0.3, 0.3, 'm'); if (r) { const p = frameAt(k, r.x, r.z, r.phi); p(box(0.24, 0.1, 0.08, 1), 0x9a6a3a, 'liso', 0, 0.16, 0); p(box(0.06, 0.12, 0.06, 1), 0x9a6a3a, 'liso', 0.1, 0.24, 0); for (const sx of [-0.08, 0.08]) p(box(0.03, 0.1, 0.06, 1), 0x9a6a3a, 'liso', sx, 0.05, 0); } }
     if (res.some(a => s.dogs.some(dg => dg.alive && dg.owner === a.id))) { const r = spot(0.6, 0.5); if (r) { const p = frameAt(k, r.x, r.z, r.phi); p(new THREE.CylinderGeometry(0.28, 0.3, 0.08, 12), HIDE, 'liso', 0, 0.04, 0); } }

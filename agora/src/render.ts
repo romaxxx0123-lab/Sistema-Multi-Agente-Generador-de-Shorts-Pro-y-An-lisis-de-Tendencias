@@ -27,12 +27,12 @@ const TINTS = [0x8d5a3b, 0x6b7f8f, 0x8a7f5c, 0x7a5b6e, 0x5f7a5e, 0x9a6b4a, 0x4f5
 /** Lo que se hace con los brazos (talar, picar, construir, cavar, fabricar…). */
 const WORK_OPS = new Set(['talar', 'minar', 'obrar', 'cavar', 'excavar', 'fabricar', 'turno', 'forrajear', 'hierba', 'recoger', 'reformar', 'atizar', 'rebuscar']);
 // lo que la gente tiene en la mano o lleva encima: la herramienta del trabajo que está haciendo o la carga que lleva
-type Gear = '' | 'hacha' | 'hachaP' | 'pico' | 'mazo' | 'pala' | 'martillo' | 'azada' | 'canasta' | 'balde' | 'lanza' | 'palo' | 'troncos' | 'bloques' | 'bolsa' | 'paja';
+type Gear = '' | 'hacha' | 'hachaP' | 'pico' | 'mazo' | 'pala' | 'martillo' | 'azada' | 'canasta' | 'balde' | 'lanza' | 'palo' | 'troncos' | 'bloques' | 'bolsa' | 'paja' | 'caña' | 'sarta';
 const TURNO_TOOL: Partial<Record<SKind, Gear>> = { granja: 'azada', fragua: 'martillo', taller: 'martillo', fabrica: 'martillo', horno: 'pala', panaderia: 'pala' };
 const BLOCK_ITEMS: [Item, number][] = [['piedra', 0x9a958a], ['ladrillo', 0xa9583c], ['teja', 0xb5532f], ['adobe', 0xc9a173], ['mineral', 0x7d5a46],
   ['hierro', 0x6e737a], ['acero', 0x8a9098], ['vidrio', 0x9cc4d4], ['cemento', 0xbab6ad], ['arena', 0xd9c79a], ['barro', 0x7a5a3c]];
 const HANDLE = 0x7a5634, IRONC = 0x8d939a, STONEC = 0x8a8478;
-export type Hit = 'hacha' | 'pico' | 'martillo' | 'pala';
+export type Hit = 'hacha' | 'pico' | 'martillo' | 'pala' | 'agua';
 const HIT_OF: Partial<Record<Gear, Hit>> = { hacha: 'hacha', hachaP: 'hacha', pico: 'pico', mazo: 'pico', martillo: 'martillo', pala: 'pala', azada: 'pala' };
 const HAUL_OPS = new Set(['entregar', 'guardar', 'abastecer', 'vender', 'regalar', 'soltar']);   // pasos que llevan la carga a algún lado
 const HAIR = [0x2b1d14, 0x3d2a1c, 0x1a1512, 0x6b4a2e, 0xb08a4e, 0x8a3e22];
@@ -464,7 +464,15 @@ export class Renderer {
   private ng = 0; private nr = 0;
   private strikeK = new Map<number, number>();   // por cuál golpe va cada uno (para que suene cuando la herramienta pega)
   onStrike?: (kind: Hit, x: number, z: number) => void;
-  private gr = { g: '' as Gear, col: 0, n: 0 };
+  private gr = { g: '' as Gear, col: 0, n: 0, wy: 0, k: 0, bob: 0, fz: 3 };
+  // la pesca: cuántos pescados llevaba cada uno con la caña (para ver cuándo pica), cuándo sacó el último y hasta dónde tira
+  private fishSeen = new Map<number, number>(); private catchAt = new Map<number, number>(); private fishZ = new Map<number, number>();
+  /** Sacó un pescado (o saltó uno): dónde, para que se oiga el chapoteo. */
+  onCatch?: (x: number, z: number, big: boolean) => void;
+  onSplash?: (x: number, z: number) => void;
+  private ripples: { m: THREE.Mesh; t: number; s: number }[] = [];
+  private fishes: { m: THREE.Mesh; t: number; x: number; z: number; dx: number; dz: number }[] = [];
+  private nextJump = 0;
   private gM = new THREE.Matrix4(); private tM = new THREE.Matrix4(); private hM = new THREE.Matrix4(); private lM = new THREE.Matrix4(); private uM = new THREE.Matrix4();
   private gQ = new THREE.Quaternion(); private gV = new THREE.Vector3(); private gS = new THREE.Vector3();
   private qA = new THREE.Quaternion(); private qB = new THREE.Quaternion(); private eB = new THREE.Euler(0, 0, 0, 'YXZ');
@@ -1596,6 +1604,7 @@ export class Renderer {
     wm.skyTop.value.copy(topC); wm.skyBot.value.copy(botC);
     wm.fogCol.value.copy(fog.color); wm.fogNear.value = fog.near; wm.fogFar.value = fog.far; wm.glow.value = glow;
     this.syncClouds(dt, twi);
+    this.waterLife();
     this.windU.time.value = this.time; this.windU.wind.value = 1 + wet * 2.2;
     if (Math.abs(s.tick - this.wearAt) >= 24) { this.wearAt = s.tick; this.syncWear(); }   // los caminos, cada tanto
     const night = day < 0.08;
@@ -1644,7 +1653,7 @@ export class Renderer {
     const escorts = new Set<number>();                                     // los que cargan a un náufrago al hombro
     for (const b of s.agents) if (b.alive && b.stranded && b.escort) escorts.add(b.escort);
     for (const a of s.agents) {
-      if (!a.alive) { this.placed.delete(a.id); this.strikeK.delete(a.id); continue; }
+      if (!a.alive) { this.placed.delete(a.id); this.strikeK.delete(a.id); this.fishSeen.delete(a.id); this.fishZ.delete(a.id); this.catchAt.delete(a.id); continue; }
       if (i >= this.MAXA) continue;
       if (this.fastForward) { a.rx = lerp(a.rx, a.x, 0.5); a.rz = lerp(a.rz, a.z, 0.5); a.ry = lerp(a.ry, a.y, 0.5); }
       else if (a.id === this.ctrl) this.alongTrail(a);                      // a quien manejás lo frenan las paredes de verdad
@@ -1693,7 +1702,11 @@ export class Renderer {
       }
       // lo que tiene en la mano o lleva encima (de pie: ni sentado ni acostado, ni cargando a alguien al hombro)
       const gear = !m && !a.stranded && !escorts.has(a.id) ? this.gearOf(a, op, walk, y) : null;
+      if (gear?.g === 'caña') this.rodState(a, gear, sc);
+      else if (this.fishSeen.has(a.id)) { this.fishSeen.delete(a.id); this.fishZ.delete(a.id); }
       if (gear) switch (gear.g) {
+        case 'caña': armA = -0.95 - gear.k * 0.55; armB = -0.62; break;          // la caña adelante; al sacar uno, para arriba
+        case 'sarta': armB = 0.05; break;                                    // los pescados colgando de la mano
         case 'troncos': armA = -2.0; break;                                  // la mano sobre los troncos, al hombro
         case 'bloques': armA = armB = -1.05; break;                          // en brazos, adelante
         case 'lanza': armA = -0.32; break;                                   // la lanza firme
@@ -1905,6 +1918,7 @@ export class Renderer {
   private gearOf(a: Agent, op: string | undefined, walk: number, y: number) {
     const r = this.gr, inv = a.inv;
     r.g = ''; r.col = 0; r.n = 1;
+    if (walk < 0.1 && y >= 6 && !a.carrying && (op === 'pescar' || (op === 'pasatiempo' && a.pastime === 'pescar' && !a.plan?.steps[a.plan.i]?.a1))) { r.g = 'caña'; return r; }
     if (y < 11 || a.carrying) return r;
     if (op === 'balde') { r.g = 'balde'; return r; }
     if (walk < 0.1 && op) {
@@ -1940,9 +1954,84 @@ export class Renderer {
         else r.g = 'bolsa';
         return r;
       }
+      if ((inv.pescado ?? 0) >= 2) { r.g = 'sarta'; r.n = Math.min(3, inv.pescado ?? 0); return r; }   // de vuelta de pescar
     }
     if (a.role === 'guardia') r.g = 'lanza';
     return r;
+  }
+  /** Con la caña: hasta dónde llega la línea, cómo se mueve la boya y si recién sacó uno. */
+  private rodState(a: Agent, gr: { wy: number; k: number; bob: number; fz: number }, sc: number) {
+    const f = a.inv.pescado ?? 0, prev = this.fishSeen.get(a.id);
+    let fz = this.fishZ.get(a.id);
+    if (fz === undefined) {                                               // el primer punto con agua de verdad adelante
+      let d0 = 3.2;
+      const cx = Math.cos(a.facing), cz = Math.sin(a.facing), w = this.sim.world;
+      for (let d = 1.4; d <= 5; d += 0.3) if (w.heightAt(a.rx + cx * d, a.rz + cz * d) < -0.25) { d0 = Math.max(d + 0.5, 2.2); break; }
+      fz = d0 / sc; this.fishZ.set(a.id, fz);
+    }
+    if (prev !== undefined && f > prev) {
+      this.catchAt.set(a.id, this.time);
+      const wx = a.rx + Math.cos(a.facing) * fz * sc, wz = a.rz + Math.sin(a.facing) * fz * sc;
+      this.ripple(wx, wz, 1);
+      this.onCatch?.(wx, wz, f - prev > 1);
+    }
+    this.fishSeen.set(a.id, f);
+    const ct = this.catchAt.get(a.id);
+    gr.k = ct !== undefined && this.time - ct < 1.7 ? 1 - (this.time - ct) / 1.7 : 0;
+    gr.wy = -a.ry / sc; gr.fz = fz;
+    const nib = Math.max(0, Math.sin(this.time * 0.9 + a.id * 2.1) - 0.9) * 0.6;   // a veces la boya tironea: algo anda
+    gr.bob = Math.sin(this.time * 2.2 + a.id) * 0.02 - nib;
+  }
+  /** Una onda en el agua que se abre y se apaga. */
+  private ripple(x: number, z: number, s: number) {
+    let r = this.ripples.find(q => this.time - q.t > 1.35);
+    if (!r) {
+      if (this.ripples.length >= 14) return;
+      const m = new THREE.Mesh(new THREE.RingGeometry(0.42, 0.55, 22), new THREE.MeshBasicMaterial({ color: 0xffffff, transparent: true, opacity: 0, depthWrite: false }));
+      m.rotation.x = -Math.PI / 2; m.renderOrder = 2; this.scene.add(m);
+      r = { m, t: 0, s: 1 }; this.ripples.push(r);
+    }
+    r.t = this.time; r.s = s; r.m.position.set(x, 0.06, z); r.m.visible = true;
+  }
+  /** El agua viva: ondas que se apagan y, de vez en cuando, un pez que salta cerca de donde se pesca (más donde hay más). */
+  private waterLife() {
+    for (const r of this.ripples) {
+      if (!r.m.visible) continue;
+      const u = (this.time - r.t) / 1.3;
+      if (u >= 1) { r.m.visible = false; continue; }
+      const k = (0.35 + u * 1.5) * r.s;
+      r.m.scale.set(k, k, k);
+      (r.m.material as THREE.MeshBasicMaterial).opacity = (1 - u) * 0.55;
+    }
+    if (this.time > this.nextJump && !this.fastForward) {
+      this.nextJump = this.time + 1.2 + Math.random() * 3.2;
+      const tx = this.target.x, tz = this.target.z;
+      const spots = this.sim.world.res.filter(r => r.kind === 'pesca' && r.amount > r.max * 0.4 && Math.abs(r.x - tx) < 75 && Math.abs(r.z - tz) < 75);
+      if (spots.length) {
+        const r = spots[Math.floor(Math.random() * spots.length)], ang = (r.rot ?? 0) + (Math.random() - 0.5) * 1.3, d = 3.5 + Math.random() * 6;
+        const x = r.x + Math.cos(ang) * d, z = r.z + Math.sin(ang) * d;
+        if (this.sim.world.heightAt(x, z) < -0.45) {
+          let f = this.fishes.find(q => !q.m.visible);
+          if (!f && this.fishes.length < 4) {
+            const m = new THREE.Mesh(new THREE.BoxGeometry(0.34, 0.1, 0.07), new THREE.MeshLambertMaterial({ color: 0xb9c6ce }));
+            m.rotation.order = 'YZX'; m.visible = false; this.scene.add(m);
+            f = { m, t: 0, x: 0, z: 0, dx: 0, dz: 0 }; this.fishes.push(f);
+          }
+          if (f) {
+            const dir = ang + (Math.random() < 0.5 ? 1 : -1) * Math.PI / 2, len = 0.8 + Math.random() * 0.6;
+            f.t = this.time; f.x = x; f.z = z; f.dx = Math.cos(dir) * len; f.dz = Math.sin(dir) * len; f.m.visible = true;
+            this.ripple(x, z, 0.6);
+          }
+        }
+      }
+    }
+    for (const f of this.fishes) {
+      if (!f.m.visible) continue;
+      const u = (this.time - f.t) / 0.75;
+      if (u >= 1) { f.m.visible = false; this.ripple(f.x + f.dx, f.z + f.dz, 0.7); this.onSplash?.(f.x + f.dx, f.z + f.dz); continue; }
+      f.m.position.set(f.x + f.dx * u, 0.05 + Math.sin(u * Math.PI) * 0.75, f.z + f.dz * u);
+      f.m.rotation.set(0, -Math.atan2(f.dz, f.dx), (0.5 - u) * 1.8);
+    }
   }
   /** Una pieza (caja o cilindro) en el espacio de `base`: dónde, de qué tamaño, girada en X, y de qué color. */
   private piece(round: boolean, base: THREE.Matrix4, x: number, y: number, z: number, sx: number, sy: number, sz: number, rx: number, color: number) {
@@ -1967,7 +2056,7 @@ export class Renderer {
     this.gQ.setFromAxisAngle(AX, -pitch);
     return this.uM.multiplyMatrices(base, this.tM.makeRotationFromQuaternion(this.gQ));
   }
-  private drawGear(gr: { g: Gear; col: number; n: number }, armA: number, armB: number) {
+  private drawGear(gr: { g: Gear; col: number; n: number; wy: number; k: number; bob: number; fz: number }, armA: number, armB: number) {
     const R = this.hand(-0.27, armA, this.hM), P = (b: THREE.Matrix4, x: number, y: number, z: number, sx: number, sy: number, sz: number, c: number) => this.piece(false, b, x, y, z, sx, sy, sz, 0, c);
     switch (gr.g) {
       case 'hacha': P(R, 0, 0, 0.24, 0.045, 0.045, 0.78, HANDLE); P(R, 0, -0.07, 0.58, 0.035, 0.17, 0.13, IRONC); break;
@@ -1996,6 +2085,34 @@ export class Renderer {
         if (gr.n > 1) P(this.fM, 0, 1.2, 0.34, 0.4, 0.18, 0.26, gr.col);
         break;
       case 'bolsa': this.piece(false, this.fM, 0, 1.0, -0.3, 0.36, 0.44, 0.24, -0.15, 0xc8b48a); break;
+      case 'caña': {                                                        // la caña desde la mano, la línea hasta la boya (o el pescado colgando)
+        const ax = -0.27, hy = 1.13 - 0.48 * Math.cos(armA), hz = -0.48 * Math.sin(armA);
+        const phi = 0.55 + gr.k * 0.5, sy = Math.sin(phi), cz = Math.cos(phi), L = 2.2;
+        this.piece(false, this.fM, ax, hy + sy * (L / 2 - 0.15), hz + cz * (L / 2 - 0.15), 0.032, 0.032, L, -phi, HANDLE);
+        const ty = hy + sy * (L - 0.15), tz = hz + cz * (L - 0.15);
+        const ey = gr.k > 0 ? ty - 0.62 : gr.wy + 0.09 + gr.bob, ez = gr.k > 0 ? tz : gr.fz;   // la boya asoma del agua
+        const vy = ey - ty, vz = ez - tz, len = Math.max(0.05, Math.hypot(vy, vz));
+        this.piece(false, this.fM, ax, (ty + ey) / 2, (tz + ez) / 2, 0.012, 0.012, len, Math.atan2(-vy, vz), 0xe6e1d6);
+        if (gr.k > 0) {                                                     // el pescado colgando, coleteando
+          const wig = Math.sin(this.time * 15) * 0.35 * gr.k;
+          this.piece(false, this.fM, ax, ey - 0.14, ez, 0.07, 0.28, 0.12, wig, 0xcfdbe1);
+          this.piece(false, this.fM, ax, ey - 0.31, ez - Math.sin(wig) * 0.17, 0.03, 0.07, 0.17, wig, 0x8fa3ae);
+        } else {                                                            // la boya: roja con la punta blanca
+          this.piece(false, this.fM, ax, ey, ez, 0.1, 0.08, 0.1, 0, 0xd8452e);
+          this.piece(false, this.fM, ax, ey + 0.06, ez, 0.05, 0.05, 0.05, 0, 0xf2efe8);
+        }
+        break;
+      }
+      case 'sarta': {                                                       // tres pescados de un piolín
+        const U = this.upright(this.hand(0.27, armB, this.lM), armB);
+        P(U, 0, -0.08, 0.04, 0.012, 0.16, 0.012, 0x6b5a3a);
+        for (let i = 0; i < gr.n; i++) {
+          const fx = (i - (gr.n - 1) / 2) * 0.08, c = i % 2 ? 0xbccad1 : 0xd3dee3;
+          P(U, fx, -0.3, 0.04, 0.06, 0.27, 0.11, c);
+          P(U, fx, -0.47, 0.04, 0.025, 0.07, 0.15, 0x8fa3ae);             // la cola
+        }
+        break;
+      }
       case 'paja': this.piece(false, this.fM, 0, 1.08, -0.31, 0.5, 0.36, 0.3, -0.1, 0xd8c070); break;
     }
   }

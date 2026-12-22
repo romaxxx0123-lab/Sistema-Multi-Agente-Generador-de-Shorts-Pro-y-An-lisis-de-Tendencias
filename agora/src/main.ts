@@ -177,6 +177,17 @@ async function start(seed: number, warp: number, from?: { sim: Sim; view?: SaveV
     const p = rend.project(x, sim.world.heightAt(x, z) + 1, z);
     sound.hit(kind, 0.5 * vol, Math.max(-0.8, Math.min(0.8, (p.x / Math.max(1, innerWidth)) * 2 - 1)));
   };
+  // el agua: un pescado que sale del agua o uno que salta y vuelve a caer
+  const splash = (x: number, z: number, v: number) => {
+    if (paused || TPS[speed] > 6 || !sound.on) return;
+    const d = Math.hypot(x - rend.target.x, z - rend.target.z);
+    const vol = Math.max(0, 1 - d / 30) * Math.max(0, 1 - rend.dolly / 80);
+    if (vol < 0.05) return;
+    const p = rend.project(x, 0.2, z);
+    sound.hit('agua', v * vol, Math.max(-0.8, Math.min(0.8, (p.x / Math.max(1, innerWidth)) * 2 - 1)));
+  };
+  rend.onCatch = (x, z, big) => splash(x, z, big ? 0.6 : 0.45);
+  rend.onSplash = (x, z) => splash(x, z, 0.3);
   const live = (id: number, heir = false) => {
     if (!avatar.possess(id)) return;
     const nm = avatar.agent!.name;

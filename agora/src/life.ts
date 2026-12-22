@@ -76,7 +76,7 @@ const TRADE: Record<Skill, [string, string]> = {
   construccion: ['albañil', 'albañil'], agricultura: ['granjero', 'granjera'], cocina: ['cocinero', 'cocinera'],
   herboristeria: ['herbolario', 'herbolaria'], comercio: ['comerciante', 'comerciante'], retorica: ['orador', 'oradora'],
   lucha: ['peleador', 'peleadora'], alfareria: ['alfarero', 'alfarera'], herreria: ['herrero', 'herrera'],
-  ciencia: ['científico', 'científica'], mecanica: ['mecánico', 'mecánica'],
+  ciencia: ['científico', 'científica'], mecanica: ['mecánico', 'mecánica'], pesca: ['pescador', 'pescadora'],
 };
 const SHOP_TRADE: Partial<Record<SKind, [string, string]>> = {
   panaderia: ['panadero', 'panadera'], botica: ['boticario', 'boticaria'], taller: ['carpintero', 'carpintera'],
@@ -197,11 +197,11 @@ export function tickLife(s: Sim) {
 // --------------------------------------------------------------- ratos libres
 const PAST_DONE: Record<Pastime, string> = {
   mar: 'estuvo mirando el mar', tallar: 'estuvo tallando', cantar: 'cantó en la plaza', historias: 'les contó historias a los chicos',
-  dados: 'jugó a los dados', pasear: 'salió a caminar', perro: 'jugó con el perro',
+  dados: 'jugó a los dados', pasear: 'salió a caminar', perro: 'jugó con el perro', pescar: 'estuvo pescando',
 };
 const PAST: Record<Pastime, string> = {
   mar: 'mirar el mar', tallar: 'tallar madera en la puerta de casa', cantar: 'cantar en la plaza', historias: 'contarles historias a los chicos',
-  dados: 'jugar a los dados con los amigos', pasear: 'salir a caminar', perro: 'jugar con el perro',
+  dados: 'jugar a los dados con los amigos', pasear: 'salir a caminar', perro: 'jugar con el perro', pescar: 'pescar en la orilla',
 };
 export const pastimeText = (a: Agent) => (a.pastime ? PAST[a.pastime] : '');
 /** Lo que le gusta hacer, según cómo es (y lo que tiene cerca). */
@@ -214,6 +214,7 @@ function choosePastime(s: Sim, a: Agent): Pastime {
     ['cantar', 0.15 + t.empatia * 0.4 + (1 - t.agresion) * 0.2 + a.skills.retorica * 0.4],
     ['dados', 0.15 + t.codicia * 0.4 + t.agresion * 0.15 + (1 - t.empatia) * 0.1],
     ['pasear', 0.25 + t.curiosidad * 0.35 + t.valor * 0.1],
+    ['pescar', 0.17 + (wd < 40 ? 0.32 : 0) + a.skills.pesca * 1.3 + (1 - t.agresion) * 0.08 + t.industria * 0.06],
   ];
   if (s.dogs.some(d => d.alive && d.owner === a.id)) sc.push(['perro', 0.6 + t.empatia * 0.3]);
   if (ageYears(a) >= 45) sc.push(['historias', 0.6 + t.empatia * 0.4 + a.skills.retorica * 0.5 + (ageYears(a) - 45) * 0.02]);
@@ -225,6 +226,11 @@ function pickSpot(s: Sim, a: Agent): { x: number; z: number } | null {
   const hx = home ? home.x : a.x, hz = home ? home.z : a.z;
   switch (a.pastime) {
     case 'mar': return s.world.nearestWater(hx, hz);
+    case 'pescar': {                                                   // su lugar de pesca: el pesquero más cerca de casa
+      s.ensureResource('pesca', a);
+      const r = s.world.nearestRes('pesca', hx, hz, 200, true);
+      return r ? { x: r.x, z: r.z } : s.world.nearestWater(hx, hz);
+    }
     case 'pasear': {
       let best: { x: number; z: number } | null = null, bh = -Infinity;
       const comp = s.world.compAt(hx, hz);
@@ -247,7 +253,7 @@ function pickSpot(s: Sim, a: Agent): { x: number; z: number } | null {
 export function spotOf(s: Sim, a: Agent): { x: number; z: number; name: string } | null {
   const p = a.places.find(x => x.mine);
   if (!p) return null;
-  const name = a.pastime === 'mar' ? s.placeName(p.x, p.z) : a.pastime === 'pasear' ? `su lugar en ${s.placeName(p.x, p.z)}` : a.pastime === 'cantar' || a.pastime === 'historias' || a.pastime === 'dados' ? 'la plaza' : 'la puerta de su casa';
+  const name = a.pastime === 'mar' || a.pastime === 'pescar' ? s.placeName(p.x, p.z) : a.pastime === 'pasear' ? `su lugar en ${s.placeName(p.x, p.z)}` : a.pastime === 'cantar' || a.pastime === 'historias' || a.pastime === 'dados' ? 'la plaza' : 'la puerta de su casa';
   return { x: p.x, z: p.z, name };
 }
 function setPastime(s: Sim, a: Agent, p: Pastime) {
@@ -271,6 +277,13 @@ export function pastimeDone(s: Sim, a: Agent, with_: number) {
       for (const b of hear) { feel(b, 'alegria', 0.04, `oyó cantar a ${a.name}`, a.id); nudge(b, a.id, { aff: 0.01 }); }
       if (hear.length && s.rng.chance(0.3)) { const b = s.rng.pick(hear); think(b, s, `Qué lindo canta ${a.name}.`); }
       a.needs.social = clamp(a.needs.social - 0.15 * Math.min(3, hear.length), 0, 1);
+      return;
+    }
+    case 'pescar': {
+      a.emo.inquietud = Math.max(0, a.emo.inquietud - 0.06);
+      const n = a.inv.pescado ?? 0;
+      if (n >= 2 && s.rng.chance(0.3)) think(a, s, n >= 5 ? `Hoy picaron como nunca: vuelvo con ${n} pescados.` : `Vuelvo con ${n} pescados para la cena.`);
+      else if (!n && s.rng.chance(0.25)) think(a, s, 'Hoy no picó nada. Pero qué tranquilo se está en la orilla.');
       return;
     }
     case 'historias': {
@@ -402,7 +415,8 @@ export function dinner(s: Sim, a: Agent) {
   if (!home) return;
   // algo de comer, si hay hambre: de lo que lleva o de lo que hay en la casa
   if (a.needs.hambre > 0.25) {
-    const food = (['pan', 'grano', 'baya'] as Item[]).find(i => (a.inv[i] ?? 0) > 0) ?? (['pan', 'grano', 'baya'] as Item[]).find(i => (home.stock[i] ?? 0) > 0);
+    const FOOD: Item[] = ['pan', 'pescado', 'grano', 'baya'];
+    const food = FOOD.find(i => (a.inv[i] ?? 0) > 0) ?? FOOD.find(i => (home.stock[i] ?? 0) > 0);
     if (food) { if ((a.inv[food] ?? 0) <= 0) { home.stock[food] = (home.stock[food] ?? 0) - 1; a.inv[food] = (a.inv[food] ?? 0) + 1; } eat(a, food); }
   }
   if ((s.dinners.get(home.id) ?? -1) === s.day) return;

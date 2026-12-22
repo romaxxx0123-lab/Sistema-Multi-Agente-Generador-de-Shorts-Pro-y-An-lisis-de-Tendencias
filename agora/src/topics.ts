@@ -52,13 +52,13 @@ export interface Ctx {
 }
 
 const TPD = TICKS_PER_DAY;
-const FOOD: Item[] = ['pan', 'baya', 'grano'];
+const FOOD: Item[] = ['pan', 'pescado', 'baya', 'grano'];
 const stepOf = (x: Agent) => x.plan?.steps[x.plan.i];
 export const asleep = (x: Agent) => stepOf(x)?.op === 'dormir';
 const foodOf = (x: Agent) => FOOD.find(it => (x.inv[it] ?? 0) > 0);
 const foodName = (it: Item) => GIFT_NAME[it] ?? ITEMS[it].label.toLowerCase();
 const hurt = (x: Agent): Injury | null => { const w = worstInjury(x); return w && w.severity >= 0.14 ? w : null; };
-const WORK_OPS = new Set<string>(['talar', 'minar', 'obrar', 'turno', 'fabricar', 'forrajear', 'hierba', 'entregar', 'cavar', 'excavar', 'reformar', 'balde', 'tirar']);
+const WORK_OPS = new Set<string>(['talar', 'minar', 'obrar', 'turno', 'fabricar', 'forrajear', 'hierba', 'entregar', 'cavar', 'excavar', 'reformar', 'balde', 'tirar', 'pescar']);
 export const working = (x: Agent) => { const st = stepOf(x); return !!st && WORK_OPS.has(st.op); };
 const nameOf = (s: Sim, id: number) => s.byId(id)?.name ?? '';
 const dist = (p: { x: number; z: number }, q: { x: number; z: number }) => Math.hypot(p.x - q.x, p.z - q.z);
@@ -646,6 +646,8 @@ function gSuDia(t: Ctx): Topic[] {
   const H = hourOf(s.tick), st = stepOf(b);
   if (st && !t.seen('haciendo')) {
     if (st.op === 'comer' || st.op === 'cenar') out.push({ key: 'haciendo', label: '¡Buen provecho!', w: 0.65, g: 'el', run: provecho });
+    else if (st.op === 'pescar' || (st.op === 'pasatiempo' && b.pastime === 'pescar' && !st.a1))
+      out.push({ key: 'haciendo', label: pick(['¿Pican?', '¿Cómo viene la pesca?', '¿Pica algo?'], s.day, b.id), w: 0.75, g: 'trabajo', run: pican });
     else if (st.op === 'obrar' || st.op === 'entregar') {
       const site = s.structById(st.a1);
       if (site && !site.built) out.push({ key: 'haciendo', label: site.owner === b.id ? '¿Cómo va la obra?' : '¿Qué están levantando?', w: 0.75, g: 'trabajo', run: tt => obraTalk(tt, site) });
@@ -729,6 +731,26 @@ export function because(s: Sim, b: Agent, you: Agent): string {
       }
     }
     default: return '';
+  }
+}
+/** En la orilla, con la caña: cuánto lleva y, si le sobra, te convida. */
+function pican(t: Ctx) {
+  const { s, a, b } = t;
+  const n = b.inv.pescado ?? 0, H = hourOf(s.tick), good = (H >= 5 && H < 8.5) || (H >= 17 && H < 20.5);
+  t.say(n >= 5 ? pick([`¡Mirá! Ya van ${num(n)}.`, `¡Hoy pican como locos! Llevo ${num(n)}.`], s.tick, b.id)
+    : n >= 2 ? pick([`Algo sale. Llevo ${num(n)}.`, `${cap(num(n))}, y uno se me escapó.`], s.tick, b.id)
+    : n === 1 ? pick(['Uno solo, y chiquito.', 'Uno. Paciencia.'], s.tick, b.id)
+    : pick([good ? 'Nada todavía. Ahora que baja el sol deberían picar.' : 'Ni uno. A esta hora no pica nada; lo bueno es al alba.', 'Nada. Hoy están mañosos.', 'Shh… que se espantan.'], s.tick, b.id));
+  if (n >= 3 && a.needs.hambre > 0.3 && (t.kin() || b.traits.empatia > 0.5 || peekOp(b, a.id).aff > 0.25)) {
+    t.then({ key: 'aceptar', label: 'Si te sobra uno…', w: 1.1, g: 'pedir', run: tt => {
+      add(b.inv, 'pescado', -1); add(a.inv, 'pescado', 1); nudge(a, b.id, { aff: 0.05, debt: 1 });
+      tt.say(pick(['Tomá, llevate este. Asalo al fuego.', '¡Claro! Llevá, que hoy hay de sobra.'], s.tick, b.id));
+    } });
+  } else if (b.skills.pesca > 0.35 && ageYears(a) >= 8 && a.skills.pesca < b.skills.pesca - 0.15) {
+    t.then({ key: 'ensename', label: '¿Me enseñás?', w: 0.9, g: 'pedir', run: tt => {
+      a.skills.pesca = clamp(a.skills.pesca + 0.03, 0, 1); nudge(a, b.id, { aff: 0.04 }); nudge(b, a.id, { aff: 0.03 });
+      tt.say(pick(['Mirá: la línea floja, y cuando la boya se hunde, tirás de golpe.', 'El secreto es la paciencia. Y la carnada fresca.'], s.tick, b.id));
+    } });
   }
 }
 function provecho(t: Ctx) {

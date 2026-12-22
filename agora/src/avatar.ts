@@ -17,7 +17,7 @@ import { Talk, yo, doing, holdFace, TALK_RANGE } from './talk';
 
 export interface Act { id: string; label: string; run: () => void; }
 export interface Idea { id: string; name: string; why: string; }
-const FOOD: Item[] = ['pan', 'baya', 'grano'];
+const FOOD: Item[] = ['pan', 'pescado', 'baya', 'grano'];
 const R = 0.24;                                   // el radio de una persona (para no atravesar nada)
 
 // ------------------------------------------------------------------ choques
@@ -449,17 +449,20 @@ export class Avatar {
     let best: (typeof w.res)[number] | null = null, bd = 2.6;
     for (const r of w.res) {
       if (r.dead || r.amount <= 0 || Math.abs(r.x - a.x) > 3 || Math.abs(r.z - a.z) > 3) continue;
-      if (r.kind !== 'arbol' && r.kind !== 'roca' && r.kind !== 'arbusto' && r.kind !== 'hierba' && r.kind !== 'cueva') continue;
+      if (r.kind !== 'arbol' && r.kind !== 'roca' && r.kind !== 'arbusto' && r.kind !== 'hierba' && r.kind !== 'cueva' && r.kind !== 'pesca') continue;
       const d = dist(a.x, a.z, r.x, r.z) - (r.kind === 'arbol' ? 0.3 * r.scale : r.kind === 'roca' ? 0.55 * r.scale : 0);
       if (d < bd) { bd = d; best = r; }
     }
     if (best) {
       const r = best;
       const [op, label, it]: [Parameters<typeof mkStep>[0], string, Item] = r.kind === 'arbol' ? ['talar', 'Talar el árbol', 'madera'] : r.kind === 'roca' ? ['minar', 'Picar piedra', 'piedra']
-        : r.kind === 'arbusto' ? ['forrajear', 'Juntar bayas', 'baya'] : r.kind === 'hierba' ? ['hierba', 'Juntar hierbas', 'hierba'] : ['excavar', 'Picar en la mina', 'mineral'];
-      if (ageYears(a) >= (r.kind === 'arbusto' || r.kind === 'hierba' ? 5 : 13))
-        out.push({ id: op, label, run: () => order(a, 'oficio', [mkStep(op, label.toLowerCase(), r.id, (a.inv[it] ?? 0) + (it === 'baya' ? 4 : 6))]) });
+        : r.kind === 'arbusto' ? ['forrajear', 'Juntar bayas', 'baya'] : r.kind === 'hierba' ? ['hierba', 'Juntar hierbas', 'hierba']
+        : r.kind === 'pesca' ? ['pescar', 'Pescar', 'pescado'] : ['excavar', 'Picar en la mina', 'mineral'];
+      if (ageYears(a) >= (r.kind === 'arbusto' || r.kind === 'hierba' ? 5 : r.kind === 'pesca' ? 7 : 13))
+        out.push({ id: op, label, run: () => order(a, 'oficio', [mkStep(op, label.toLowerCase(), r.id, (a.inv[it] ?? 0) + (it === 'baya' ? 4 : it === 'pescado' ? 3 : 6))]) });
     }
+    if (best?.kind !== 'pesca' && w.waterDist(a.x, a.z) <= 1 && ageYears(a) >= 7 && !this.inside)   // en cualquier orilla se puede tirar la línea
+      out.push({ id: 'pescar', label: 'Tirar la línea', run: () => order(a, 'oficio', [mkStep('pescar', 'pescar', 0, (a.inv.pescado ?? 0) + 3)]) });
     if (w.waterDist(a.x, a.z) < 2.4) out.push({ id: 'beber', label: 'Tomar agua', run: () => order(a, 'sed', [mkStep('beber', 'tomar agua')]) });
     for (const st of s.structs) {
       if (Math.abs(st.x - a.x) > 9 || Math.abs(st.z - a.z) > 9) continue;

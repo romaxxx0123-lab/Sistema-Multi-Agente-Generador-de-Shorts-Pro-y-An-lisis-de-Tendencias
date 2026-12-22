@@ -47,7 +47,7 @@ export type OpId =
   | 'empleo' | 'usar' | 'favor' | 'golpear' | 'robar' | 'votar' | 'campana' | 'gobernar'
   | 'patrullar' | 'huir' | 'vagar' | 'esperar' | 'guardar' | 'retirar' | 'soltar' | 'cavar' | 'excavar' | 'ocupar' | 'reformar' | 'estudiar' | 'alimentar' | 'encargar' | 'recoger' | 'etapa'
   | 'cargar' | 'acoger' | 'atender' | 'avisar' | 'rastrear' | 'reunir' | 'devolver' | 'reclamar' | 'rebuscar' | 'reunirse' | 'visitar' | 'tumba'
-  | 'balde' | 'tirar' | 'regalar' | 'disculparse' | 'jugar' | 'pasatiempo' | 'cenar' | 'explorar' | 'atizar' | 'fogon';
+  | 'balde' | 'tirar' | 'regalar' | 'disculparse' | 'jugar' | 'pasatiempo' | 'cenar' | 'explorar' | 'atizar' | 'fogon' | 'pescar';
 
 export interface Step { op: OpId; a1: number; a2: number; s1: string; x: number; z: number; label: string; }
 export interface Plan { goal: string; steps: Step[]; i: number; urg: number; duty?: Duty; mine?: boolean; }   // mine: lo eligió quien vive su vida
@@ -96,7 +96,7 @@ export interface LifeEvent { t: number; age: number; text: string; w: number; ki
 /** Un lugar que significa algo para él: lo lindo y lo feo que pasó ahí, y su lugar de los ratos libres. */
 export interface Place { x: number; z: number; why: string; feel: number; t: number; seen: number; mine: boolean; }
 /** Lo que le gusta hacer en sus ratos libres. */
-export type Pastime = 'mar' | 'tallar' | 'cantar' | 'historias' | 'dados' | 'pasear' | 'perro';
+export type Pastime = 'mar' | 'tallar' | 'cantar' | 'historias' | 'dados' | 'pasear' | 'perro' | 'pescar';
 export type AspKind = 'casa' | 'mejorCasa' | 'negocio' | 'familia' | 'aprender' | 'mando' | 'fortuna' | 'letrasHijos' | 'respeto';
 /** Un sueño de vida: lo orienta durante años; cumplirlo o abandonarlo lo marca. */
 export interface Aspiration { kind: AspKind; label: string; target: string; since: number; }
@@ -321,7 +321,7 @@ export function eat(a: Agent, it: Item): boolean {
 }
 
 /** Ritmos del cuerpo: todo lo que pasa aunque el agente no decida nada. */
-const SNACKS: Item[] = ['pan', 'baya', 'grano'];             // lo que se come al paso, en este orden
+const SNACKS: Item[] = ['pan', 'pescado', 'baya', 'grano'];             // lo que se come al paso, en este orden
 export function updateBody(a: Agent, tick: number, night: boolean) {
   const r = 1 / TICKS_PER_DAY;
   const young = ageYears(a) < 15 ? 1.25 : 1;

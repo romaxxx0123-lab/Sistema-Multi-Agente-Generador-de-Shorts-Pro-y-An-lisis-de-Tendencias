@@ -5,9 +5,9 @@ import type { ResKind } from './world';
 export type Item =
   | 'madera' | 'tabla' | 'piedra' | 'baya' | 'grano' | 'pan' | 'hierba' | 'remedio' | 'hacha' | 'pico'
   | 'barro' | 'paja' | 'adobe' | 'ladrillo' | 'teja' | 'arena' | 'vidrio' | 'mineral' | 'hierro'
-  | 'libro' | 'acero' | 'cemento' | 'maquina' | 'circuito';
+  | 'libro' | 'acero' | 'cemento' | 'maquina' | 'circuito' | 'pescado';
 export const ITEM_LIST: Item[] = ['madera', 'tabla', 'piedra', 'baya', 'grano', 'pan', 'hierba', 'remedio', 'hacha', 'pico',
-  'barro', 'paja', 'adobe', 'ladrillo', 'teja', 'arena', 'vidrio', 'mineral', 'hierro', 'libro', 'acero', 'cemento', 'maquina', 'circuito'];
+  'barro', 'paja', 'adobe', 'ladrillo', 'teja', 'arena', 'vidrio', 'mineral', 'hierro', 'libro', 'acero', 'cemento', 'maquina', 'circuito', 'pescado'];
 
 export const ITEMS: Record<Item, { label: string; value: number; food: number; glyph: string }> = {
   madera:   { label: 'Madera',   value: 1,  food: 0,    glyph: '▰' },
@@ -34,6 +34,7 @@ export const ITEMS: Record<Item, { label: string; value: number; food: number; g
   cemento:  { label: 'Cemento',  value: 5,  food: 0,    glyph: '▩' },
   maquina:  { label: 'Máquina',  value: 40, food: 0,    glyph: '◎' },
   circuito: { label: 'Circuito', value: 30, food: 0,    glyph: '▣' },
+  pescado:  { label: 'Pescado',  value: 3,  food: 0.4,  glyph: '⋗' },
 };
 
 export type Know = 'tala' | 'carpinteria' | 'mamposteria' | 'agricultura' | 'panaderia' | 'herboristeria' | 'medicina'
@@ -79,14 +80,14 @@ export const KNOW: Record<Know, { label: string; req: Know[] }> = {
 export const canLearn = (know: Set<Know>, k: Know) => k === 'escritura' || KNOW[k].req.every(r => know.has(r));
 
 export type Skill = 'tala' | 'cantera' | 'carpinteria' | 'construccion' | 'agricultura' | 'cocina' | 'herboristeria'
-  | 'comercio' | 'retorica' | 'lucha' | 'alfareria' | 'herreria' | 'ciencia' | 'mecanica';
+  | 'comercio' | 'retorica' | 'lucha' | 'alfareria' | 'herreria' | 'ciencia' | 'mecanica' | 'pesca';
 export const SKILL_LIST: Skill[] = ['tala', 'cantera', 'carpinteria', 'construccion', 'agricultura', 'cocina', 'herboristeria',
-  'comercio', 'retorica', 'lucha', 'alfareria', 'herreria', 'ciencia', 'mecanica'];
+  'comercio', 'retorica', 'lucha', 'alfareria', 'herreria', 'ciencia', 'mecanica', 'pesca'];
 export const SKILL_LABEL: Record<Skill, string> = {
   tala: 'Tala', cantera: 'Cantería', carpinteria: 'Carpintería', construccion: 'Construcción',
   agricultura: 'Agricultura', cocina: 'Cocina', herboristeria: 'Herboristería',
   comercio: 'Comercio', retorica: 'Retórica', lucha: 'Lucha', alfareria: 'Alfarería', herreria: 'Herrería',
-  ciencia: 'Ciencia', mecanica: 'Mecánica',
+  ciencia: 'Ciencia', mecanica: 'Mecánica', pesca: 'Pesca',
 };
 
 export type SKind = 'choza' | 'almacen' | 'taller' | 'granja' | 'panaderia' | 'botica' | 'mercado' | 'pozo'
@@ -163,6 +164,7 @@ export const NATURAL: Partial<Record<Item, { res: ResKind; know: Know | null; ve
   barro:   { res: 'barro',   know: 'alfareria',     verb: 'sacar barro' },
   arena:   { res: 'arena',   know: 'vidrieria',     verb: 'juntar arena' },
   mineral: { res: 'cueva',   know: 'mineria',       verb: 'bajar a la mina' },
+  pescado: { res: 'pesca',   know: null,            verb: 'ir a pescar' },
 };
 
 export type Inv = Partial<Record<Item, number>>;

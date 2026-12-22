@@ -1,7 +1,7 @@
 // El mundo: isla, relieve, agua y recursos naturales.
 import { MAP, TILE, WORLD, RNG, clamp, lerp, fbm, dist } from './core';
 
-export type ResKind = 'arbol' | 'roca' | 'arbusto' | 'hierba' | 'barro' | 'arena' | 'cueva';
+export type ResKind = 'arbol' | 'roca' | 'arbusto' | 'hierba' | 'barro' | 'arena' | 'cueva' | 'pesca';
 export interface Res {
   id: number; kind: ResKind; x: number; z: number; y: number;
   amount: number; max: number; scale: number; variant: number; dead: boolean; rot?: number;
@@ -569,6 +569,14 @@ export class World {
       let sc = Infinity, rot = 0;
       if (kind === 'barro') { if (dd <= 6 && h < 8) sc = dd + sl * 3 + Math.max(0, h - 3) * 0.6; }
       else if (kind === 'arena') { if (dd <= 6 && h < 5) sc = dd * 0.8 + h * 0.9 + sl * 3; }
+      else if (kind === 'pesca' && dd === 0 && h < 3.5) {               // donde se pesca: al borde, mirando al agua más honda
+        let deep = 0;
+        for (let k = 0; k < 12; k++) {
+          const ang = (k / 12) * Math.PI * 2, d = this.heightAt(c.x + Math.cos(ang) * 4.5, c.z + Math.sin(ang) * 4.5);
+          if (-d > deep) { deep = -d; rot = ang; }
+        }
+        if (deep > 0.6) sc = -deep * 1.4 + h * 0.5 + sl * 1.5;
+      }
       else if (kind === 'cueva' && h > 4) {
         let best = 0;
         for (let k = 0; k < 8; k++) {
@@ -581,7 +589,7 @@ export class World {
       if (sc < Infinity) cands.push({ x: c.x, z: c.z, rot, sc: sc + this.rng.range(0, 1.2) });
     }
     cands.sort((p, q) => p.sc - q.sc);
-    const minD = kind === 'cueva' ? 26 : 12;
+    const minD = kind === 'cueva' ? 26 : kind === 'pesca' ? 16 : 12;
     const placedAt = this.res.filter(r => r.kind === kind && !r.cleared);
     let placed = 0;
     for (const spacing of [minD, minD * 0.5]) {          // si no entran bien separadas, se aprietan
@@ -590,7 +598,7 @@ export class World {
         if (placedAt.some(p => dist(p.x, p.z, c.x, c.z) < spacing)) continue;
         if ((avoid && avoid(c.x, c.z)) || this.mineralNear(c.x, c.z, 2.4)) continue;
         this.clearPlants(c.x, c.z, 1.9);                  // el matorral del lugar se aparta: la veta tiene que verse
-        const max = kind === 'barro' ? 40 : kind === 'arena' ? 60 : 420;
+        const max = kind === 'barro' ? 40 : kind === 'arena' ? 60 : kind === 'pesca' ? 24 : 420;
         const r: Res = { id: this.nextId++, kind, x: c.x, z: c.z, y: this.heightAt(c.x, c.z), amount: max, max,
           scale: this.rng.range(0.85, 1.2), variant: this.rng.int(0, 2), dead: false, rot: c.rot };
         this.res.push(r); this.put(r); placedAt.push(r); placed++;
@@ -620,7 +628,7 @@ export class World {
     for (const r of this.res) {
       if (r.amount >= r.max || r.cleared) continue;
       const rate = r.kind === 'arbusto' ? 1.9 : r.kind === 'hierba' ? 0.9 : r.kind === 'arbol' ? 0.35
-        : r.kind === 'barro' ? 0.3 : r.kind === 'arena' ? 0.15 : r.kind === 'cueva' ? 0 : 0.05;
+        : r.kind === 'barro' ? 0.3 : r.kind === 'arena' ? 0.15 : r.kind === 'cueva' ? 0 : r.kind === 'pesca' ? 0.7 : 0.05;
       r.amount = Math.min(r.max, r.amount + rate);
       if (r.dead && r.amount > r.max * 0.3) r.dead = false;
     }

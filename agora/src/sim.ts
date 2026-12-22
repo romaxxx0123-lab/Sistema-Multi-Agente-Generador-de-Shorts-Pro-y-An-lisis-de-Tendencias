@@ -913,7 +913,8 @@ export class Sim {
     const n = this.world.ensure(kind, kind === 'cueva' ? 2 : 6, (x, z) => this.structs.some(st => dist(st.x, st.z, x, z) < 7));
     this.ridx = null;
     const who = by ? `${by.name} encuentra` : 'Aparecen';
-    if (n) this.log(kind === 'barro' ? `${who} vetas de barro en las orillas (${n})`
+    if (n) this.log(kind === 'pesca' ? `${who} buenos lugares para pescar en la costa (${n})`
+      : kind === 'barro' ? `${who} vetas de barro en las orillas (${n})`
       : kind === 'arena' ? `${who} arenales finos en la costa (${n})`
       : kind === 'cueva' ? `${who} ${n} cuevas con mineral en la montaña` : `Aparece ${kind}`, 'tech');
     return n > 0 || live > 0;
@@ -1151,7 +1152,7 @@ export class Sim {
     const kin = [a.partner, ...a.parents, ...a.children].map(id => this.byId(id)).filter((x): x is Agent => !!x && x.alive);
     for (const k of kin) {
       if (dist(k.x, k.z, a.x, a.z) > 10 || k.needs.hambre > 0.6) continue;
-      for (const it of ['pan', 'grano', 'baya'] as Item[]) {
+      for (const it of ['pan', 'pescado', 'grano', 'baya'] as Item[]) {
         if ((k.inv[it] ?? 0) < 2) continue;
         const n = Math.min(k.inv[it] ?? 0, it === 'pan' ? 1 : 3);
         add(k.inv, it, -n);
@@ -1171,7 +1172,7 @@ export class Sim {
     if (a.needs.hambre < 0.45) return;
     const home = this.structById(a.home);
     const sources = [...fam.map(p => p.inv), ...(home ? [home.stock] : [])];
-    for (const src of sources) for (const it of ['pan', 'baya', 'grano'] as Item[]) {
+    for (const src of sources) for (const it of ['pan', 'pescado', 'baya', 'grano'] as Item[]) {
       while (a.needs.hambre > 0.2 && (src[it] ?? 0) > 0) {
         add(src, it, -1);
         a.needs.hambre = clamp(a.needs.hambre - ITEMS[it].food, 0, 1);

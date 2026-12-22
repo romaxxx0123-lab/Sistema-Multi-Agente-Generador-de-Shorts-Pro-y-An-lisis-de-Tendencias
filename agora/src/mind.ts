@@ -105,7 +105,7 @@ function workplace(a: Agent, s: Sim): Structure | null {
 const canKnow = (a: Agent, k: Know) => KNOW[k].req.every(r => a.know.has(r));
 /** ¿Ya le salió mal esto, ahí, hace poco? Entonces busca otra vía. */
 const tried = (a: Agent, s: Sim, op: OpId, id: number) => (a.tried.get(`${op}:${id}`) ?? 0) > s.tick;
-const budgetFor = (a: Agent, it: Item) => a.coins + invValue(a.inv, [it, 'pan', 'baya', 'grano', 'remedio']) * 0.8;
+const budgetFor = (a: Agent, it: Item) => a.coins + invValue(a.inv, [it, 'pan', 'pescado', 'baya', 'grano', 'remedio']) * 0.8;
 const load = (a: Agent) => count(a.inv);
 /** Depósitos de los que este agente puede sacar: lo suyo, su casa y los almacenes de gente de confianza. */
 function depots(a: Agent, s: Sim): Structure[] {
@@ -171,7 +171,7 @@ function planMoney(a: Agent, s: Sim, need: number, depth: number): Step[] | null
   return null;
 }
 
-const NAT_OP: Record<ResKind, OpId> = { arbol: 'talar', roca: 'minar', arbusto: 'forrajear', hierba: 'hierba', barro: 'cavar', arena: 'cavar', cueva: 'excavar' };
+const NAT_OP: Record<ResKind, OpId> = { arbol: 'talar', roca: 'minar', arbusto: 'forrajear', hierba: 'hierba', barro: 'cavar', arena: 'cavar', cueva: 'excavar', pesca: 'pescar' };
 const plain = (st: Structure) => st.name.replace(/ · .*$/, '').toLowerCase();
 const la = (st: Structure) => `${st.kind === 'choza' || BUILD[st.kind].fem ? 'la' : 'el'} ${plain(st)}`;
 const alla = (st: Structure) => `${st.kind === 'choza' || BUILD[st.kind].fem ? 'a la' : 'al'} ${plain(st)}`;
@@ -262,7 +262,8 @@ function estCost(a: Agent, s: Sim, plan: Step[]): number {
     t += st.op === 'turno' ? 6 : st.op === 'fabricar' ? 5 : st.op === 'empleo' ? 30 : st.op === 'esperar' ? (st.a2 || 8)
       : st.op === 'dormir' ? 30
       : st.op === 'talar' || st.op === 'minar' || st.op === 'forrajear' || st.op === 'hierba' || st.op === 'cavar' || st.op === 'excavar'
-        ? 4 * Math.max(1, Math.ceil((st.a2 || 4) / 6)) : 1;
+        ? 4 * Math.max(1, Math.ceil((st.a2 || 4) / 6))
+      : st.op === 'pescar' ? 2 + 3.2 * Math.max(1, st.a2 - (a.inv.pescado ?? 0)) / (0.5 + a.skills.pesca) : 1;
   }
   return t;
 }
@@ -420,7 +421,7 @@ function emptyHome(a: Agent, s: Sim): Structure | null {
   const v = s.vacantHome(a);
   return v && v.id !== a.home && !s.occupiedHomes().has(v.id) ? v : null;
 }
-const foodItems: Item[] = ['pan', 'baya', 'grano'];
+const foodItems: Item[] = ['pan', 'pescado', 'baya', 'grano'];
 /** Críos propios (menores de 8) con hambre: los padres juntan comida para ellos. */
 const kidsOf = (a: Agent, s: Sim) => a.children.map(id => s.byId(id)).filter((c): c is Agent => !!c && c.alive && ageYears(c) < 8);
 const hungryKids = (a: Agent, s: Sim) => kidsOf(a, s).filter(c => c.needs.hambre > 0.35).length;
@@ -430,11 +431,11 @@ const bestFood = (a: Agent) => foodItems.find(i => (a.inv[i] ?? 0) > 0);
 // ------------------------------------------------------------------ deberes
 /** Qué regalar: algo de valor que le sobre (no las herramientas, ni el último pan). */
 export function giftFor(a: Agent): Item | null {
-  for (const it of ['remedio', 'pan', 'grano', 'baya'] as Item[])
-    if ((a.inv[it] ?? 0) >= (it === 'pan' ? 2 : it === 'grano' || it === 'baya' ? 4 : 1)) return it;
+  for (const it of ['remedio', 'pan', 'pescado', 'grano', 'baya'] as Item[])
+    if ((a.inv[it] ?? 0) >= (it === 'pan' ? 2 : it === 'pescado' ? 3 : it === 'grano' || it === 'baya' ? 4 : 1)) return it;
   return null;
 }
-export const GIFT_NAME: Partial<Record<Item, string>> = { remedio: 'un remedio', pan: 'pan', grano: 'grano', baya: 'bayas' };
+export const GIFT_NAME: Partial<Record<Item, string>> = { remedio: 'un remedio', pan: 'pan', grano: 'grano', baya: 'bayas', pescado: 'pescado' };
 let planned: Duty | undefined;             // el compromiso para el que se armó el último plan de 'deber'
 function dropD(a: Agent, d: Duty): null { a.duties = a.duties.filter(x => x !== d); return null; }
 /** Cómo cumplir con lo que le toca: socorrer, avisar, atender, buscar, llevar, devolver, ir a un velorio… */
@@ -631,6 +632,7 @@ export const GOALS: GoalDef[] = [
         a.coins >= 5 ? withEat(acquire(a, s, 'pan', 2 + kids, 0, urgent), 'pan', 'comer pan') : null,
         withEat(acquire(a, s, 'grano', 5 + extra, 0, urgent), 'grano', 'comer grano'),
         withEat(acquire(a, s, 'baya', 3 + extra, 0, urgent), 'baya', 'comer lo recogido'),
+        withEat(acquire(a, s, 'pescado', 2 + Math.ceil(extra / 2), 0, urgent), 'pescado', 'comer pescado'),
       ];
       let best: Step[] | null = null, bc = Infinity;
       for (const p of opts) if (p && p.length) { const c = estCost(a, s, p); if (c < bc) { bc = c; best = p; } }
@@ -1280,6 +1282,7 @@ const OPS: Record<OpId, (a: Agent, st: Step, s: Sim) => Res> = {
     return ate || a.needs.hambre < 0.3 ? 'ok' : 'fail';
   },
   forrajear: (a, st, s) => work(a, s, st, 'arbusto', 'baya', 'agricultura', 8),
+  pescar: (a, st, s) => fish(a, s, st),
   talar: (a, st, s) => work(a, s, st, 'arbol', 'madera', 'tala', 8),
   minar: (a, st, s) => work(a, s, st, 'roca', 'piedra', 'cantera', 8),
   hierba: (a, st, s) => work(a, s, st, 'hierba', 'hierba', 'herboristeria', 5),
@@ -1914,6 +1917,11 @@ const OPS: Record<OpId, (a: Agent, st: Step, s: Sim) => Res> = {
       a.facing = Math.atan2(b.z - a.z, b.x - a.x);
     }
     a.moving = 0;
+    if (a.pastime === 'pescar' && !st.a1) {                                 // en la orilla, con la caña
+      const w = s.world.nearestWater(a.x, a.z);
+      if (w) a.facing = Math.atan2(w.z - a.z, w.x - a.x);
+      if (a.opTimer > 0 && load(a) < CARRY) { const n = bite(a, s, 0.7); if (n) add(a.inv, 'pescado', n); }
+    }
     if (a.opTimer <= 0) {
       a.opTimer = st.a2 || 8;
       if (a.pastime === 'historias' && !st.a1) s.story = { who: a.id, x: a.x, z: a.z, until: s.tick + a.opTimer, heard: new Set() };   // los chicos se acercan
@@ -1973,6 +1981,57 @@ function nextRes(a: Agent, s: Sim, st: Step, kind: ResKind, out: Item): Res {
     return 'ok';
   }
   return (a.inv[out] ?? 0) > 0 ? 'ok' : 'fail';           // con lo que juntó, sigue adelante
+}
+/** Si pica: según la mano, la hora (al alba y al atardecer más), la lluvia y lo que quede en el lugar. */
+export function bite(a: Agent, s: Sim, stock: number): number {
+  const h = hourOf(s.tick);
+  const tod = (h >= 5 && h < 8.5) || (h >= 17 && h < 20.5) ? 1.45 : h >= 22 || h < 4 ? 0.5 : 1;
+  const p = (0.15 + a.skills.pesca * 0.45) * tod * (s.weather.rain > 0.2 ? 1.15 : 1) * stock * (1 - a.needs.dolor * 0.35) * (1 - a.needs.sueno * 0.25);
+  if (!s.rng.chance(p)) return 0;
+  learnChance(a, 'pesca'); learnChance(a, 'pesca');
+  return s.rng.chance(0.08 + a.skills.pesca * 0.3) ? 2 : 1;               // a veces sale de a dos (o uno grande)
+}
+/** Pescar: tirar la línea, mirar la boya y esperar. Si en un buen rato no pica nada, se cambia de lugar o se vuelve. */
+function fish(a: Agent, s: Sim, st: Step): Res {
+  if (!st.a1) return fishHere(a, s, st);
+  const r = s.resById(st.a1);
+  if (!r || r.kind !== 'pesca') return 'fail';
+  if (r.amount < 1) return nextRes(a, s, st, 'pesca', 'pescado');
+  if (dist(a.x, a.z, r.x, r.z) > 4) return 'fail';
+  if (load(a) >= CARRY) return (a.inv.pescado ?? 0) > 0 ? 'ok' : 'fail';
+  a.moving = 0;
+  if (r.rot !== undefined) a.facing = r.rot;                              // mirando al agua
+  if (a.opTimer <= 0) a.opTimer = 12 + Math.round(a.skills.pesca * 6);   // la paciencia: unas tres horas
+  const n = bite(a, s, 0.3 + 0.7 * Math.min(1, r.amount / (r.max * 0.6)));
+  if (n) {
+    const take = Math.min(n, Math.floor(r.amount));
+    r.amount -= take; if (r.amount < 1) { r.amount = 0; r.dead = true; }
+    add(a.inv, 'pescado', take);
+    s.counters.gathered += take;
+    if (!a.mem.some(m => m.text.startsWith('Pesqué mi primer'))) remember(a, s.tick, `Pesqué mi primer pescado en ${s.placeName(r.x, r.z)}`, 0.5);
+  } else if (s.rng.chance(0.0006 * (1 + a.needs.sueno))) {                // las piedras mojadas resbalan
+    injure(a, 'golpe', s.rng.pick(['pierna izq', 'mano der', 'codo izq'] as Part[]), s.rng.range(0.1, 0.24), s.day, 0);
+    remember(a, s.tick, 'Me resbalé en las piedras de la orilla', 0.5);
+  }
+  if ((a.inv.pescado ?? 0) >= (st.a2 || 1)) { a.opTimer = 0; return 'ok'; }
+  if (--a.opTimer > 0) return 'run';
+  if ((a.inv.pescado ?? 0) > 0) return 'ok';                              // algo saqué: alcanza por hoy
+  remember(a, s.tick, `No picó nada en ${s.placeName(r.x, r.z)}`, 0.25);
+  return nextRes(a, s, st, 'pesca', 'pescado');
+}
+/** Pescar en cualquier orilla (lo que elige quien vivís): rinde menos que un pesquero, pero no se agota. */
+function fishHere(a: Agent, s: Sim, st: Step): Res {
+  const w = s.world.nearestWater(a.x, a.z);
+  if (!w || s.world.waterDist(a.x, a.z) > 1) return 'fail';
+  if (load(a) >= CARRY) return (a.inv.pescado ?? 0) > 0 ? 'ok' : 'fail';
+  a.moving = 0;
+  a.facing = Math.atan2(w.z - a.z, w.x - a.x);
+  if (a.opTimer <= 0) a.opTimer = 12 + Math.round(a.skills.pesca * 6);
+  const n = bite(a, s, 0.55);
+  if (n) { add(a.inv, 'pescado', n); s.counters.gathered += n; }
+  if ((a.inv.pescado ?? 0) >= (st.a2 || 1)) { a.opTimer = 0; return 'ok'; }
+  if (--a.opTimer > 0) return 'run';
+  return (a.inv.pescado ?? 0) > 0 ? 'ok' : 'fail';
 }
 /** Trabajo sobre un recurso natural: rinde, enseña y a veces lastima. */
 function work(a: Agent, s: Sim, st: Step, kind: ResKind, out: Item, skill: any, per: number): Res {

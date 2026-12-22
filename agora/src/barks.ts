@@ -73,6 +73,13 @@ export function barkOf(s: Sim, a: Agent, sd: number): Line | null {
   return null;
 }
 
+/** Con la caña: según cómo viene. */
+function fishing(a: Agent, say: (opts: string[], tone?: Tone) => Line) {
+  const n = a.inv.pescado ?? 0;
+  return n >= 3 ? say(['¡Ya van ' + n + '!', '¡Hoy pican!', '¡Otro más!', 'Uno más y me voy.'], 'feliz')
+    : n ? say(['¡Pica, pica!', '¡Uno grande!', 'Se me escapó…', 'Vamos, vamos…'], 'feliz')
+    : say(['Nada todavía…', 'Shh, que se espantan.', 'La boya no se mueve…', 'Hoy están mañosos.']);
+}
 /** Trabajando, jugando, comiendo: lo que se dice haciendo cada cosa. */
 function work(s: Sim, a: Agent, op: string, s1: string, a1: number, sd: number): Line | null {
   const say = (opts: string[], tone: Tone = 'n') => L(a.id, pick(opts, sd, a.id, op), tone);
@@ -81,6 +88,7 @@ function work(s: Sim, a: Agent, op: string, s1: string, a1: number, sd: number):
     case 'talar': return say(['¡Uf!', 'Un golpe más…', '¡Cuidado, que cae!', 'Esta madera está dura.', '¡Ahí va!']);
     case 'minar': return say(['¡Qué piedra más dura!', 'Uf, la espalda…', '¡Ahí sale una buena!', 'Una más y descanso.']);
     case 'forrajear': return say(['Acá hay moras.', 'Estas están maduras.', 'Una para mí…', 'Estas no, que están verdes.'], 'feliz');
+    case 'pescar': return fishing(a, say);
     case 'hierba': return say(['Esta sirve para la fiebre.', 'Esta no, que es amarga.', 'Hojas de las buenas.']);
     case 'fabricar': case 'turno': return craft(s, a, s1 as Item, a1, sd);
     case 'obrar': {
@@ -107,7 +115,8 @@ function work(s: Sim, a: Agent, op: string, s1: string, a1: number, sd: number):
     case 'pasatiempo':
       switch (a.pastime) {
         case 'cantar': return say(['♪ Al mar se fue mi amor…', '♪ La-ra-la, la-ra-lá…', '♪ Isla mía, isla mía…'], 'feliz');
-        case 'mar': return say(['¡Pica, pica!', 'Hoy no pica nada.', '¡Uno grande!'], 'feliz');
+        case 'mar': return say(['Qué linda está el agua.', 'El mar está picado hoy.', 'Allá a lo lejos… ¿un barco? No, una ola.'], 'feliz');
+        case 'pescar': return fishing(a, say);
         case 'tallar': return say(['Un pajarito de madera…', 'Un poco más fino acá.', 'Este va a ser para un chico.']);
         case 'historias': return say(['Cuando llegamos, esto era todo monte…', '¿Les conté de la tormenta?', 'Vengan, que les cuento.']);
         case 'dados': return say(['¡Seis! ¡Gané!', '¡Otra vez perdí!', '¡Doble!', 'Esta vez sí.'], 'risa');
@@ -130,7 +139,7 @@ function work(s: Sim, a: Agent, op: string, s1: string, a1: number, sd: number):
 
 const cap1 = (t: string) => t.charAt(0).toUpperCase() + t.slice(1).toLowerCase();
 const ART: Partial<Record<Item, string>> = { pan: 'el ', baya: 'las ', grano: 'el ', remedio: 'el ', hierba: 'la ', libro: 'el ', hacha: 'el ', pico: 'el ',
-  madera: 'la ', tabla: 'la ', piedra: 'la ', vidrio: 'el ', hierro: 'el ', ladrillo: 'el ', teja: 'la ', maquina: 'la ', circuito: 'el ' };
+  madera: 'la ', tabla: 'la ', piedra: 'la ', vidrio: 'el ', hierro: 'el ', ladrillo: 'el ', teja: 'la ', maquina: 'la ', circuito: 'el ', pescado: 'el ' };
 
 /** En el taller, la panadería, la granja, la fragua: lo que se dice según lo que sale de las manos. */
 function craft(s: Sim, a: Agent, it: Item, a1: number, sd: number): Line | null {

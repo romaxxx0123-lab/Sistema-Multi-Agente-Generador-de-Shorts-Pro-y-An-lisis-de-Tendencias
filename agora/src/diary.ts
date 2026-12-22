@@ -17,12 +17,13 @@ export interface Day {
   did: Map<string, string>;                // lo que hizo, ya escrito en primera persona (sin repetir)
   talked: Set<number>;                     // con quién habló
   job: number;                             // dónde trabajaba al empezar el día (0: en ningún lado)
+  fish: number; fished: boolean;           // los pescados que tenía al levantarse, y si salió a pescar
 }
 
 export function startDay(a: Agent, s: Sim): Day {
   const aff = new Map<number, number>();
   for (const [id, o] of a.op) aff.set(id, o.aff);
-  return { t: s.tick, coins: a.coins, skills: { ...a.skills }, aff, did: new Map(), talked: new Set(), job: a.job?.at ?? 0 };
+  return { t: s.tick, coins: a.coins, skills: { ...a.skills }, aff, did: new Map(), talked: new Set(), job: a.job?.at ?? 0, fish: a.inv.pescado ?? 0, fished: false };
 }
 
 // ------------------------------------------------------------------ de «llevarle flores» a «le llevé flores»
@@ -74,6 +75,7 @@ export function noteStep(d: Day, a: Agent, s: Sim) {
   if (st.op === 'esperar' && !SCHEME.test(st.label)) return;
   let text: string | null;
   if (st.op === 'talar') text = 'corté leña';
+  else if (st.op === 'pescar' || (st.op === 'pasatiempo' && a.pastime === 'pescar' && !st.a1)) { d.fished = true; text = 'salí a pescar'; }
   else if (st.op === 'abastecer' && st.label === 'poner precio') {   // el que vende: «puse precio» → «atendí mi mercado»
     const site = s.structById(st.a1), b = site ? s.byId(site.owner) : undefined;
     text = !site ? 'atendí el puesto' : site.owner === a.id ? `atendí mi ${BUILD[site.kind].label.toLowerCase()}` : `atendí ${la(site.kind)}${b && b.alive ? ` de ${b.name}` : ''}`;
@@ -107,6 +109,11 @@ export function diaryHtml(d: Day, a: Agent, s: Sim): string {
   // lo que hizo
   const did = [...d.did.values()];
   if (did.length) lines.push(cap(list(did.slice(0, 6))) + '.');
+  // la pesca del día
+  if (d.fished) {
+    const n = Math.max(0, (a.inv.pescado ?? 0) - d.fish);
+    lines.push(n >= 5 ? `Saqué ${n} pescados: ¡qué día!` : n >= 2 ? `Saqué ${n} pescados.` : n === 1 ? 'Saqué un pescado, uno solo.' : 'No picó nada.');
+  }
   // si consiguió (o perdió) el trabajo
   const job = a.job?.at ?? 0;
   if (job !== d.job) {
