@@ -1497,9 +1497,9 @@ const OPS: Record<OpId, (a: Agent, st: Step, s: Sim) => Res> = {
   hablar: (a, st, s) => {
     const b = s.byId(st.a1);
     if (!b || !b.alive || dist(a.x, a.z, b.x, b.z) > 5) return 'fail';
-    if (a.opTimer <= 0) a.opTimer = 3;
-    if (--a.opTimer > 0) { a.moving = 0; a.facing = Math.atan2(b.z - a.z, b.x - a.x); return 'run'; }
-    s.converse(a, b, st.a2 === 1);
+    // se habla al encontrarse (de eso se habla); después, un rato cara a cara, y el otro no se va en medio de la charla
+    if (a.opTimer <= 0 || a.lastTalkWith !== b.id || s.tick - a.lastTalk > 3) { a.opTimer = 3; s.converse(a, b, st.a2 === 1); }
+    if (--a.opTimer > 0) { a.moving = 0; a.facing = Math.atan2(b.z - a.z, b.x - a.x); b.holdUntil = Math.max(b.holdUntil, s.tick + 2); return 'run'; }
     return 'ok';
   },
   ensenar: (a, st, s) => { const b = s.byId(st.a1); if (!b) return 'fail'; soc.teachKnowledge(s, a, b); return 'ok'; },

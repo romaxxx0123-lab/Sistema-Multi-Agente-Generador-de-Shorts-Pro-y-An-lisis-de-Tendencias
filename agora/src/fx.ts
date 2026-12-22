@@ -5,6 +5,7 @@ import type { Sim, Fx, FxKind } from './sim';
 import type { Renderer } from './render';
 import type { Sound, Cue } from './audio';
 import { ageYears } from './agent';
+import { TALKING } from './bubbles';
 
 interface Lbl { el: HTMLElement; x: number; y: number; z: number; until: number; }
 interface Kind { glyph: string; cls: string; label: boolean; toast: string; cue: Cue | ''; major: boolean; }
@@ -150,7 +151,7 @@ export class Effects {
         for (const a of s.agents) {
           if (!a.alive) continue;
           const d = Math.hypot(a.rx - r.target.x, a.rz - r.target.z);
-          if (d < 34 + r.dolly * 0.2 && a.id !== this.selected() && gestureOf(s, a.id)) near.push({ id: a.id, d });   // el elegido ya tiene su nombre encima
+          if (d < 34 + r.dolly * 0.2 && a.id !== this.selected() && !TALKING.has(a.id) && gestureOf(s, a.id)) near.push({ id: a.id, d });   // el elegido ya tiene su nombre encima; al que habla se le ve el globo
         }
         near.sort((p, q) => p.d - q.d);
       }

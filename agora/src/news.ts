@@ -77,9 +77,10 @@ function relevance(s: Sim, b: Agent, n: News): number {
   return n.w * Math.exp(-days / 10) * rel;
 }
 /** En una charla, cada uno le cuenta al otro lo que no sabe: lo que más le importa al otro. */
-export function share(s: Sim, a: Agent, b: Agent) {
-  tellSome(s, a, b, 2);
-  tellSome(s, b, a, 1);
+export function share(s: Sim, a: Agent, b: Agent): { ab: News[]; ba: News[] } {
+  const ab = tellSome(s, a, b, 2);
+  const ba = tellSome(s, b, a, 1);
+  return { ab, ba };
 }
 /** a le cuenta a b lo que b no sabe (lo que más le importa a b). Devuelve lo que b se enteró. */
 export function tellSome(s: Sim, a: Agent, b: Agent, max: number): News[] {

@@ -10,6 +10,7 @@ import { clamp, dist, TICKS_PER_DAY, TICKS_PER_YEAR } from './core';
 import * as nw from './news';
 import * as cs from './conscience';
 import * as life from './life';
+import * as ch from './chatter';
 
 export interface Gov {
   president: number; term: number; nextElection: number; electionOpen: boolean;
@@ -33,6 +34,7 @@ export interface Plot {
 // ----------------------------------------------------------------- conversar
 /** Hablar: afecto, rumores (ciertos o falsos), enseñanza y, a veces, conjura. */
 export function converse(s: Sim, a: Agent, b: Agent, conspiring: boolean) {
+  ch.begin(s, a, b);                                                     // si alguien mira, se anota de qué hablan (no cambia nada)
   a.needs.social = clamp(a.needs.social - 0.75, 0, 1);
   b.needs.social = clamp(b.needs.social - 0.55, 0, 1);
   a.lastTalk = s.tick; b.lastTalk = s.tick; a.lastTalkWith = b.id; b.lastTalkWith = a.id;
@@ -54,6 +56,7 @@ export function converse(s: Sim, a: Agent, b: Agent, conspiring: boolean) {
       const lying = mine.aff < -0.3 && s.rng.chance(0.06 + (1 - a.traits.empatia) * 0.22 + a.traits.codicia * 0.12);
       const claim = lying ? -0.5 - a.traits.agresion * 0.3 : clamp(mine.aff, -1, 1);
       const credit = clamp(0.25 + opinion(b, a.id).trust * 0.9, 0, 1);
+      const c = ch.chat(); if (c) c.rumor = { x: third.id, lie: lying, claim, text: m.text };
       nudge(b, third.id, { aff: claim * credit * 0.3, trust: claim < 0 ? -0.08 * credit : 0.04 * credit });
       remember(b, s.tick, lying ? `${a.name} me contó algo feo de ${third.name}`
         : claim > 0.2 ? `${a.name} me habló bien de ${third.name}` : claim < -0.2 ? `${a.name} me habló mal de ${third.name}` : `${a.name} me habló de ${third.name}`, 0.45, third.id);
@@ -74,7 +77,10 @@ export function converse(s: Sim, a: Agent, b: Agent, conspiring: boolean) {
   }
 
   teachKnowledge(s, a, b);
-  if (conspiring) recruit(s, a, b);
+  if (conspiring) {
+    const r = recruit(s, a, b), c = ch.chat(), p = s.plotById(a.plot);
+    if (c && r && p) c.plot = { res: r, kind: p.kind, target: p.target };
+  }
 
   // cortejo espontáneo entre afines
   if (!a.partner && !b.partner && a.sex !== b.sex && isAdult(a) && isAdult(b) && metLongEnough(s, a, b)) {
@@ -85,10 +91,12 @@ export function converse(s: Sim, a: Agent, b: Agent, conspiring: boolean) {
       if (!a.home && b.home) a.home = b.home; else if (!b.home && a.home) b.home = a.home;
       s.log(`${a.name} y ${b.name} se juran compañía`, 'social');
       s.coupled(a, b);
+      const c = ch.chat(); if (c) c.couple = true;
     }
   }
   // el rencor nace de la conversación
   if (opinion(a, b.id).aff < -0.6 && (!a.grudge || s.rng.chance(0.3))) { a.grudge = b.id; }
+  ch.end();
 }
 
 /** El saber se contagia, pero de a poco: un oficio se aprende en varias lecciones, y los críos
@@ -100,6 +108,7 @@ export function teachKnowledge(s: Sim, a: Agent, b: Agent): boolean {
   if (!teachable.length) return false;
   const started = teachable.filter(k => b.learning.has(k));
   const k = started.length ? s.rng.pick(started) : s.rng.pick(teachable);   // se sigue con lo que ya venía aprendiendo
+  const c = ch.chat(); if (c && c.a === a.id && c.b === b.id) c.taught = k;
   const lesson = (0.12 + a.skills.retorica * 0.4 + opinion(b, a.id).trust * 0.3 + b.traits.curiosidad * 0.25) * 0.25
     * (a.know.has('escritura') ? 1.4 : 1)                                // quien sabe escribir enseña mejor
     * (s.knownAlive.has('imprenta') ? 1.3 : 1)                           // con libros impresos, se aprende más rápido
@@ -109,6 +118,7 @@ export function teachKnowledge(s: Sim, a: Agent, b: Agent): boolean {
   if (got < 1 || ageYears(b) < 12) { b.learning.set(k, got); return false; }
   b.learning.delete(k);
   b.know.add(k);
+  if (c && c.taught === k) c.done = true;
   remember(b, s.tick, `${a.name} me enseñó ${KNOW[k].label.toLowerCase()}`, 0.7, a.id);
   nudge(b, a.id, { aff: 0.1, trust: 0.12, debt: 4 });
   cs.grateful(s, b, a.id, `${a.name} le enseñó ${KNOW[k].label.toLowerCase()}`, 0.3);
@@ -260,10 +270,11 @@ export function foundPlot(s: Sim, leader: Agent, target: number): Plot | null {
   return p;
 }
 
-export function recruit(s: Sim, a: Agent, b: Agent) {
+/** Lo invita a una conjura. Devuelve qué pasó: entró, se negó (y quizás avisa), o apenas lo tanteó. */
+export function recruit(s: Sim, a: Agent, b: Agent): 'si' | 'no' | 'tanteo' | '' {
   const p = s.plotById(a.plot);
-  if (!p || p.done || p.members.includes(b.id) || p.target === b.id) return;
-  const t = s.byId(p.target); if (!t) return;
+  if (!p || p.done || p.members.includes(b.id) || p.target === b.id) return '';
+  const t = s.byId(p.target); if (!t) return '';
   const ob = opinion(b, p.target);
   const trust = opinion(b, a.id).trust;
   const willing = (-ob.aff) * 1.3 + trust * 1.1 + b.traits.agresion * 0.6 + b.traits.ambicion * 0.4 - b.traits.empatia * 0.7 - ob.fear * 1.2;
@@ -274,14 +285,16 @@ export function recruit(s: Sim, a: Agent, b: Agent) {
     remember(b, s.tick, `Me uní a la conjura de ${a.name} contra ${t.name}`, 0.9, p.target, true);
     nudge(a, b.id, { trust: 0.15, aff: 0.1 });
     s.log(`Se urde algo contra ${t.name} — ${p.members.length} implicados`, 'social');
-  } else {
-    p.progress += 0.02;
-    if (willing < -0.3) {                     // le cuenta al objetivo
-      remember(b, s.tick, `${a.name} quiere hacerle daño a ${t.name}`, 0.8, a.id);
-      if (s.rng.chance(0.45)) leak(s, p, t, a);
-      nudge(b, a.id, { aff: -0.2, trust: -0.25 });
-    }
+    return 'si';
   }
+  p.progress += 0.02;
+  if (willing < -0.3) {                       // le cuenta al objetivo
+    remember(b, s.tick, `${a.name} quiere hacerle daño a ${t.name}`, 0.8, a.id);
+    if (s.rng.chance(0.45)) leak(s, p, t, a);
+    nudge(b, a.id, { aff: -0.2, trust: -0.25 });
+    return 'no';
+  }
+  return 'tanteo';
 }
 
 export function leak(s: Sim, p: Plot, victim: Agent, source: Agent) {

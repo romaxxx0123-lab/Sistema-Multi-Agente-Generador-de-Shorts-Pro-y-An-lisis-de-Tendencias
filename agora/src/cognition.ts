@@ -20,6 +20,7 @@ import * as nw from './news';
 import * as cs from './conscience';
 import * as life from './life';
 import * as land from './landing';
+import * as ch from './chatter';
 
 /** Para experimentar: con la mente reflexiva apagada, los aldeanos sólo reaccionan (como antes). */
 export const MIND = { on: true };
@@ -582,7 +583,9 @@ export function explain(a: Agent, s: Sim, goal: string): string {
 /** De qué hablan. Primero, las noticias (cada uno cuenta lo que el otro no sabe); después, el tema: si uno está mal,
  *  el otro lo acompaña; si uno quiere aprender algo que el otro sabe, le pide consejo; y puede salir una promesa. */
 export function talk(s: Sim, a: Agent, b: Agent) {
-  nw.share(s, a, b);
+  const told = nw.share(s, a, b);
+  const c = ch.chat();                                        // si alguien mira, queda anotado qué se contaron
+  if (c) { c.ab = told.ab.map(n => n.id); c.ba = told.ba.map(n => n.id); }
   if (MIND.on) for (const [x, y] of [[a, b], [b, a]] as [Agent, Agent][]) {   // la visita prometida
     const p = x.promesas.find(q => q.kind === 'acompanar' && q.to === y.id);
     if (p && s.tick >= p.from - 8 * 4) cs.keepPromise(s, x, 'acompanar', y.id);
@@ -608,18 +611,21 @@ function topic(s: Sim, a: Agent, b: Agent) {
       think(sad, s, `${friend.name} me acompañó. Me hizo bien hablar.`);
     }
   };
-  if (b.emo.pena > 0.45 && opinion(a, b.id).aff > 0.15) { comfort(b, a); return; }
-  if (a.emo.pena > 0.45 && opinion(b, a.id).aff > 0.15) { comfort(a, b); return; }
-  if (a.emo.inquietud > 0.45) { a.emo.inquietud = Math.max(0, a.emo.inquietud - 0.1); nudge(a, b.id, { trust: 0.04 }); return; }
+  const c = ch.chat();
+  const mark = (t: ch.ChatTopic, who: Agent) => { if (c) { c.topic = t; c.tw = who.id; } };
+  if (b.emo.pena > 0.45 && opinion(a, b.id).aff > 0.15) { mark('consuelo', b); comfort(b, a); return; }
+  if (a.emo.pena > 0.45 && opinion(b, a.id).aff > 0.15) { mark('consuelo', a); comfort(a, b); return; }
+  if (a.emo.inquietud > 0.45) { mark('inquietud', a); a.emo.inquietud = Math.max(0, a.emo.inquietud - 0.1); nudge(a, b.id, { trust: 0.04 }); return; }
   const learn = wants(a, 'aprender');
   if (learn && b.know.has(learn.target as Know) && !a.know.has(learn.target as Know)) {
     const k = learn.target as Know;
+    if (c) { c.learn = k; c.tw = a.id; }
     a.learning.set(k, Math.min(0.98, (a.learning.get(k) ?? 0) + 0.05 + b.traits.empatia * 0.04));   // pregunta con ganas: aprende más rápido
     nudge(a, b.id, { aff: 0.03, debt: 1 });
     return;
   }
-  if (a.emo.alegria > 0.5) { feel(b, 'alegria', 0.05, a.emo.why.alegria ? `${a.name} le contó que ${a.emo.why.alegria}` : `${a.name} anda ${gx(a, 'contento', 'contenta')}`); nudge(b, a.id, { aff: 0.03 }); return; }
-  if (a.emo.enojo > 0.5 && a.emo.about.enojo && a.emo.about.enojo !== b.id) nudge(b, a.emo.about.enojo, { aff: -0.04 });   // se queja del otro
+  if (a.emo.alegria > 0.5) { mark('alegria', a); feel(b, 'alegria', 0.05, a.emo.why.alegria ? `${a.name} le contó que ${a.emo.why.alegria}` : `${a.name} anda ${gx(a, 'contento', 'contenta')}`); nudge(b, a.id, { aff: 0.03 }); return; }
+  if (a.emo.enojo > 0.5 && a.emo.about.enojo && a.emo.about.enojo !== b.id) { mark('queja', a); nudge(b, a.emo.about.enojo, { aff: -0.04 }); }   // se queja del otro
 }
 
 // ------------------------------------------------------------- cada paso / cada día

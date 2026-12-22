@@ -17,6 +17,7 @@ export class Sound {
   private nextBird = 0; private nextCricket = 0; private nextCrackle = 0;
   private last = new Map<Cue, number>();
   private recent: number[] = [];
+  private voiceUntil = 0; private voiceVol = 0;
 
   constructor() {
     try { this.on = localStorage.getItem(KEY) !== '0'; } catch { /* sin almacenamiento: con sonido */ }
@@ -121,6 +122,49 @@ export class Sound {
       case 'frutos': this.shimmer(t, 0.03 * vol); [880, 1109, 1319].forEach((f, i) => this.chime(t + 0.1 + i * 0.08, f, 0.025 * vol)); break;
       case 'inspira': this.shimmer(t, 0.035 * vol); [1047, 1568, 2093].forEach((f, i) => this.chime(t + 0.15 + i * 0.1, f, 0.03 * vol)); break;
     }
+  }
+
+  /** Una voz sin palabras: sílabas con el tono de quien habla (un chico, una mujer, un viejo) y su ánimo. Las vocales
+   *  salen de dos filtros (como la boca); la entonación baja al final, o sube si pregunta; en voz baja es sólo aire. */
+  voice(v: { f0: number; syl: number; vol: number; pan: number; mood: string; ask: boolean }) {
+    const c = this.ctx; if (!c || c.state !== 'running' || !this.on || v.vol <= 0) return;
+    const now = c.currentTime;
+    if (now < this.voiceUntil - 0.25 && v.vol < this.voiceVol) return;      // no se pisan: la más fuerte, primero
+    let t = now + 0.03;
+    const out = c.createGain(); out.gain.value = v.vol * (v.mood === 'susurro' ? 0.7 : v.mood === 'enojo' ? 1.25 : 1);
+    let to: AudioNode = this.master;
+    if (typeof c.createStereoPanner === 'function') { const p = c.createStereoPanner(); p.pan.value = Math.max(-1, Math.min(1, v.pan)); p.connect(this.master); to = p; }
+    out.connect(to);
+    const rate = v.mood === 'triste' ? 0.8 : v.mood === 'enojo' ? 1.18 : v.mood === 'feliz' || v.mood === 'risa' ? 1.1 : 1;
+    const f0 = v.f0 * (v.mood === 'triste' ? 0.93 : v.mood === 'feliz' || v.mood === 'risa' ? 1.06 : 1);
+    const VOW: [number, number][] = [[800, 1200], [500, 1900], [320, 2300], [560, 900], [350, 800]];   // a e i o u
+    const n = Math.max(2, Math.min(16, v.syl));
+    for (let i = 0; i < n; i++) {
+      const last = i === n - 1;
+      const d = (0.07 + Math.random() * 0.05) / rate * (last ? 1.5 : 1);
+      const contour = 1 + 0.05 * Math.sin(i * 1.9) + (last ? (v.ask ? 0.2 : -0.1) : 0) - (v.mood === 'triste' ? 0.08 * i / n : 0);
+      const f = f0 * contour * (1 + (Math.random() - 0.5) * 0.07);
+      const [F1, F2] = VOW[(Math.random() * 5) | 0];
+      const g = c.createGain();
+      g.gain.setValueAtTime(0.0001, t); g.gain.exponentialRampToValueAtTime(1, t + 0.014); g.gain.exponentialRampToValueAtTime(0.0001, t + d);
+      let src: AudioScheduledSourceNode;
+      if (v.mood === 'susurro') { const b = c.createBufferSource(); b.buffer = this.noise; src = b; }
+      else {
+        const o = c.createOscillator(); o.type = 'sawtooth';
+        o.frequency.setValueAtTime(f, t); o.frequency.linearRampToValueAtTime(f * (last && v.ask ? 1.16 : 0.97), t + d);
+        src = o;
+      }
+      const b1 = c.createBiquadFilter(); b1.type = 'bandpass'; b1.frequency.value = F1 * (v.f0 > 260 ? 1.15 : 1); b1.Q.value = 5;
+      const b2 = c.createBiquadFilter(); b2.type = 'bandpass'; b2.frequency.value = F2 * (v.f0 > 260 ? 1.15 : 1); b2.Q.value = 7;
+      const g2 = c.createGain(); g2.gain.value = 0.55;
+      src.connect(b1); src.connect(b2); b1.connect(g); b2.connect(g2); g2.connect(g); g.connect(out);
+      if (src instanceof AudioBufferSourceNode) src.start(t, Math.random() * 1.5); else src.start(t);
+      src.stop(t + d + 0.03);
+      t += d + (0.012 + Math.random() * 0.03) / rate;
+      if (!last && Math.random() < 0.16) t += 0.07 / rate;                    // entre palabra y palabra
+    }
+    this.voiceUntil = t; this.voiceVol = v.vol;
+    setTimeout(() => { try { out.disconnect(); } catch { /* ya estaba */ } }, (t - now + 0.6) * 1000);
   }
 
   // ------------------------------------------------------------------ instrumentos

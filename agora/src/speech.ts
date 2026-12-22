@@ -169,6 +169,7 @@ export function toYou(t: string, you: Agent): string {
     // "Gorka le pegó a Alala" → "Gorka te pegó"
     .replace(new RegExp(`(?<![${L}])le ((?:[a-zñáéíóú]+ ){1,3}?)a ${n}(?![${L}])`, 'g'), (_, w: string) => `te ${w.trimEnd()}`)
     .replace(new RegExp(`\\b(${NOUN})\\s+de\\s+${n}\\b`, 'g'), (_, w: string) => `${w} ${/as?$/.test(w) ? (w.endsWith('s') ? 'tuyas' : 'tuya') : w.endsWith('s') ? 'tuyos' : 'tuyo'}`)
+    .replace(new RegExp(`(?<![${L}])([a-zñáéíóú]+(?:ar|er|ir)) a ${n}(?![${L}])`, 'g'), '$1te')      // "buscar a Kael" → "buscarte"
     .replace(new RegExp(`\\b(con|de|a|para|por|sin|contra) ${n}\\b`, 'g'), '$1 vos')
     .replace(new RegExp(`\\b${n}\\b`, 'g'), 'vos');
 }
@@ -221,7 +222,7 @@ export function gerund(label: string): string {
 /** "atender su horno" → "atendiendo mi horno" (lo suyo, dicho por él). */
 export const myGerund = (label: string) => gerund(cg.firstPerson(label.trim()).replace(/^hacerse /, 'hacerme ')).replace(/ándose\b/, 'ándome').replace(/iéndose\b/, 'iéndome');
 /** "atender su horno" → "voy a atender mi horno". */
-export const willDo = (label: string) => `voy a ${cg.firstPerson(label.trim()).replace(/^hacerse /, 'hacerme ')}`;
+export const willDo = (label: string) => `voy a ${cg.firstPerson(label.trim()).replace(/^([a-zñáéíóú]+?(?:ar|er|ir))se(?![a-zñáéíóú])/, '$1me')}`;   // "encontrarse con…" → "encontrarme con…"
 
 // ------------------------------------------------------------------ el tiempo, dicho como se dice
 /** Cuándo pasó, como lo diría cualquiera: "recién", "hace un rato", "esta mañana", "anoche", "ayer", "el otro día". */

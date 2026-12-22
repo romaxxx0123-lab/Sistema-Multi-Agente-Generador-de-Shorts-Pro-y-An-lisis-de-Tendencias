@@ -8,6 +8,8 @@ import * as ev from './events';
 import { Guide } from './guide';
 import { Sound } from './audio';
 import { Effects } from './fx';
+import { Bubbles } from './bubbles';
+import { CHAT } from './chatter';
 import { Dones } from './dones';
 import { Hitos } from './hitos';
 import { futuro } from './debug';
@@ -160,6 +162,7 @@ async function start(seed: number, warp: number, from?: { sim: Sim; view?: SaveV
   ui.onHelp = () => { if (!guide.on) guide.start(); };
   // vivir la vida de alguien: lo manejás vos, en su casa, con su gente
   const avatar = new Avatar(sim, rend);
+  const bubbles = new Bubbles(sim, rend, sound, () => (paused ? 0 : speed), () => avatar.id);   // lo que se oye al pasar
   const play = new Play(sim, avatar);
   const live = (id: number) => {
     if (!avatar.possess(id)) return;
@@ -354,6 +357,7 @@ async function start(seed: number, warp: number, from?: { sim: Sim; view?: SaveV
     if (frame % 4 === 0) play.update(now);
     dones.tick(dt, !paused);
     fx.update(now);
+    bubbles.update(now);
     if (frame % 10 === 0) hitos.check();
     if (frame % 6 === 0) {
       const c = sim.camp, near = c && !c.out && c.lit ? Math.max(0, 1 - Math.hypot(c.x - rend.target.x, c.z - rend.target.z) / 70) * (rend.dolly < 110 ? 1 : 0) : 0;
@@ -376,7 +380,7 @@ async function start(seed: number, warp: number, from?: { sim: Sim; view?: SaveV
   (window as any).ui = ui;
   (window as any).ev = ev;
   (window as any).dones = dones;
-  (window as any).agora = { futuro: () => futuro(sim), layout: (id: number) => { const st = sim.structById(id); return st ? layoutOf(sim, st) : null; } };
+  (window as any).agora = { chat: CHAT, bubbles, futuro: () => futuro(sim), layout: (id: number) => { const st = sim.structById(id); return st ? layoutOf(sim, st) : null; } };
   (window as any).sound = sound;
   (window as any).avatar = avatar;
   (window as any).play = play;

@@ -65,17 +65,17 @@ const dist = (p: { x: number; z: number }, q: { x: number; z: number }) => Math.
 /** Lo que vivió hace poco (desde anoche), sin lo que guarda en secreto. */
 const fresh = (s: Sim, x: Agent, hours = 20) => x.mem.filter(m => !m.secret && s.tick - m.t <= hours * 4);
 /** "(lo prometió)", "(como quedamos)": lo que va entre paréntesis en la agenda no se dice. */
-const clean = (t: string) => t.replace(/\s*\(.*?\)\s*$/, '');
+export const clean = (t: string) => t.replace(/\s*\(.*?\)\s*$/, '');
 /** Lo que se trama no se cuenta ni se ve: quien va a robar o urde una venganza "da una vuelta" o "piensa en sus cosas". */
 const SECRET = /^(urdir|merodear|tantear|conspirar|tramar|reunirse con|esperar a que nadie mire|esperar su momento|robar$)/;
-function secretOf(x: Agent): boolean {
+export function secretOf(x: Agent): boolean {
   const st = stepOf(x), g = x.plan?.goal;
   if (!st) return false;
   const l = clean(st.label);
   return g === 'robar' || SECRET.test(l) || (g === 'venganza' && st.op !== 'golpear' && !/^encarar/.test(l));
 }
 /** Lo que hace, tal como lo ve otro (en infinitivo, como las etiquetas de los pasos). */
-function seenLabel(s: Sim, x: Agent): string {
+export function seenLabel(s: Sim, x: Agent): string {
   const st = stepOf(x);
   if (!st) return '';
   const l = clean(st.label);
@@ -95,7 +95,7 @@ function names(s: Sim): Set<string> {
   return c.set;
 }
 /** Minúscula al principio, salvo que la frase empiece con un nombre. */
-const lowS = (s: Sim, t: string) => { const w = /^[A-Za-zÀ-ÿ]+/.exec(t)?.[0]; return w && names(s).has(w) ? t : low(t); };
+export const lowS = (s: Sim, t: string) => { const w = /^[A-Za-zÀ-ÿ]+/.exec(t)?.[0]; return w && names(s).has(w) ? t : low(t); };
 /** Lo que le contaron de otro ("Tobal me habló bien de Dara"): no es algo que le pasó a él. */
 const HEARSAY = /^\S+ me (habló|contó) /;
 /** ¿La frase nombra a esta persona? */
@@ -111,9 +111,9 @@ export function mio(x: Agent, y: Agent): string {
   if (x.children.some(c => y.parents.includes(c))) return gx(y, 'mi nieto', 'mi nieta');
   return y.name;
 }
-const kinish = (x: Agent, y: Agent) => mio(x, y) !== y.name;
+export const kinish = (x: Agent, y: Agent) => mio(x, y) !== y.name;
 /** Lo que está haciendo otro, dicho por un tercero: "está atendiendo su horno", "fue al pozo". */
-function doing3(label: string): string {
+export function doing3(label: string): string {
   const l = clean(label.trim());
   if (/^ir a ver a /.test(l)) return `fue ${l.slice(3)}`;
   if (/^ir /.test(l)) return `fue ${l.slice(3)}`;
@@ -124,7 +124,7 @@ function doing3(label: string): string {
 const PAST3 = /(?<![A-Za-zÀ-ÿ])([a-zñáéíú]+ó|vino|dio|dijo|hizo|fue|tuvo|trajo|puso|pudo|supo|quiso|estuvo|vio)(?![A-Za-zÀ-ÿ])/i;
 /** Lo que siente, en primera persona, con la causa y cuándo fue: "murió Haro" → "Murió mi papá"; "Ayer Gorka vino a
  *  agradecerme". A quien escucha se le habla de vos. Lo de hace más de una semana ya no se cuenta. */
-function whyOf(s: Sim, x: Agent, k: EmoKind, you: Agent): string {
+export function whyOf(s: Sim, x: Agent, k: EmoKind, you: Agent): string {
   const why = x.emo.why[k];
   if (!why) return '';
   const at = x.emo.at[k], d = at === undefined ? 0 : dayOf(s.tick) - dayOf(at);
@@ -140,12 +140,12 @@ function whyOf(s: Sim, x: Agent, k: EmoKind, you: Agent): string {
   else if (/^cumpl/.test(t)) t = `hoy ${t}`;
   return cap(t);
 }
-function topEmo(x: Agent, min = 0.28): EmoKind | null {
+export function topEmo(x: Agent, min = 0.28): EmoKind | null {
   const ks = EMO_KINDS.filter(k => x.emo[k] >= min).sort((p, q) => x.emo[q] - x.emo[p]);
   return ks[0] ?? null;
 }
 /** Cómo dice que anda: "Mal. Murió mi papá." / "¡Bien! Terminé mi casa." / "¡Bien! ¡Si me trajiste grano!" */
-function feelLine(s: Sim, x: Agent, k: EmoKind, you: Agent): string {
+export function feelLine(s: Sim, x: Agent, k: EmoKind, you: Agent): string {
   const c = whyOf(s, x, k, you), dot = c ? ` ${c}.` : '';
   const yours = !!c && x.emo.about[k] === you.id;               // tiene que ver con quien pregunta
   const past = /^(Ayer|Anoche|El otro día|Hace)/.test(c);
@@ -665,16 +665,16 @@ function gSuDia(t: Ctx): Topic[] {
 }
 const MOVE = /^(ir|irAg|irRec|volver|seguir)$/;
 /** Qué está haciendo, como lo diría: lo que hace (o, si va de camino, a qué va) y, si viene al caso, por qué. */
-function haciendo(t: Ctx) {
-  const { s, a, b } = t;
+function haciendo(t: Ctx) { t.say(haciendoText(t.s, t.b, t.a)); }
+/** Lo que contesta b si a le pregunta qué anda haciendo (sólo lee: sirve también para las charlas que se oyen). */
+export function haciendoText(s: Sim, b: Agent, a: Agent): string {
   const st = stepOf(b), pl = b.plan;
-  if (!st || !pl) { t.say(pick(['Nada. Descansando un rato.', 'Nada, acá ando.'], s.day, b.id)); return; }
+  if (!st || !pl) return pick(['Nada. Descansando un rato.', 'Nada, acá ando.'], s.day, b.id);
   if (secretOf(b)) {
     const cold = peekOp(b, a.id).aff < -0.2 || (pl.goal === 'venganza' && b.grudge === a.id);
-    t.say(cold ? pick(['Nada que te importe.', '¿Y a vos qué te importa?'], s.day, b.id)
+    return cold ? pick(['Nada que te importe.', '¿Y a vos qué te importa?'], s.day, b.id)
       : pl.goal === 'robar' ? pick(['¿Yo? Nada. Acá ando.', 'Nada, doy una vuelta.', 'Nada, nada. Paseando.'], s.day, b.id)
-        : pick(['Nada. Pensando en mis cosas.', 'Nada, acá ando.'], s.day, b.id));
-    return;
+        : pick(['Nada. Pensando en mis cosas.', 'Nada, acá ando.'], s.day, b.id);
   }
   // si va de camino ("ir al pozo"), lo que cuenta es a qué va; si no, lo que está haciendo, como se dice: "Acá, mirando el mar"
   const bare = MOVE.test(st.op) && /^(ir|volver|caminar)\b/.test(clean(st.label));
@@ -683,10 +683,10 @@ function haciendo(t: Ctx) {
   const now = going || (MOVE.test(st.op) && !next) ? (going ? doing(l) : willDo(l)) : `${seedOf(s.day, b.id, 'aca') % 2 ? 'Acá, ' : ''}${myGerund(l)}`;
   const what = toYou(next ? cap(willDo(clean(next.label))) : cap(now), a);
   const why = because(s, b, a);
-  t.say(`${what}.${why ? ` ${why}` : ''}`);
+  return `${what}.${why ? ` ${why}` : ''}`;
 }
 /** Por qué hace lo que hace, dicho en la charla: corto, y sólo si hay un porqué que se diga. */
-function because(s: Sim, b: Agent, you: Agent): string {
+export function because(s: Sim, b: Agent, you: Agent): string {
   const n = b.needs, g = b.plan?.goal ?? '';
   switch (g) {
     case 'sed': return n.sed > 0.8 ? 'Me muero de sed.' : '';
@@ -1114,10 +1114,10 @@ function gContar(t: Ctx): Topic[] {
   picks.sort((p, q) => q.r - p.r);
   const two: typeof picks = [];                                                         // dos noticias, y no dos peleas
   for (const p of picks) if (two.length < 2 && !two.some(o => o.n.kind === p.n.kind)) two.push(p);
-  return two.map(({ n, r }) => ({ key: `n:${n.id}`, label: tellLabel(t, n), w: 0.45 + r, g: 'noticia' as Group, run: (tt: Ctx) => tellNews(tt, n) }));
+  return two.map(({ n, r }) => ({ key: `n:${n.id}`, label: tellLabel(t.s, t.a, t.b, n), w: 0.45 + r, g: 'noticia' as Group, run: (tt: Ctx) => tellNews(tt, n) }));
 }
-function tellLabel(t: Ctx, n: News): string {
-  const { s, a, b } = t;
+/** Cómo cuenta a una noticia a b (la primera frase). */
+export function tellLabel(s: Sim, a: Agent, b: Agent, n: News): string {
   const x = s.byId(n.who);
   if (n.who === a.id) {
     if (n.kind === 'logro' || n.kind === 'eleccion' || n.kind === 'rescate') return `¡${cap(selfWhy(n.text.replace(new RegExp(`^${esc(a.name)} `), '')))}!`;
@@ -1131,45 +1131,53 @@ function tellLabel(t: Ctx, n: News): string {
 }
 function tellNews(t: Ctx, n: News) {
   const { s, a, b } = t;
-  const x = s.byId(n.who), y = n.who2 ? s.byId(n.who2) : undefined;
-  const lbl = tellLabel(t, n);
-  if (lbl === 'Tengo que contarte algo…') t.me(`${cap(toYou(n.text, b))}.`);
+  const x = s.byId(n.who);
+  if (tellLabel(s, a, b, n) === 'Tengo que contarte algo…') t.me(`${cap(toYou(n.text, b))}.`);
   nw.learn(s, b, n, a.id);
   nudge(b, a.id, { trust: 0.02 });
+  const envy = envious(b);
+  const again = n.kind === 'pelea' && !!x && t.seen(`pegador:${x.id}`);
+  if (n.kind === 'pelea' && x) t.mark(`pegador:${x.id}`);
+  const r = newsReaction(s, b, n, a, again);
+  if (n.kind === 'pareja' && crushOn(b, n, a, s)) feel(b, 'pena', 0.12, n.text);
+  t.say(r);
+  if (n.who === a.id && !envy && (n.kind === 'logro' || n.kind === 'pareja')) nudge(b, a.id, { aff: 0.04 });
+}
+const envious = (b: Agent) => b.emo.envidia > 0.3 || (b.traits.codicia > 0.6 && b.traits.empatia < 0.45);
+/** ¿Le gusta alguno de los que se juntaron? */
+function crushOn(b: Agent, n: News, a: Agent, s: Sim): boolean {
+  const x = s.byId(n.who), y = n.who2 ? s.byId(n.who2) : undefined;
+  return [x, y].some(z => z && z.id !== a.id && peekOp(b, z.id).aff > 0.5 && !b.partner && z.sex !== b.sex);
+}
+/** Lo que contesta b cuando a le cuenta una noticia. Sólo lee: sirve también para las charlas que se oyen al pasar.
+ *  again: ya le contaron (en esta charla) otra pelea del mismo. */
+export function newsReaction(s: Sim, b: Agent, n: News, a: Agent, again = false): string {
+  const x = s.byId(n.who), y = n.who2 ? s.byId(n.who2) : undefined;
   const mine = x && kinish(b, x), ox = x ? peekOp(b, x.id) : undefined;
-  const envy = b.emo.envidia > 0.3 || (b.traits.codicia > 0.6 && b.traits.empatia < 0.45);
-  let r: string;
+  const envy = envious(b);
   switch (n.kind) {
-    case 'muerte': r = mine ? '¡No! ¡No puede ser…!' : (ox?.aff ?? 0) > 0.3 ? `¡No! ¡Era tan buena persona!` : pick(['¡Qué triste! No sabía nada.', 'Qué pena. ¿Y la familia?'], s.tick, b.id); break;
-    case 'nacimiento': r = x ? `¡Qué lindo! Hay que ir a conocer${lo(x)}.` : '¡Qué lindo!'; break;
-    case 'pareja': {
-      const crush = [x, y].some(z => z && z.id !== a.id && peekOp(b, z.id).aff > 0.5 && !b.partner && z.sex !== b.sex);
-      r = crush ? 'Ah… mirá vos.' : n.who === a.id ? `¡Felicitaciones! ${pick(['Hacen linda pareja.', '¡Ya era hora!'], s.tick, b.id)}` : pick(['¡Mirá vos! Ya me lo veía venir.', '¡No te puedo creer!'], s.tick, b.id);
-      if (crush) feel(b, 'pena', 0.12, n.text);
-      break;
-    }
-    case 'incendio': r = mine ? '¡¿Qué?! ¿Y están bien? ¡Tengo que ir!' : '¡Pobre gente! ¿Se salvó algo?'; break;
-    case 'robo': r = (ox?.aff ?? 0) < 0 ? '¡Ya sabía yo que no era de fiar!' : (ox?.aff ?? 0) > 0.4 ? `¿${x?.name}? No te lo puedo creer.` : '¡Qué barbaridad! Hay que cuidarse.'; break;
+    case 'muerte': return mine ? '¡No! ¡No puede ser…!' : (ox?.aff ?? 0) > 0.3 ? `¡No! ¡Era tan buena persona!` : pick(['¡Qué triste! No sabía nada.', 'Qué pena. ¿Y la familia?'], s.tick, b.id);
+    case 'nacimiento': return x ? pick([`¡Qué lindo! Hay que ir a conocer${lo(x)}.`, '¡Un bebé! ¡Qué alegría!', '¡Ay, qué lindo! ¿Y la mamá cómo está?'], s.tick, b.id, n.id) : '¡Qué lindo!';
+    case 'pareja':
+      return crushOn(b, n, a, s) ? 'Ah… mirá vos.' : n.who === a.id ? `¡Felicitaciones! ${pick(['Hacen linda pareja.', '¡Ya era hora!'], s.tick, b.id)}` : pick(['¡Mirá vos! Ya me lo veía venir.', '¡No te puedo creer!'], s.tick, b.id);
+    case 'incendio': return mine ? '¡¿Qué?! ¿Y están bien? ¡Tengo que ir!' : '¡Pobre gente! ¿Se salvó algo?';
+    case 'robo': return (ox?.aff ?? 0) < 0 ? '¡Ya sabía yo que no era de fiar!' : (ox?.aff ?? 0) > 0.4 ? `¿${x?.name}? No te lo puedo creer.` : '¡Qué barbaridad! Hay que cuidarse.';
     case 'pelea': {
       const grave = n.tag === 'grave';
-      const again = !!x && t.seen(`pegador:${x.id}`);
-      if (x) t.mark(`pegador:${x.id}`);
-      r = again ? pick([`¿Otra vez ${x!.name}? No aprende más.`, `¿${x!.name} de nuevo? Ya es costumbre.`], s.tick, b.id)
+      return again ? pick([`¿Otra vez ${x!.name}? No aprende más.`, `¿${x!.name} de nuevo? Ya es costumbre.`], s.tick, b.id)
         : y && kinish(b, y) ? `¡¿A ${mio(b, y)}?! ¿Y cómo está? ¡Tengo que ir!`
         : y && peekOp(b, y.id).aff > 0.4 ? `¡Pobre ${y.name}! ${grave ? '¿Y es grave?' : '¿Y cómo quedó?'}`
           : x && (ox!.aff < -0.2 || ox!.fear > 0.3) ? `${x.name} es un peligro. Alguien tendría que pararl${o_(x)}.`
-            : grave ? '¡Qué bárbaro! ¿Y por qué fue?' : pick(['¡Qué bárbaro! ¿Y por qué?', 'Uh… ¿y cómo quedaron?', 'Ya ni me sorprende.', 'Siempre lo mismo con esa gente.'], s.tick, b.id, n.id);
-      break;
+            : grave ? pick(['¡Qué bárbaro! ¿Y por qué fue?', '¡Qué barbaridad! ¿Está muy lastimad' + (y ? o_(y) : 'o') + '?', '¡No puede ser! ¿Y nadie hizo nada?'], s.tick, b.id, n.id)
+              : pick(['¡Qué bárbaro! ¿Y por qué?', 'Uh… ¿y cómo quedaron?', 'Ya ni me sorprende.', 'Siempre lo mismo con esa gente.', '¿Otra pelea? ¡Qué manera de pelearse!', '¿Y por qué fue esta vez?'], s.tick, b.id, n.id);
     }
-    case 'enfermo': r = mine ? '¡Tengo que ir a verl' + o_(x!) + '!' : `Pobre… a ver si paso a verl${x ? o_(x) : 'o'}.`; break;
-    case 'logro': r = n.who === a.id ? (envy ? 'Mirá vos… qué suerte.' : '¡Felicitaciones! Te lo merecés.') : envy ? 'Mirá vos… seguro que alguien le dio una mano.' : `¡Bien por ${x ? gx(x, 'él', 'ella') : 'ahí'}!`; break;
-    case 'eleccion': r = b.votedFor === n.who ? '¡Bien! Yo voté por ' + (x ? gx(x, 'él', 'ella') : 'ahí') + '.' : 'A ver qué hace ahora.'; break;
-    case 'rescate': r = '¡Qué suerte que llegaron a tiempo!'; break;
-    case 'llegada': r = '¿Alguien nuevo? ¿De dónde?'; break;
-    default: r = '¿En serio?';
+    case 'enfermo': return mine ? '¡Tengo que ir a verl' + o_(x!) + '!' : pick([`Pobre… a ver si paso a verl${x ? o_(x) : 'o'}.`, 'Uy… ojalá se mejore pronto.', `¿Y está muy mal? Le llevo algo.`], s.tick, b.id, n.id);
+    case 'logro': return n.who === a.id ? (envy ? 'Mirá vos… qué suerte.' : '¡Felicitaciones! Te lo merecés.') : envy ? 'Mirá vos… seguro que alguien le dio una mano.' : `¡Bien por ${x ? gx(x, 'él', 'ella') : 'ahí'}!`;
+    case 'eleccion': return b.votedFor === n.who ? '¡Bien! Yo voté por ' + (x ? gx(x, 'él', 'ella') : 'ahí') + '.' : 'A ver qué hace ahora.';
+    case 'rescate': return '¡Qué suerte que llegaron a tiempo!';
+    case 'llegada': return '¿Alguien nuevo? ¿De dónde?';
+    default: return '¿En serio?';
   }
-  t.say(r);
-  if (n.who === a.id && !envy && (n.kind === 'logro' || n.kind === 'pareja')) nudge(b, a.id, { aff: 0.04 });
 }
 function gNuevas(t: Ctx): Topic[] {
   const { s, a, b } = t;
@@ -1187,6 +1195,23 @@ function gNuevas(t: Ctx): Topic[] {
 }
 
 // ===================================================================== lo que pensás de otros
+/** Lo que piensa b de x, si a se lo pregunta (o se lo nombra). Sólo lee. */
+export function gossipText(s: Sim, b: Agent, x: Agent, a: Agent, lived = false): string {   // lived: sólo lo que vivió (no lo que le contaron)
+  const o = peekOp(b, x.id);
+  let r: string;
+  if (kinish(b, x)) r = `Es ${mio(b, x)}. ¿Qué querés que te diga?`;
+  else if (o.known < 0.08) r = `Casi no ${lo(x)} conozco.`;
+  else if (o.fear > 0.4) r = pick(['Le tengo un poco de miedo, la verdad.', 'Mejor ni acercarse.', `Me da miedo, te digo la verdad. ${cap(gx(x, 'él', 'ella'))} es capaz de cualquier cosa.`], s.day, b.id, x.id);
+  else if (o.aff > 0.45) r = pick([`Es un sol.`, 'Le tengo mucho cariño.', 'Buena gente, de verdad.'], s.day, b.id, x.id);
+  else if (o.aff < -0.3) r = pick([`Ni me ${lo(x)} nombres.`, `No me cae nada bien.`], s.day, b.id, x.id);
+  else if (o.trust < -0.3) r = 'No me fío ni un poco.';
+  else r = `Normal. No tengo nada contra ${gx(x, 'él', 'ella')}.`;
+  // y lo último que vivió con él (lo de "hoy" o "anoche" se dice sólo ese día)
+  const m = b.mem.slice().reverse().find(q => q.other === x.id && !q.secret && s.tick - q.t < 6 * TPD && q.weight >= 0.3 && !(lived && HEARSAY.test(q.text))
+    && !(dayOf(q.t) !== dayOf(s.tick) && /^(Hoy|Esta mañana|Esta tarde|Esta noche|Anoche)(?![A-Za-zÀ-ÿ])/.test(q.text)));
+  if (m && !kinish(b, x)) r += ` ${cap(toYou(clean(m.text), a))}.`;
+  return r;
+}
 function gChisme(t: Ctx): Topic[] {
   const { s, a, b } = t;
   if (!isAdult(b) || !isAdult(a) || asleep(b) || !(t.close() || peekOp(a, b.id).aff > 0.25)) return [];
@@ -1206,17 +1231,7 @@ function gChisme(t: Ctx): Topic[] {
 function gossip(t: Ctx, x: Agent) {
   const { s, a, b } = t;
   const o = peekOp(b, x.id);
-  let r: string;
-  if (kinish(b, x)) r = `Es ${mio(b, x)}. ¿Qué querés que te diga?`;
-  else if (o.known < 0.08) r = `Casi no ${lo(x)} conozco.`;
-  else if (o.fear > 0.4) r = 'Le tengo un poco de miedo, la verdad.';
-  else if (o.aff > 0.45) r = pick([`Es un sol.`, 'Le tengo mucho cariño.', 'Buena gente, de verdad.'], s.day, b.id, x.id);
-  else if (o.aff < -0.3) r = pick([`Ni me ${lo(x)} nombres.`, `No me cae nada bien.`], s.day, b.id, x.id);
-  else if (o.trust < -0.3) r = 'No me fío ni un poco.';
-  else r = `Normal. No tengo nada contra ${gx(x, 'él', 'ella')}.`;
-  const m = b.mem.slice().reverse().find(q => q.other === x.id && !q.secret && s.tick - q.t < 6 * TPD && q.weight >= 0.3);
-  if (m && !kinish(b, x)) r += ` ${cap(toYou(m.text, a))}.`;
-  t.say(r);
+  t.say(gossipText(s, b, x, a));
   const crush = !a.partner && !x.partner && x.sex !== a.sex && peekOp(a, x.id).aff > 0.35;
   if (crush && (t.close() || peekOp(b, a.id).aff > 0.35)) t.ask('¿Por qué? ¿Te gusta?', [
     { key: 'gusta:si', label: 'Un poco…', w: 1, g: 'amor', run: tt => { tt.say(o.aff > 0.2 ? `¡Lo sabía! Andá a hablarle, que ${gx(x, 'él', 'ella')} está sol${o_(x)}.` : 'Mmm… pensalo bien, eh.'); } },
@@ -1273,20 +1288,39 @@ const GOOD = /(terminé|diseñé|empecé a levantar|cumplí|cumplimos|aprendí|n
 const BAD = /(murió|me pegó|perdí|me robó|no vino|me negó|me insultó|me quemé|me lastimé|me fracturó|me dejó|caí enfermo|se quemó|me rechazó|me dijo que no|discutí|me peleé|no quiso|no me pagó|no me devolvió|no me quiso)/i;
 function reactToStory(t: Ctx, text: string) {
   const { s, a, b } = t;
-  const emp = b.traits.empatia, close = t.close();
-  if (/boda/.test(text) && !BAD.test(text)) { t.say(pick(['¡Qué lindo! ¿Estuvo linda la fiesta?', '¡Qué lindo! Me hubiera gustado ir.'], s.tick, b.id)); return; }
-  if (/velorio|entierro/.test(text)) { t.say(pick(['Qué triste… ¿Cómo estaba la familia?', 'Qué tristeza. Era buena gente.'], s.tick, b.id)); return; }
-  if (/(encontró a|salvó a|rescató a|me encontró|me salvó)/.test(text) && !BAD.test(text)) { t.say(pick(['¡Qué suerte! Menos mal.', '¡Uf! Qué susto, ¿no?'], s.tick, b.id)); return; }
-  if (KIND.test(text) && !BAD.test(text)) { t.say(pick(['¡Qué lindo gesto!', 'Bien hecho.', 'Así me gusta.'], s.tick, b.id)); nudge(b, a.id, { aff: 0.02 }); return; }
-  if (BAD.test(text)) {
-    t.say(emp > 0.5 || close ? pick(['¡Qué bronca! Lo siento.', 'Uh… ¿y estás bien?', '¡No te puedo creer! ¿Y ahora?'], s.tick, b.id) : pick(['Y bueno, son cosas que pasan.', 'Uh, qué mala suerte.'], s.tick, b.id));
-    if (emp > 0.4 || close) { a.emo.pena = Math.max(0, a.emo.pena - 0.05); nudge(a, b.id, { aff: 0.03 }); }
-  } else if (GOOD.test(text)) {
-    const envy = b.emo.envidia > 0.3 || (b.traits.codicia > 0.65 && emp < 0.4);
-    const fam = /nació|casad|cumplimos|hijo|padre|madre/i.test(text) && !/nació \S+, (el hijo|la hija) de /i.test(text);
-    t.say(envy ? 'Mirá vos… qué suerte tenés.' : fam ? '¡Felicitaciones!' : pick(['¡Qué bueno!', '¡Bien ahí!', '¡Me alegro mucho!'], s.tick, b.id));
-    if (!envy) nudge(b, a.id, { aff: 0.02 });
-  } else t.say(pick(['Ah, mirá.', 'Ajá.', '¿Ah, sí?'], s.tick, b.id));
+  const close = t.close(), k = storyKind(text);
+  t.say(storyReply(s, b, a, text, close));
+  if (k === 'gesto') nudge(b, a.id, { aff: 0.02 });
+  else if (k === 'mal') { if (b.traits.empatia > 0.4 || close) { a.emo.pena = Math.max(0, a.emo.pena - 0.05); nudge(a, b.id, { aff: 0.03 }); } }
+  else if (k === 'bien') { if (!(b.emo.envidia > 0.3 || (b.traits.codicia > 0.65 && b.traits.empatia < 0.4))) nudge(b, a.id, { aff: 0.02 }); }
+}
+type StoryKind = 'boda' | 'velorio' | 'susto' | 'gesto' | 'mal' | 'bien' | 'nada';
+/** De qué va lo que alguien cuenta de sí. */
+export function storyKind(text: string): StoryKind {
+  if (/boda/.test(text) && !BAD.test(text)) return 'boda';
+  if (/velorio|entierro/.test(text)) return 'velorio';
+  if (/(encontró a|salvó a|rescató a|me encontró|me salvó)/.test(text) && !BAD.test(text)) return 'susto';
+  if (KIND.test(text) && !BAD.test(text)) return 'gesto';
+  if (BAD.test(text)) return 'mal';
+  if (GOOD.test(text)) return 'bien';
+  return 'nada';
+}
+/** Lo que contesta b cuando a le cuenta algo que le pasó. Sólo lee. */
+export function storyReply(s: Sim, b: Agent, a: Agent, text: string, close: boolean): string {
+  const emp = b.traits.empatia;
+  switch (storyKind(text)) {
+    case 'boda': return pick(['¡Qué lindo! ¿Estuvo linda la fiesta?', '¡Qué lindo! Me hubiera gustado ir.'], s.tick, b.id);
+    case 'velorio': return pick(['Qué triste… ¿Cómo estaba la familia?', 'Qué tristeza. Era buena gente.'], s.tick, b.id);
+    case 'susto': return pick(['¡Qué suerte! Menos mal.', '¡Uf! Qué susto, ¿no?'], s.tick, b.id);
+    case 'gesto': return pick(['¡Qué lindo gesto!', 'Bien hecho.', 'Así me gusta.'], s.tick, b.id);
+    case 'mal': return emp > 0.5 || close ? pick(['¡Qué bronca! Lo siento.', 'Uh… ¿y estás bien?', '¡No te puedo creer! ¿Y ahora?'], s.tick, b.id) : pick(['Y bueno, son cosas que pasan.', 'Uh, qué mala suerte.'], s.tick, b.id);
+    case 'bien': {
+      const envy = b.emo.envidia > 0.3 || (b.traits.codicia > 0.65 && emp < 0.4);
+      const fam = /nació|casad|cumplimos|hijo|padre|madre/i.test(text) && !/nació \S+, (el hijo|la hija) de /i.test(text);
+      return envy ? 'Mirá vos… qué suerte tenés.' : fam ? '¡Felicitaciones!' : pick(['¡Qué bueno!', '¡Bien ahí!', '¡Me alegro mucho!'], s.tick, b.id);
+    }
+    default: return pick(['Ah, mirá.', 'Ajá.', '¿Ah, sí?'], s.tick, b.id);
+  }
 }
 
 // ===================================================================== pedir

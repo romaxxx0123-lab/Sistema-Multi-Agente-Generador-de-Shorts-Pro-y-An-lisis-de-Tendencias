@@ -245,6 +245,22 @@ body.apuntando #view{cursor:crosshair}
 .fx-lbl.nace i{color:#ffe7c8}.fx-lbl.muere i{color:#c9c2b8}.fx-lbl.amor i{color:#f4b6c2}.fx-lbl.obra i{color:var(--gold)}
 .fx-lbl.hallazgo i{color:#c9e3a8}.fx-lbl.fuego i{color:#ffbe7a}.fx-lbl.pelea i{color:#f09a8c}.fx-lbl.mar i{color:#a9cbe6}.fx-lbl.saber i{color:#b9d6f0}
 @keyframes lblUp{0%{opacity:0;margin-top:8px}12%{opacity:1;margin-top:0}75%{opacity:1}100%{opacity:0;margin-top:-34px}}
+/* lo que se dice: un globo sobre quien habla, una frase por vez */
+.globo{position:absolute;left:0;top:0;display:none;pointer-events:none;z-index:1;transform-origin:0 0;--gb:#f3e8cf;--gi:#2a231a}
+.globo>span{position:absolute;left:0;bottom:0;transform:translate(-50%,-11px);width:max-content;max-width:min(230px,62vw);padding:5px 11px 6px;
+  font:500 13.5px/1.3 'Spectral',Georgia,serif;color:var(--gi);text-align:center;background:var(--gb);border-radius:11px;
+  box-shadow:0 3px 12px rgba(0,0,0,.38),inset 0 0 0 1px rgba(94,74,36,.32)}
+.globo>span::after{content:'';position:absolute;left:50%;top:100%;margin-left:-6px;border:6px solid transparent;border-top-color:var(--gb);border-bottom:0}
+.globo.pop>span{animation:globo .26s cubic-bezier(.2,.9,.3,1.25)}
+@keyframes globo{from{opacity:0;transform:translate(-50%,-3px) scale(.72)}to{opacity:1;transform:translate(-50%,-11px) scale(1)}}
+.globo.feliz{--gb:#f8ecc2}
+.globo.risa{--gb:#f7e2e3}
+.globo.triste{--gb:#dfe5ec;--gi:#24344a}
+.globo.enojo{--gb:#f1d0c3;--gi:#5a1c10}.globo.enojo>span{font-weight:600}
+.globo.susurro{--gb:rgba(232,224,206,.86);--gi:#4a4236}.globo.susurro>span{font-style:italic}
+.globo.adentro>span{opacity:.86;font-style:italic}
+.globo.suelto>span{font-size:12.5px;padding:3px 9px 4px;box-shadow:0 2px 8px rgba(0,0,0,.3),inset 0 0 0 1px rgba(94,74,36,.26)}
+@media (max-width:640px){.globo>span{font-size:12.5px;max-width:min(190px,58vw);padding:4px 9px 5px}}
 .gesto{position:absolute;left:0;top:0;display:none;pointer-events:none;z-index:1}
 .gesto>*{position:absolute;transform:translate(-50%,-100%);width:22px;height:20px;display:grid;place-items:center;
   background:rgba(24,22,19,.82);box-shadow:inset 0 0 0 1px rgba(176,141,79,.5);color:var(--ink);
