@@ -16,6 +16,7 @@
 import antes from '../piso-ciudad-antes/model.mjs';
 import { Stock } from '../../lib/stock.mjs';
 import { validate } from '../../lib/validate.mjs';
+import { applyPoint } from '../../lib/ldraw.mjs';
 import { TOP } from '../piso-ciudad/placas.mjs';
 export { TOP, C } from '../piso-ciudad/placas.mjs';
 
@@ -92,6 +93,9 @@ export function bedSpots(cx, cz, r = 2, { seed = 1, skip = null } = {}) {
 // Pensado para piezas sueltas (flores, hojas, baldosas, ramitas).
 // Con figs, también cuentan las minifiguras de prueba y las siluetas de los
 // mechas que ya estén puestas: lo que les choque se saca.
+// Como en scripts/build-model.mjs, cada pie de minifigura que cae sobre un stud
+// queda unido a esa pieza: si no, el stud de abajo contaría como aplastado y se
+// sacaría la pieza donde la minifigura está parada.
 function conFiguras(m) {
   if (!m.props?.length) return m;
   const N = m.placements.length;
@@ -99,6 +103,16 @@ function conFiguras(m) {
   const both = Object.create(m);
   both.placements = [...m.placements, ...m.props];
   both.links = [...m.links, ...m.propLinks.map(([a, b]) => [a.index, b.index])];
+  const key = (x, y, z) => `${Math.round(x)}|${Math.round(y)}|${Math.round(z)}`;
+  const studAt = new Map();
+  for (const q of m.placements) for (const st of m.studsOf(q)) if (st.axis[1] < -0.99) studAt.set(key(...st.base), q.index);
+  for (const p of m.props) {
+    if (p.def.ld !== '3815c01') continue;
+    for (const side of [-10, 10]) {
+      const q = studAt.get(key(...applyPoint(p.matrix, side, 40, 0)));
+      if (q !== undefined) both.links.push([p.index, q]);
+    }
+  }
   return both;
 }
 

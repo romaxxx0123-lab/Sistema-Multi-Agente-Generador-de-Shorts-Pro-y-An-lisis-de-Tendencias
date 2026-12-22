@@ -263,6 +263,28 @@ como el tile 1x2 de puntas redondas y el girasol 6901 como un tile redondo 2x2;
 el helecho 2682 se dibuja con una planta de tres hojas más ancha que el
 helecho real. En la lista de piezas cuentan con su número de verdad.
 
+#### Pensar en grande: las bases verdes como manzanas de ciudad
+
+Plantas y un estanque no alcanzan para que una placa verde parezca ciudad. Lo
+que hace la diferencia es tapar el verde con piso (calle, veredas, plazas) y
+poner edificios con altura. Dos opciones armadas con las piezas de un set que
+trae paredes, techos o vidrios y muchas plates grises:
+
+| Modelo | Set | Precio (EE.UU.) | Piezas que usa | Qué pone |
+|---|---|---|---|---|
+| `bases-ciudad-herreria` | Four Weapons Blacksmith 71858 | US$100 | 302 de 1259 (24 %) | placa de los mechas: una tienda de madera, la fragua con el gran arco del set y piso alto blanco, un depósito blanco, calle negra con cantero, plazas, vereda, arce rojo y faroles. Placa de la pileta: pabellón de té con techo negro, dos puestos de comida, plaza negra y farolitos rojos |
+| `bases-ciudad-moderna` | Spider-Man vs. Hulk Epic Clash 76350 | US$90 | 152 de 534 (28 %) | solo la placa de los mechas: edificio de vidrio de tres pisos al fondo de la calle, dos locales con vidrieras, calle gris oscuro, veredas, cantero y dos faroles. La de la pileta queda igual |
+
+![Comparación de las dos manzanas](models/bases-ciudad/comparacion.jpg)
+
+Las dos validan sin errores, no piden piezas que la caja no trae y dejan lugar
+para los dos mechas y las minifiguras de prueba. El piso se arma por zonas, cada
+una de un solo color; los recortes que no entran en ninguna se mandan debajo de
+los mechas, donde casi no se ven. Los faroles van encima del piso, así no dejan
+huecos. `models/bases-ciudad/kit.mjs` tiene lo común: `freeCells` (qué studs de
+la placa están libres), `pave` (baldosas y plates de una zona), `wall`
+(hiladas de ladrillo trabadas) y `ventana`.
+
 ### Darle otro uso a un set armado: el Templo del Bounty
 
 `templo-bounty` desarma el Temple Bounty (71848) y lo vuelve a armar como un
