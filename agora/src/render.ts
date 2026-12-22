@@ -14,17 +14,27 @@ import { Sim } from './sim';
 import { ageYears } from './agent';
 import { Structure, deliveredFrac } from './structures';
 import { Design, Wall, Roof } from './design';
-import type { Res } from './world';
+import type { Res, World } from './world';
 import { STONE, WOOD, DOOR, COLUMN, IRON, GOLD, STEEL, WALL_COLOR, ROOF_COLOR, Pat, WALL_PAT, ROOF_PAT, WALL_DEN, MODERN, hash3, tintHue, Kit, box } from './kit';
 import { occupancy, spotWorld, buildRoom, roomKey, toLocal, Room, Pose, WOOL, type Place } from './interior';
 import { Walls, destOf } from './walls';
 import type { Agent } from './agent';
 import type { Dog } from './animals';
 import { bedridden } from './events';
+import type { Item, SKind } from './economy';
 
 const TINTS = [0x8d5a3b, 0x6b7f8f, 0x8a7f5c, 0x7a5b6e, 0x5f7a5e, 0x9a6b4a, 0x4f5f78, 0x7d7468];
 /** Lo que se hace con los brazos (talar, picar, construir, cavar, fabricar…). */
 const WORK_OPS = new Set(['talar', 'minar', 'obrar', 'cavar', 'excavar', 'fabricar', 'turno', 'forrajear', 'hierba', 'recoger', 'reformar', 'atizar', 'rebuscar']);
+// lo que la gente tiene en la mano o lleva encima: la herramienta del trabajo que está haciendo o la carga que lleva
+type Gear = '' | 'hacha' | 'hachaP' | 'pico' | 'mazo' | 'pala' | 'martillo' | 'azada' | 'canasta' | 'balde' | 'lanza' | 'palo' | 'troncos' | 'bloques' | 'bolsa' | 'paja';
+const TURNO_TOOL: Partial<Record<SKind, Gear>> = { granja: 'azada', fragua: 'martillo', taller: 'martillo', fabrica: 'martillo', horno: 'pala', panaderia: 'pala' };
+const BLOCK_ITEMS: [Item, number][] = [['piedra', 0x9a958a], ['ladrillo', 0xa9583c], ['teja', 0xb5532f], ['adobe', 0xc9a173], ['mineral', 0x7d5a46],
+  ['hierro', 0x6e737a], ['acero', 0x8a9098], ['vidrio', 0x9cc4d4], ['cemento', 0xbab6ad], ['arena', 0xd9c79a], ['barro', 0x7a5a3c]];
+const HANDLE = 0x7a5634, IRONC = 0x8d939a, STONEC = 0x8a8478;
+export type Hit = 'hacha' | 'pico' | 'martillo' | 'pala';
+const HIT_OF: Partial<Record<Gear, Hit>> = { hacha: 'hacha', hachaP: 'hacha', pico: 'pico', mazo: 'pico', martillo: 'martillo', pala: 'pala', azada: 'pala' };
+const HAUL_OPS = new Set(['entregar', 'guardar', 'abastecer', 'vender', 'regalar', 'soltar']);   // pasos que llevan la carga a algún lado
 const HAIR = [0x2b1d14, 0x3d2a1c, 0x1a1512, 0x6b4a2e, 0xb08a4e, 0x8a3e22];
 const AX = new THREE.Vector3(1, 0, 0);          // el eje de los hombros y las caderas (la figura mira hacia +Z)
 
@@ -337,6 +347,26 @@ function designGeometry(d: Design, cut = -1) {
   return k.build();
 }
 
+const gc2 = new THREE.Color();
+/** El color del suelo en un punto (el mismo del terreno y del mapa chico): manchas de pasto tierno, pasto seco y suelo de
+ *  bosque, mezclados como en el campo; arena en la orilla; roca en las laderas empinadas y en lo alto (la isla es
+ *  templada: no hay nieve). */
+export function groundColor(w: World, x: number, z: number, c: THREE.Color): THREE.Color {
+  const h = w.heightAt(x, z), slope = w.slopeAt(x, z), seed = w.seed, c2 = gc2;
+  const n1 = fbm(x * 0.045, z * 0.045, seed + 11, 3), n2 = fbm(x * 0.13, z * 0.13, seed + 23, 2);
+  if (h < 0.35) c.setHex(0xdccda4);
+  else if (h < 1.6) c.setHex(0xd2c493).lerp(c2.setHex(0x9aa064), THREE.MathUtils.smoothstep(h, 1.0, 1.6) * 0.5);
+  else {
+    c.setHex(0x557d3b).lerp(c2.setHex(0x8a8b4e), THREE.MathUtils.smoothstep(n1, 0.5, 0.8) * 0.6);     // seco
+    c.lerp(c2.setHex(0x44603a), THREE.MathUtils.smoothstep(n2, 0.55, 0.8) * 0.5);                        // bosque
+    if (h > 16) c.lerp(c2.setHex(0x5e7a42), THREE.MathUtils.smoothstep(h, 16, 26) * 0.5);             // pasto de altura
+    if (h > 29) c.lerp(c2.setHex(0x8b867b), THREE.MathUtils.smoothstep(h, 29, 36) * 0.7);             // roca pelada, muy arriba
+    c.lerp(c2.setHex(0x4d6634), THREE.MathUtils.smoothstep(slope, 0.4, 0.8) * 0.35);                   // la cuesta: pasto más oscuro
+    c.lerp(c2.setHex(0x6d685c), THREE.MathUtils.smoothstep(slope, 0.62, 1.15) * 0.85);                 // barranca: roca donde no se puede subir
+  }
+  return c.offsetHSL(0, 0, (n2 - 0.5) * 0.05);
+}
+
 export class Renderer {
   rr: THREE.WebGLRenderer;
   scene = new THREE.Scene();
@@ -429,6 +459,14 @@ export class Renderer {
   glowIn = new THREE.MeshBasicMaterial({ vertexColors: true }); // brasas, pantallas, la lámpara
   private cutCache = new Map<string, { body: THREE.BufferGeometry; wins: THREE.BufferGeometry | null }>();
   private blankets!: THREE.InstancedMesh;
+  private gear!: THREE.InstancedMesh;      // herramientas, bloques y bolsas (cajas)
+  private gearR!: THREE.InstancedMesh;     // troncos, el asta de la lanza, el balde (cilindros)
+  private ng = 0; private nr = 0;
+  private strikeK = new Map<number, number>();   // por cuál golpe va cada uno (para que suene cuando la herramienta pega)
+  onStrike?: (kind: Hit, x: number, z: number) => void;
+  private gr = { g: '' as Gear, col: 0, n: 0 };
+  private gM = new THREE.Matrix4(); private tM = new THREE.Matrix4(); private hM = new THREE.Matrix4(); private lM = new THREE.Matrix4(); private uM = new THREE.Matrix4();
+  private gQ = new THREE.Quaternion(); private gV = new THREE.Vector3(); private gS = new THREE.Vector3();
   private qA = new THREE.Quaternion(); private qB = new THREE.Quaternion(); private eB = new THREE.Euler(0, 0, 0, 'YXZ');
   private vB = new THREE.Vector3(); private tV = new THREE.Vector3();
   private MAXA = 440;
@@ -567,25 +605,11 @@ export class Renderer {
     g.rotateX(-Math.PI / 2);
     const p = g.attributes.position as THREE.BufferAttribute;
     const colors = new Float32Array(p.count * 3);
-    const c = new THREE.Color(), c2 = new THREE.Color(), seed = this.sim.world.seed;
+    const c = new THREE.Color();
     for (let i = 0; i < p.count; i++) {
       const x = p.getX(i), z = p.getZ(i);
-      const h = this.sim.world.heightAt(x, z);
-      p.setY(i, h);
-      const slope = this.sim.world.slopeAt(x, z);
-      // manchas: pasto tierno, pasto seco y suelo de bosque, mezclados como en el campo; arena en la orilla; roca en
-      // las laderas empinadas y en lo alto (la isla es templada: no hay nieve)
-      const n1 = fbm(x * 0.045, z * 0.045, seed + 11, 3), n2 = fbm(x * 0.13, z * 0.13, seed + 23, 2);
-      if (h < 0.35) c.setHex(0xdccda4);
-      else if (h < 1.6) c.setHex(0xd2c493).lerp(c2.setHex(0x9aa064), THREE.MathUtils.smoothstep(h, 1.0, 1.6) * 0.5);
-      else {
-        c.setHex(0x557d3b).lerp(c2.setHex(0x8a8b4e), THREE.MathUtils.smoothstep(n1, 0.5, 0.8) * 0.6);     // seco
-        c.lerp(c2.setHex(0x44603a), THREE.MathUtils.smoothstep(n2, 0.55, 0.8) * 0.5);                        // bosque
-        if (h > 16) c.lerp(c2.setHex(0x5e7a42), THREE.MathUtils.smoothstep(h, 16, 26) * 0.5);             // pasto de altura
-        if (h > 29) c.lerp(c2.setHex(0x8b867b), THREE.MathUtils.smoothstep(h, 29, 36) * 0.7);             // roca pelada, muy arriba
-        c.lerp(c2.setHex(0x6d685c), THREE.MathUtils.smoothstep(slope, 0.38, 0.66) * 0.85);                 // barranca
-      }
-      c.offsetHSL(0, 0, (n2 - 0.5) * 0.05);
+      p.setY(i, this.sim.world.heightAt(x, z));
+      groundColor(this.sim.world, x, z, c);
       colors[i * 3] = c.r; colors[i * 3 + 1] = c.g; colors[i * 3 + 2] = c.b;
     }
     g.setAttribute('color', new THREE.BufferAttribute(colors, 3));
@@ -874,6 +898,9 @@ export class Renderer {
     this.blankets.instanceMatrix.setUsage(THREE.DynamicDrawUsage);
     this.blankets.castShadow = true; this.blankets.receiveShadow = true; this.blankets.frustumCulled = false; this.blankets.count = 0;
     this.scene.add(this.blankets);
+    this.gear = new THREE.InstancedMesh(new THREE.BoxGeometry(1, 1, 1), new THREE.MeshLambertMaterial({ flatShading: true }), this.MAXA * 4);
+    this.gearR = new THREE.InstancedMesh(new THREE.CylinderGeometry(0.5, 0.5, 1, 7), new THREE.MeshLambertMaterial({ flatShading: true }), this.MAXA * 3);
+    for (const m of [this.gear, this.gearR]) { m.instanceMatrix.setUsage(THREE.DynamicDrawUsage); m.castShadow = true; m.frustumCulled = false; m.count = 0; this.scene.add(m); }
     this.scene.add(this.roomLight);
   }
 
@@ -1613,8 +1640,11 @@ export class Renderer {
 
     const d = this.dummy;
     let i = 0, nb = 0;
+    this.ng = 0; this.nr = 0;
+    const escorts = new Set<number>();                                     // los que cargan a un náufrago al hombro
+    for (const b of s.agents) if (b.alive && b.stranded && b.escort) escorts.add(b.escort);
     for (const a of s.agents) {
-      if (!a.alive) { this.placed.delete(a.id); continue; }
+      if (!a.alive) { this.placed.delete(a.id); this.strikeK.delete(a.id); continue; }
       if (i >= this.MAXA) continue;
       if (this.fastForward) { a.rx = lerp(a.rx, a.x, 0.5); a.rz = lerp(a.rz, a.z, 0.5); a.ry = lerp(a.ry, a.y, 0.5); }
       else if (a.id === this.ctrl) this.alongTrail(a);                      // a quien manejás lo frenan las paredes de verdad
@@ -1661,6 +1691,21 @@ export class Renderer {
           armA = -1.1 - w * 0.7; armB = -1.0 - w * 0.7;
         } else if (walk < 0.1 && op === 'hablar') { armA = -0.25 - Math.sin(this.time * 3 + a.id) * 0.25; }
       }
+      // lo que tiene en la mano o lleva encima (de pie: ni sentado ni acostado, ni cargando a alguien al hombro)
+      const gear = !m && !a.stranded && !escorts.has(a.id) ? this.gearOf(a, op, walk, y) : null;
+      if (gear) switch (gear.g) {
+        case 'troncos': armA = -2.0; break;                                  // la mano sobre los troncos, al hombro
+        case 'bloques': armA = armB = -1.05; break;                          // en brazos, adelante
+        case 'lanza': armA = -0.32; break;                                   // la lanza firme
+        case 'balde': armA = 0.06; break;                                    // el balde colgando
+        case 'canasta': armB = -0.45; break;                                 // la canasta en la otra mano
+      }
+      const hk = gear && walk < 0.1 && this.onStrike ? HIT_OF[gear.g] : undefined;
+      if (hk) {                                                              // el golpe: cuando el brazo llega abajo
+        const k = Math.floor((this.time * 6.5 + a.id - 4.712389) / 6.283185), prev = this.strikeK.get(a.id);
+        if (prev !== undefined && k !== prev) this.onStrike!(hk, a.rx, a.rz);
+        this.strikeK.set(a.id, k);
+      }
       let legA = swing, legB = -swing;
       this.fQ.setFromEuler(this.fE);
       if (m && !a.stranded) {
@@ -1699,6 +1744,7 @@ export class Renderer {
       }
       this.fS.set(sc, sc, sc);
       this.fM.compose(this.fV, this.fQ, this.fS);
+      if (gear?.g) this.drawGear(gear, armA, armB);
       const part = (m: THREE.InstancedMesh, k: number, x: number, yy: number, z: number, pitch: number) => {
         this.pQ.setFromAxisAngle(AX, pitch);
         this.pM.compose(this.fS.set(x, yy, z), this.pQ, this.one);
@@ -1727,6 +1773,8 @@ export class Renderer {
     }
     this.bodies.count = i; this.heads.count = i; this.hair.count = i; this.legs.count = i * 2; this.arms.count = i * 2;
     this.blankets.count = nb; this.blankets.instanceMatrix.needsUpdate = true;
+    this.gear.count = this.ng; this.gearR.count = this.nr;
+    for (const m of [this.gear, this.gearR]) { m.instanceMatrix.needsUpdate = true; if (m.instanceColor) m.instanceColor.needsUpdate = true; }
     if (this.blankets.instanceColor) this.blankets.instanceColor.needsUpdate = true;
     for (const m of [this.bodies, this.heads, this.hair, this.legs, this.arms]) {
       m.instanceMatrix.needsUpdate = true;
@@ -1851,6 +1899,106 @@ export class Renderer {
   }
 
   /** Dónde dibujarlo entre un paso y el siguiente: a lo largo del camino que hizo, doblando las esquinas. */
+  /** Qué tiene en la mano o lleva encima: la herramienta del trabajo que está haciendo (el hacha de hierro si tiene una,
+   *  si no una de piedra), o la carga que lleva a algún lado (troncos al hombro, piedras o ladrillos en brazos, la bolsa
+   *  a la espalda); el guardia, su lanza. */
+  private gearOf(a: Agent, op: string | undefined, walk: number, y: number) {
+    const r = this.gr, inv = a.inv;
+    r.g = ''; r.col = 0; r.n = 1;
+    if (y < 11 || a.carrying) return r;
+    if (op === 'balde') { r.g = 'balde'; return r; }
+    if (walk < 0.1 && op) {
+      switch (op) {
+        case 'talar': r.g = inv.hacha ? 'hacha' : 'hachaP'; return r;
+        case 'minar': case 'excavar': r.g = inv.pico ? 'pico' : 'mazo'; return r;
+        case 'cavar': r.g = 'pala'; return r;
+        case 'obrar': case 'reformar': case 'fabricar': r.g = 'martillo'; return r;
+        case 'forrajear': case 'hierba': case 'recoger': r.g = 'canasta'; return r;
+        case 'atizar': r.g = 'palo'; return r;
+        case 'turno': {
+          const st = a.plan ? this.sim.structById(a.plan.steps[a.plan.i].a1) : undefined, t = st ? TURNO_TOOL[st.kind] : undefined;
+          if (t) { r.g = t; return r; }
+          break;
+        }
+      }
+    }
+    if (walk >= 0.1) {
+      // la carga se ve cuando la lleva a algún lado (a la obra, al almacén, al mercado); si no, sólo si es mucha
+      const p = a.plan;
+      let haul = false;
+      if (p) for (let k = p.i; k < p.steps.length; k++) if (HAUL_OPS.has(p.steps[k].op)) { haul = true; break; }
+      const need = haul ? 3 : 16;
+      const wood = (inv.madera ?? 0) + (inv.tabla ?? 0);
+      let blk = 0, bmax = 0;
+      for (const [it, c] of BLOCK_ITEMS) { const n = inv[it] ?? 0; blk += n; if (n > bmax) { bmax = n; r.col = c; } }
+      const sack = Math.max(0, (inv.grano ?? 0) - 6) + Math.max(0, (inv.baya ?? 0) - 6) + Math.max(0, (inv.pan ?? 0) - 3) + Math.max(0, (inv.hierba ?? 0) - 4);
+      const straw = inv.paja ?? 0, best = Math.max(wood, blk, sack, straw);
+      if (best >= need) {
+        if (best === wood) { r.g = 'troncos'; r.n = wood >= 10 ? 3 : 2; }
+        else if (best === blk) { r.g = 'bloques'; r.n = blk >= 10 ? 2 : 1; }
+        else if (best === straw) r.g = 'paja';
+        else r.g = 'bolsa';
+        return r;
+      }
+    }
+    if (a.role === 'guardia') r.g = 'lanza';
+    return r;
+  }
+  /** Una pieza (caja o cilindro) en el espacio de `base`: dónde, de qué tamaño, girada en X, y de qué color. */
+  private piece(round: boolean, base: THREE.Matrix4, x: number, y: number, z: number, sx: number, sy: number, sz: number, rx: number, color: number) {
+    const m = round ? this.gearR : this.gear, k = round ? this.nr : this.ng;
+    if (k >= (round ? this.MAXA * 3 : this.MAXA * 4)) return;
+    if (round) this.nr++; else this.ng++;
+    this.gQ.setFromAxisAngle(AX, rx);
+    this.tM.compose(this.gV.set(x, y, z), this.gQ, this.gS.set(sx, sy, sz));
+    this.gM.multiplyMatrices(base, this.tM);
+    m.setMatrixAt(k, this.gM);
+    m.setColorAt(k, this.tmpC.setHex(color));
+  }
+  /** La mano (al final del brazo, girado `pitch`): el cabo de la herramienta sale hacia adelante, como si la empuñara. */
+  private hand(x: number, pitch: number, out: THREE.Matrix4): THREE.Matrix4 {
+    this.gQ.setFromAxisAngle(AX, pitch);
+    this.tM.compose(this.gV.set(x, 1.13, 0), this.gQ, this.one);
+    out.multiplyMatrices(this.fM, this.tM);
+    return out.multiply(this.tM.makeTranslation(0, -0.46, 0));
+  }
+  /** La misma mano, pero derecha respecto del cuerpo: para lo que cuelga (el balde, la canasta) o va parado (la lanza). */
+  private upright(base: THREE.Matrix4, pitch: number): THREE.Matrix4 {
+    this.gQ.setFromAxisAngle(AX, -pitch);
+    return this.uM.multiplyMatrices(base, this.tM.makeRotationFromQuaternion(this.gQ));
+  }
+  private drawGear(gr: { g: Gear; col: number; n: number }, armA: number, armB: number) {
+    const R = this.hand(-0.27, armA, this.hM), P = (b: THREE.Matrix4, x: number, y: number, z: number, sx: number, sy: number, sz: number, c: number) => this.piece(false, b, x, y, z, sx, sy, sz, 0, c);
+    switch (gr.g) {
+      case 'hacha': P(R, 0, 0, 0.24, 0.045, 0.045, 0.78, HANDLE); P(R, 0, -0.07, 0.58, 0.035, 0.17, 0.13, IRONC); break;
+      case 'hachaP': P(R, 0, 0, 0.16, 0.05, 0.05, 0.55, HANDLE); P(R, 0, -0.05, 0.4, 0.07, 0.12, 0.1, STONEC); break;
+      case 'pico': P(R, 0, 0, 0.25, 0.045, 0.045, 0.8, HANDLE); P(R, 0, 0, 0.6, 0.04, 0.5, 0.05, IRONC); break;
+      case 'mazo': P(R, 0, 0, 0.18, 0.05, 0.05, 0.6, HANDLE); P(R, 0, 0, 0.46, 0.15, 0.15, 0.15, STONEC); break;
+      case 'pala': P(R, 0, 0, 0.32, 0.04, 0.04, 1.0, HANDLE); P(R, 0, 0, -0.17, 0.17, 0.04, 0.04, HANDLE); P(R, 0, 0, 0.84, 0.07, 0.05, 0.08, IRONC); P(R, 0, 0, 0.99, 0.27, 0.035, 0.3, 0xa7adb4); break;
+      case 'martillo': P(R, 0, 0, 0.12, 0.035, 0.035, 0.36, HANDLE); P(R, 0, 0, 0.3, 0.06, 0.16, 0.08, IRONC); break;
+      case 'azada': P(R, 0, 0, 0.32, 0.04, 0.04, 1.0, HANDLE); P(R, 0, -0.08, 0.83, 0.16, 0.16, 0.025, IRONC); break;
+      case 'palo': P(R, 0, 0, 0.35, 0.04, 0.04, 0.9, 0x4a3524); break;
+      case 'lanza': { const U = this.upright(R, armA); this.piece(true, U, 0, 0.45, 0.03, 0.052, 1.95, 0.052, 0, HANDLE); P(U, 0, 1.48, 0.03, 0.05, 0.18, 0.05, IRONC); break; }
+      case 'balde': {                                                     // de madera con zuncho (de chapa más adelante), lleno de agua
+        const U = this.upright(R, armA), tin = this.sim.era >= 9;
+        P(U, 0, -0.02, 0.02, 0.012, 0.13, 0.012, IRONC);                    // el asa
+        this.piece(true, U, 0, -0.16, 0.02, 0.25, 0.21, 0.25, 0, tin ? 0xa9afb5 : 0xa07c50);
+        this.piece(true, U, 0, -0.08, 0.02, 0.265, 0.035, 0.265, 0, tin ? 0x8d939a : 0x5c5f63);
+        this.piece(true, U, 0, -0.06, 0.02, 0.215, 0.012, 0.215, 0, 0x4f8fb0);
+        break;
+      }
+      case 'canasta': { const U = this.upright(this.hand(0.27, armB, this.lM), armB); P(U, 0, -0.1, 0.04, 0.26, 0.16, 0.2, 0xa07a45); break; }
+      case 'troncos':
+        for (let k = 0; k < gr.n; k++) this.piece(true, this.fM, k === 2 ? -0.33 : k ? -0.42 : -0.25, k === 2 ? 1.38 : 1.24, 0.12, 0.17, 1.5, 0.17, Math.PI / 2, k === 1 ? 0x5e4128 : 0x6b4a2e);
+        break;
+      case 'bloques':
+        P(this.fM, 0, 0.98, 0.36, 0.5, 0.26, 0.32, gr.col);
+        if (gr.n > 1) P(this.fM, 0, 1.2, 0.34, 0.4, 0.18, 0.26, gr.col);
+        break;
+      case 'bolsa': this.piece(false, this.fM, 0, 1.0, -0.3, 0.36, 0.44, 0.24, -0.15, 0xc8b48a); break;
+      case 'paja': this.piece(false, this.fM, 0, 1.08, -0.31, 0.5, 0.36, 0.3, -0.1, 0xd8c070); break;
+    }
+  }
   private alongTrail(o: { px: number; pz: number; py: number; x: number; z: number; y: number; trail: number[]; rx: number; rz: number; ry: number }, path?: number[]) {
     const tr = path ?? o.trail;
     if (tr.length < 4) { const t = this.alpha; o.rx = o.px + (o.x - o.px) * t; o.rz = o.pz + (o.z - o.pz) * t; o.ry = o.py + (o.y - o.py) * t; return; }

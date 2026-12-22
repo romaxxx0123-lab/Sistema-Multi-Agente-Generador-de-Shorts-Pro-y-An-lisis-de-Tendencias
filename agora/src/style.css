@@ -365,9 +365,29 @@ body.play.talking .pl-acts,body.play.talking .pl-say{display:none}
 .pl-sleep{position:absolute;inset:0;display:none;place-items:center;pointer-events:none;
   background:radial-gradient(ellipse at center,rgba(6,8,16,.5),rgba(3,4,8,.86))}
 .pl-sleep.on{display:grid}
-.pl-sleep div{text-align:center}
-.pl-sleep b{display:block;font:28px 'Cinzel',serif;font-weight:400;letter-spacing:.6em;color:var(--ink-dim);animation:guiaPulse 2.4s ease-in-out infinite}
-.pl-sleep span{display:block;margin-top:12px;font:13px 'JetBrains Mono',monospace;letter-spacing:.24em;color:var(--ink-low)}
+.pl-sleep .dz{display:flex;flex-direction:column;align-items:center;text-align:center;max-width:min(560px,calc(100vw - 32px))}
+.pl-sleep .dz>b{display:block;font:28px 'Cinzel',serif;font-weight:400;letter-spacing:.6em;color:var(--ink-dim);animation:guiaPulse 2.4s ease-in-out infinite}
+.pl-sleep .dz>span{display:block;margin-top:12px;font:13px 'JetBrains Mono',monospace;letter-spacing:.24em;color:var(--ink-low)}
+/* el diario del día: una hoja escrita a mano, que aparece renglón por renglón (y queda hasta que la cerrás) */
+.pl-diary{position:absolute;inset:0;display:none;place-items:center;z-index:6;cursor:pointer;pointer-events:auto;
+  background:radial-gradient(ellipse at center,rgba(6,8,16,.55),rgba(3,4,8,.9))}
+.pl-diary.on{display:grid}
+.pl-diary .dia{position:relative;width:min(560px,calc(100vw - 32px));max-height:calc(100vh - 60px);overflow:auto;padding:22px 28px 16px;text-align:left;color:#3a2e1d;border-radius:3px;
+  background:linear-gradient(175deg,#efe4c6,#e3d3a9 60%,#d8c594);box-shadow:0 18px 50px rgba(0,0,0,.6),inset 0 0 40px rgba(120,90,40,.22);
+  font:italic 15.5px/1.55 'Spectral',Georgia,serif;animation:diaIn .9s ease-out both}
+.pl-diary .dh{display:flex;justify-content:space-between;align-items:baseline;gap:18px;border-bottom:1px solid rgba(90,66,30,.3);padding-bottom:7px;margin-bottom:10px}
+.pl-diary .dh b{font:600 15px 'Cinzel',serif;letter-spacing:.08em;color:#4a3820;font-style:normal}
+.pl-diary .dh span{font:11px 'JetBrains Mono',monospace;letter-spacing:.1em;color:#7a6440;font-style:normal;white-space:nowrap}
+.pl-diary p{margin:0 0 7px;opacity:0;animation:diaLine .7s ease-out forwards}
+.pl-diary q{quotes:'«' '»';color:#5a4526}
+.pl-diary .fin{margin-top:11px}
+.pl-diary .man{color:#6a5230;font-size:14px}
+.pl-diary .seg{display:block;margin:12px -6px 0 auto;width:max-content;padding:3px 8px;font:600 12px 'Cinzel',serif;letter-spacing:.14em;font-style:normal;
+  color:#6a5230;border-top:1px solid rgba(90,66,30,.35);opacity:0;animation:diaLine .7s ease-out forwards}
+.pl-diary .dia:hover .seg{color:#3a2e1d}
+@keyframes diaIn{from{opacity:0;transform:translateY(14px) rotate(-.6deg)}to{opacity:1;transform:rotate(-.6deg)}}
+@keyframes diaLine{from{opacity:0;transform:translateY(4px)}to{opacity:1;transform:none}}
+@media (max-width:820px){.pl-diary .dia{padding:15px 17px 12px;font-size:14px}.pl-sleep .dz>b{font-size:22px}}
 .pl-note{position:absolute;left:50%;bottom:124px;transform:translateX(-50%);display:none;padding:7px 15px;
   font:11px 'Cinzel',serif;letter-spacing:.14em;text-transform:uppercase;color:var(--gold);background:rgba(20,17,13,.88);
   box-shadow:inset 0 0 0 1px rgba(176,141,79,.5);clip-path:polygon(6px 0,100% 0,100% calc(100% - 6px),calc(100% - 6px) 100%,0 100%,0 6px)}
@@ -492,3 +512,19 @@ body.fin #top,body.fin #hud #guia,body.fin #play,body.fin #dossier,body.fin #rig
 .pl-p .btn{height:24px;padding:0 10px;font-size:9.5px;letter-spacing:.12em;flex:0 0 auto}
 .pl-p:hover .btn,.pl-p.going .btn{color:#1a1510;background:linear-gradient(180deg,var(--gold),#b08d4f);box-shadow:inset 0 0 0 1px #f0d79a}
 .pl-ideas .bd{max-height:calc(100vh - 260px);overflow-y:auto}
+
+/* ---------- el mapa chico ---------- */
+#minimapa{position:absolute;left:14px;bottom:14px;width:150px;height:150px;border-radius:50%;pointer-events:auto;cursor:crosshair;
+  background:#10202e;box-shadow:0 0 0 1px rgba(20,16,10,.9),0 0 0 3px var(--bronze-dk),0 0 0 4px rgba(232,198,120,.55),0 6px 18px rgba(0,0,0,.55);
+  animation:mmIn .5s ease-out}
+#minimapa canvas{display:block;border-radius:50%}
+#minimapa::after{content:'';position:absolute;inset:0;border-radius:50%;pointer-events:none;
+  box-shadow:inset 0 0 14px rgba(0,0,0,.55),inset 0 0 0 1px rgba(232,198,120,.25)}
+#minimapa .n{position:absolute;left:0;top:0;width:10px;height:14px;font:600 9px 'Cinzel',serif;font-style:normal;color:#1a1510;
+  text-align:center;line-height:14px;background:var(--gold);border-radius:3px;box-shadow:0 0 0 1px rgba(20,15,8,.8);pointer-events:none;z-index:1}
+#minimapa.off{display:none}
+body.play #minimapa{cursor:default}
+@media (min-width:821px){body.mapa .pl-keys{bottom:178px}body.mapa #dossier{max-height:calc(100vh - 280px)}}
+body.fin #minimapa{display:none}
+@keyframes mmIn{from{opacity:0;transform:scale(.9)}to{opacity:1;transform:none}}
+@media (max-width:820px){#minimapa{display:none}}

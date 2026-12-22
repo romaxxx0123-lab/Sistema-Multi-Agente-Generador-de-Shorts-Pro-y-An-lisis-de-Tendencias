@@ -77,7 +77,7 @@ export class UI {
     this.town.innerHTML = `<div class="hd"><span class="dot"></span>El pueblo</div><div class="bd"></div>`;
     this.foot.innerHTML = `<div class="bd">
       <span><b>arrastrar</b> girar</span><span><b>rueda</b> acercar</span><span><b>clic</b> elegir alma</span>
-      <span><b>WASD</b> mover</span><span><b>F</b> seguir</span><span><b>espacio</b> pausa</span><span><b>1-6</b> tiempo</span></div>`;
+      <span><b>WASD</b> mover</span><span><b>F</b> seguir</span><span><b>M</b> mapa</span><span><b>espacio</b> pausa</span><span><b>1-6</b> tiempo</span></div>`;
     const right = el('div'); right.id = 'right';
     right.append(this.chron, this.town);
     this.tabs.id = 'tabs';

@@ -16,6 +16,7 @@ import { futuro } from './debug';
 import { Avatar } from './avatar';
 import { Play } from './play';
 import { Legacy } from './legacy';
+import { Minimap } from './minimap';
 import { relation, TALK_RANGE } from './talk';
 import { dist } from './core';
 import { layoutOf } from './interior';
@@ -166,6 +167,16 @@ async function start(seed: number, warp: number, from?: { sim: Sim; view?: SaveV
   const bubbles = new Bubbles(sim, rend, sound, () => (paused ? 0 : speed), () => avatar.id);   // lo que se oye al pasar
   const play = new Play(sim, avatar);
   const legacy = new Legacy(sim);                                   // cuando muere quien vivías: su legado y quién sigue
+  const minimap = new Minimap(sim, rend, avatar, () => ui.selected);   // la isla desde arriba, girada como la cámara
+  // los golpes del trabajo (el hacha, el pico, el martillo, la pala): se oyen de cerca, del lado donde están
+  rend.onStrike = (kind, x, z) => {
+    if (paused || TPS[speed] > 6 || !sound.on) return;
+    const d = Math.hypot(x - rend.target.x, z - rend.target.z);
+    const vol = Math.max(0, 1 - d / 36) * Math.max(0, 1 - rend.dolly / 95);
+    if (vol < 0.04) return;
+    const p = rend.project(x, sim.world.heightAt(x, z) + 1, z);
+    sound.hit(kind, 0.5 * vol, Math.max(-0.8, Math.min(0.8, (p.x / Math.max(1, innerWidth)) * 2 - 1)));
+  };
   const live = (id: number, heir = false) => {
     if (!avatar.possess(id)) return;
     const nm = avatar.agent!.name;
@@ -289,6 +300,7 @@ async function start(seed: number, warp: number, from?: { sim: Sim; view?: SaveV
     if (avatar.id && (k === 'arrowup' || k === 'arrowdown' || k === 'arrowleft' || k === 'arrowright')) e.preventDefault();
     endIntro();
     if (k === 'escape') { if (dones.armed) dones.disarm(); else { ui.selected = 0; rend.follow = 0; ui.followOn = false; } }
+    if (k === 'm') minimap.toggle();
     if (k === 'f' && !avatar.id) { ui.followOn = !ui.followOn; rend.follow = ui.followOn ? ui.selected : 0; }
     const lv = Number(k);
     if (lv >= 1 && lv <= 6) { speed = lv; paused = false; ui.speed = speed; ui.paused = false; }
@@ -352,7 +364,7 @@ async function start(seed: number, warp: number, from?: { sim: Sim; view?: SaveV
       rend.target.y = sim.world.heightAt(rend.target.x, rend.target.z);
       ui.followOn = false; rend.follow = 0;
     }
-    if (!paused) {
+    if (!paused && !play.reading) {                  // leyendo el diario de la noche, la isla espera
       acc += dt * (avatar.id ? avatar.tps(TPS[speed]) : TPS[speed]);
       let n = Math.min(Math.floor(acc), 400);
       acc -= Math.floor(acc);
@@ -375,6 +387,7 @@ async function start(seed: number, warp: number, from?: { sim: Sim; view?: SaveV
     dones.tick(dt, !paused);
     fx.update(now);
     bubbles.update(now);
+    minimap.update(now);
     if (frame % 10 === 0) hitos.check();
     if (frame % 6 === 0) {
       const c = sim.camp, near = c && !c.out && c.lit ? Math.max(0, 1 - Math.hypot(c.x - rend.target.x, c.z - rend.target.z) / 70) * (rend.dolly < 110 ? 1 : 0) : 0;

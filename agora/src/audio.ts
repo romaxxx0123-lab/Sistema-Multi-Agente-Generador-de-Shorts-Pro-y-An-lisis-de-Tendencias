@@ -167,6 +167,40 @@ export class Sound {
     setTimeout(() => { try { out.disconnect(); } catch { /* ya estaba */ } }, (t - now + 0.6) * 1000);
   }
 
+  private hits: number[] = [];
+  /** El golpe de un trabajo, cerca: el hacha en la madera, el pico en la piedra, el martillo, la pala en la tierra. */
+  hit(kind: 'hacha' | 'pico' | 'martillo' | 'pala', vol: number, pan: number) {
+    const c = this.ctx; if (!c || c.state !== 'running' || !this.on || vol < 0.02) return;
+    const t = c.currentTime;
+    this.hits = this.hits.filter(x => t - x < 0.3);
+    if (this.hits.length >= 3) return;                                       // no más de tres golpes juntos
+    this.hits.push(t);
+    let to: AudioNode = this.master;
+    if (typeof c.createStereoPanner === 'function') {
+      const p = c.createStereoPanner(); p.pan.value = Math.max(-1, Math.min(1, pan)); p.connect(this.master); to = p;
+      setTimeout(() => { try { p.disconnect(); } catch { /* ya estaba */ } }, 900);
+    }
+    const noise = (f: number, q: number, type: BiquadFilterType, peak: number, dec: number) => {
+      const b = c.createBufferSource(); b.buffer = this.noise;
+      const fl = c.createBiquadFilter(); fl.type = type; fl.frequency.value = f; fl.Q.value = q;
+      const g = c.createGain(); this.env(g, t, peak, 0.003, dec);
+      b.connect(fl); fl.connect(g); g.connect(to); b.start(t, Math.random() * 1.5); b.stop(t + dec + 0.05);
+    };
+    const tone = (f: number, peak: number, dec: number, type: OscillatorType = 'sine', drop = 1) => {
+      const o = c.createOscillator(); o.type = type; o.frequency.setValueAtTime(f, t);
+      if (drop !== 1) o.frequency.exponentialRampToValueAtTime(f * drop, t + dec);
+      const g = c.createGain(); this.env(g, t, peak, 0.002, dec);
+      o.connect(g); g.connect(to); o.start(t); o.stop(t + dec + 0.05);
+    };
+    const v = vol * (0.85 + Math.random() * 0.3);
+    switch (kind) {
+      case 'hacha': noise(950 + Math.random() * 300, 2.2, 'bandpass', 0.5 * v, 0.09); tone(170, 0.35 * v, 0.12, 'sine', 0.6); break;
+      case 'pico': noise(2600, 3, 'bandpass', 0.35 * v, 0.05); tone(2100 + Math.random() * 300, 0.12 * v, 0.18, 'triangle'); tone(120, 0.2 * v, 0.07, 'sine', 0.7); break;
+      case 'martillo': tone(1500 + Math.random() * 200, 0.14 * v, 0.22, 'triangle'); tone(2450, 0.06 * v, 0.15); noise(3000, 2, 'bandpass', 0.18 * v, 0.03); break;
+      case 'pala': noise(520, 0.9, 'lowpass', 0.45 * v, 0.16); break;
+    }
+  }
+
   // ------------------------------------------------------------------ instrumentos
   private env(g: GainNode, t: number, peak: number, attack: number, decay: number) {
     g.gain.setValueAtTime(0.0001, t);

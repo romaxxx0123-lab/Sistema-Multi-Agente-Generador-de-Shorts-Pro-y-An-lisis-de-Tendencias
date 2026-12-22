@@ -11,6 +11,7 @@ import { moodText, projectOf, Project } from './cognition';
 import { GOAL_NAME, portrait } from './ui';
 import { clamp, dist, hourOf } from './core';
 import { BUILD, ITEMS, Item } from './economy';
+import { startDay, noteStep, diaryHtml, type Day } from './diary';
 
 const el = (tag: string, cls = '', html = '') => { const e = document.createElement(tag); if (cls) e.className = cls; if (html) e.innerHTML = html; return e; };
 const esc = (s: string) => s.replace(/[&<>"]/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' }[c] as string));
@@ -34,12 +35,16 @@ export class Play {
   private acts = el('div', 'pl-acts');
   private ideas = el('div', 'panel pl-ideas');
   private talk = el('div', 'panel pl-talk');
-  private sleep = el('div', 'pl-sleep', '<div><b>z z z</b><span></span></div>');
+  private sleep = el('div', 'pl-sleep', '<div class="dz"><b>z z z</b><span class="hora"></span></div>');
+  private diary = el('div', 'pl-diary');   // la hoja del día: queda abierta (y la isla quieta) hasta que la cerrás
+  private day: Day | null = null;          // el día de quien vivís: lo que hizo, para escribir su diario al dormirse
+  private dayOf = 0;
+  private wasAsleep = false;
   private note = el('div', 'pl-note');
   private stick = el('div', 'pl-stick', '<i></i>');
   private runB = el('div', 'btn pl-run', 'Correr');
   private ideasB = el('div', 'btn pl-q', '¿Qué haría?');
-  private keysHint = el('div', 'pl-keys', '<span><b>WASD</b> caminar</span><span><b>Shift</b> correr</span><span><b>E</b> hacer</span><span><b>Q</b> qué haría</span><span><b>G</b> tu gente</span><span><b>clic</b> hablar con alguien</span><span><b>Esc</b> salir</span>');
+  private keysHint = el('div', 'pl-keys', '<span><b>WASD</b> caminar</span><span><b>Shift</b> correr</span><span><b>E</b> hacer</span><span><b>Q</b> qué haría</span><span><b>G</b> tu gente</span><span><b>M</b> mapa</span><span><b>clic</b> hablar con alguien</span><span><b>Esc</b> salir</span>');
   private tab: 'ideas' | 'gente' = 'ideas';
   private sig = { card: '', say: '', acts: '', ideas: '', talk: '' };
   private shown: Act[] = [];
@@ -60,7 +65,8 @@ export class Play {
 
   constructor(private sim: Sim, private av: Avatar) {
     this.root.id = 'play';
-    this.root.append(this.sleep, this.card, this.ideas, this.say, this.note, this.acts, this.talk, this.stick, this.runB, this.ideasB, this.keysHint);
+    this.diary.addEventListener('pointerdown', e => { e.preventDefault(); e.stopPropagation(); this.closeDiary(); });
+    this.root.append(this.sleep, this.diary, this.card, this.ideas, this.say, this.note, this.acts, this.talk, this.stick, this.runB, this.ideasB, this.keysHint);
     document.getElementById('hud')!.appendChild(this.root);
     // los botones responden al apoyar (la lista cambia sola cuando te movés: no hay que esperar al soltar)
     this.root.addEventListener('pointerdown', e => {
@@ -98,6 +104,7 @@ export class Play {
     this.on = on;
     document.body.classList.toggle('play', on);
     document.body.classList.remove('talking', 'ideas', 'asleep');
+    this.closeDiary();
     if (on && this.ideasOpen) document.body.classList.add('ideas');
     this.sig = { card: '', say: '', acts: '', ideas: '', talk: '' };
     this.lastIdeas = 0; this.doneAt = 0;
@@ -126,8 +133,13 @@ export class Play {
   }
 
   /** Teclas: E hace lo primero, Q muestra lo que haría, 1-9 elige qué decir, Esc vuelve a mirar la isla desde arriba. */
+  /** Leyendo el diario: la isla espera. */
+  get reading() { return this.diary.classList.contains('on'); }
+  closeDiary() { this.diary.classList.remove('on'); }
+
   key(k: string): boolean {
     if (!this.on) return false;
+    if (this.reading) { this.closeDiary(); return !(k === 'w' || k === 'a' || k === 's' || k === 'd' || k.startsWith('arrow')); }
     const t = this.av.talk;
     if (t) {
       const n = Number(k);
@@ -156,7 +168,17 @@ export class Play {
     const asleep = this.av.asleep;
     b.toggle('asleep', asleep);
     this.sleep.classList.toggle('on', asleep);
-    if (asleep) (this.sleep.querySelector('span') as HTMLElement).textContent = hhmm(hourOf(s.tick));
+    if (asleep) (this.sleep.querySelector('.hora') as HTMLElement).textContent = hhmm(hourOf(s.tick));
+    // el diario: lo que hizo hoy se va anotando; al acostarse de noche, lo escribe; al despertarse, empieza otro día
+    if (this.dayOf !== a.id || !this.day) { this.day = startDay(a, s); this.dayOf = a.id; this.wasAsleep = asleep; }
+    if (!asleep) { noteStep(this.day, a, s); if (t && t.b !== a) this.day.talked.add(t.b.id); }
+    if (asleep && !this.wasAsleep) {
+      const h = hourOf(s.tick), night = h >= 18 || h < 4;
+      if (night && ageYears(a) >= 5) { this.diary.innerHTML = diaryHtml(this.day, a, s); this.diary.classList.add('on'); }
+    }
+    if (!asleep && this.reading) this.closeDiary();                 // se levantó (lo moviste): la hoja se cierra
+    if (!asleep && this.wasAsleep) { const h = hourOf(s.tick); if (h >= 4 && h < 13) this.day = startDay(a, s); }
+    this.wasAsleep = asleep;
     if (now - this.projAt > 700 || this.projOf !== a.id) this.watchDream(a, now);
     this.renderCard(a);
     this.renderSay();
