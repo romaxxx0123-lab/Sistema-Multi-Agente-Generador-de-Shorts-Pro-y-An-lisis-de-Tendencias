@@ -11,6 +11,11 @@ import { Effects } from './fx';
 import { Dones } from './dones';
 import { Hitos } from './hitos';
 import { futuro } from './debug';
+import { Avatar } from './avatar';
+import { Play } from './play';
+import { relation, TALK_RANGE } from './talk';
+import { dist } from './core';
+import { layoutOf } from './interior';
 
 // pasos de 15 min por segundo en cada velocidad: en la I se ve caminar a la gente; en la V pasan los años
 const TPS = [0, 0.15, 1, 6, 40, 240, 1500];                 // VI: tan rápido como dé la compu (para ver pasar los siglos)
@@ -98,6 +103,26 @@ async function start(seed: number, warp: number) {
   document.getElementById('hud')!.addEventListener('click', e => { if ((e.target as HTMLElement).closest('.btn')) sound.play('click'); });
   const guide = new Guide(sim, ui, rend, () => dones.used);
   ui.onHelp = () => { if (!guide.on) guide.start(); };
+  // vivir la vida de alguien: lo manejás vos, en su casa, con su gente
+  const avatar = new Avatar(sim, rend);
+  const play = new Play(sim, avatar);
+  const live = (id: number) => {
+    if (!avatar.possess(id)) return;
+    endIntro();
+    if (dones.armed) dones.disarm();
+    play.show(true);
+    speed = 1; paused = false; ui.speed = 1; ui.paused = false;   // a su ritmo: cada paso se ve
+    ui.selected = id; ui.followOn = false;
+  };
+  const unlive = () => {
+    const id = avatar.id;
+    avatar.release(true);
+    play.show(false);
+    ui.selected = id; ui.followOn = !!id;
+  };
+  ui.onLive = live;
+  play.onExit = unlive;
+  avatar.onEnd = (_why, name) => { play.show(false); ui.selected = 0; ui.followOn = false; fx.announce(name, 'Su vida terminó', 'muere'); };
   // la entrada: desde el mar, la cámara se acerca a la playa donde quedó la barca
   let intro: { t: number; dur: number; x0: number; z0: number; d0: number; p0: number; x1: number; z1: number; d1: number; p1: number } | null = null;
   if (warp === 0 && sim.boat) {
@@ -121,7 +146,7 @@ async function start(seed: number, warp: number) {
     canvas.setPointerCapture(e.pointerId);
     if (pts.size === 2) { const [p, q] = [...pts.values()]; pinch = Math.hypot(p.x - q.x, p.y - q.y); moved = true; return; }
     lx = downX = e.clientX; ly = downY = e.clientY; moved = false;
-    panning = e.button === 2 || e.button === 1 || e.shiftKey;
+    panning = !avatar.id && (e.button === 2 || e.button === 1 || e.shiftKey);
   });
   canvas.addEventListener('pointermove', e => {
     dones.hover(e.clientX, e.clientY);
@@ -129,7 +154,7 @@ async function start(seed: number, warp: number) {
     pts.set(e.pointerId, { x: e.clientX, y: e.clientY });
     if (pts.size >= 2) {
       const [p, q] = [...pts.values()], d = Math.hypot(p.x - q.x, p.y - q.y);
-      if (pinch > 0 && d > 0) rend.dolly = Math.max(10, Math.min(260, rend.dolly * (pinch / d)));
+      if (pinch > 0 && d > 0) rend.dolly = avatar.id ? Math.max(3.5, Math.min(60, rend.dolly * (pinch / d))) : Math.max(10, Math.min(260, rend.dolly * (pinch / d)));
       pinch = d;
       return;
     }
@@ -144,13 +169,24 @@ async function start(seed: number, warp: number) {
       ui.followOn = false; rend.follow = 0;
     } else {
       rend.yaw -= dx * 0.005;
-      rend.pitch = Math.max(0.18, Math.min(1.45, rend.pitch + dy * 0.004));
+      rend.pitch = Math.max(avatar.id ? 0.06 : 0.18, Math.min(1.45, rend.pitch + dy * 0.004));
+      if (rend.ease) { delete rend.ease.yaw; delete rend.ease.pitch; }   // la mano manda sobre la cámara que se acomoda
     }
   });
   const up = (e: PointerEvent) => {
     if (!pts.has(e.pointerId)) return;
     pts.delete(e.pointerId);
     if (pts.size) { pinch = 0; const [p] = [...pts.values()]; lx = p.x; ly = p.y; return; }
+    if (!moved && !panning && avatar.id) {                         // viviendo una vida: tocar a alguien es hablarle
+      const me = avatar.agent;
+      const id = rend.pickAgent(e.clientX, e.clientY, e.pointerType === 'touch' ? 56 : 36);
+      const b = id && id !== avatar.id ? sim.byId(id) : undefined;
+      if (me && b && b.alive) {
+        if (dist(me.x, me.z, b.rx, b.rz) < TALK_RANGE + 1.2) avatar.startTalk(b);
+        else { avatar.note = `${b.name}, ${relation(sim, me, b)}: está lejos`; avatar.noteUntil = performance.now() + 2400; }
+      }
+      return;
+    }
     if (!moved && !panning) {
       if (dones.aimAt(e.clientX, e.clientY)) return;              // con un don en la mano, el toque es para el don
       const id = rend.pickAgent(e.clientX, e.clientY, e.pointerType === 'touch' ? 56 : 36);
@@ -163,7 +199,9 @@ async function start(seed: number, warp: number) {
   canvas.addEventListener('contextmenu', e => { e.preventDefault(); if (dones.armed) dones.disarm(); });
   canvas.addEventListener('wheel', e => {
     e.preventDefault(); endIntro(); rend.stopFly();
-    rend.dolly = Math.max(10, Math.min(260, rend.dolly * (1 + Math.sign(e.deltaY) * 0.1)));
+    const lo = avatar.id ? 3.5 : 10, hi = avatar.id ? 60 : 260;
+    rend.dolly = Math.max(lo, Math.min(hi, rend.dolly * (1 + Math.sign(e.deltaY) * 0.1)));
+    if (rend.ease) delete rend.ease.dolly;
   }, { passive: false });
 
   const keys = new Set<string>();
@@ -171,14 +209,17 @@ async function start(seed: number, warp: number) {
     if ((e.target as HTMLElement)?.tagName === 'INPUT') return;
     const k = e.key.toLowerCase();
     keys.add(k);
+    if (play.key(k)) { e.preventDefault(); return; }            // viviendo una vida: E, Q, 1-9 en la charla, Esc
     if (k === ' ') { paused = !paused; ui.paused = paused; e.preventDefault(); }
+    if (avatar.id && (k === 'arrowup' || k === 'arrowdown' || k === 'arrowleft' || k === 'arrowright')) e.preventDefault();
     endIntro();
     if (k === 'escape') { if (dones.armed) dones.disarm(); else { ui.selected = 0; rend.follow = 0; ui.followOn = false; } }
-    if (k === 'f') { ui.followOn = !ui.followOn; rend.follow = ui.followOn ? ui.selected : 0; }
+    if (k === 'f' && !avatar.id) { ui.followOn = !ui.followOn; rend.follow = ui.followOn ? ui.selected : 0; }
     const lv = Number(k);
     if (lv >= 1 && lv <= 6) { speed = lv; paused = false; ui.speed = speed; ui.paused = false; }
   });
   addEventListener('keyup', e => keys.delete(e.key.toLowerCase()));
+  addEventListener('blur', () => keys.clear());                  // que no quede caminando solo al cambiar de ventana
   addEventListener('resize', () => rend.resize());
 
   // -------------------------------------------------------------------- bucle
@@ -187,23 +228,26 @@ async function start(seed: number, warp: number) {
     const dt = Math.min(0.06, (now - last) / 1000);
     last = now;
     frame++;
-    // teclado: desplazar la vista
+    // teclado: desplazar la vista (o, viviendo una vida, caminar)
     const k = rend.dolly * 0.03;
     let mx = 0, mz = 0;
     if (keys.has('w') || keys.has('arrowup')) mz -= 1;
     if (keys.has('s') || keys.has('arrowdown')) mz += 1;
     if (keys.has('a') || keys.has('arrowleft')) mx -= 1;
     if (keys.has('d') || keys.has('arrowright')) mx += 1;
-    if (mx || mz) {
+    if (avatar.id) {
+      if (!play.stickOn) { avatar.move.x = mx; avatar.move.z = -mz; }
+      avatar.sprint = keys.has('shift');
+    } else if (mx || mz) {
       rend.stopFly();
-      const sn = Math.sin(rend.yaw), cs = Math.cos(rend.yaw);
-      rend.target.x += (mx * cs - mz * sn) * k * dt * 12;
-      rend.target.z += (mx * sn + mz * cs) * k * dt * 12;
+      const sn = Math.sin(rend.yaw), cs = Math.cos(rend.yaw);       // adelante en pantalla es (-sen, -cos); derecha, (cos, -sen)
+      rend.target.x += (mx * cs + mz * sn) * k * dt * 12;
+      rend.target.z += (-mx * sn + mz * cs) * k * dt * 12;
       rend.target.y = sim.world.heightAt(rend.target.x, rend.target.z);
       ui.followOn = false; rend.follow = 0;
     }
     if (!paused) {
-      acc += dt * TPS[speed];
+      acc += dt * (avatar.id ? avatar.tps(TPS[speed]) : TPS[speed]);
       let n = Math.min(Math.floor(acc), 400);
       acc -= Math.floor(acc);
       const budget = performance.now() + 22;          // nunca bloquear el cuadro
@@ -219,7 +263,9 @@ async function start(seed: number, warp: number) {
       rend.dolly = intro.d0 + (intro.d1 - intro.d0) * e; rend.pitch = intro.p0 + (intro.p1 - intro.p0) * e;
       if (f >= 1) intro = null;
     }
-    rend.frame(dt, ui.selected);
+    avatar.update(dt);
+    rend.frame(dt, avatar.id ? 0 : ui.selected);
+    if (frame % 4 === 0) play.update(now);
     dones.tick(dt, !paused);
     fx.update(now);
     if (frame % 10 === 0) hitos.check();
@@ -228,8 +274,8 @@ async function start(seed: number, warp: number) {
       sound.ambience({ hour: hourOf(sim.tick), zoom: rend.dolly, rain: rend.rainLevel, fire: near, running: !paused, fast: TPS[speed] > 40 });
     }
     if (frame % 10 === 0) { rend.syncStructures(); rend.maybeSyncResources(true); }
-    if (frame % 6 === 0) ui.update(rend);
-    if (frame % 3 === 0) guide.tick();                    // la guía responde enseguida a lo que hace el jugador
+    if (frame % (avatar.id ? 15 : 6) === 0) ui.update(rend);
+    if (frame % 3 === 0 && !avatar.id) guide.tick();      // la guía responde enseguida a lo que hace el jugador
     requestAnimationFrame(loop);
   }
   boot.style.opacity = '0';
@@ -243,6 +289,8 @@ async function start(seed: number, warp: number) {
   (window as any).ui = ui;
   (window as any).ev = ev;
   (window as any).dones = dones;
-  (window as any).agora = { futuro: () => futuro(sim) };
+  (window as any).agora = { futuro: () => futuro(sim), layout: (id: number) => { const st = sim.structById(id); return st ? layoutOf(sim, st) : null; } };
   (window as any).sound = sound;
+  (window as any).avatar = avatar;
+  (window as any).play = play;
 }

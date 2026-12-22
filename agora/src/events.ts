@@ -407,7 +407,7 @@ export function tell(s: Sim, a: Agent, b: Agent, refId: number) {
 function maybeGetLost(s: Sim) {
   if (s.lost.length >= 2) return;
   for (const a of s.agents) {
-    if (!a.alive || !a.home || noThink(a) || a.trip || a.carrying || a.duties.length) continue;
+    if (!a.alive || !a.home || noThink(a) || a.trip || a.carrying || a.duties.length || a.id === s.ctrl) continue;
     const y = ageYears(a);
     const kid = y >= 6 && y < 12, old = y >= 68;
     if (!kid && !old) continue;
@@ -431,7 +431,7 @@ function maybeGetLost(s: Sim) {
 function maybeSprain(s: Sim) {
   if (s.lost.length >= 2) return;
   for (const a of s.agents) {
-    if (!a.alive || a.moving < 0.5 || a.trail.length < 4 || !isAdult(a) || ageYears(a) > 70 || noThink(a) || a.trip || a.carrying || !a.home) continue;
+    if (!a.alive || a.moving < 0.5 || a.trail.length < 4 || !isAdult(a) || ageYears(a) > 70 || noThink(a) || a.trip || a.carrying || !a.home || a.id === s.ctrl) continue;
     const careful = s.tick - (s.lastLost.get(a.id) ?? -1e9) < TICKS_PER_DAY * DAYS_PER_YEAR * 2 ? 0.3 : 1;   // ya se torció una vez: pisa con cuidado
     if (!s.rng.chance(0.000025 * careful)) continue;
     if (dist(a.x, a.z, s.town.x, s.town.z) < 45) continue;
@@ -1364,6 +1364,7 @@ export function dutyText(s: Sim, a: Agent): string {
     case 'ayudar': return `Prometió ayudar a ${w} con la obra`;
     case 'ensenar': return `Prometió enseñarle a ${w}`;
     case 'acompanar': return `Prometió pasar a ver a ${w}`;
+    case 'cuna': return `Va a ver a ${w}, que llora`;
   }
   return '';
 }

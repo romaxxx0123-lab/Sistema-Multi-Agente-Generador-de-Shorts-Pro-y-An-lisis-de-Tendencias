@@ -18,8 +18,10 @@ import * as life from './life';
 import * as land from './landing';
 
 const S = (op: OpId, label: string, a1 = 0, a2 = 0, s1 = '', x = 0, z = 0): Step => ({ op, label, a1, a2, s1, x, z });
+export const mkStep = S;
 const bits = (n: number) => { let c = 0; for (; n; n >>= 1) c += n & 1; return c; };
 const goS = (st: Structure, what: string) => S('ir', what, st.id, 0, '', st.x, st.z);
+export const goStep = (st: Structure, what: string) => goS(st, what);
 
 // ---------------------------------------------------------------- navegación
 export function goto(a: Agent, s: Sim, x: number, z: number, arrive = 1.9): boolean {
@@ -418,12 +420,12 @@ const bestFood = (a: Agent) => foodItems.find(i => (a.inv[i] ?? 0) > 0);
 
 // ------------------------------------------------------------------ deberes
 /** Qué regalar: algo de valor que le sobre (no las herramientas, ni el último pan). */
-function giftFor(a: Agent): Item | null {
+export function giftFor(a: Agent): Item | null {
   for (const it of ['remedio', 'pan', 'grano', 'baya'] as Item[])
     if ((a.inv[it] ?? 0) >= (it === 'pan' ? 2 : it === 'grano' || it === 'baya' ? 4 : 1)) return it;
   return null;
 }
-const GIFT_NAME: Partial<Record<Item, string>> = { remedio: 'un remedio', pan: 'pan', grano: 'grano', baya: 'bayas' };
+export const GIFT_NAME: Partial<Record<Item, string>> = { remedio: 'un remedio', pan: 'pan', grano: 'grano', baya: 'bayas' };
 let planned: Duty | undefined;             // el compromiso para el que se armó el último plan de 'deber'
 function dropD(a: Agent, d: Duty): null { a.duties = a.duties.filter(x => x !== d); return null; }
 /** Cómo cumplir con lo que le toca: socorrer, avisar, atender, buscar, llevar, devolver, ir a un velorio… */
@@ -571,6 +573,11 @@ function planDuty(a: Agent, s: Sim, d: Duty): Step[] | null {
       const b = s.byId(d.who);
       if (!b || !b.alive || ev.noThink(b) || !a.promesas.some(x => x.kind === 'acompanar' && x.to === d.who)) return dropD(a, d);
       return [S('irAg', `ir a ver a ${b.name}`, b.id), S('hablar', `acompañar a ${b.name}`, b.id)];
+    }
+    case 'cuna': {                                   // el bebé llora: ir a verlo y acunarlo un rato
+      const b = s.byId(d.who);
+      if (!b || !b.alive) return dropD(a, d);
+      return [S('irAg', `ir a ver a ${b.name}, que llora`, b.id), S('esperar', `acunar a ${b.name}`, 0, 3)];
     }
     case 'tumba': {
       const gr = s.graves.find(x => x.id === d.ref);
@@ -1170,6 +1177,36 @@ export function think(a: Agent, s: Sim) {
       : [S('esperar', 'descansar un rato', 0, 4)];
     a.plan = { goal: 'vagar', steps, i: 0, urg: 0.08 };
   }
+}
+
+/** Lo que haría ahora, de lo más urgente a lo menos, sin decidir nada (para quien vive su vida y quiere saber qué
+ *  le pide el cuerpo, la cabeza y lo que prometió). */
+export function rankGoals(a: Agent, s: Sim, n = 4): { id: string; u: number }[] {
+  const out: { id: string; u: number }[] = [];
+  for (const g of GOALS) {
+    if (a.blocked.size && !VITAL.has(g.id) && (a.blocked.get(g.id) ?? 0) > s.tick) continue;
+    let u = g.urg(a, s);
+    if (u <= 0) continue;
+    u = Math.max(0.01, u + cg.bias(a, s, g.id));
+    out.push({ id: g.id, u });
+  }
+  return out.sort((p, q) => q.u - p.u).slice(0, n);
+}
+/** Hace suya una meta: la planea como la planearía él y la encamina. Si ahora no hay cómo, lo dice (false). */
+export function adopt(a: Agent, s: Sim, goal: string): boolean {
+  const g = GOALS.find(x => x.id === goal);
+  if (!g) return false;
+  planned = undefined;
+  const steps = g.plan(a, s);
+  if (!steps || !steps.length) { a.failWhy = `${goal}: sin plan`; return false; }
+  a.plan = { goal, steps, i: 0, urg: 1, duty: goal === 'deber' ? planned : undefined, mine: true };
+  a.opTimer = 0; a.path = null; a.stuck = 0; a.lastGoal = goal; a.replan = 0;
+  return true;
+}
+/** Un plan a mano (dormir acá, comer, talar este árbol…): lo ejecuta como cualquier otro. */
+export function order(a: Agent, goal: string, steps: Step[]) {
+  a.plan = { goal, steps, i: 0, urg: 1, mine: true };
+  a.opTimer = 0; a.path = null; a.stuck = 0; a.replan = 0;
 }
 
 export function act(a: Agent, s: Sim) {

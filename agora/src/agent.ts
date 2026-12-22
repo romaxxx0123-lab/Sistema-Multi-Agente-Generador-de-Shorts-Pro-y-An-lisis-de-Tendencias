@@ -50,11 +50,11 @@ export type OpId =
   | 'balde' | 'tirar' | 'regalar' | 'disculparse' | 'jugar' | 'pasatiempo' | 'cenar' | 'explorar' | 'atizar' | 'fogon';
 
 export interface Step { op: OpId; a1: number; a2: number; s1: string; x: number; z: number; label: string; }
-export interface Plan { goal: string; steps: Step[]; i: number; urg: number; duty?: Duty; }
+export interface Plan { goal: string; steps: Step[]; i: number; urg: number; duty?: Duty; mine?: boolean; }   // mine: lo eligió quien vive su vida
 /** Lo que le toca hacer por otro: buscar a un chico perdido, cargar a un náufrago, atender a un convaleciente,
  *  devolver una bolsa, ir a un velorio o a una boda, visitar a un enfermo, llevarle flores a un muerto. */
 export type DutyKind = 'buscar' | 'llevar' | 'socorro' | 'avisar' | 'atender' | 'devolver' | 'bolsa' | 'reclamar' | 'reunion' | 'visita' | 'tumba' | 'apagar' | 'agradecer'
-  | 'disculpa' | 'ayudar' | 'ensenar' | 'acompanar';
+  | 'disculpa' | 'ayudar' | 'ensenar' | 'acompanar' | 'cuna';
 export interface Duty {
   kind: DutyKind;
   who: number;      // por quién (el chico, el náufrago, el huésped, el dueño de la bolsa, el enfermo, el muerto)

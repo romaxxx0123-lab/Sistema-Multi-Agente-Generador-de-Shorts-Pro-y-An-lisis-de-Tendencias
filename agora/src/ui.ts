@@ -17,7 +17,7 @@ const esc = (s: string) => s.replace(/[&<>]/g, c => ({ '&': '&amp;', '<': '&lt;'
 const pct = (v: number) => Math.round(clamp(v, 0, 1) * 100);
 
 /** El nombre de la meta, en palabras de la isla (y el compromiso concreto, si es uno). */
-const GOAL_NAME: Record<string, string> = {
+export const GOAL_NAME: Record<string, string> = {
   sed: 'Sed', hambre: 'Hambre', dolor: 'Dolor', sueno: 'Sueño', miedo: 'Miedo', cobijo: 'Techo', perro: 'El perro', viaje: 'Viaje',
   escuela: 'Escuela', guardar: 'La carga', oficio: 'Oficio', fundar: 'Obra', compania: 'Compañía', pareja: 'Pareja', hijo: 'Familia',
   venganza: 'Venganza', poder: 'Poder', orden: 'Orden', robar: 'Robo', vagar: 'Descanso', perdido: 'Perdido', deber: 'Compromiso',
@@ -64,6 +64,7 @@ export class UI {
   onFollow: () => void = () => {};
   onHelp: () => void = () => {};
   onSound: () => void = () => {};
+  onLive: (id: number) => void = () => {};
   soundOn: () => boolean = () => true;
   hitos: { got: Set<string> } | null = null;
   speed = 1; paused = false; followOn = false;
@@ -90,6 +91,11 @@ export class UI {
     this.root.addEventListener('click', e => {
       const t = (e.target as HTMLElement).closest('[data-aid]') as HTMLElement | null;
       if (t) this.selected = +(t.dataset.aid ?? 0);
+    });
+    // la ficha se rehace a cada rato: el botón responde al apoyar el dedo, no al soltarlo
+    this.root.addEventListener('pointerdown', e => {
+      const t = (e.target as HTMLElement).closest('[data-live]') as HTMLElement | null;
+      if (t) { e.preventDefault(); this.onLive(+(t.dataset.live ?? 0)); }
     });
   }
 
@@ -241,6 +247,7 @@ export class UI {
           <div>
             <div class="nm">${esc(a.name)}</div>
             <div class="hs">Casa ${esc(a.house)}</div>
+            ${a.alive ? `<div class="btn live" data-live="${a.id}">Vivir su vida</div>` : ''}
             ${ident.length ? `<div class="idn">${esc(ident.join(' · '))}</div>` : ''}
             <div class="rl">${a.role === 'presidente' ? '<span class="pill y">PRESIDENTE</span>' : a.role === 'guardia' ? '<span class="pill">Guardia</span>' : ''}
               ${stateText(s, a) ? `<span class="pill r">${esc(stateText(s, a))}</span>` : ''}
@@ -289,7 +296,7 @@ export class UI {
         ${bar('salud', a.health, false)}
 
         <div class="sub">Cuerpo${w ? ` · ${INJ_LABEL[w.kind].toLowerCase()} en ${w.part}` : ' · intacto'}</div>
-        ${this.bodySvg(a)}
+        ${bodySvg(a)}
         ${a.body.injuries.length ? `<div>${a.body.injuries.map(i =>
           `<span class="pill r">${INJ_LABEL[i.kind]} ${i.part} ${pct(i.severity)}%${i.treated ? ' ⚕' : ''}</span>`).join('')}</div>` : ''}
 
@@ -335,46 +342,50 @@ export class UI {
       </div>`;
   }
 
-  private portrait(a: Agent): string {
-    const skin = ['#e0bb97', '#cfa278', '#ad7f58', '#8a5f3f', '#6b4830'][a.skin];
-    const hair = ['#2b1d14', '#4d3122', '#7a5230', '#a98a5c', '#d9d2c4', '#1a1a1a'][a.hair];
-    const y = ageYears(a);
-    const beard = a.sex === 'm' && y > 20 && a.hair % 2 === 0;
-    const hurt = a.needs.dolor > 0.25;
-    return `<svg width="46" height="56" viewBox="0 0 46 56" style="flex:0 0 auto;box-shadow:inset 0 0 0 1px rgba(176,141,79,.4);background:linear-gradient(170deg,#241f19,#120f0c)">
-      <ellipse cx="23" cy="34" rx="13" ry="15" fill="${skin}"/>
-      <path d="M10 30 Q23 ${y < 14 ? 12 : 14} 36 30 Q36 20 23 ${y > 58 ? 20 : 18} Q10 20 10 30Z" fill="${y > 62 ? '#cfc7bb' : hair}"/>
-      ${beard ? `<path d="M12 38 Q23 54 34 38 Q31 48 23 49 Q15 48 12 38Z" fill="${hair}" opacity=".9"/>` : ''}
-      <ellipse cx="18" cy="33" rx="1.6" ry="${hurt ? 1 : 1.9}" fill="#1b1410"/>
-      <ellipse cx="28" cy="33" rx="1.6" ry="${hurt ? 1 : 1.9}" fill="#1b1410"/>
-      <path d="M19 ${hurt ? 43 : 41} Q23 ${hurt ? 40 : 44} 27 ${hurt ? 43 : 41}" stroke="#6b4030" stroke-width="1.1" fill="none"/>
-      ${a.role === 'presidente' ? '<path d="M8 14 L14 6 L23 12 L32 6 L38 14 Z" fill="#e8c678"/>' : ''}
-      ${this.sim.gov.outlaws.has(a.id) ? '<path d="M4 50 L42 50" stroke="#b4493c" stroke-width="2"/>' : ''}
-    </svg>`;
-  }
+  private portrait(a: Agent): string { return portrait(this.sim, a); }
+}
 
-  private bodySvg(a: Agent): string {
-    const dots = PARTS.map(p => {
-      const [x, y] = BODY_XY[p];
-      const inj = a.body.injuries.filter(i => i.part === p).reduce((m, i) => Math.max(m, i.severity), 0);
-      if (inj <= 0.02) return '';
-      return `<circle cx="${x}" cy="${y}" r="${4 + inj * 7}" fill="#b4493c" opacity="${0.25 + inj * 0.5}"/>
-              <circle cx="${x}" cy="${y}" r="2.4" fill="#e8b3ac"/>`;
-    }).join('');
-    const c = '#8d7f66';
-    return `<svg width="100%" height="104" viewBox="0 0 100 120" style="display:block;margin:2px 0 4px">
-      <g stroke="${c}" stroke-width="2.2" fill="none" stroke-linecap="round">
-        <circle cx="50" cy="15" r="9"/>
-        <path d="M50 24 L50 66"/>
-        <path d="M50 32 L28 44 L22 60 L26 72"/>
-        <path d="M50 32 L72 44 L78 60 L74 72"/>
-        <path d="M50 66 L41 88 L39 110"/>
-        <path d="M50 66 L59 88 L61 110"/>
-      </g>
-      <g stroke="rgba(176,141,79,.35)" stroke-width="1" stroke-dasharray="2 3">
-        <path d="M22 60 L26 72" /><path d="M78 60 L74 72"/>
-      </g>
-      ${dots}
-    </svg>`;
-  }
+/** La cara de alguien, en chiquito (para la ficha, la charla y la pantalla de quien vivís). */
+export function portrait(s: Sim, a: Agent, w = 46, h = 56): string {
+  const skin = ['#e0bb97', '#cfa278', '#ad7f58', '#8a5f3f', '#6b4830'][a.skin];
+  const hair = ['#2b1d14', '#4d3122', '#7a5230', '#a98a5c', '#d9d2c4', '#1a1a1a'][a.hair];
+  const y = ageYears(a);
+  const beard = a.sex === 'm' && y > 20 && a.hair % 2 === 0;
+  const hurt = a.needs.dolor > 0.25;
+  return `<svg width="${w}" height="${h}" viewBox="0 0 46 56" style="flex:0 0 auto;box-shadow:inset 0 0 0 1px rgba(176,141,79,.4);background:linear-gradient(170deg,#241f19,#120f0c)">
+    <ellipse cx="23" cy="34" rx="13" ry="15" fill="${skin}"/>
+    <path d="M10 30 Q23 ${y < 14 ? 12 : 14} 36 30 Q36 20 23 ${y > 58 ? 20 : 18} Q10 20 10 30Z" fill="${y > 62 ? '#cfc7bb' : hair}"/>
+    ${beard ? `<path d="M12 38 Q23 54 34 38 Q31 48 23 49 Q15 48 12 38Z" fill="${hair}" opacity=".9"/>` : ''}
+    <ellipse cx="18" cy="33" rx="1.6" ry="${hurt ? 1 : 1.9}" fill="#1b1410"/>
+    <ellipse cx="28" cy="33" rx="1.6" ry="${hurt ? 1 : 1.9}" fill="#1b1410"/>
+    <path d="M19 ${hurt ? 43 : 41} Q23 ${hurt ? 40 : 44} 27 ${hurt ? 43 : 41}" stroke="#6b4030" stroke-width="1.1" fill="none"/>
+    ${a.role === 'presidente' ? '<path d="M8 14 L14 6 L23 12 L32 6 L38 14 Z" fill="#e8c678"/>' : ''}
+    ${s.gov.outlaws.has(a.id) ? '<path d="M4 50 L42 50" stroke="#b4493c" stroke-width="2"/>' : ''}
+  </svg>`;
+}
+
+/** El cuerpo con sus heridas. */
+function bodySvg(a: Agent): string {
+  const dots = PARTS.map(p => {
+    const [x, y] = BODY_XY[p];
+    const inj = a.body.injuries.filter(i => i.part === p).reduce((m, i) => Math.max(m, i.severity), 0);
+    if (inj <= 0.02) return '';
+    return `<circle cx="${x}" cy="${y}" r="${4 + inj * 7}" fill="#b4493c" opacity="${0.25 + inj * 0.5}"/>
+            <circle cx="${x}" cy="${y}" r="2.4" fill="#e8b3ac"/>`;
+  }).join('');
+  const c = '#8d7f66';
+  return `<svg width="100%" height="104" viewBox="0 0 100 120" style="display:block;margin:2px 0 4px">
+    <g stroke="${c}" stroke-width="2.2" fill="none" stroke-linecap="round">
+      <circle cx="50" cy="15" r="9"/>
+      <path d="M50 24 L50 66"/>
+      <path d="M50 32 L28 44 L22 60 L26 72"/>
+      <path d="M50 32 L72 44 L78 60 L74 72"/>
+      <path d="M50 66 L41 88 L39 110"/>
+      <path d="M50 66 L59 88 L61 110"/>
+    </g>
+    <g stroke="rgba(176,141,79,.35)" stroke-width="1" stroke-dasharray="2 3">
+      <path d="M22 60 L26 72" /><path d="M78 60 L74 72"/>
+    </g>
+    ${dots}
+  </svg>`;
 }

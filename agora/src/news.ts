@@ -80,8 +80,10 @@ export function share(s: Sim, a: Agent, b: Agent) {
   tellSome(s, a, b, 2);
   tellSome(s, b, a, 1);
 }
-function tellSome(s: Sim, a: Agent, b: Agent, max: number) {
-  if (ageYears(b) < 5 || ageYears(a) < 5) return;
+/** a le cuenta a b lo que b no sabe (lo que más le importa a b). Devuelve lo que b se enteró. */
+export function tellSome(s: Sim, a: Agent, b: Agent, max: number): News[] {
+  const told: News[] = [];
+  if (ageYears(b) < 5 || ageYears(a) < 5) return told;
   const picks: { n: News; r: number }[] = [];
   for (const id of a.heard.keys()) {
     if (b.heard.has(id)) continue;
@@ -93,9 +95,10 @@ function tellSome(s: Sim, a: Agent, b: Agent, max: number) {
     if (a.emo.envidia > 0.35 && n.who === a.emo.about.envidia && (n.kind === 'robo' || n.kind === 'pelea')) r += 0.6;   // y el envidioso, lo malo del otro
     picks.push({ n, r });
   }
-  if (!picks.length) return;
+  if (!picks.length) return told;
   picks.sort((p, q) => q.r - p.r);
-  for (const p of picks.slice(0, max)) if (learn(s, b, p.n, a.id)) s.counters.told++;
+  for (const p of picks.slice(0, max)) if (learn(s, b, p.n, a.id)) { s.counters.told++; told.push(p.n); }
+  return told;
 }
 
 /** ¿Sabe algo de esto? (de quién, de qué, hace cuánto como mucho) */

@@ -290,3 +290,102 @@ body.apuntando #view{cursor:crosshair}
   #estandarte .t{font-size:22px;letter-spacing:.14em}
   #estandarte .t::before,#estandarte .t::after{width:22px;margin:0 8px}
 }
+
+/* ---------- vivir una vida ---------- */
+#play{position:absolute;inset:0;pointer-events:none;display:none}
+body.play #play{display:block}
+body.play #dossier,body.play #right,body.play #foot,body.play #tabs,body.play #tag,body.play #hud #dones,body.play #cartas,
+body.play #apuntar,body.play #mira,body.play #hud #guia,body.play #guia-halo,body.play #guia-mark,body.play #b-fol{display:none!important}
+.btn.live{display:inline-grid;margin-top:7px;height:26px;padding:0 12px;font-family:'Cinzel',serif;font-size:10px;letter-spacing:.16em;
+  text-transform:uppercase;color:#1a1510;background:linear-gradient(180deg,var(--gold),#b08d4f);box-shadow:inset 0 0 0 1px #f0d79a}
+.btn.live:hover{color:#000;background:linear-gradient(180deg,#f4dc9c,var(--gold))}
+#play .who{display:flex;gap:10px;align-items:flex-start;padding:10px 11px 4px}
+#play .who .id{flex:1;min-width:0}
+#play .who .nm{font-family:'Cinzel',serif;font-size:16px;letter-spacing:.04em;line-height:1.1;color:var(--ink)}
+#play .who .hs{font-family:'Cinzel',serif;font-size:9.5px;letter-spacing:.16em;color:var(--bronze);text-transform:uppercase;margin-top:3px}
+#play .who .loc{font-family:'Spectral',Georgia,serif;font-style:italic;font-size:12.5px;color:var(--ink-dim);margin-top:3px;line-height:1.25}
+#play .btn.x{min-width:26px;height:26px;flex:0 0 auto}
+.pl-card{left:14px;top:92px;width:300px}
+.pl-card .mood{font-family:'Spectral',Georgia,serif;font-size:13px;line-height:1.3;color:var(--ink);padding:2px 11px 4px}
+.pl-card .mood span{color:var(--ink-low)}
+.pl-card .bars{padding:2px 11px 4px}
+.pl-card .inv{padding:0 11px 10px}
+.pl-say{position:absolute;left:50%;bottom:66px;transform:translateX(-50%);width:min(640px,calc(100% - 32px));text-align:center;pointer-events:none}
+.pl-say .now{font:11px 'Cinzel',serif;letter-spacing:.18em;text-transform:uppercase;color:var(--gold);text-shadow:0 1px 4px rgba(0,0,0,.95)}
+.pl-say .voice{margin-top:4px;font:italic 16px 'Spectral',Georgia,serif;color:var(--ink);text-shadow:0 1px 4px rgba(0,0,0,.95),0 0 18px rgba(0,0,0,.7)}
+.pl-acts{position:absolute;left:50%;bottom:18px;transform:translateX(-50%);display:flex;flex-wrap:wrap-reverse;justify-content:center;gap:6px;
+  width:min(780px,calc(100% - 32px));pointer-events:none}
+.pl-acts .btn{pointer-events:auto;height:34px;padding:0 14px;display:flex;align-items:center;gap:8px;
+  font:13px 'Spectral',Georgia,serif;letter-spacing:.01em;text-transform:none}
+.pl-acts .btn.first{color:#1a1510;background:linear-gradient(180deg,var(--gold),#b08d4f);box-shadow:inset 0 0 0 1px #f0d79a}
+#play kbd{font:9.5px 'JetBrains Mono',monospace;padding:1px 5px;box-shadow:inset 0 0 0 1px currentColor;opacity:.75}
+.pl-ideas{right:14px;top:92px;width:300px;display:none}
+body.play.ideas .pl-ideas{display:block}
+body.play.talking .pl-ideas{display:none}
+.pl-ideas .hd .btn.x{display:none}
+.pl-i{padding:6px 0 7px;border-top:1px solid rgba(176,141,79,.14);cursor:pointer}
+.pl-i:first-child{border:0}
+.pl-i b{display:block;font:11px 'Cinzel',serif;letter-spacing:.14em;text-transform:uppercase;color:var(--ink);font-weight:400}
+.pl-i span{display:block;font:italic 13px 'Spectral',Georgia,serif;line-height:1.3;color:var(--ink-dim);margin-top:2px}
+.pl-i:hover b{color:var(--gold)}
+.pl-talk{left:50%;bottom:18px;transform:translateX(-50%);width:min(620px,calc(100% - 32px));display:none}
+.pl-talk.on{display:block}
+.pl-talk .lines{padding:6px 13px 2px;display:flex;flex-direction:column;justify-content:flex-end;min-height:64px}
+.ln{font-size:14.5px;line-height:1.4;color:var(--ink);margin:2px 0}
+.ln b{font:9.5px 'JetBrains Mono',monospace;letter-spacing:.08em;text-transform:uppercase;color:var(--bronze);margin-right:8px;font-weight:400}
+.ln.a{color:var(--ink-dim)}
+.ln.a b{color:var(--ink-low)}
+.ln.n{font-style:italic;color:var(--ink-dim)}
+.pl-opts{display:flex;flex-wrap:wrap;gap:5px;padding:6px 11px 11px}
+.pl-opts .btn{height:auto;min-height:30px;padding:4px 10px;display:flex;align-items:center;gap:7px;text-align:left;
+  font:13px 'Spectral',Georgia,serif;letter-spacing:.01em;text-transform:none}
+body.play.talking .pl-acts,body.play.talking .pl-say{display:none}
+.pl-sleep{position:absolute;inset:0;display:none;place-items:center;pointer-events:none;
+  background:radial-gradient(ellipse at center,rgba(6,8,16,.5),rgba(3,4,8,.86))}
+.pl-sleep.on{display:grid}
+.pl-sleep div{text-align:center}
+.pl-sleep b{display:block;font:28px 'Cinzel',serif;font-weight:400;letter-spacing:.6em;color:var(--ink-dim);animation:guiaPulse 2.4s ease-in-out infinite}
+.pl-sleep span{display:block;margin-top:12px;font:13px 'JetBrains Mono',monospace;letter-spacing:.24em;color:var(--ink-low)}
+.pl-note{position:absolute;left:50%;bottom:124px;transform:translateX(-50%);display:none;padding:7px 15px;
+  font:11px 'Cinzel',serif;letter-spacing:.14em;text-transform:uppercase;color:var(--gold);background:rgba(20,17,13,.88);
+  box-shadow:inset 0 0 0 1px rgba(176,141,79,.5);clip-path:polygon(6px 0,100% 0,100% calc(100% - 6px),calc(100% - 6px) 100%,0 100%,0 6px)}
+.pl-note.on{display:block}
+.pl-stick,.pl-run,.pl-q{display:none}
+@media (max-width:820px){
+  .pl-card{left:16px;right:16px;width:auto;top:calc(112px + env(safe-area-inset-top,0px))}
+  #play .who{padding:7px 9px 2px}
+  #play .who .nm{font-size:14px}
+  .pl-card .mood,.pl-card .inv{display:none}
+  .pl-card .bars{display:grid;grid-template-columns:repeat(3,1fr);gap:0 10px;padding:0 9px 7px}
+  .pl-card .bar{grid-template-columns:1fr;gap:1px;margin:2px 0}
+  .pl-card .bar .n{display:none}
+  .pl-say{bottom:auto;top:calc(214px + env(safe-area-inset-top,0px))}
+  .pl-say .voice{font-size:15px}
+  .pl-note{bottom:auto;top:calc(270px + env(safe-area-inset-top,0px))}
+  .pl-ideas{left:16px;right:16px;width:auto;top:auto;bottom:calc(16px + env(safe-area-inset-bottom,0px));max-height:55%;overflow-y:auto}
+  .pl-ideas .hd .btn.x{display:grid;margin-left:6px;height:24px;min-width:24px}
+  .pl-ideas .hd .r{display:none}
+  body.play.ideas .pl-acts,body.play.ideas .pl-stick,body.play.ideas .pl-run,body.play.ideas .pl-q{display:none}
+  .pl-stick{display:block;position:absolute;left:22px;bottom:calc(24px + env(safe-area-inset-bottom,0px));width:128px;height:128px;
+    pointer-events:auto;touch-action:none;clip-path:polygon(30% 0,70% 0,100% 30%,100% 70%,70% 100%,30% 100%,0 70%,0 30%);
+    background:radial-gradient(circle,rgba(38,34,28,.45),rgba(24,22,19,.72));box-shadow:inset 0 0 0 1px rgba(176,141,79,.55)}
+  .pl-stick i{position:absolute;left:50%;top:50%;width:40px;height:40px;margin:-20px 0 0 -20px;transform:rotate(45deg);
+    background:linear-gradient(180deg,rgba(232,198,120,.7),rgba(176,141,79,.45));box-shadow:inset 0 0 0 1px #f0d79a}
+  .pl-run,.pl-q{display:grid;position:absolute;left:22px;pointer-events:auto;height:36px;min-width:128px;font-size:10.5px;letter-spacing:.12em}
+  .pl-run{bottom:calc(162px + env(safe-area-inset-bottom,0px))}
+  .pl-q{bottom:calc(204px + env(safe-area-inset-bottom,0px))}
+  .pl-acts{left:auto;right:16px;transform:none;bottom:calc(24px + env(safe-area-inset-bottom,0px));width:calc(100% - 186px);max-width:260px;
+    flex-direction:column-reverse;flex-wrap:nowrap;align-items:stretch}
+  .pl-acts .btn{height:42px;justify-content:center;text-align:center;line-height:1.15;font-size:13.5px}
+  .pl-acts .btn:nth-child(n+5){display:none}
+  #play kbd{display:none}
+  .pl-talk{left:16px;right:16px;width:auto;transform:none;bottom:calc(16px + env(safe-area-inset-bottom,0px));max-height:62%;overflow-y:auto}
+  .pl-opts .btn{min-height:38px;font-size:13.5px}
+  body.play.talking .pl-stick,body.play.talking .pl-run,body.play.talking .pl-q{display:none}
+}
+.pl-keys{position:absolute;left:14px;bottom:14px;display:flex;flex-direction:column;gap:2px;font:9.5px 'JetBrains Mono',monospace;
+  letter-spacing:.05em;color:var(--ink-low);text-shadow:0 1px 3px rgba(0,0,0,.9);pointer-events:none}
+.pl-keys b{color:var(--ink-dim);font-weight:400;display:inline-block;min-width:44px}
+body.play.talking .pl-keys{display:none}
+@media (max-width:1100px){.pl-keys{display:none}}
+body.play.asleep .pl-ideas,body.play.asleep .pl-keys{display:none}

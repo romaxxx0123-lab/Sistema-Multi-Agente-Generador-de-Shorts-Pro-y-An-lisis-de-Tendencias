@@ -18,7 +18,7 @@ const PASOS: Paso[] = [
   { t: 'Una vida', where: 'abajo', wait: 'elegir',
     desk: 'Hacé clic sobre una persona para leerle la mente.', touch: 'Tocá a una persona para leerle la mente.' },
   { t: 'Su alma', where: 'junto', wait: 'boton', ok: 'Seguir', on: () => $('#dossier'),
-    desk: 'Qué hace y por qué, qué siente, qué pensó para hoy y todo lo que vivió. Nadie le dice qué hacer.' },
+    desk: 'Qué hace y por qué, qué siente, qué pensó para hoy y todo lo que vivió. Nadie le dice qué hacer… salvo que toques «Vivir su vida»: ahí sos esa persona, en su casa, con su gente y su trabajo.' },
   { t: 'El tiempo', where: 'junto', wait: 'tiempo', on: () => $('#t-spd'),
     desk: 'Ahora el tiempo pasa despacio, para ver cada paso. Probá otra velocidad: en la V pasan los años.' },
   { t: 'Los dones', where: 'junto', wait: 'don', on: () => $('#dones'),

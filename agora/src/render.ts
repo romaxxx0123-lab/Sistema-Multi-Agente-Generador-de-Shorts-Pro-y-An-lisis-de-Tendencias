@@ -15,89 +15,16 @@ import { ageYears } from './agent';
 import { Structure, deliveredFrac } from './structures';
 import { Design, Wall, Roof } from './design';
 import type { Res } from './world';
+import { STONE, WOOD, DOOR, COLUMN, IRON, GOLD, STEEL, WALL_COLOR, ROOF_COLOR, Pat, WALL_PAT, ROOF_PAT, WALL_DEN, MODERN, hash3, tintHue, Kit, box } from './kit';
+import { occupancy, spotWorld, buildRoom, roomKey, toLocal, Room, Pose, WOOL } from './interior';
+import { bedridden } from './events';
 
 const TINTS = [0x8d5a3b, 0x6b7f8f, 0x8a7f5c, 0x7a5b6e, 0x5f7a5e, 0x9a6b4a, 0x4f5f78, 0x7d7468];
-const STONE = 0x8d887d, WOOD = 0x6d5236, DOOR = 0x5a3d24, COLUMN = 0xe2d9c3, IRON = 0x2f2f33, GOLD = 0xe3c074, STEEL = 0x9aa3ab;
-const WALL_COLOR: Record<Wall, number> = { madera: 0x7b5a3a, tabla: 0xb38b5d, adobe: 0xc9a173, piedra: 0xa8a397, ladrillo: 0xa9583c, hormigon: 0xbab6ad, cristal: 0x5f8aa3 };
-const ROOF_COLOR: Record<Roof, number> = { ramas: 0x5d4a2e, paja: 0xc9b267, tablas: 0x7a5a38, teja: 0xb5532f, losa: 0x6d6e70, chapa: 0x8c939b, terraza: 0x9a968e, solar: 0x22344f };
-type Pat = 'troncos' | 'tablas' | 'piedra' | 'ladrillo' | 'adobe' | 'liso' | 'paja' | 'teja' | 'losa' | 'ramas' | 'hormigon' | 'cristal' | 'chapa' | 'solar';
-const WALL_PAT: Record<Wall, Pat> = { madera: 'troncos', tabla: 'tablas', adobe: 'adobe', piedra: 'piedra', ladrillo: 'ladrillo', hormigon: 'hormigon', cristal: 'cristal' };
-const ROOF_PAT: Record<Roof, Pat> = { ramas: 'ramas', paja: 'paja', tablas: 'tablas', teja: 'teja', losa: 'losa', chapa: 'chapa', terraza: 'hormigon', solar: 'solar' };
-const WALL_DEN: Record<Wall, number> = { madera: 1.4, tabla: 2.2, adobe: 1.2, piedra: 1.6, ladrillo: 2.6, hormigon: 1.3, cristal: 2.4 };
-const MODERN = (w: Wall) => w === 'hormigon' || w === 'cristal';
 /** Lo que se hace con los brazos (talar, picar, construir, cavar, fabricar…). */
 const WORK_OPS = new Set(['talar', 'minar', 'obrar', 'cavar', 'excavar', 'fabricar', 'turno', 'forrajear', 'hierba', 'recoger', 'reformar', 'atizar', 'rebuscar']);
 const HAIR = [0x2b1d14, 0x3d2a1c, 0x1a1512, 0x6b4a2e, 0xb08a4e, 0x8a3e22];
 const AX = new THREE.Vector3(1, 0, 0);          // el eje de los hombros y las caderas (la figura mira hacia +Z)
 
-// ------------------------------------------------------- texturas por facetas
-const hash3 = (a: number, b: number, c: number) => {
-  let h = Math.imul(a | 0, 374761393) ^ Math.imul(b | 0, 668265263) ^ Math.imul(c | 0, 1013904223);
-  h = Math.imul(h ^ (h >>> 13), 1274126177);
-  return ((h ^ (h >>> 16)) >>> 0) / 4294967296;
-};
-/** Variación de tono por faceta: hileras de troncos, sillares de piedra, ladrillos, tejas, paja… */
-function shade(p: Pat, x: number, y: number, z: number): number {
-  const u = x + z;
-  switch (p) {
-    case 'troncos': { const r = Math.floor(y * 3.2); return 0.76 + (r % 2 ? 0.17 : 0) + hash3(r, Math.floor(u * 0.7), 1) * 0.07; }
-    case 'tablas': return 0.84 + hash3(Math.floor(u * 2.2), Math.floor(y * 0.8), 2) * 0.16;
-    case 'piedra': { const r = Math.floor(y * 2.2); return 0.76 + hash3(r, Math.floor(u * 1.3 + (r % 2) * 0.5), 3) * 0.24; }
-    case 'ladrillo': { const r = Math.floor(y * 5); return 0.8 + (r % 2 ? 0.07 : 0) + hash3(r, Math.floor(u * 2.6 + (r % 2) * 0.5), 4) * 0.13; }
-    case 'adobe': return 0.9 + Math.sin(x * 2.1 + y * 1.3) * Math.sin(z * 1.7 - y * 2.3) * 0.07;
-    case 'paja': return 0.8 + hash3(Math.floor(y * 6), Math.floor(u * 3), 5) * 0.2;
-    case 'teja': { const r = Math.floor(y * 4.5); return 0.78 + (r % 2 ? 0.13 : 0) + hash3(r, Math.floor(u * 3.5), 6) * 0.08; }
-    case 'losa': return 0.78 + hash3(Math.floor(y * 3), Math.floor(u * 2), 7) * 0.22;
-    case 'ramas': return 0.72 + hash3(Math.floor(y * 5), Math.floor(u * 4), 8) * 0.28;
-    case 'hormigon': { const r = Math.floor(y * 0.95); return 0.86 + (r % 2 ? 0.05 : 0) + hash3(r, Math.floor(u * 0.6), 9) * 0.06; }
-    case 'cristal': { const r = Math.floor(y * 1.9), c = Math.floor(u * 1.4); return 0.72 + ((r + c) % 2 ? 0.1 : 0) + hash3(r, c, 10) * 0.14; }
-    case 'chapa': return 0.8 + (Math.floor(u * 4.5) % 2 ? 0.12 : 0) + hash3(Math.floor(u * 4.5), 0, 11) * 0.05;
-    case 'solar': { const r = Math.floor(y * 3), c = Math.floor(u * 3); return 0.7 + ((r + c) % 2 ? 0.16 : 0); }
-    default: return 1;
-  }
-}
-function tintHue(color: number, hue: number, amount: number): number {
-  const c = new THREE.Color(color);
-  const hsl = { h: 0, s: 0, l: 0 };
-  c.getHSL(hsl);
-  c.setHSL((hsl.h + (hue - 0.5) * amount + 1) % 1, hsl.s, hsl.l);
-  return c.getHex();
-}
-
-/** Juego de piezas: se colorea cada faceta según su material y todo se funde en una sola malla. */
-class Kit {
-  parts: THREE.BufferGeometry[] = [];
-  wins: THREE.BufferGeometry[] = [];
-  add(geo: THREE.BufferGeometry, color: number, pat: Pat, x = 0, y = 0, z = 0, rx = 0, ry = 0, rz = 0, win = false) {
-    const g = geo.index ? geo.toNonIndexed() : geo;
-    if (g !== geo) geo.dispose();
-    g.applyMatrix4(new THREE.Matrix4().makeRotationFromEuler(new THREE.Euler(rx, ry, rz)).setPosition(x, y, z));
-    for (const name of Object.keys(g.attributes)) if (name !== 'position' && name !== 'normal') g.deleteAttribute(name);
-    g.clearGroups();
-    const pos = g.getAttribute('position') as THREE.BufferAttribute;
-    const col = new Float32Array(pos.count * 3);
-    const c = new THREE.Color(color);
-    for (let i = 0; i + 2 < pos.count; i += 3) {
-      const cx = (pos.getX(i) + pos.getX(i + 1) + pos.getX(i + 2)) / 3;
-      const cy = (pos.getY(i) + pos.getY(i + 1) + pos.getY(i + 2)) / 3;
-      const cz = (pos.getZ(i) + pos.getZ(i + 1) + pos.getZ(i + 2)) / 3;
-      const k = shade(pat, cx, cy, cz);
-      for (let v = 0; v < 3; v++) { const o = (i + v) * 3; col[o] = c.r * k; col[o + 1] = c.g * k; col[o + 2] = c.b * k; }
-    }
-    g.setAttribute('color', new THREE.BufferAttribute(col, 3));
-    (win ? this.wins : this.parts).push(g);
-  }
-  build(): { body: THREE.BufferGeometry; wins: THREE.BufferGeometry | null } {
-    const body = mergeGeometries(this.parts, false)!;
-    const wins = this.wins.length ? mergeGeometries(this.wins, false)! : null;
-    for (const g of [...this.parts, ...this.wins]) g.dispose();
-    body.computeBoundingSphere();
-    return { body, wins };
-  }
-}
-
-const box = (w: number, h: number, d: number, den = 1.5) => new THREE.BoxGeometry(w, h, d,
-  Math.max(1, Math.round(w * den)), Math.max(1, Math.round(h * den * 1.3)), Math.max(1, Math.round(d * den)));
 /** Techo a dos aguas: prisma con la cumbrera a lo largo de x, subdividido para que se vean las hileras. */
 function prism(len: number, halfDepth: number, height: number, steps = 5): THREE.BufferGeometry {
   const sh = new THREE.Shape();
@@ -261,7 +188,9 @@ function functional(k: Kit, d: Design, W: number, D: number, top: number) {
 }
 
 /** El arquitecto del juego: de un diseño (datos) a una malla. Se hace una vez por diseño. */
-function designGeometry(d: Design) {
+/** cut: el corte para ver por dentro, en esa planta (-1: entero). Las plantas de abajo quedan enteras; de ahí para
+ *  arriba no hay paredes, techo ni plantas: lo de adentro lo pone el interior. */
+function designGeometry(d: Design, cut = -1) {
   const k = new Kit();
   const wallC = tintHue(WALL_COLOR[d.wall], d.hue, 0.04), roofC = tintHue(ROOF_COLOR[d.roof], d.hue, 0.08);
   const wpat = WALL_PAT[d.wall], rpat = ROOF_PAT[d.roof];
@@ -326,7 +255,7 @@ function designGeometry(d: Design) {
   const H = FH * d.floors, top = base + H;
   const modern = MODERN(d.wall), glassWall = d.wall === 'cristal';
   k.add(box(W + 0.4, base, D + 0.4, 1.2), modern ? 0x9a968e : STONE, modern ? 'hormigon' : 'piedra', 0, base / 2, 0);
-  for (let f = 0; f < d.floors; f++) {
+  for (let f = 0; f < (cut >= 0 ? cut : d.floors); f++) {
     const y0 = base + FH * f;
     k.add(box(W, FH, D, WALL_DEN[d.wall]), wallC, wpat, 0, y0 + FH / 2, 0);
     if (f > 0) k.add(box(W + 0.16, 0.16, D + 0.16, 1), glassWall ? 0x2c3a44 : modern ? 0xd2cdc3 : WOOD, modern ? 'hormigon' : 'tablas', 0, y0, 0);
@@ -345,7 +274,7 @@ function designGeometry(d: Design) {
     const nF = d.size + (f > 0 ? 1 : 0) + (modern ? 1 : 0);
     for (let i = 0; i < nF; i++) {
       const wx = -W / 2 + (W * (i + 1)) / (nF + 1);
-      if (f === 0 && Math.abs(wx) < 0.6) continue;              // ahí va la puerta
+      if (f === 0 && Math.abs(wx) < 0.62) continue;             // ahí va la puerta
       k.add(box(modern ? 0.62 : 0.5, 0.6, 0.08, 1), 0xffffff, 'liso', wx, wy, D / 2 + 0.02, 0, 0, 0, true);
       k.add(box(modern ? 0.7 : 0.62, 0.08, 0.14, 1), modern ? 0xd2cdc3 : WOOD, 'liso', wx, wy - 0.34, D / 2 + 0.05);
       if (modern) k.add(box(0.62, 0.6, 0.08, 1), 0xffffff, 'liso', wx, wy, -D / 2 - 0.02, 0, 0, 0, true);   // y atrás también
@@ -355,39 +284,47 @@ function designGeometry(d: Design) {
       k.add(box(0.08, 0.55, 0.45, 1), 0xffffff, 'liso', sx * (W / 2 + 0.02), wy, -D / 2 + (D * (i + 1)) / (nS + 1), 0, 0, 0, true);
     }
   }
-  if (glassWall) k.add(box(1.2, 1.5, 0.1, 1), 0xffffff, 'liso', 0, base + 0.75, D / 2 + 0.08, 0, 0, 0, true);   // puerta de vidrio
+  if (cut === 0) { /* la puerta, abierta, la pone el interior */ }
+  else if (glassWall) k.add(box(1.2, 1.5, 0.1, 1), 0xffffff, 'liso', 0, base + 0.75, D / 2 + 0.08, 0, 0, 0, true);   // puerta de vidrio
   else {
-    k.add(box(0.7, 1.25, 0.1, 2), modern ? 0x3a3f45 : DOOR, modern ? 'liso' : 'tablas', 0, base + 0.63, D / 2 + 0.03);
-    k.add(box(0.9, 0.1, 0.2, 1), modern ? 0xd2cdc3 : WOOD, 'liso', 0, base + 1.3, D / 2 + 0.06);
+    k.add(box(0.76, 1.8, 0.1, 2), modern ? 0x3a3f45 : DOOR, modern ? 'liso' : 'tablas', 0, base + 0.9, D / 2 + 0.03);   // pasa una persona parada
+    k.add(box(0.96, 0.1, 0.2, 1), modern ? 0xd2cdc3 : WOOD, 'liso', 0, base + 1.85, D / 2 + 0.06);
   }
-  if (d.floors >= 6) {                                              // en la azotea de lo alto: la sala de máquinas y el mástil
+  if (d.floors >= 6 && cut < 0) {                                              // en la azotea de lo alto: la sala de máquinas y el mástil
     k.add(box(W * 0.36, 1.0, D * 0.36, 1), 0xa9a59c, 'hormigon', W * 0.18, top + 0.75, -D * 0.12);
     k.add(new THREE.CylinderGeometry(0.06, 0.06, 3.2, 6), STEEL, 'liso', -W * 0.25, top + 1.9, D * 0.15);
   }
-  roof(k, d, W, D, top, roofC, rpat);
+  if (cut < 0) roof(k, d, W, D, top, roofC, rpat);
+  const Hc = cut >= 0 ? FH * cut : H;                                       // en el corte, las columnas llegan hasta la planta abierta
   if (d.columns) {
-    for (let i = 0; i < d.columns; i++) {
-      const cx = -W / 2 + 0.35 + ((W - 0.7) * i) / (d.columns - 1);
-      k.add(new THREE.CylinderGeometry(0.17, 0.21, H, 8), COLUMN, 'piedra', cx, base + H / 2, D / 2 + 0.9);
+    if (Hc > 0) {
+      for (let i = 0; i < d.columns; i++) {
+        const cx = -W / 2 + 0.35 + ((W - 0.7) * i) / (d.columns - 1);
+        k.add(new THREE.CylinderGeometry(0.17, 0.21, Hc, 8), COLUMN, 'piedra', cx, base + Hc / 2, D / 2 + 0.9);
+      }
+      k.add(box(W + 0.4, 0.26, 1.2, 1.5), COLUMN, 'piedra', 0, base + Hc - 0.13, D / 2 + 0.55);
     }
-    k.add(box(W + 0.4, 0.26, 1.2, 1.5), COLUMN, 'piedra', 0, top - 0.13, D / 2 + 0.55);
     k.add(box(W + 0.4, 0.14, 1.3, 1), STONE, 'piedra', 0, base + 0.07, D / 2 + 0.6);
   } else if (d.porch) {
     k.add(box(W * 0.75, 0.12, 1.4, 1.5), WOOD, 'tablas', 0, base + 0.06, D / 2 + 0.7);
-    for (const sx of [-1, 1]) k.add(box(0.13, 2.0, 0.13, 1), WOOD, 'liso', sx * W * 0.35, base + 1.0, D / 2 + 1.3);
-    k.add(box(W * 0.82, 0.08, 1.6, 2), roofC, rpat, 0, base + 2.05, D / 2 + 0.68, 0.2);
+    if (cut !== 0) {
+      for (const sx of [-1, 1]) k.add(box(0.13, 2.0, 0.13, 1), WOOD, 'liso', sx * W * 0.35, base + 1.0, D / 2 + 1.3);
+      k.add(box(W * 0.82, 0.08, 1.6, 2), roofC, rpat, 0, base + 2.05, D / 2 + 0.68, 0.2);
+    }
   }
-  if (d.chimney || d.kind === 'panaderia' || d.kind === 'horno' || d.kind === 'fragua') {
+  if (cut < 0 && (d.chimney || d.kind === 'panaderia' || d.kind === 'horno' || d.kind === 'fragua')) {
     k.add(box(0.5, 1.9, 0.5, 2.2), 0x8a7f72, 'piedra', -W * 0.28, top + 0.75, -D * 0.2);
   }
-  if (d.orn === 'tallas') k.add(box(W + 0.12, 0.18, D + 0.12, 2), 0x5a3f28, 'tablas', 0, top - 0.12, 0);
-  if (d.orn === 'rejas') {
+  if (cut < 0 && d.orn === 'tallas') k.add(box(W + 0.12, 0.18, D + 0.12, 2), 0x5a3f28, 'tablas', 0, top - 0.12, 0);
+  if (cut < 0 && d.orn === 'rejas') {
     const by = d.floors > 1 ? base + FH : base + 0.05;
     k.add(box(W * 0.6, 0.1, 0.7, 1.5), STONE, 'piedra', 0, by, D / 2 + 0.35);
     for (let i = 0; i <= 8; i++) k.add(box(0.04, 0.8, 0.04, 1), IRON, 'liso', -W * 0.3 + (W * 0.6 * i) / 8, by + 0.45, D / 2 + 0.68);
     k.add(box(W * 0.6 + 0.04, 0.05, 0.05, 1), IRON, 'liso', 0, by + 0.85, D / 2 + 0.68);
   }
+  if (cut >= 0) { const cy = base + FH * cut + 0.45; k.clip = (x, y, z) => Math.abs(x) < W / 2 + 0.16 && Math.abs(z) < D / 2 + 0.16 && y > cy; }   // lo colgado de las paredes o del techo
   functional(k, d, W, D, top);
+  k.clip = null;
   return k.build();
 }
 
@@ -463,6 +400,20 @@ export class Renderer {
   time = 0;
   fastForward = false;
   alpha = 1;                 // cuánto del paso en curso ya transcurrió: se dibuja a la gente entre un paso y el siguiente
+  ctrl = 0;                  // a quién vive el jugador: la cámara lo sigue de cerca, por detrás
+  cut = 0; cutFloor = 0;     // el edificio abierto para ver adentro, y en qué planta
+  ease: { dolly?: number; pitch?: number; yaw?: number } | null = null;   // la cámara que se acomoda sola (al entrar a una casa)
+  private cutSeen = '';
+  private room: Room | null = null;
+  /** Dónde y cómo está cada uno cuando no está de pie: en su cama, a la mesa, sentado en el suelo; b: cuánto ya se acomodó. */
+  private placed = new Map<number, { x: number; z: number; fy: number; sy: number; rot: number; pose: Pose; b: number; st: number; f: number; wool: number }>();
+  roomLight = new THREE.PointLight(0xffa860, 0, 10, 1.6);      // el fuego o la lámpara de la pieza abierta
+  winIn = new THREE.MeshBasicMaterial({ color: 0xd6e6ef });    // las ventanas vistas de adentro: claras de día, negras de noche
+  glowIn = new THREE.MeshBasicMaterial({ vertexColors: true }); // brasas, pantallas, la lámpara
+  private cutCache = new Map<string, { body: THREE.BufferGeometry; wins: THREE.BufferGeometry | null }>();
+  private blankets!: THREE.InstancedMesh;
+  private qA = new THREE.Quaternion(); private qB = new THREE.Quaternion(); private eB = new THREE.Euler(0, 0, 0, 'YXZ');
+  private vB = new THREE.Vector3(); private tV = new THREE.Vector3();
   private MAXA = 440;
 
   constructor(canvas: HTMLCanvasElement, private sim: Sim) {
@@ -866,6 +817,12 @@ export class Renderer {
       m.castShadow = m !== this.hair && m !== this.arms; m.frustumCulled = false; m.count = 0;
       this.scene.add(m);
     }
+    // las mantas de los que duermen (tapados hasta el pecho)
+    this.blankets = new THREE.InstancedMesh(new THREE.BoxGeometry(1, 1, 1), new THREE.MeshLambertMaterial({ flatShading: true }), this.MAXA);
+    this.blankets.instanceMatrix.setUsage(THREE.DynamicDrawUsage);
+    this.blankets.castShadow = true; this.blankets.receiveShadow = true; this.blankets.frustumCulled = false; this.blankets.count = 0;
+    this.scene.add(this.blankets);
+    this.scene.add(this.roomLight);
   }
 
   private buildProps() {
@@ -1375,12 +1332,13 @@ export class Renderer {
   }
 
   // --------------------------------------------------------------- edificios
-  private buildingMesh(st: Structure): THREE.Group {
+  private buildingMesh(st: Structure, cut = -1): THREE.Group {
     const g = new THREE.Group();
     const d = this.sim.designById(st.design);
     if (d) {
-      let geo = this.designCache.get(d.id);
-      if (!geo) { geo = designGeometry(d); this.designCache.set(d.id, geo); }
+      const ck = `${d.id}:${cut}`;
+      let geo = cut >= 0 ? this.cutCache.get(ck) : this.designCache.get(d.id);
+      if (!geo) { geo = designGeometry(d, cut); if (cut >= 0) this.cutCache.set(ck, geo); else this.designCache.set(d.id, geo); }
       const body = new THREE.Mesh(geo.body, this.bodyMat);
       body.castShadow = true; body.receiveShadow = true;
       g.add(body);
@@ -1462,6 +1420,17 @@ export class Renderer {
     g.position.set(st.x, st.y, st.z); g.rotation.y = st.rot;
     return g;
   }
+  /** El edificio abierto: lo de afuera cortado a la altura de la planta, y adentro el cuarto con sus muebles. */
+  private openMesh(st: Structure): THREE.Group {
+    const g = new THREE.Group();
+    g.add(this.buildingMesh(st, this.cutFloor));
+    const room = buildRoom(this.sim, st, this.cutFloor, { body: this.bodyMat, glow: this.glowIn, win: this.winIn });
+    if (room) {
+      room.group.traverse(o => { if ((o as THREE.Mesh).isMesh) o.userData.own = true; });
+      g.add(room.group); g.userData.room = room;
+    }
+    return g;
+  }
   syncStructures() {
     const alive = new Set(this.sim.structs.map(st => st.id));
     for (const [id, g] of this.structGroups) if (!alive.has(id)) {           // derribados
@@ -1471,16 +1440,20 @@ export class Renderer {
     }
     for (const st of this.sim.structs) {
       const cur = this.structGroups.get(st.id);
-      const want = st.built ? `b${st.design}` : `s${Math.floor(clamp(st.progress / Math.max(1, st.work), 0, 1) * Math.max(6, this.sim.designById(st.design)?.floors ?? 1))}-${Math.floor(deliveredFrac(st) * 4)}`;   // las torres suben planta por planta
+      const open = st.built && st.id === this.cut;
+      const want = open ? `c${st.design}:${this.cutFloor}:${roomKey(this.sim, st, this.cutFloor)}` : st.built ? `b${st.design}` : `s${Math.floor(clamp(st.progress / Math.max(1, st.work), 0, 1) * Math.max(6, this.sim.designById(st.design)?.floors ?? 1))}-${Math.floor(deliveredFrac(st) * 4)}`;   // las torres suben planta por planta
       if (cur && cur.userData.state === want) continue;
       if (cur) {
         this.scene.remove(cur);
         cur.traverse(o => { const m = o as THREE.Mesh; if (m.isMesh && (cur.userData.own || m.userData.own)) m.geometry.dispose(); });
       }
-      const g = st.built ? this.buildingMesh(st) : this.scaffold(st);
+      const g = open ? this.openMesh(st) : st.built ? this.buildingMesh(st) : this.scaffold(st);
       g.userData.state = want;
       this.scene.add(g); this.structGroups.set(st.id, g);
     }
+    const og = this.cut ? this.structGroups.get(this.cut) : undefined;
+    this.room = (og?.userData.room as Room | undefined) ?? null;
+    this.cutSeen = `${this.cut}:${this.cutFloor}`;
   }
 
   // -------------------------------------------------------------------- loop
@@ -1547,22 +1520,43 @@ export class Renderer {
     const lit = s.power;                                                  // con luz eléctrica, las ventanas brillan más blancas
     this.winOpen.color.setHex(night ? (lit ? 0xf2dfb0 : 0xffb84d) : 0x241c14);
     this.winGlass.color.setHex(night ? (lit ? 0xe9ddb8 : 0xffd27a) : 0x7aa0b8);
+    this.winIn.color.setRGB(lerp(0.09, 0.84, twi), lerp(0.12, 0.9, twi), lerp(0.18, 0.94, twi));   // de adentro: el cielo que se ve por la ventana
     if (lit && night) this.hemi.intensity = Math.max(this.hemi.intensity, 0.24);   // el resplandor de la ciudad
 
-    if (this.follow) {
-      const a = s.byId(this.follow);
-      if (a && a.alive) this.target.lerp(new THREE.Vector3(a.rx, a.ry + 1, a.rz), 0.12);
+    // a quién se mira de cerca: a quien vivís (por detrás) o a quien seguís; si está adentro, su casa se abre
+    const occ = occupancy(s, this.cut);
+    if (!this.ctrl) {
+      const pl = this.follow ? occ.get(this.follow) : undefined;
+      this.cut = pl ? pl.st.id : 0; this.cutFloor = pl ? pl.spot.f : 0;
+    }
+    if (`${this.cut}:${this.cutFloor}` !== this.cutSeen) this.syncStructures();
+    const who = this.ctrl || this.follow;
+    if (who) {
+      const a = s.byId(who);
+      if (a && a.alive) this.target.lerp(this.tV.set(a.rx, a.ry + (this.ctrl ? 1.15 : 1), a.rz), this.ctrl ? Math.min(1, dt * 9) : 0.12);
+    }
+    if (this.ease) {
+      const k = Math.min(1, dt * 2.6), e = this.ease;
+      if (e.dolly !== undefined) { this.dolly = lerp(this.dolly, e.dolly, k); if (Math.abs(this.dolly - e.dolly) < 0.05) delete e.dolly; }
+      if (e.pitch !== undefined) { this.pitch = lerp(this.pitch, e.pitch, k); if (Math.abs(this.pitch - e.pitch) < 0.004) delete e.pitch; }
+      if (e.yaw !== undefined) {                                   // por el lado más corto
+        const d = Math.atan2(Math.sin(e.yaw - this.yaw), Math.cos(e.yaw - this.yaw));
+        this.yaw += d * k; if (Math.abs(d) < 0.004) delete e.yaw;
+      }
+      if (e.dolly === undefined && e.pitch === undefined && e.yaw === undefined) this.ease = null;
     }
     this.cam.position.set(
       this.target.x + Math.sin(this.yaw) * Math.cos(this.pitch) * this.dolly,
       this.target.y + Math.sin(this.pitch) * this.dolly,
       this.target.z + Math.cos(this.yaw) * Math.cos(this.pitch) * this.dolly);
     this.cam.lookAt(this.target);
+    this.syncRoom(dt, night);
 
     const d = this.dummy;
-    let i = 0;
+    let i = 0, nb = 0;
     for (const a of s.agents) {
-      if (!a.alive || i >= this.MAXA) continue;
+      if (!a.alive) { this.placed.delete(a.id); continue; }
+      if (i >= this.MAXA) continue;
       if (this.fastForward) { a.rx = lerp(a.rx, a.x, 0.5); a.rz = lerp(a.rz, a.z, 0.5); a.ry = lerp(a.ry, a.y, 0.5); }
       else this.alongTrail(a);
       const y = ageYears(a);
@@ -1571,6 +1565,23 @@ export class Renderer {
       // la figura entera: de pie mirando adonde va, o tendida (en la arena, o al hombro de quien la carga)
       const ph = this.time * 8.5 + a.id * 1.7, walk = clamp(a.moving, 0, 1);
       let swing = Math.sin(ph) * 0.55 * walk, armA = -swing * 0.85, armB = swing * 0.85;
+      const op = a.plan?.steps[a.plan.i]?.op;
+      // ¿está acomodado? adentro, en su lugar (su cama, su silla, su banco); afuera, tendido al raso o sentado en el suelo
+      const pl = occ.get(a.id);
+      let m = this.placed.get(a.id);
+      const outPose: Pose | '' = pl || a.stranded || walk > 0.1 ? '' : op === 'dormir' || bedridden(a) ? 'tendido'
+        : op === 'fogon' || (op === 'esperar' && a.plan?.goal === 'vagar') || (op === 'pasatiempo' && !a.plan?.steps[a.plan.i]?.a1) ? 'suelo' : '';
+      if (pl || outPose) {
+        if (!m) { m = { x: a.x, z: a.z, fy: a.y, sy: 0, rot: a.facing, pose: 'pie', b: 0, st: -1, f: 0, wool: -1 }; this.placed.set(a.id, m); }
+        if (pl) {
+          const w = spotWorld(pl.st, pl.spot);
+          m.x = w.x; m.z = w.z; m.fy = w.y; m.sy = pl.spot.y; m.rot = w.rot; m.pose = pl.pose; m.st = pl.st.id; m.f = pl.spot.f; m.wool = pl.spot.wool ?? -1;
+        } else if (m.st !== 0) {                                         // recién se acomoda al raso: ahí donde está
+          m.x = a.x; m.z = a.z; m.fy = a.y; m.sy = 0.04; m.rot = a.facing + (outPose === 'tendido' ? Math.PI : 0); m.pose = outPose || 'suelo'; m.st = 0; m.f = 0; m.wool = -2;
+        }
+        m.b = Math.min(1, m.b + dt * 1.6);
+      } else if (m) { m.b -= dt * 1.6; if (m.b <= 0) { this.placed.delete(a.id); m = undefined; } }
+      if (m && this.cut && m.st === this.cut && m.f > this.cutFloor) continue;   // en una planta de arriba de la abierta: no se ve
       if (a.stranded) {
         const csc = carrier ? carrier.height : 1;
         const cb = carrier && carrier.moving > 0.1 ? Math.abs(Math.sin(this.time * 7 + carrier.id)) * 0.09 : 0;
@@ -1584,13 +1595,48 @@ export class Renderer {
         const bob = walk > 0.1 ? Math.abs(Math.sin(ph)) * 0.06 : 0;
         this.fE.set(a.needs.dolor > 0.35 ? 0.12 : 0, -a.facing + Math.PI / 2, 0, 'YXZ');
         this.fV.set(a.rx, a.ry + bob, a.rz);
-        const op = a.plan?.steps[a.plan.i]?.op;
         if (walk < 0.1 && op && WORK_OPS.has(op)) {                       // trabajando: los brazos van y vienen (el hacha, el pico, la pala)
           const w = Math.sin(this.time * 6.5 + a.id);
           armA = -1.1 - w * 0.7; armB = -1.0 - w * 0.7;
         } else if (walk < 0.1 && op === 'hablar') { armA = -0.25 - Math.sin(this.time * 3 + a.id) * 0.25; }
       }
-      this.fQ.setFromEuler(this.fE); this.fS.set(sc, sc, sc);
+      let legA = swing, legB = -swing;
+      this.fQ.setFromEuler(this.fE);
+      if (m && !a.stranded) {
+        // de pie a acostado (o sentado): el cuerpo gira y baja de a poco
+        const e = m.b * m.b * (3 - 2 * m.b);
+        let px = m.x, pz = m.z, py = m.fy, lp = 0, aA = armA, aB = armB, ry = m.fy;
+        if (m.pose === 'tendido') {
+          const ch = Math.cos(m.rot), sh = Math.sin(m.rot);                   // m.rot: hacia dónde queda la cabeza
+          px -= ch * 0.74 * sc; pz -= sh * 0.74 * sc; py = m.fy + m.sy + 0.2 * sc;
+          this.eB.set(-Math.PI / 2, Math.atan2(-ch, -sh), 0, 'YXZ');
+          aA = 0.06; aB = -0.06; ry = m.fy + m.sy - 0.7;
+        } else if (m.pose === 'sentado' || m.pose === 'suelo') {
+          py = m.fy + m.sy + (m.pose === 'sentado' ? 0.05 : 0.1) - 0.58 * sc;
+          this.eB.set(0, -m.rot + Math.PI / 2, 0, 'YXZ');
+          lp = m.pose === 'sentado' ? -1.15 : -1.45;
+          const eat = op === 'cenar' || op === 'comer' || (op === 'esperar' && a.plan?.steps[a.plan.i]?.label === 'comer');
+          aA = eat ? -0.95 - Math.sin(this.time * 3.2 + a.id) * 0.35 : op === 'hablar' ? armA - 0.3 : op === 'estudiar' ? -0.8 : -0.5;
+          aB = eat ? -0.6 : op === 'estudiar' ? -0.75 : -0.42;
+          ry = py;
+        } else this.eB.set(0, -m.rot + Math.PI / 2, 0, 'YXZ');
+        this.qB.setFromEuler(this.eB);
+        this.fQ.slerp(this.qB, e);
+        this.fV.lerp(this.vB.set(px, py, pz), e);
+        legA = lerp(legA, lp, e); legB = lerp(legB, lp, e);
+        armA = lerp(armA, aA, e); armB = lerp(armB, aB, e);
+        a.rx = lerp(a.rx, m.x, e); a.rz = lerp(a.rz, m.z, e); a.ry = lerp(a.ry, ry, e);
+        if (m.pose === 'tendido' && e > 0.05 && nb < this.MAXA) {               // tapado hasta el pecho
+          const ch = Math.cos(m.rot), sh = Math.sin(m.rot);
+          const top = py + 0.27 * sc, bot = m.fy + m.sy - 0.03, hgt = Math.max(0.02, (top - bot) * e);
+          d.position.set(px + ch * 0.52 * sc, bot + hgt / 2, pz + sh * 0.52 * sc); d.rotation.set(0, -m.rot, 0);
+          d.scale.set(1.1 * sc, hgt, 0.68 * sc); d.updateMatrix();
+          this.blankets.setMatrixAt(nb, d.matrix);
+          this.blankets.setColorAt(nb, this.tmpC.setHex(m.wool >= 0 ? WOOL[m.wool % WOOL.length] : m.wool === -2 ? 0x7d6a52 : 0xd9d0bd));
+          nb++;
+        }
+      }
+      this.fS.set(sc, sc, sc);
       this.fM.compose(this.fV, this.fQ, this.fS);
       const part = (m: THREE.InstancedMesh, k: number, x: number, yy: number, z: number, pitch: number) => {
         this.pQ.setFromAxisAngle(AX, pitch);
@@ -1601,7 +1647,7 @@ export class Renderer {
       part(this.bodies, i, 0, 0.87, 0, 0);
       part(this.heads, i, 0, 1.38, 0, 0);
       part(this.hair, i, 0, 1.4, 0, 0);
-      part(this.legs, i * 2, -0.09, 0.58, 0, swing); part(this.legs, i * 2 + 1, 0.09, 0.58, 0, -swing);   // de costado, y se balancean hacia adelante y atrás
+      part(this.legs, i * 2, -0.09, 0.58, 0, legA); part(this.legs, i * 2 + 1, 0.09, 0.58, 0, legB);   // de costado, y se balancean hacia adelante y atrás
       part(this.arms, i * 2, -0.27, 1.13, 0, armA); part(this.arms, i * 2 + 1, 0.27, 1.13, 0, armB);
       // la ropa: el color de la familia (o del cargo); el pantalón, más oscuro; el pelo, el suyo (cano con los años)
       this.col.setHex(a.role === 'presidente' ? 0xd8b24c : a.role === 'guardia' ? 0x5b6f8c : s.gov.outlaws.has(a.id) ? 0x7a2f2f : TINTS[a.tint]);
@@ -1619,6 +1665,8 @@ export class Renderer {
       i++;
     }
     this.bodies.count = i; this.heads.count = i; this.hair.count = i; this.legs.count = i * 2; this.arms.count = i * 2;
+    this.blankets.count = nb; this.blankets.instanceMatrix.needsUpdate = true;
+    if (this.blankets.instanceColor) this.blankets.instanceColor.needsUpdate = true;
     for (const m of [this.bodies, this.heads, this.hair, this.legs, this.arms]) {
       m.instanceMatrix.needsUpdate = true;
       if (m.instanceColor) m.instanceColor.needsUpdate = true;
@@ -1660,6 +1708,32 @@ export class Renderer {
       this.bloom.strength = 0.85 * this.nightGlow;
       this.composer.render(dt);
     } else this.rr.render(this.scene, this.cam);
+  }
+
+  /** La pieza abierta: las paredes del lado de la cámara se bajan (para ver adentro); el fuego o la lámpara alumbran. */
+  private syncRoom(dt: number, night: boolean) {
+    const r = this.room, rl = this.roomLight;
+    const st = r ? this.sim.structById(r.st) : undefined;
+    if (!r || !st) { rl.intensity = 0; return; }
+    const lc = toLocal(st, this.cam.position.x, this.cam.position.z);
+    const k = Math.min(1, dt * 7);
+    for (const w of r.walls) {
+      const [nx, nz] = w.userData.n as number[], [cx, cz] = w.userData.c as number[];
+      const outside = (lc.x - cx) * nx + (lc.z - cz) * nz > 0.2;
+      w.userData.h = lerp(w.userData.h as number, outside ? 0.27 : 1, k);
+      w.scale.y = Math.max(0.01, w.userData.h as number);
+      const low = (w.userData.h as number) < 0.62;
+      if (w.children[1]) w.children[1].visible = !low;
+      if (w.userData.lintel) w.visible = !low;
+    }
+    if (r.light) {
+      const fire = r.tier < 4;
+      const flick = fire ? 0.88 + 0.12 * Math.sin(this.time * 11.3) * Math.sin(this.time * 6.1 + 1) : 1;
+      rl.color.setHex(fire ? (r.lamp ? 0xffb868 : 0xffa050) : 0xfff0d8);
+      rl.position.copy(r.light);
+      const on = r.lamp ? (night ? 5.5 : 1.4) : (night ? 11 : 2.5);       // la vela de arriba alumbra menos que el fuego
+      rl.intensity = lerp(rl.intensity, on * (r.lamp && fire ? 0.94 + 0.06 * Math.sin(this.time * 7.7) : flick), Math.min(1, dt * 4));
+    } else rl.intensity = 0;
   }
 
   /** Dónde dibujarlo entre un paso y el siguiente: a lo largo del camino que hizo, doblando las esquinas. */

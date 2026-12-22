@@ -113,6 +113,7 @@ export class Sim {
   rate = new Map<string, number>();              // para que la crónica no repita lo mismo cada día
   dinners = new Map<number, number>();           // qué día cenó junta cada casa
   story: { who: number; x: number; z: number; until: number; heard: Set<number> } | null = null;   // un viejo contando historias en la plaza
+  ctrl = 0;                                   // el alma que vive el jugador (0: nadie): no decide sola, hace lo que se le pide
   camp: Camp | null = null; boat: Boat | null = null;   // el fuego de los primeros días en el claro, y la barca en que llegaron
   found = new Set<string>();                     // lo que ya se encontró al reconocer la isla el primer día
   weather = { rain: 0, until: 0, natural: true, was: false };   // la lluvia: cuánto llueve ahora (0..1) y hasta cuándo
@@ -1063,11 +1064,13 @@ export class Sim {
       updateBody(a, this.tick, night);
       if (a.moving > 0.3 && !a.stranded) this.world.tread(a.x, a.z);   // el sendero se hace al andar
       const still = ev.noThink(a);                // tendido en la playa, en brazos, perdido o en cama: no decide
+      const ctrl = a.id === this.ctrl;            // lo vive el jugador: decide él (lo que no eligió, no lo hace)
       if (ageYears(a) < 8 && !a.lost) this.care(a);
-      else if (!still && a.needs.hambre > 0.75 && (this.tick + a.id) % 4 === 0) this.shareFood(a);
-      if (!still && ((this.tick + a.id) % 5 === 0 || !a.plan || a.replan)) think(a, this);
+      else if (!still && !ctrl && a.needs.hambre > 0.75 && (this.tick + a.id) % 4 === 0) this.shareFood(a);
+      if (ctrl) { if (a.plan && !a.plan.mine) a.plan = null; a.replan = 0; }
+      else if (!still && ((this.tick + a.id) % 5 === 0 || !a.plan || a.replan)) think(a, this);
       if (!ev.noAct(a)) act(a, this);
-      if (ageYears(a) < 7 && !still) {            // los críos siguen a su madre
+      if (ageYears(a) < 7 && !still && (!ctrl || ageYears(a) < 1.2)) {   // los críos siguen a su madre (al bebé lo lleva ella, aunque lo vivas vos)
         const m = this.byId(a.parents[1] ?? a.parents[0] ?? 0);
         const d = m && m.alive ? dist(a.x, a.z, m.x, m.z) : 0;
         if (m && d > 8) {

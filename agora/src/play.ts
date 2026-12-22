@@ -1,0 +1,236 @@
+// La pantalla de quien vive una vida: quién sos y cómo estás, dónde, qué estás haciendo y qué se te pasa por la cabeza;
+// lo que podés hacer acá (E), lo que haría esta persona en tu lugar (Q) y, si hablás con alguien, la charla.
+// En el teléfono: un mando para caminar, correr y las acciones a mano.
+import type { Sim } from './sim';
+import type { Avatar, Act, Idea } from './avatar';
+import { Agent, ageYears } from './agent';
+import { relation } from './talk';
+import { moodText } from './cognition';
+import { GOAL_NAME, portrait } from './ui';
+import { clamp, dist, hourOf } from './core';
+import { BUILD, ITEMS, Item } from './economy';
+
+const el = (tag: string, cls = '', html = '') => { const e = document.createElement(tag); if (cls) e.className = cls; if (html) e.innerHTML = html; return e; };
+const esc = (s: string) => s.replace(/[&<>"]/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' }[c] as string));
+const hhmm = (h: number) => { const m = Math.round(h * 60); return `${String(Math.floor(m / 60) % 24).padStart(2, '0')}:${String(m % 60).padStart(2, '0')}`; };
+const pct = (v: number) => Math.round(clamp(v, 0, 1) * 100);
+const cap = (t: string) => t.charAt(0).toUpperCase() + t.slice(1);
+const bar = (label: string, v: number, bad = true) => {
+  const col = bad ? (v > 0.75 ? 'var(--blood)' : v > 0.45 ? '#c99a4e' : 'var(--moss)') : (v > 0.6 ? 'var(--moss)' : v > 0.3 ? '#c99a4e' : 'var(--blood)');
+  return `<div class="bar"><span class="l">${label}</span><span class="t"><i class="f" style="width:${pct(v)}%;background:${col}"></i></span><span class="n">${pct(v)}</span></div>`;
+};
+
+export class Play {
+  root = el('div');
+  private card = el('div', 'panel pl-card');
+  private say = el('div', 'pl-say', '<div class="now"></div><div class="voice"></div>');
+  private acts = el('div', 'pl-acts');
+  private ideas = el('div', 'panel pl-ideas');
+  private talk = el('div', 'panel pl-talk');
+  private sleep = el('div', 'pl-sleep', '<div><b>z z z</b><span></span></div>');
+  private note = el('div', 'pl-note');
+  private stick = el('div', 'pl-stick', '<i></i>');
+  private runB = el('div', 'btn pl-run', 'Correr');
+  private ideasB = el('div', 'btn pl-q', '¿Qué haría?');
+  private keysHint = el('div', 'pl-keys', '<span><b>WASD</b> caminar</span><span><b>Shift</b> correr</span><span><b>E</b> hacer</span><span><b>Q</b> qué haría</span><span><b>clic</b> hablar con alguien</span><span><b>Esc</b> salir</span>');
+  private sig = { card: '', say: '', acts: '', ideas: '', talk: '' };
+  private shown: Act[] = [];
+  private ideaList: Idea[] = [];
+  private opts: { id: string; label: string }[] = [];
+  private lastIdeas = 0;
+  private doneAt = 0;
+  private talkEnded = 0;               // recién terminó una charla: el Esc de más no te saca de la vida
+  ideasOpen = !matchMedia('(max-width: 820px)').matches;
+  stickOn = false;
+  on = false;
+  onExit: () => void = () => {};
+
+  constructor(private sim: Sim, private av: Avatar) {
+    this.root.id = 'play';
+    this.root.append(this.sleep, this.card, this.ideas, this.say, this.note, this.acts, this.talk, this.stick, this.runB, this.ideasB, this.keysHint);
+    document.getElementById('hud')!.appendChild(this.root);
+    // los botones responden al apoyar (la lista cambia sola cuando te movés: no hay que esperar al soltar)
+    this.root.addEventListener('pointerdown', e => {
+      const t = (e.target as HTMLElement).closest('[data-act],[data-idea],[data-opt],[data-x],[data-q]') as HTMLElement | null;
+      if (!t) return;
+      e.preventDefault();
+      const d = t.dataset;
+      if (d.act !== undefined) this.runAct(this.shown.find(x => x.label === d.act));
+      else if (d.idea !== undefined) { this.av.follow(d.idea); this.sig.say = ''; }
+      else if (d.opt !== undefined) this.pickOpt(d.opt);
+      else if (d.x !== undefined) this.onExit();
+      else if (d.q !== undefined) this.toggleIdeas();
+    });
+    this.runB.addEventListener('pointerdown', e => { e.preventDefault(); this.av.run = !this.av.run; this.runB.classList.toggle('on', this.av.run); });
+    this.ideasB.addEventListener('pointerdown', e => { e.preventDefault(); this.toggleIdeas(); });
+    // el mando: arrastrar desde el centro es caminar hacia allá (arriba es adelante, según mira la cámara)
+    const knob = this.stick.querySelector('i') as HTMLElement;
+    const move = (e: PointerEvent) => {
+      const r = this.stick.getBoundingClientRect(), R = r.width / 2 - 16;
+      let dx = e.clientX - (r.left + r.width / 2), dy = e.clientY - (r.top + r.height / 2);
+      const d = Math.hypot(dx, dy); if (d > R) { dx *= R / d; dy *= R / d; }
+      knob.style.transform = `translate(${dx}px,${dy}px) rotate(45deg)`;
+      this.av.move.x = dx / R; this.av.move.z = -dy / R;
+    };
+    this.stick.addEventListener('pointerdown', e => { e.preventDefault(); this.stick.setPointerCapture(e.pointerId); this.stickOn = true; move(e); });
+    this.stick.addEventListener('pointermove', e => { if (this.stickOn) move(e); });
+    const end = () => { this.stickOn = false; this.av.move.x = this.av.move.z = 0; knob.style.transform = 'rotate(45deg)'; };
+    this.stick.addEventListener('pointerup', end);
+    this.stick.addEventListener('pointercancel', end);
+  }
+
+  show(on: boolean) {
+    this.on = on;
+    document.body.classList.toggle('play', on);
+    document.body.classList.remove('talking', 'ideas', 'asleep');
+    if (on && this.ideasOpen) document.body.classList.add('ideas');
+    this.sig = { card: '', say: '', acts: '', ideas: '', talk: '' };
+    this.lastIdeas = 0; this.doneAt = 0;
+    this.av.run = false; this.runB.classList.remove('on');
+  }
+  private toggleIdeas() {
+    this.ideasOpen = !this.ideasOpen;
+    document.body.classList.toggle('ideas', this.ideasOpen);
+    this.lastIdeas = 0; this.sig.ideas = '';
+  }
+  private runAct(x: Act | undefined) {
+    if (!x) return;
+    x.run();
+    this.sig.acts = ''; this.sig.say = '';
+  }
+  private pickOpt(id: string) {
+    const t = this.av.talk; if (!t) return;
+    if (t.done) { this.av.talk = null; return; }
+    t.pick(id);
+    this.sig.talk = '';
+  }
+
+  /** Teclas: E hace lo primero, Q muestra lo que haría, 1-9 elige qué decir, Esc vuelve a mirar la isla desde arriba. */
+  key(k: string): boolean {
+    if (!this.on) return false;
+    const t = this.av.talk;
+    if (t) {
+      const n = Number(k);
+      if (n >= 1 && n <= 9) { const o = t.options()[n - 1]; if (o) this.pickOpt(o.id); return true; }
+      if (k === 'escape') { if (t.done) this.av.talk = null; else this.pickOpt('chau'); this.talkEnded = performance.now(); return true; }
+      if (k === 'e' || k === 'q') return true;
+      return false;
+    }
+    if (k === 'e') { this.runAct(this.shown[0]); return true; }
+    if (k === 'q') { this.toggleIdeas(); return true; }
+    if (k === 'escape') { if (performance.now() - this.talkEnded > 1500) this.onExit(); return true; }
+    return false;
+  }
+
+  update(now: number) {
+    if (!this.on) return;
+    const a = this.av.agent;
+    if (!a) return;
+    const s = this.sim, b = document.body.classList;
+    const t = this.av.talk;
+    // la charla terminada se cierra sola al rato
+    if (t && t.done) { if (!this.doneAt) this.doneAt = now + 1700; else if (now > this.doneAt) { this.av.talk = null; this.doneAt = 0; this.talkEnded = now; } }
+    else this.doneAt = 0;
+    b.toggle('talking', !!this.av.talk);
+    const asleep = this.av.asleep;
+    b.toggle('asleep', asleep);
+    this.sleep.classList.toggle('on', asleep);
+    if (asleep) (this.sleep.querySelector('span') as HTMLElement).textContent = hhmm(hourOf(s.tick));
+    this.renderCard(a);
+    this.renderSay();
+    this.renderActs();
+    if (this.ideasOpen && !this.av.talk && now - this.lastIdeas > 800) { this.lastIdeas = now; this.renderIdeas(a); }
+    this.renderTalk();
+    const n = now < this.av.noteUntil ? this.av.note : '';
+    this.note.classList.toggle('on', !!n);
+    if (n && this.note.textContent !== n) this.note.textContent = n;
+  }
+
+  /** Dónde estás, como lo diría uno. */
+  private where(a: Agent): string {
+    const s = this.sim, ins = this.av.inside;
+    if (ins) {
+      const st = s.structById(ins.st);
+      if (st) {
+        const up = ins.f === 1 ? ' · arriba' : ins.f > 1 ? ` · piso ${ins.f + 1}` : '';
+        if (st.id === a.home) return `En tu casa${up}`;
+        const own = s.byId(st.owner);
+        const B = BUILD[st.kind];
+        if (st.kind === 'choza') return `En la casa de ${own?.name ?? 'alguien'}${up}`;
+        return `En ${B.fem ? 'la' : 'el'} ${B.label.toLowerCase()}${own && !B.public ? ` de ${own.name}` : ''}${up}`;
+      }
+    }
+    if (dist(a.x, a.z, s.town.x, s.town.z) < 30 && s.structs.some(st => st.built && dist(st.x, st.z, a.x, a.z) < 14)) return 'En el pueblo';
+    return `En ${s.placeName(a.x, a.z)}`;
+  }
+  private renderCard(a: Agent) {
+    const s = this.sim, n = a.needs, y = Math.floor(ageYears(a));
+    const bars: [string, number, boolean][] = [['hambre', n.hambre, true], ['sed', n.sed, true], ['sueño', n.sueno, true]];
+    if (n.dolor > 0.15) bars.push(['dolor', n.dolor, true]);
+    if (n.social > 0.45) bars.push(['soledad', n.social, true]);
+    if (a.health < 0.8) bars.push(['salud', a.health, false]);
+    const where = this.where(a), mood = moodText(a, s);
+    const inv = (Object.keys(a.inv) as Item[]).filter(i => (a.inv[i] ?? 0) > 0).slice(0, 6);
+    const sig = [a.id, y, where, mood, a.coins, inv.map(i => `${i}${a.inv[i]}`).join(), ...bars.map(x => `${x[0]}${Math.round(x[1] * 40)}`)].join('|');
+    if (sig === this.sig.card) return;
+    this.sig.card = sig;
+    const job = a.job ? s.structById(a.job.at) : null;
+    const tags = [a.role === 'presidente' ? 'presidente' : a.role === 'guardia' ? 'guardia' : '', job ? BUILD[job.kind].label.toLowerCase() : '',
+      a.partner ? `con ${s.byId(a.partner)?.name ?? '?'}` : '', a.children.length ? `${a.children.length} ${a.children.length === 1 ? 'hijo' : 'hijos'}` : ''].filter(Boolean);
+    this.card.innerHTML = `
+      <div class="who">${portrait(s, a, 40, 49)}
+        <div class="id"><div class="nm">${esc(a.name)}</div><div class="hs">${y} años · Casa ${esc(a.house)}</div>
+          <div class="loc">${esc(where)}</div></div>
+        <div class="btn x" data-x title="Volver a mirar la isla (Esc)">✕</div>
+      </div>
+      <div class="mood">${esc(cap(mood))}${tags.length ? ` · <span>${esc(tags.join(' · '))}</span>` : ''}</div>
+      <div class="bars">${bars.map(x => bar(x[0], x[1], x[2])).join('')}</div>
+      <div class="inv"><span class="pill y">⦿ ${a.coins}</span>${inv.map(i => `<span class="pill">${ITEMS[i].glyph} ${a.inv[i]}</span>`).join('')}</div>`;
+  }
+  private renderSay() {
+    const now = this.av.now(), voice = this.av.voice();
+    const sig = `${now}|${voice}`;
+    if (sig === this.sig.say) return;
+    this.sig.say = sig;
+    (this.say.querySelector('.now') as HTMLElement).textContent = now;
+    (this.say.querySelector('.voice') as HTMLElement).textContent = voice ? `«${voice}»` : '';
+  }
+  private renderActs() {
+    const acts = this.av.actions();
+    const sig = acts.map(x => x.label).join('|');
+    if (sig === this.sig.acts) return;
+    this.sig.acts = sig; this.shown = acts;
+    this.acts.innerHTML = acts.map((x, i) => `<div class="btn${i === 0 ? ' first' : ''}" data-act="${esc(x.label)}">${i === 0 ? '<kbd>E</kbd>' : ''}${esc(x.label)}</div>`).join('');
+  }
+  private renderIdeas(a: Agent) {
+    this.ideaList = this.av.ideas(GOAL_NAME);
+    const sig = this.ideaList.map(x => `${x.id}:${x.why}`).join('|');
+    if (sig === this.sig.ideas) return;
+    this.sig.ideas = sig;
+    const first = a.name.split(' ')[0];
+    this.ideas.innerHTML = `<div class="hd"><span class="dot"></span>¿Qué haría ${esc(first)}?<span class="r">Q</span><span class="btn x" data-q>✕</span></div>
+      <div class="bd">${this.ideaList.map(x => `<div class="pl-i" data-idea="${esc(x.id)}"><b>${esc(x.name)}</b>${x.why ? `<span>${esc(cap(x.why))}</span>` : ''}</div>`).join('')
+        || '<div class="pl-i"><span>Nada lo apura. Puede hacer lo que quiera.</span></div>'}</div>`;
+  }
+  private renderTalk() {
+    const t = this.av.talk;
+    this.talk.classList.toggle('on', !!t);
+    if (!t) { this.sig.talk = ''; this.opts = []; return; }
+    const s = this.sim, a = t.a, b = t.b;
+    this.opts = t.options();
+    const sig = `${b.id}|${t.lines.length}|${t.done}|${this.opts.map(o => o.label).join('|')}`;
+    if (sig === this.sig.talk) return;
+    this.sig.talk = sig;
+    const y = Math.floor(ageYears(b));
+    this.talk.innerHTML = `
+      <div class="who">${portrait(s, b, 34, 41)}
+        <div class="id"><div class="nm">${esc(b.name)}</div><div class="hs">${esc(relation(s, a, b))} · ${y} años</div>
+          <div class="loc">${esc(cap(moodText(b, s)))}</div></div>
+        <div class="btn x" data-opt="chau" title="Irte (Esc)">✕</div>
+      </div>
+      <div class="lines">${t.lines.slice(-7).map(l => l.who === 'n'
+        ? `<div class="ln n">${esc(l.text)}</div>`
+        : `<div class="ln ${l.who}"><b>${l.who === 'a' ? 'Vos' : esc(b.name)}</b>${esc(l.text)}</div>`).join('')}</div>
+      <div class="pl-opts">${this.opts.map((o, i) => `<div class="btn" data-opt="${esc(o.id)}"><kbd>${i + 1}</kbd>${esc(o.label)}</div>`).join('')}</div>`;
+  }
+}
