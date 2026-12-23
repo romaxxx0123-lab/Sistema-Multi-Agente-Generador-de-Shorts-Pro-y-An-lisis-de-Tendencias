@@ -7,7 +7,8 @@
  *    casco) a ≤ INTERACT_RANGE, en el cono de visión, en el mismo nivel y sin paredes en medio.
  *  - `scanRepair`: módulo dañado o averiado cercano al que se apunta (tecla R / herramienta).
  *  - `scanFire`: módulo en llamas al alcance del cubo.
- *  - `scanDebris`: resto flotante cerca del rayo de la cámara (gancho), en coordenadas del océano.
+ *  - `scanDebris`: resto flotante cerca del rayo de la cámara (gancho), en coordenadas del océano;
+ *    nunca uno del otro costado a través del barco (`hullView.hookLineClear`).
  *  - `railFacing`: si el jugador está junto a la borda mirando al agua (caña y cubo).
  *
  * Puntuación: menor es mejor. Un objeto atravesado por el rayo de la mirada siempre gana a uno
@@ -24,6 +25,7 @@ import type { Debris, LooseCrate, ModuleInstance, NpcState } from '../../sim/typ
 import { moduleDef } from '../../data/modules';
 import { CALLOUT } from '../../sim/tutorial';
 import { angleTo, boxAt, centerOf, closestOnAabb, distXZToAabb, inflate, insideAabb, rayAabb, segmentBlocked, type V3 } from './aim';
+import { hookLineClear, type HullPlan } from './hullView';
 
 /** Semiángulo del cono de visión para objetivos que no están justo en la mira (rad). */
 export const FOCUS_CONE = 0.42;
@@ -586,6 +588,9 @@ export interface DebrisTarget {
 /**
  * Resto más cercano al rayo de la cámara (coordenadas del OCÉANO: el barco se balancea).
  * `radius(kind)` da el radio visual de cada tipo; la tolerancia crece con la distancia.
+ * Con `hull` (límites del casco, `hullBounds`), los restos del otro costado no cuentan: el cabo
+ * cruzaría el barco (ver `hookLineClear`). Por delante de la proa, por detrás de la popa y por tu
+ * costado, sí; cerca de crujía, los dos costados.
  */
 export function scanDebris(
   debris: readonly Debris[],
@@ -595,10 +600,12 @@ export function scanDebris(
   waterHeight: (x: number, z: number) => number,
   radius: (d: Debris) => number,
   maxDist: number,
+  hull: HullPlan | null = null,
 ): DebrisTarget | null {
   let best: DebrisTarget | null = null;
   let bestScore = Infinity;
   for (const d of debris) {
+    if (hull && !hookLineClear(hull, playerPos, d.pos)) continue;
     const point = { x: d.pos.x, y: waterHeight(d.pos.x, d.pos.z) + 0.25, z: d.pos.z };
     const vx = point.x - camW.x;
     const vy = point.y - camW.y;

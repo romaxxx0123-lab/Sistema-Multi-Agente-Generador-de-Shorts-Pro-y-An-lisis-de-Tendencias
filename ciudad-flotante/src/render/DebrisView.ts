@@ -2,7 +2,8 @@
  * [AGENTE render-ship] RESTOS FLOTANTES en el agua: un modelo por DebrisKind que flota con la
  * altura del agua (`waterHeight`), cabecea y se escora según la pendiente de las olas y gira
  * despacio. La balsa lleva a sus náufragos sentados saludando. El resto apuntado se resalta
- * con un brillo y un aro pulsante sobre el agua (`setHighlight(id)`). Cada resto lleva un
+ * con un brillo y un aro pulsante sobre el agua (`setHighlight(id)`; con el barco entre la cámara y
+ * el aro, `occlusion` lo apaga o lo atenúa). Cada resto lleva un
  * faldón de espuma en la línea de flotación (world/foamSkirts.ts) y contorno de tinta.
  */
 import * as THREE from 'three';
@@ -46,6 +47,12 @@ export class DebrisView {
   /** Espuma en la línea de flotación de cada resto. */
   readonly foam = new FoamSkirts();
   private t = 0;
+  /**
+   * Cuánto se ve (0..1) un aro de radio `r` en el agua en (x, y, z) desde la cámara del jugador (lo
+   * pone el juego: Interaction.waterVisibility). El aro va sin prueba de profundidad (las crestas no
+   * lo tapan): con el barco delante no se dibuja y, si asoma a medias, se atenúa.
+   */
+  occlusion: ((x: number, y: number, z: number, r: number) => number) | null = null;
 
   constructor(readonly worldRoot: THREE.Group) {
     const rg = new THREE.RingGeometry(0.6, 1, 32);
@@ -149,10 +156,13 @@ export class DebrisView {
     if (target) {
       const r = DEBRIS_RADIUS[target.kind] + 0.35;
       const k = 1 + 0.08 * Math.sin(this.t * 5);
-      this.ring.visible = true;
-      this.ring.position.set(target.group.position.x, target.group.position.y + 0.06, target.group.position.z);
+      const gp = target.group.position;
+      const seen = this.occlusion ? this.occlusion(gp.x, gp.y, gp.z, r * k) : 1;
+      const vis = Number.isFinite(seen) ? Math.max(0, Math.min(1, seen)) : 1;
+      this.ring.visible = vis > 0.05;
+      this.ring.position.set(gp.x, gp.y + 0.06, gp.z);
       this.ring.scale.set(r * k, 1, r * k);
-      (this.ring.material as THREE.MeshBasicMaterial).opacity = 0.55 + 0.3 * Math.sin(this.t * 5);
+      (this.ring.material as THREE.MeshBasicMaterial).opacity = (0.55 + 0.3 * Math.sin(this.t * 5)) * vis * vis;
       this.marker.visible = true;
       this.marker.position.set(target.group.position.x, target.group.position.y + 1.3 + DEBRIS_RADIUS[target.kind] * 0.4 + Math.abs(Math.sin(this.t * 3)) * 0.25, target.group.position.z);
       this.marker.rotation.y = this.t * 2;

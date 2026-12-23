@@ -6,8 +6,8 @@
  * marcador de juego, no un objeto del barco), así que se ve en tercera persona y en primera. Si el
  * objetivo no está en pantalla, una flecha redonda en el borde señala hacia él con la distancia.
  *
- * Los objetivos salen del estado de la simulación (solo se lee): el resto flotante más cercano
- * (gancho), las estanterías del almacén, el banco, la borda (pescar), el fogón, el depósito de agua,
+ * Los objetivos salen del estado de la simulación (solo se lee): el resto flotante más cercano de tu
+ * costado (gancho; si el más cercano está al otro lado, la borda de ese costado), las estanterías del almacén, el banco, la borda (pescar), el fogón, el depósito de agua,
  * la cama, el timón, lo dañado, el huerto y Marina en la bienvenida. Los pasos que se hacen con la
  * barra rápida (gancho, caña, comida con F) hacen latir su ranura (`guideSlot` del HUD).
  *
@@ -17,11 +17,13 @@
 import * as THREE from 'three';
 import { moduleDef } from '../data/modules';
 import { CELL, HOOK_RANGE, LEVEL_H } from '../sim/constants';
-import { cellMin, localToShip } from '../sim/ship';
+import { hullBounds } from '../sim/debris';
+import { cellMin, getCell, localToShip } from '../sim/ship';
 import { welcomeGiver } from '../sim/tutorial';
 import type { ModuleInstance } from '../sim/types';
 import { glyph } from '../ui/icons';
 import type { GameContext } from './context';
+import { hookLineClear } from './tools/hullView';
 import '../ui/guide.css';
 
 type Frame = 'ship' | 'world';
@@ -94,17 +96,34 @@ export function guideTarget(ctx: Pick<GameContext, 'sim'>, step: string | null, 
     return n ? { frame: 'ship', x: n.pos.x, y: n.pos.y, z: n.pos.z, lift: 2.3 } : null;
   }
   if (step === 'gancho') {
+    // El resto más cercano que se puede apuntar desde aquí (tu costado, por delante de la proa o por
+    // detrás de la popa: `hookLineClear`) y el más cercano de todos.
+    const hb = hullBounds(ctx.sim);
     let best: { x: number; z: number } | null = null;
     let bd = Infinity;
+    let near: { x: number; z: number } | null = null;
+    let nd = Infinity;
     for (const d of st.debris) {
       const dd = Math.hypot(d.pos.x - p.x, d.pos.z - p.z);
-      if (dd < bd) {
+      if (dd < nd) {
+        nd = dd;
+        near = d.pos;
+      }
+      if (dd < bd && hookLineClear(hb, p, d.pos)) {
         bd = dd;
         best = d.pos;
       }
     }
+    // A tiro desde tu costado (o el más cercano, si es de tu costado): la flecha sobre él.
+    if (best && (bd <= HOOK_RANGE || best === near)) return { frame: 'world', x: best.x, y: 0, z: best.z, lift: 1.7 };
+    // El más cercano está al otro lado: a la borda de ESE costado, a su altura (la flecha sobre el
+    // agua se vería a través del barco y el cabo lo cruzaría).
+    if (near) {
+      const a = cellMin(0, 0, width);
+      const b = cellMin(st.ship.length, width, width);
+      return railSpot(ctx, near.z > (a.z + b.z) / 2, near.x, false);
+    }
     // Sin restos a la vista: a la borda, que es por donde llegan.
-    if (best) return { frame: 'world', x: best.x, y: 0, z: best.z, lift: 1.7 };
   }
   if (step === 'pescar' || step === 'gancho') {
     // La borda de la cubierta principal, un poco por delante de donde mira la cámara (`fwd`, en
@@ -112,10 +131,8 @@ export function guideTarget(ctx: Pick<GameContext, 'sim'>, step: string | null, 
     const a = cellMin(0, 0, width);
     const b = cellMin(st.ship.length, width, width);
     const ahead = fwd ? p.x + fwd.x * 5 : p.x;
-    const x = Math.max(a.x + CELL * 0.75, Math.min(b.x - CELL * 0.75, ahead));
     const side = fwd && Math.abs(fwd.z) > 0.3 ? fwd.z > 0 : p.z >= (a.z + b.z) / 2;
-    const z = side ? b.z - 0.35 : a.z + 0.35;
-    return { frame: 'ship', x, y: LEVEL_H, z, lift: 1.9 };
+    return railSpot(ctx, side, ahead, true);
   }
   if (step === 'reparar') {
     const m = nearestModule(ctx, (m) => m.status === 'broken' || (m.status === 'active' && (m.condition < 50 || !!m.leak)));
@@ -142,6 +159,45 @@ export function guideTarget(ctx: Pick<GameContext, 'sim'>, step: string | null, 
     }
   }
   return best;
+}
+
+/**
+ * Un sitio de la borda de la cubierta principal desde el que se pesca o se lanza el gancho: la casilla
+ * de cubierta ABIERTA del costado `high` (z alta) más cercana a `aheadX`. Las casillas de borda que
+ * ocupa un camarote, la cocina o una obra no valen: el aro quedaba dentro de una habitación. Sin
+ * ninguna libre en ese costado, el otro si `otherSide`; sin ninguna, la borda tal cual.
+ */
+export function railSpot(ctx: Pick<GameContext, 'sim'>, high: boolean, aheadX: number, otherSide: boolean): GuideTarget {
+  const st = ctx.sim.state;
+  const width = st.ship.width;
+  const len = st.ship.length;
+  const a = cellMin(0, 0, width);
+  const b = cellMin(len, width, width);
+  const pick = (hi: boolean): number | null => {
+    const lay = ctx.sim.layout;
+    const zi = hi ? width - 1 : 0;
+    let bx: number | null = null;
+    let bd = Infinity;
+    for (let xi = 0; xi < len; xi++) {
+      if (getCell(lay, 1, xi, zi)?.kind !== 'deck') continue;
+      const cx = cellMin(xi, zi, width).x + CELL / 2;
+      const d = Math.abs(cx - aheadX);
+      if (d < bd) {
+        bd = d;
+        bx = cx;
+      }
+    }
+    // Dentro de la casilla, lo más cerca posible de donde se mira (sin pasar de su borde).
+    return bx === null ? null : Math.max(bx - CELL * 0.35, Math.min(bx + CELL * 0.35, aheadX));
+  };
+  let hi = high;
+  let x = pick(hi);
+  if (x === null && otherSide) {
+    hi = !hi;
+    x = pick(hi);
+  }
+  if (x === null) x = Math.max(a.x + CELL * 0.75, Math.min(b.x - CELL * 0.75, aheadX));
+  return { frame: 'ship', x, y: LEVEL_H, z: hi ? b.z - 0.35 : a.z + 0.35, lift: 1.9 };
 }
 
 function nearestModule(ctx: Pick<GameContext, 'sim'>, ok: (m: ModuleInstance) => boolean): { pos: { x: number; y: number; z: number } } | null {
@@ -419,7 +475,9 @@ export class WorldGuide {
       // «E Hablar con Marina»…) esta calla.
       if (ctx.interaction.debrisTarget || ctx.interaction.prompt) return null;
       const pos = p.pos;
-      const near = ctx.sim.state.debris.some((d) => Math.hypot(d.pos.x - pos.x, d.pos.z - pos.z) <= HOOK_RANGE + 2);
+      // Solo los de tu costado: a los del otro no se apunta a través del barco.
+      const hb = hullBounds(ctx.sim);
+      const near = ctx.sim.state.debris.some((d) => Math.hypot(d.pos.x - pos.x, d.pos.z - pos.z) <= HOOK_RANGE + 2 && hookLineClear(hb, pos, d.pos));
       if (near) return 'aim';
     }
     return null;

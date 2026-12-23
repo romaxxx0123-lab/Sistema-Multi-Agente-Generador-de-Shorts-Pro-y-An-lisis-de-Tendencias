@@ -433,10 +433,15 @@ export class ToolEffects {
     this.root.add(this.marker);
   }
 
-  /** Coloca la diana del garfio (null = oculta). `ok`: el garfio engancharía el resto. */
-  setMarker(at: { x: number; y: number; z: number } | null, ok: boolean, size = 1): void {
+  /**
+   * Coloca la diana del garfio (null = oculta). `ok`: el garfio engancharía el resto. `vis` (0..1):
+   * cuánto se ve desde la cámara (Interaction.waterVisibility): sin prueba de profundidad, si el
+   * barco la tapa no se dibuja y si asoma a medias se atenúa (nunca se ve a través del casco).
+   */
+  setMarker(at: { x: number; y: number; z: number } | null, ok: boolean, size = 1, vis = 1): void {
     const m = this.marker;
-    if (!at || !Number.isFinite(at.x) || !Number.isFinite(at.y) || !Number.isFinite(at.z)) {
+    const k = Number.isFinite(vis) ? Math.max(0, Math.min(1, vis)) : 1;
+    if (!at || !Number.isFinite(at.x) || !Number.isFinite(at.y) || !Number.isFinite(at.z) || k <= 0.05) {
       m.visible = false;
       return;
     }
@@ -451,7 +456,7 @@ export class ToolEffects {
       this.markerPin.position.y = 1.1 + Math.sin(this.markerT * 4) * 0.12;
     }
     m.material.color.set(ok ? 0x6fe04a : 0xff8a6e);
-    m.material.opacity = ok ? 0.95 : 0.75;
+    m.material.opacity = (ok ? 0.95 : 0.75) * k * k;
   }
 
   update(dt: number): void {

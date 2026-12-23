@@ -45,9 +45,11 @@ import type { ToolEnv } from './tools/env';
 import { FishingTool } from './tools/fishing';
 import { HOOK_SCAN_RANGE, hookFlight, HookTool } from './tools/hook';
 import { finiteVec } from './tools/effects';
+import { MARKER_HULL_GAP, outOfHull, visibleFraction } from './tools/hullView';
 import { cratePrompt, crateFits, crateQuick, holdPrompt, npcPrompt, propAction, propPrompt, propQuick, sitePrompt, type QuickAction } from './tools/prompts';
 import {
   canHookFrom,
+  losBoxes,
   railFacing,
   REPAIR_RANGE,
   scanDebris,
@@ -111,6 +113,8 @@ const isBuildSite = (m?: ModuleInstance | null): m is ModuleInstance => !!m && (
 const _o = new THREE.Vector3();
 const _d = new THREE.Vector3();
 const _w = new THREE.Vector3();
+const _cl = new THREE.Vector3();
+const _pl = new THREE.Vector3();
 
 export class Interaction implements ToolEnv {
   readonly fx: ToolEffects;
@@ -153,6 +157,8 @@ export class Interaction implements ToolEnv {
     this.fishing = new FishingTool(this);
     // Game llama a lateUpdate() justo antes de dibujar (antes se enganchaba a scene.onBeforeRender).
     this.registerDebugCommands();
+    // El aro del resto apuntado (DebrisView) se apaga si el barco queda entre la cámara y él.
+    if (ctx.debrisView) ctx.debrisView.occlusion = (x, y, z, r) => this.waterVisibility(x, y, z, r);
     // Al morir no se vuelve a actualizar la interacción: soltar herramientas y ocultar la mano.
     ctx.bus.on('playerDied', () => {
       this.cancelAll();
@@ -371,7 +377,11 @@ export class Interaction implements ToolEnv {
     const dt0 = this.debrisTarget;
     const showMark = enabled && tool === 'gancho' && !!dt0 && dt0.dist <= HOOK_RANGE && !this.hook.busy && !this.timed;
     const mark = showMark && dt0 ? this.hookAim(dt0) : null;
-    this.fx.setMarker(mark ? mark.at : null, !!mark?.ok, mark ? mark.radius / 0.9 : 1);
+    // Sin prueba de profundidad (las olas no la tapan): si el barco queda entre la cámara y la diana,
+    // se apaga (tapada del todo) o se atenúa (asoma por detrás de la regala), nunca se ve a través.
+    const markSize = mark ? mark.radius / 0.9 : 1;
+    const markVis = mark ? this.waterVisibility(mark.at.x, mark.at.y, mark.at.z, 0.9 * Math.max(0.5, Math.min(3, markSize))) : 0;
+    this.fx.setMarker(mark && markVis > 0 ? mark.at : null, !!mark?.ok, markSize, markVis);
 
     // --- Aviso y resaltado ---
     // Con el panel abierto y la cámara encuadrando el mueble, sin brillo de resaltado (lo lavaba).
@@ -493,11 +503,16 @@ export class Interaction implements ToolEnv {
     const db = t.debris;
     const vx = Number.isFinite(db.vel?.x) ? db.vel.x * TIME_SCALE : 0;
     const vz = Number.isFinite(db.vel?.z) ? db.vel.z * TIME_SCALE : 0;
-    const x = o.x + d.x * along + vx * flight * 0.5;
-    const z = o.z + d.z * along + vz * flight * 0.5;
     const radius = (DEBRIS_RADIUS[db.kind] ?? 1) + 0.9 + t.dist * 0.035;
     const px = db.pos.x + vx * flight;
     const pz = db.pos.z + vz * flight;
+    // Nunca dentro de la huella del casco (el rayo pasa por dentro del costado al apuntar corto o
+    // de cerca): se lleva hacia el resto hasta salir del forro, con todo el aro fuera (su radio
+    // dibujado es ~`radius`, hasta 2,9 m: ver ToolEffects.setMarker).
+    const gap = Math.max(MARKER_HULL_GAP, Math.min(2.7, radius) * 1.08 + 0.1);
+    const q = outOfHull(hullBounds(this.ctx.sim), { x: o.x + d.x * along + vx * flight * 0.5, z: o.z + d.z * along + vz * flight * 0.5 }, { x: px, z: pz }, gap);
+    const x = q.x;
+    const z = q.z;
     const at = { x, y: this.waterHeight(x, z), z };
     if (!Number.isFinite(at.x) || !Number.isFinite(at.y) || !Number.isFinite(at.z)) return null;
     return { at, radius, ok: Math.hypot(px - x, pz - z) <= radius };
@@ -513,7 +528,28 @@ export class Interaction implements ToolEnv {
       (x, z) => this.waterHeight(x, z),
       (db) => DEBRIS_RADIUS[db.kind] ?? 1,
       HOOK_SCAN_RANGE,
+      // Los del otro costado no: el cabo cruzaría el barco (y la diana se vería a través de él).
+      hullBounds(this.ctx.sim),
     );
+  }
+
+  /**
+   * Cuánto se ve (0..1) un aro de radio `r` en el agua en (x, y, z) (marco del océano) desde la
+   * cámara del jugador: 0 si el casco o una pared tapan su centro; menos de 1 si asoma a medias.
+   */
+  waterVisibility(x: number, y: number, z: number, r: number): number {
+    const player = this.ctx.player;
+    const root = this.ctx.renderer?.shipRoot;
+    if (!player?.camera || !root || ![x, y, z, r].every(Number.isFinite)) return 1;
+    player.camera.updateWorldMatrix(true, false);
+    player.camera.getWorldPosition(_cl);
+    root.updateWorldMatrix(true, false);
+    root.worldToLocal(_cl);
+    root.worldToLocal(_pl.set(x, y, z));
+    if (!finiteVec(_cl) || !finiteVec(_pl)) return 1;
+    // Al nivel del agua (en planta, el giro del barco no cambia la huella apreciablemente).
+    const sim = this.ctx.sim;
+    return visibleFraction(hullBounds(sim), { x: _cl.x, y: _cl.y, z: _cl.z }, { x: _pl.x, y: _pl.y, z: _pl.z }, r, losBoxes(sim.layout));
   }
 
   /** Punto del agua al que se apunta (para lanzar el gancho sin objetivo). Siempre finito. */
