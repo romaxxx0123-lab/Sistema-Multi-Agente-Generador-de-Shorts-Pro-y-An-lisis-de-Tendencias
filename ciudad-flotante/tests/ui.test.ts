@@ -1266,10 +1266,9 @@ describe('HUD mínimo (con un mini-DOM)', () => {
     hud.setAwaitingClick(false);
     hud.update(0.1, { panelOpen: false, menuOpen: false });
     expect(el.textContent).not.toMatch(/Clic/);
-    // El consejo del tutorial cabe en una línea corta con teclas, sin párrafos.
-    // Sin contador de pasos: «0/15» parecía la lista de incorporación de una aplicación.
-    const tut = /Moverse(.*)/.exec(el.textContent)?.[1] ?? '';
-    expect(tut).toMatch(/^WASD moverte · Mayús correr/);
+    // La tarjeta del tutorial se reconoce como tutorial: cinta «Tutorial 1/8» (los 8 pasos del primer
+    // día, no los 15 consejos), verbo + objeto y la tecla dibujada. Partida nueva: primero, Marina.
+    expect(el.textContent).toMatch(/Tutorial1\/8Habla con MarinaE/);
     expect(el.textContent).not.toMatch(/\d+\/15/);
     // Al entrar en una región nueva, su nombre sale en grande (y no se queda fijo en pantalla).
     const other = Object.keys(REGIONS).find((id) => id !== sim.state.voyage.regionId)!;
@@ -1353,15 +1352,16 @@ describe('c2-ui: lector de hojas y menús (con un mini-DOM)', () => {
   });
 
   it('[P3] «Valores por defecto» también aplica la perspectiva de la cámara', () => {
-    const settings = { ...DEFAULT_SETTINGS, perspective: 'third' as const, fov: 90 };
-    const player = { perspective: 'third' };
+    // La vista de serie es la tercera persona: quien eligió la primera vuelve a la de serie.
+    const settings = { ...DEFAULT_SETTINGS, perspective: 'first' as const, fov: 90 };
+    const player = { perspective: 'first' };
     let saves = 0;
     const ctx = { settings, player, saveSettings: () => saves++, renderer: { needsReloadFor: () => false } };
     const menus = new Menus(new FElement('div') as unknown as HTMLElement, ctx as never, {} as never);
     menus.resetSettings();
-    expect(settings.perspective).toBe('first');
+    expect(settings.perspective).toBe(DEFAULT_SETTINGS.perspective);
     expect(settings.fov).toBe(DEFAULT_SETTINGS.fov);
-    expect(player.perspective).toBe('first');
+    expect(player.perspective).toBe(DEFAULT_SETTINGS.perspective);
     expect(saves).toBe(1);
   });
 
@@ -1442,7 +1442,8 @@ describe('c2-ui: lector de hojas y menús (con un mini-DOM)', () => {
     menus.showPause();
     expect(menus.screen).toBe('pause');
     // Al abrir, la zarpa está en la primera opción.
-    expect(menus.options).toEqual(['Continuar', 'Guardar partida', 'Cargar partida', 'Ajustes', 'Controles', 'Salir al menú principal']);
+    // La guía del tutorial se enciende o se salta y se repite desde la pausa.
+    expect(menus.options).toEqual(['Continuar', 'Guardar partida', 'Cargar partida', 'Ajustes', 'Controles', expect.stringMatching(/^Guía: (Sí|No)$/), 'Repetir tutorial', 'Salir al menú principal']);
     expect(menus.selected).toBe('Continuar');
     expect(key('ArrowDown')).toEqual({ used: true, prevented: true });
     expect(menus.selected).toBe('Guardar partida');

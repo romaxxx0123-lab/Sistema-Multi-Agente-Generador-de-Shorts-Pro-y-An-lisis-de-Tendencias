@@ -22,12 +22,20 @@ export async function install(page) {
     window.__qaRender = false;
     window.__qa = {
       // Gira con deltas de ratón hacia un punto (mismo camino que el ratón real).
+      // En tercera persona se apunta con la MIRA (rayo de la cámara), como una jugadora: el gancho
+      // y la caña salen de ahí. La cámara se mueve al girar y, asomada a la borda, lleva un sesgo de
+      // cabeceo: se descuenta y se corrige un par de veces. En primera persona, igual que siempre.
       aim(x, y, z) {
-        const p = g().state.player, e = g().ctx.player.eye();
-        const dx = x - e.x, dy = y - e.y, dz = z - e.z;
-        const yawT = Math.atan2(-dx, -dz), pitchT = Math.atan2(dy, Math.hypot(dx, dz));
-        g().cmd.mouse(-wrap(yawT - p.yaw) / sens(), -(pitchT - p.pitch) / sens());
-        g().cmd.step(1);
+        const pl = g().ctx.player;
+        const third = pl.perspective === 'third' && !pl.firstPersonView;
+        for (let i = 0; i < (third ? 3 : 1); i++) {
+          const p = g().state.player, e = third ? pl.camera.position : pl.eye();
+          const dx = x - e.x, dy = y - e.y, dz = z - e.z;
+          const yawT = Math.atan2(-dx, -dz), pitchT = Math.atan2(dy, Math.hypot(dx, dz));
+          const bias = third && Number.isFinite(pl.camera.rotation.x) ? pl.camera.rotation.x - p.pitch : 0;
+          g().cmd.mouse(-wrap(yawT - p.yaw) / sens(), -(pitchT - (Math.abs(bias) < 0.5 ? bias : 0) - p.pitch) / sens());
+          g().cmd.step(1);
+        }
       },
       aimYaw(x, z, pitch = -0.1) {
         const p = g().state.player;

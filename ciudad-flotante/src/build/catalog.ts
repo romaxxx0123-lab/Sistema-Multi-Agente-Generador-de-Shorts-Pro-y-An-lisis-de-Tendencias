@@ -310,7 +310,7 @@ export function upgradeStall(m: Pick<ModuleInstance, 'fire'>): 'fuego' | null {
 }
 
 /** Qué hacer para que siga una obra de mejora parada. */
-export const UPGRADE_STALL_HINT = 'Apaga el fuego con el cubo: la obra seguirá donde se quedó';
+export const UPGRADE_STALL_HINT = 'Apaga el fuego con el cubo: la obra sigue';
 
 /** "40 %" de un factor <1 ("−40 % agua") o el ahorro de un multiplicador de duración (1,5 → 33 %). */
 function pct(v: number): string {
@@ -518,12 +518,12 @@ export function upgradePreview(sim: Simulation, m: ModuleInstance, have: Record<
   }
   if (chk.ok) return { ...base, ...info, state: 'ok' };
   const reason = chk.reason ?? 'No se puede mejorar';
-  if (reason.startsWith('Faltan')) return { ...base, ...info, state: 'cost', reason, hint: 'Consigue los materiales: cuentan la mochila, los almacenes y las bandejas' };
+  if (reason.startsWith('Faltan')) return { ...base, ...info, state: 'cost', reason, hint: 'Consigue los materiales (mochila y almacenes)' };
   let hint: string | null = null;
-  if (m.status === 'construction') hint = 'Espera a que termine la obra (o ayuda con el martillo)';
+  if (m.status === 'construction') hint = 'Termina la obra: ayuda con el martillo';
   else if (m.fire > 0) hint = 'Apaga antes el fuego con el cubo';
   else if (m.status === 'broken') hint = repairHint(m);
-  else if (reason.startsWith('Necesitas el Plano')) hint = 'Los planos aparecen en naufragios, islas y estructuras a la deriva, y algunos mercantes los cambian';
+  else if (reason.startsWith('Necesitas el Plano')) hint = 'Búscalo en naufragios, islas o mercantes';
   return { ...base, ...info, state: 'blocked', reason, hint };
 }
 
@@ -863,7 +863,7 @@ function demolishReason(sim: Simulation, m: ModuleInstance, reason: string | nul
 export function demolishHint(reason: string | null, aboveRemovable = true): string | null {
   if (!reason) return null;
   if (reason.startsWith('Sostiene')) return aboveRemovable ? 'Desmonta antes lo que tiene encima' : null;
-  if (reason.startsWith('Una escalera desembarca')) return 'Desmonta antes la escalera que sube a su techo';
+  if (reason.startsWith('Una escalera desembarca')) return 'Desmonta antes la escalera de su techo';
   if (reason.startsWith('Dejaría')) return 'Es el único paso: construye antes otro acceso';
   if (reason.includes('arde')) return 'Apaga antes el fuego con el cubo';
   return null;

@@ -144,6 +144,22 @@ function hasRawFish(sim: Simulation): boolean {
   return countItem(sim.state.player.inventory, 'pescado_crudo') > 0 || shipCount(sim, 'pescado_crudo') > 0;
 }
 
+/** Hambre o sed por debajo de `NEED_LOW`: comer o beber es oportuno. */
+function needLow(sim: Simulation): boolean {
+  const n = sim.state.player.needs;
+  return n.hunger < NEED_LOW || n.thirst < NEED_LOW;
+}
+
+/** Lo que sale del fogón (no la lata del principio): tras cocinar, toca probarlo. */
+const COOKED = new Set(['pescado_asado', 'pescado_ahumado', 'sopa', 'guiso']);
+
+/** Comida recién cocinada encima, tras cocinar y con sitio en la tripa. */
+function hasCookedFood(sim: Simulation): boolean {
+  const st = sim.state;
+  if (!st.tutorial.done.includes('cocinar') || st.player.needs.hunger > 95) return false;
+  return st.player.inventory.slots.some((s) => !!s && COOKED.has(s.id));
+}
+
 /** Hay semillas a mano o un huerto ya construido. */
 function canPlant(sim: Simulation): boolean {
   const st = sim.state;
@@ -211,12 +227,6 @@ const STEPS: readonly StepDef[] = [
     when: (sim) => sim.state.debris.length > 0 || !!sim.state.welcome?.asked.includes('gancho'),
   },
   {
-    id: 'comer',
-    title: 'Comer y beber',
-    text: 'Comida o agua en la barra · F.',
-    now: (sim) => sim.state.player.needs.hunger < NEED_LOW || sim.state.player.needs.thirst < NEED_LOW,
-  },
-  {
     id: 'cuaderno',
     title: 'El cuaderno',
     text: 'Tab mochila · clic derecho en la hoja.',
@@ -235,6 +245,15 @@ const STEPS: readonly StepDef[] = [
     title: 'Cocinar',
     text: 'E en la cocina: leña y pescado.',
     when: hasRawFish,
+  },
+  {
+    id: 'comer',
+    title: 'Comer y beber',
+    text: 'Comida o agua en la barra · F.',
+    // Solo con hambre o sed de verdad (`NEED_LOW`) o con comida recién cocinada encima: antes no
+    // tenía `when` y salía como un paso más tras el gancho aunque no hiciera falta (hambre 73, sed 64).
+    when: (sim) => needLow(sim) || hasCookedFood(sim),
+    now: needLow,
   },
   {
     id: 'beber',
@@ -449,6 +468,47 @@ export function dismissTutorial(sim: Simulation): void {
   sim.state.tutorial.dismissed = true;
 }
 
+/**
+ * Pasos del recorrido principal, en el orden del primer día (la cinta «Tutorial 2/8»): moverse,
+ * rescatar restos, la caña del banco, pescar, cocinar, comer, construir y dormir. El resto de pasos
+ * (almacén, cuaderno, agua, mejorar, cultivar, timón, reparar) son consejos sueltos sin número.
+ */
+export const TUTORIAL_CORE: readonly string[] = ['mover', 'gancho', 'fabricar', 'pescar', 'cocinar', 'comer', 'construir', 'dormir'];
+
+/** Número del paso en el recorrido principal (1..total) o null si es un consejo suelto. */
+export function tutorialChapter(stepId: string): { n: number; total: number } | null {
+  const i = TUTORIAL_CORE.indexOf(stepId);
+  if (i < 0) return null;
+  return { n: i + 1, total: TUTORIAL_CORE.length };
+}
+
+/**
+ * «Repetir tutorial»: todos los pasos vuelven a estar pendientes y los consejos se activan (sin
+ * azar: no toca `sim.rng` ni la bienvenida de Marina, que ya se hizo). Los gatitos vuelven a pedir.
+ */
+export function restartTutorial(sim: Simulation): void {
+  const st = sim.state;
+  const t = st.tutorial;
+  t.done = [];
+  // Lo que el propio estado ya demuestra (hojas leídas, una mejora hecha) sigue hecho en silencio: si
+  // no, `tickTutorial` lo volvería a marcar al instante, la guía callaría `TUTORIAL_GAP_MIN` y un
+  // gatito daría unas gracias que nadie ha pedido.
+  if ((st.story?.pages.length ?? 0) > 0) t.done.push('cuaderno');
+  if (st.ship.modules.some((mod) => !!mod.upgrade || moduleTier(mod) > 1)) t.done.push('mejorar');
+  t.dismissed = false;
+  const w = sim.state.welcome;
+  if (w) {
+    w.asked = w.stage === 'hecha' ? ['gancho'] : [];
+    w.thanks = [];
+  }
+  const m = memoOf(sim);
+  m.origin = null;
+  m.last = null;
+  m.walked = 0;
+  m.lastDoneAt = -Infinity;
+  m.shownId = null;
+}
+
 /** Vuelve a activar los consejos (los pasos ya hechos siguen hechos). */
 export function resumeTutorial(sim: Simulation): void {
   sim.state.tutorial.dismissed = false;
@@ -528,7 +588,7 @@ export const STEP_TALK: Readonly<Record<string, { ask: string; thanks: string }>
   gancho: { ask: 'Lo primero: saca restos del mar con el gancho (1).', thanks: '¡Eso es! Todo lo que flota nos sirve.' },
   comer: { ask: 'Come algo, que el mar da hambre (F).', thanks: '¡Así me gusta, con la tripa llena!' },
   cuaderno: { ask: '¿Has leído la hoja de tu mochila (Tab)?', thanks: '¿La capitana Duarte? ¡Qué misterio!' },
-  almacen: { ask: 'Lo que te sobre, al almacén: ¡tu espalda lo agradecerá!', thanks: '¡Qué ordenadito! Así da gusto.' },
+  almacen: { ask: 'Lo que te sobre, ¡al almacén!', thanks: '¡Qué ordenadito! Así da gusto.' },
   fabricar: { ask: 'Sin caña no hay pescado: hazla en el banco.', thanks: '¡Qué caña tan buena! Vamos a estrenarla.' },
   pescar: { ask: 'Tráeme un pez: caña, borda y mucha paciencia.', thanks: '¡Menudo pez! Hoy hay festín, gracias a ti.' },
   cocinar: { ask: 'Ese pescado pide fogón y un poco de leña.', thanks: '¡Mmm! Ya huele a hogar.' },

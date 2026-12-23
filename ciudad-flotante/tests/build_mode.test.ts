@@ -27,7 +27,7 @@ import {
 } from '../src/build/catalog';
 import { cancelUpgradeConfirmModel, demolishConfirmModel, expandConfirmModel, refreshConfirm, upgradeConfirmModel } from '../src/build/confirm';
 import { buildGhostGeometry, dashedRibbon, GridView, reachArcPoints } from '../src/build/ghost';
-import { BUILD_HINTS, costChipHtml, hintsHtml, HUD_GLYPHS, levelsHtml, moduleFichaHtml, moduleTileHtml, paletteTilesHtml, summaryHtml, tabsHtml, toolsHtml, tooltipPos, upgradeProgressText, upgradeTileHtml } from '../src/build/hud';
+import { BUILD_HINTS, costChipHtml, drawKeys, hintsHtml, HUD_GLYPHS, levelsHtml, moduleFichaHtml, moduleTileHtml, paletteTilesHtml, summaryHtml, tabsHtml, toolsHtml, tooltipPos, upgradeProgressText, upgradeTileHtml } from '../src/build/hud';
 import { buildDiorama, createThumbRenderer, frameDiorama, ThumbCache, type ThumbRenderer } from '../src/build/thumbs';
 import { Burst, GhostView } from '../src/build/ghost';
 import { hasGlyph, MODULE_GLYPH } from '../src/ui/icons';
@@ -267,7 +267,7 @@ describe('catálogo de la paleta', () => {
     const p = demolishPreview(sim, camarote);
     expect(p.ok).toBe(false);
     expect(p.reason).toMatch(/escalera/i);
-    expect(p.hint).toBe('Desmonta antes la escalera que sube a su techo');
+    expect(p.hint).toBe('Desmonta antes la escalera de su techo');
     // Nombra lo que sostiene y lo que quedaría aislado (no "otra zona del barco").
     const dorm = ship.modules.find((m) => m.type === 'dormitorio')!;
     expect(demolishPreview(sim, dorm).reason).toBe('Sostiene el puente de mando');
@@ -419,10 +419,10 @@ describe('motivos y pistas de colocación', () => {
     expect(chk.ok).toBe(false);
     expect(ex.reason).toBe('La escalera solo se construye en la bodega o en la cubierta principal');
     expect(ex.reason).not.toMatch(/Solo se puede construir en la bodega/);
-    expect(hint).toBe('Baja a la cubierta principal con Av Pág');
+    expect(hint).toBe('Baja a cubierta (Av Pág)');
     expect(levelReason(moduleDef('motor'))).toBe('El motor auxiliar solo se construye en la bodega');
     expect(levelReason(moduleDef('colector'))).toBe('El colector de lluvia solo se construye en la cubierta principal o en la superior');
-    expect(levelHint(moduleDef('colector'), 0)).toBe('Sube a la cubierta principal con Re Pág');
+    expect(levelHint(moduleDef('colector'), 0)).toBe('Sube a cubierta (Re Pág)');
     expect(levelsPhrase([0, 1, 2])).toBe('en la bodega, en la cubierta principal o en la superior');
   });
 
@@ -442,8 +442,8 @@ describe('motivos y pistas de colocación', () => {
     const { chk, ex, hint } = explain(sim, s);
     expect(chk.ok).toBe(false);
     expect(ex.reason).toBe('No se puede subir a este techo');
-    expect(ex.hint).toBe('Construye una escalera que suba a este techo');
-    expect(hint).toBe('Construye una escalera junto a la cocina que suba a este techo');
+    expect(ex.hint).toBe('Construye una escalera hasta este techo');
+    expect(hint).toBe('Construye una escalera junto a la cocina');
     // La escalera propuesta se puede construir y, con ella, el techo de la cocina ya sirve.
     const it = stairSteps(sim, ex.area!);
     let r = it.next();
@@ -680,11 +680,16 @@ describe('herramienta Mejorar: estado de cada módulo', () => {
     giveFor(sim, moduleDef('almacen').upgrades![0]!.cost);
     const c = upgradeConfirmModel(upgradePreview(sim, alm));
     expect(c.kind).toBe('upgrade');
-    expect(c.title).toBe('¿Mejorar el almacén?');
-    expect(c.lines[0]).toBe('Nivel 2: Almacén con altillo.');
+    // Cartel de juego: título corto (el nivel nuevo), iconos con cifras y sin párrafos.
+    expect(c.title).toBe('Almacén con altillo');
+    expect(c.lines).toEqual([]);
+    expect(c.note).toBeUndefined();
     // Sin «unas 45 min» (minuto es masculino): la duración va sin artículo.
-    expect(c.lines[1]).toBe('La obra dura 1 h y el almacén se sigue usando.');
-    expect(c.chips?.map((e) => e.text)).toEqual(['+12 huecos']);
+    expect(c.chips?.map((e) => [e.glyph, e.text])).toEqual([
+      ['upgrade', 'Nivel 2'],
+      ['clock', '1 h'],
+      ['box', '+12 huecos'],
+    ]);
     expect(c.items.every((i) => i.have !== undefined && i.have >= i.qty)).toBe(true);
     expect(c.danger).toBe(false);
 
@@ -692,12 +697,13 @@ describe('herramienta Mejorar: estado de cada módulo', () => {
     sim.tick(5);
     const k = cancelUpgradeConfirmModel(upgradePreview(sim, alm));
     expect(k.kind).toBe('cancelUpgrade');
-    expect(k.title).toBe('¿Cancelar la mejora: Almacén con altillo?');
-    expect(k.lines[0]).toMatch(/^La obra va por el \d+ % y le faltan \d+ min\. Si la cancelas, el almacén se queda en el nivel 1\.$/);
+    expect(k.title).toBe('¿Cancelar la mejora?');
+    expect(k.lines).toHaveLength(1);
+    expect(k.lines[0]).toMatch(/^\d+ % · faltan \d+ min$/);
     expect(k.lines.join(' ')).not.toMatch(/\bunas\b/);
     expect(k.progress).toBeGreaterThan(0);
     expect(k.items.map((i) => [i.id, i.qty])).toEqual(Object.entries(moduleDef('almacen').upgrades![0]!.cost));
-    expect(k.itemsLabel).toBe('Recuperas');
+    expect(k.itemsLabel).toBe('Recuperas todo');
     expect(k.danger).toBe(true);
   });
 
@@ -711,8 +717,9 @@ describe('herramienta Mejorar: estado de cada módulo', () => {
     u.waterL = u.water.capacityL;
     const d = demolishConfirmModel(demolishPreview(sim, dep));
     expect(d.title).toBe('¿Desmontar el depósito ampliado?');
-    expect(d.lines[0]).toMatch(/también de sus mejoras/);
-    expect(d.warnings?.[0]).toMatch(/^Se perderán \d+ L de agua: la capacidad baja a \d+ L$/);
+    expect(d.itemsLabel).toBe('Recuperas la mitad, mejoras incluidas');
+    expect(d.lines).toEqual([]);
+    expect(d.warnings?.[0]).toMatch(/^Pierdes \d+ L de agua$/);
     expect(d.confirmLabel).toBe('Desmontar');
 
     sim.state.unlocks.push(HULL_EXPANSION.unlock);
@@ -720,8 +727,8 @@ describe('herramienta Mejorar: estado de cada módulo', () => {
     giveFor(sim, sim.checkExpandHull().cost);
     const info = expansionInfo(sim, stock(sim));
     const x = expandConfirmModel(info);
-    expect(x.lines[1]).toBe(`La obra dura ${info.timeText}; ayuda con el martillo en la proa.`);
-    expect(x.lines[2]).toBe('Ampliación 2.ª: cada una cuesta más.');
+    expect(x.lines).toEqual(['Cada ampliación cuesta más.']);
+    expect(x.chips?.map((e) => e.text)).toEqual([`${info.lengthNowM} → ${info.lengthAfterM} m`, info.timeText, 'Ayuda en la proa']);
     // El coste del diálogo es el escalado de la simulación, no el base de los datos.
     expect(Object.fromEntries(x.items.map((i) => [i.id, i.qty]))).toEqual(sim.checkExpandHull().cost);
   });
@@ -862,7 +869,7 @@ describe('grúa: junto a la borda', () => {
     expect(chk.ok).toBe(false);
     const ex = explainPlacement(sim, inner, chk.reason);
     expect(ex.reason).toBe('La grúa de rescate debe ir junto a la borda');
-    expect(ex.hint).toBe('Colócala en una celda del borde de la cubierta (en verde en la rejilla)');
+    expect(ex.hint).toBe('Colócala en una celda verde del borde');
     expect(placeHint(sim, inner, chk.reason, ex)).toBe(ex.hint);
     expect(fallbackHint(chk.reason)).toMatch(/borde/);
     // Borde de estribor y de babor.
@@ -999,7 +1006,7 @@ describe('fix-ui: mejora parada por el fuego', () => {
     // Diálogo de cancelar: dice que está parada, no los minutos que faltan.
     const k = cancelUpgradeConfirmModel(u);
     expect(k.lines.join(' ')).not.toMatch(/faltan/);
-    expect(k.lines[0]).toMatch(/^La obra va por el \d+ % y está parada mientras arde: si apagas el fuego, seguirá donde se quedó\. Si la cancelas, el almacén se queda en el nivel 1\.$/);
+    expect(k.lines[0]).toMatch(/^\d+ % · parada: apaga el fuego$/);
     expect(k.progressTone).toBe('bad');
     // Y el martillo no ayuda (por eso no se aconseja).
     addItem(sim.state.player.inventory, 'martillo', 1);
@@ -1011,7 +1018,7 @@ describe('fix-ui: mejora parada por el fuego', () => {
     expect(u.paused).toBeNull();
     expect(u.etaMin).toBeGreaterThan(0);
     expect(moduleInfo(sim, alm).upgrade?.etaMin).toBeGreaterThan(0);
-    expect(cancelUpgradeConfirmModel(u).lines[0]).toMatch(/y le faltan \d+ min/);
+    expect(cancelUpgradeConfirmModel(u).lines[0]).toMatch(/ · faltan \d+ min$/);
     // Averiado: la obra sigue, pero el módulo no se usa.
     alm.status = 'broken';
     expect(upgradePreview(sim, alm).inUse).toBe(false);
@@ -1059,13 +1066,13 @@ describe('fix-ui: los diálogos de confirmación siguen a la simulación', () =>
     expect('model' in r2 && r2.model.title).toBe(cancelUpgradeConfirmModel(upgradePreview(sim, cam)).title);
     cam.fire = 30;
     const r3 = refreshConfirm(sim, target);
-    expect('model' in r3 && r3.model.lines[0]).toMatch(/parada mientras arde/);
+    expect('model' in r3 && r3.model.lines[0]).toMatch(/parada: apaga el fuego/);
     cam.fire = 0;
     cam.upgrade!.progress = 0.9999;
     sim.tick(1);
     expect(cam.tier).toBe(2);
     const r4 = refreshConfirm(sim, target);
-    expect('close' in r4 && r4.close).toBe('La mejora ya ha terminado (ahora es el camarote acogedor): no hay nada que cancelar');
+    expect('close' in r4 && r4.close).toBe('Mejora terminada: ya es el camarote acogedor');
   });
 
   it('cancelar una obra que termina, desmontar algo que ya no está y mejorar sin poder pagarlo: se cierran', () => {
@@ -1367,5 +1374,62 @@ describe('construcción: colocar se siente bien', () => {
     for (let i = 0; i < 200; i++) b.update(1 / 60);
     expect(b.alive).toBe(0);
     b.dispose();
+  });
+});
+
+describe('ola 5: el modo construcción habla poco', () => {
+  const words = (t: string) => t.split(/\s+/).filter(Boolean).length;
+
+  it('los consejos de colocación caben en 8 palabras y sus teclas se dibujan', () => {
+    const reasons = [
+      'Sin soporte',
+      'El espacio ya está ocupado',
+      'Necesita estar a cielo abierto',
+      'No hay nivel superior',
+      'Fuera del casco',
+      'Sin acceso: la puerta',
+      'Sin acceso',
+      'Su puerta quedaría tapada',
+      'No quedaría sitio',
+      'La entrada',
+      'La salida',
+      'No se puede atravesar',
+      'Partiría la cubierta',
+      'Debe ir junto a la borda',
+      'Taparía la puerta de la cocina',
+    ];
+    for (const r of reasons) {
+      const h = fallbackHint(r);
+      expect(h, r).toBeTruthy();
+      expect(words(h!), h!).toBeLessThanOrEqual(8);
+    }
+    for (const t of [1, 2, 3]) expect(words(rotateHintText(t))).toBeLessThanOrEqual(8);
+    expect(drawKeys('Sube a cubierta (Re Pág)')).toBe('Sube a cubierta <span class="kbd">Re Pág</span>');
+    expect(drawKeys('Busca hueco libre o desmonta (X)')).toBe('Busca hueco libre o desmonta <span class="kbd">X</span>');
+    expect(drawKeys('Pulsa R dos veces: así sí cabe')).toBe('Pulsa <span class="kbd">R</span> dos veces: así sí cabe');
+    // Lo que ya trae chapitas no se toca.
+    const keys = '<span class="kbd">Clic</span> construir · <span class="kbd">R</span> girar';
+    expect(drawKeys(keys)).toBe(keys);
+  });
+
+  it('los carteles de confirmación: título corto, iconos con cifras y como mucho una línea', () => {
+    const sim = Simulation.newGame(17);
+    const cam = sim.state.ship.modules.find((m) => m.type === 'camarote')!;
+    giveFor(sim, moduleDef('camarote').upgrades![0]!.cost);
+    const up = upgradeConfirmModel(upgradePreview(sim, cam));
+    expect(up.title).toBe('Camarote acogedor');
+    expect(up.chips?.map((c) => c.glyph).slice(0, 2)).toEqual(['upgrade', 'clock']);
+    expect(up.chips?.some((c) => c.glyph === 'smile')).toBe(true);
+    expect(up.items.length).toBeGreaterThan(0);
+    const dem = demolishConfirmModel(demolishPreview(sim, cam));
+    expect(dem.title).toBe('¿Desmontar el camarote?');
+    expect(dem.itemsLabel).toBe('Recuperas la mitad');
+    expect(sim.startUpgrade(cam.id).ok).toBe(true);
+    sim.tick(2);
+    const cancel = cancelUpgradeConfirmModel(upgradePreview(sim, cam));
+    for (const c of [up, dem, cancel]) {
+      expect(c.lines.length, c.title).toBeLessThanOrEqual(1);
+      for (const t of [c.title, ...c.lines, c.itemsLabel, c.note ?? '', ...(c.warnings ?? []), c.confirmLabel]) expect(words(t), t).toBeLessThanOrEqual(8);
+    }
   });
 });

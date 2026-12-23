@@ -9,7 +9,7 @@ import { HIT_STOP, HOLD_PANEL, Interaction, TOOL_SHAKE } from '../src/game/Inter
 import { COYOTE_TIME, jumpDecision, LOOK_GRACE_FRAMES, LOOK_GRACE_TIME, PlayerController, SHAKE_MAX } from '../src/game/PlayerController';
 import { NEED_POPUP_MIN, needJumps, PickupPopups, POPUP_LIFE, POPUP_MAX, popScale, popupLook } from '../src/game/tools/popups';
 import { ALERT_SIZE, alertPop } from '../src/game/tools/fishing';
-import type { PanelRequest, PromptInfo } from '../src/game/types';
+import { DEFAULT_SETTINGS, migrateSettings, SETTINGS_VERSION, type PanelRequest, type PromptInfo } from '../src/game/types';
 import type { PlayerAvatar } from '../src/render/PlayerAvatar';
 import { CELL, HOOK_RANGE, INTERACT_RANGE, LEVEL_H } from '../src/sim/constants';
 import { spawnDebris } from '../src/sim/debris';
@@ -21,7 +21,7 @@ import { cellCenter } from '../src/sim/ship';
 import { Simulation } from '../src/sim/Simulation';
 import type { ModuleInstance } from '../src/sim/types';
 import { angleTo, boxAt, lookDir, rayAabb, segmentBlocked, wrapAngle, yawPitchTo, type V3 } from '../src/game/tools/aim';
-import { ARM_LENGTH, computeArm, verticalLimits } from '../src/game/tools/cameraRig';
+import { ARM_LENGTH, armPosition, boomFor, computeArm, preferredShoulder, shoulderRoom, verticalLimits } from '../src/game/tools/cameraRig';
 import { Rope, ToolEffects } from '../src/game/tools/effects';
 import type { ToolEnv } from '../src/game/tools/env';
 import { HookTool } from '../src/game/tools/hook';
@@ -334,6 +334,59 @@ describe('cámara en tercera persona', () => {
   let sim: Simulation;
   beforeEach(() => {
     sim = new Simulation(createNewGame(1));
+  });
+
+  it('con una pared pegada al hombro derecho la cámara pasa al izquierdo (con histéresis)', () => {
+    expect(preferredShoulder({ right: 0.9, left: 0.9 })).toBe(1);
+    expect(preferredShoulder({ right: 0.1, left: 0.9 })).toBe(-1);
+    // Los dos lados apretados: se queda en el derecho.
+    expect(preferredShoulder({ right: 0.1, left: 0.2 })).toBe(1);
+    // Ya en el izquierdo: no vuelve por poco.
+    expect(preferredShoulder({ right: 0.5, left: 0.5 }, -1)).toBe(-1);
+    expect(preferredShoulder({ right: 0.9, left: 0.1 }, -1)).toBe(1);
+    // Caja pegada a la derecha del gatito (mira hacia +x: la derecha es +z).
+    const feet = { x: 6, y: LEVEL_H, z: 0 };
+    const wall = { minX: 5, maxX: 7, minY: LEVEL_H, maxY: LEVEL_H + 2.5, minZ: 0.4, maxZ: 0.6 };
+    const room = shoulderRoom(sim.layout, feet, -Math.PI / 2, [wall]);
+    expect(room.right).toBeLessThan(room.left);
+    expect(preferredShoulder(room)).toBe(-1);
+    // La cámara con el hombro izquierdo queda al otro lado (lado −z), lejos de la caja.
+    const r = computeArm({ layout: sim.layout, feet, yaw: -Math.PI / 2, pitch: -0.1, length: ARM_LENGTH, shoulder: -1, obstacles: [wall] });
+    expect(r.pos.z).toBeLessThan(-0.2);
+  });
+
+  it('al girarse de espaldas a una pared la cámara no sale disparada hacia el hombro (margen en metros)', () => {
+    // Hueco libre muy corto detrás (2 cm) con el hombro a 0,55 m: el brazo suavizado aún va 0,1 m
+    // por delante. Antes se escalaba en proporción (×6): la cámara acababa a más de 3 m, en la pared.
+    const res = { pivot: { x: 0, y: 1, z: 0 }, pos: { x: 0.55, y: 1.12, z: 0.02 }, length: 0.02, blocked: true };
+    const ahead = armPosition(res, 0.12, 0.1);
+    expect(Math.hypot(ahead.x - res.pos.x, ahead.y - res.pos.y, ahead.z - res.pos.z)).toBeLessThanOrEqual(0.1 + 1e-9);
+    // Nunca más de ARM_SLACK aunque el brazo vaya muy por delante, ni con valores raros.
+    const far = armPosition(res, 2.5, 0.1);
+    expect(Math.hypot(far.x - res.pos.x, far.y - res.pos.y, far.z - res.pos.z)).toBeLessThanOrEqual(0.1 + 1e-9);
+    expect(armPosition(res, Number.NaN, 0.1)).toEqual(res.pos);
+    expect(armPosition({ ...res, length: 0 }, 0, 0.1)).toEqual(res.pos);
+    // Más corto que lo libre: entre el pivote y la posición libre, como siempre.
+    const open = { pivot: { x: 0, y: 1, z: 0 }, pos: { x: 0.5, y: 1.1, z: 2 }, length: 2, blocked: false };
+    const mid = armPosition(open, 1, 0.1);
+    expect(mid.z).toBeCloseTo(1, 6);
+    expect(mid.x).toBeCloseTo(0.25, 6);
+    expect(armPosition(open, 2, 0.1)).toEqual(open.pos);
+  });
+
+  it('pared a la espalda: el brazo sube por encima de la cabezota en vez de acabar en sus ojos', () => {
+    expect(boomFor(3)).toBe(0);
+    expect(boomFor(0.2)).toBe(1);
+    expect(boomFor(Number.NaN)).toBe(0);
+    // Mira hacia +x; pared baja (hasta 1,3 m) justo detrás, en x = 5,4.
+    const feet = { x: 6, y: LEVEL_H, z: 0 };
+    const wall = { minX: 5.2, maxX: 5.4, minY: LEVEL_H, maxY: LEVEL_H + 1.3, minZ: -3, maxZ: 3 };
+    const flat = computeArm({ layout: sim.layout, feet, yaw: -Math.PI / 2, pitch: 0, length: ARM_LENGTH, obstacles: [wall] });
+    expect(flat.blocked).toBe(true);
+    expect(boomFor(flat.length)).toBeGreaterThan(0.5);
+    const up = computeArm({ layout: sim.layout, feet, yaw: -Math.PI / 2, pitch: 0, length: ARM_LENGTH, obstacles: [wall], boom: 1 });
+    expect(up.length).toBeGreaterThan(flat.length + 0.3);
+    expect(up.pos.y).toBeGreaterThan(flat.pos.y + 0.3);
   });
 
   it('en cubierta abierta el brazo queda completo', () => {
@@ -2222,6 +2275,50 @@ describe('[ola2 cámara] asomarse a la borda, recompensa, gatitos que te miran, 
     expect(tight!.pose.fov).toBeGreaterThan(open!.pose.fov);
     expect(tight!.pose.fov).toBeLessThanOrEqual(focus.FOCUS_MAX_FOV + 1e-6);
     expect(frac(tight!)).toBeLessThan(0.5);
+  });
+
+  it('inventario en ventana estrecha o alta: en un camarote estrecho el FOV apenas se abre (no estira la cabezota)', () => {
+    const sim = newSim();
+    const s = sim.collision.safeSpawn();
+    Object.assign(sim.state.player.pos, s);
+    sim.state.player.yaw = 0.4;
+    const eye = { x: s.x, y: s.y + EYE_HEIGHT, z: s.z, yaw: 0.4, pitch: 0, fov: 72 };
+    const box = (dx: number, dz: number) => ({ minX: s.x + dx - 0.2, maxX: s.x + dx + 0.2, minY: s.y - 1, maxY: s.y + 3, minZ: s.z + dz - 0.2, maxZ: s.z + dz + 0.2 });
+    const ring = [];
+    for (let i = 0; i < 32; i++) ring.push(box(Math.cos((i / 32) * Math.PI * 2) * 2.2, Math.sin((i / 32) * Math.PI * 2) * 2.2));
+    const wide = focus.focusShot({ req: { kind: 'inventory' }, state: sim.state, layout: sim.layout, eye, fov: 72, aspect: 16 / 9, viewWidth: 1280, obstacles: ring })!;
+    expect(wide).not.toBeNull();
+    for (const [aspect, viewWidth] of [[4 / 3, 900], [0.6, 600], [0.9, 1300]] as const) {
+      const narrow = focus.focusShot({ req: { kind: 'inventory' }, state: sim.state, layout: sim.layout, eye, fov: 72, aspect, viewWidth, obstacles: ring });
+      expect(narrow).not.toBeNull();
+      // Como mucho el tope estrecho (o el FOV base del plano, 72 × 0,9, si ya es mayor).
+      expect(narrow!.pose.fov).toBeLessThanOrEqual(Math.max(focus.FOCUS_MAX_FOV_NARROW, 72 * 0.9) + 1e-6);
+      expect(narrow!.pose.fov).toBeLessThan(wide.pose.fov);
+    }
+  });
+
+  it('ajustes guardados: la migración de una sola vez pone la tercera persona; luego se respeta la elección', () => {
+    expect(DEFAULT_SETTINGS.perspective).toBe('third');
+    // Sin versión (la vista antigua de serie era la primera persona): pasa a tercera.
+    const old = migrateSettings({ fov: 80, perspective: 'first', sensitivity: 3, extra: 7 });
+    expect(old.perspective).toBe('third');
+    expect(old.fov).toBe(80);
+    expect(old.sensitivity).toBe(3);
+    expect(old.version).toBe(SETTINGS_VERSION);
+    // Campos que esta versión no conoce: se conservan.
+    expect((old as unknown as { extra: number }).extra).toBe(7);
+    expect(migrateSettings({ perspective: 'first', version: 1 }).perspective).toBe('third');
+    // Ya migrado: si eligió primera persona (V o Ajustes), se queda.
+    expect(migrateSettings({ ...old, perspective: 'first' }).perspective).toBe('first');
+    expect(migrateSettings({ ...old, perspective: 'third' }).perspective).toBe('third');
+    // Basura: valores por defecto.
+    for (const bad of [null, 3, 'x', [], { fov: 'abc', volume: 9, quality: 'ultra', perspective: 'lado' }]) {
+      const m = migrateSettings(bad);
+      expect(m.perspective).toBe('third');
+      expect(Number.isFinite(m.fov)).toBe(true);
+      expect(m.volume).toBeLessThanOrEqual(1);
+      expect(['baja', 'media', 'alta']).toContain(m.quality);
+    }
   });
 
   it('inventario: si de frente cabe (aunque más cerca), la cámara no se va a la espalda de tu gatito', () => {

@@ -19,6 +19,9 @@
  * - Productos → bandeja de la estación → almacén → caja junto a la estación (nunca se pierden). Las
  *   cajas se dejan siempre en un punto transitable (`safeDropPoint`): nunca sobre el hueco de una
  *   escalera, en una rampa ni dentro de un mueble.
+ * - Con habilidad (ronda 5): en el banco, un martillazo en la zona dorada adelanta tu trabajo
+ *   (`hammerStrike`, con espera entre golpes); en la cocina, «¡Dale la vuelta!» a mitad del guiso
+ *   (`flipFood`) lo deja en su punto antes. El ritmo es de la interfaz; aquí no hay azar.
  * - Una estación averiada no trabaja, salvo que sea una estructura (banco de trabajo) y el trabajo
  *   sea su propio repuesto (kit de reparación): así nunca queda bloqueada sin salida.
  * - Huerto: luz (cielo abierto: 30 % de noche, 100 % de día; interior: lámparas con energía),
@@ -110,8 +113,12 @@ export interface EconomyActor {
   by?: 'player' | 'npc';
 }
 
-/** Trabajo de cola con autor (campo opcional: los guardados antiguos no lo tienen). */
-type Job = CraftJob & { by?: 'npc' };
+/**
+ * Trabajo de cola con autor y, del minijuego (ronda 5), el minuto del último martillazo (`hitAt`) y
+ * si el guiso ya tuvo su vuelta (`flip`). Campos opcionales: los guardados antiguos no los tienen y
+ * se validan al leerlos (`lastHit`, `flipped`), así que un valor raro nunca rompe la cola.
+ */
+type Job = CraftJob & { by?: 'npc'; hitAt?: number; flip?: boolean };
 
 export interface RecipeAvailability {
   recipe: RecipeDef;
@@ -648,6 +655,154 @@ function tickStation(sim: Simulation, m: ModuleInstance, kind: StationKind, dt: 
     }
   }
   if (kind === 'cocina') m.powered = lit;
+}
+
+/* ------------------------------------------------------------------ */
+/* Banco y cocina con habilidad (ronda 5)                              */
+/* ------------------------------------------------------------------ */
+/*
+ * El ritmo (la marca que va y viene, el aro que se vacía) es presentación: la simulación solo
+ * recibe «golpe bueno», «golpe flojo» o «vuelta». Sin azar y sin `sim.rng`. Solo cuenta lo que
+ * encargaste tú (lo de los gatitos va a su ritmo) y quien no juega tarda lo mismo de siempre.
+ */
+
+/** Golpe bueno de martillo: adelanta el trabajo esta fracción del tiempo de la receta. */
+export const HAMMER_BONUS = 0.08;
+/** Espera entre golpes, en minutos de juego (0,45 s a velocidad normal): machacar el clic no sirve. */
+export const HAMMER_COOLDOWN_MIN = 0.45;
+/** La vuelta del guiso se abre un minuto antes de la mitad y dura estos minutos de fuego. */
+export const FLIP_WINDOW_MIN = 3.5;
+/** Una vuelta a tiempo deja el plato en su punto antes: adelanta esta fracción de su tiempo. */
+export const FLIP_BONUS = 0.15;
+
+/** Minuto del último martillazo si es válido (número finito y no futuro); si no, null. */
+function lastHit(job: Job, now: number): number | null {
+  const t = job.hitAt;
+  return typeof t === 'number' && Number.isFinite(t) && t <= now ? t : null;
+}
+
+/** ¿El guiso ya tuvo su vuelta? Solo vale `true` (un guardado con otra cosa cuenta como no). */
+function flipped(job: Job): boolean {
+  return job.flip === true;
+}
+
+/** ¿Se le da la vuelta a esta receta? Lo que se cocina para comer (destilar agua, no). */
+export function flippable(r: RecipeDef | undefined): boolean {
+  if (!r || r.station !== 'cocina') return false;
+  const out = Object.keys(r.outputs)[0];
+  return !!out && ITEMS[out]?.category === 'comida';
+}
+
+/** Ventana de la vuelta en minutos de avance de la receta: [from, to]. */
+export function flipWindow(r: RecipeDef): { from: number; to: number } {
+  const from = Math.max(0, r.time / 2 - 1);
+  return { from, to: Math.max(from, Math.min(r.time - 0.5, from + FLIP_WINDOW_MIN)) };
+}
+
+/**
+ * Trabajo tuyo que avanza ahora en la estación (el que se martilla o se voltea), o null: tiene que
+ * ser el que trabaja, no de un gatito, con la estación en marcha (y la cocina con fuego).
+ */
+function playerJob(sim: Simulation, m: ModuleInstance, kind: StationKind): Job | null {
+  const p = sim.state.player;
+  if (!p.alive || p.sleeping) return null;
+  const idx = workIndex(m);
+  if (idx < 0) return null;
+  const job = m.queue[idx] as Job;
+  if (job.by === 'npc' || !RECIPES[job.recipeId]) return null;
+  if (stationSpeed(sim, m, kind) <= 0) return null;
+  if (kind === 'cocina' && !hasFuel(m)) return null;
+  return job;
+}
+
+/** Lo que el panel enseña del minijuego de la estación (null si ahora no hay ninguno). */
+export type StationSkill =
+  | { kind: 'martillo'; recipeId: string; coolLeft: number }
+  | { kind: 'vuelta'; recipeId: string; state: 'pronto' | 'abierta' | 'hecha' | 'pasada'; left: number };
+
+/**
+ * Minijuego disponible ahora: «martillo» en el banco (con la espera que queda, en minutos) o
+ * «vuelta» en la cocina (con la fracción de ventana que queda, 1 → 0).
+ */
+export function stationSkill(sim: Simulation, moduleId: number): StationSkill | null {
+  const m = findModule(sim, moduleId);
+  const kind = stationKindOf(m);
+  if (!m || (kind !== 'banco' && kind !== 'cocina')) return null;
+  const job = playerJob(sim, m, kind);
+  const r = job ? RECIPES[job.recipeId] : undefined;
+  if (!job || !r) return null;
+  const now = sim.state.time;
+  if (kind === 'banco') {
+    const last = lastHit(job, now);
+    return { kind: 'martillo', recipeId: r.id, coolLeft: last === null ? 0 : Math.max(0, HAMMER_COOLDOWN_MIN - (now - last)) };
+  }
+  if (!flippable(r)) return null;
+  if (flipped(job)) return { kind: 'vuelta', recipeId: r.id, state: 'hecha', left: 0 };
+  const w = flipWindow(r);
+  const p = Math.max(0, finite(job.progress));
+  if (p < w.from - 1e-9) return { kind: 'vuelta', recipeId: r.id, state: 'pronto', left: 1 };
+  if (p > w.to + 1e-9) return { kind: 'vuelta', recipeId: r.id, state: 'pasada', left: 0 };
+  const span = w.to - w.from;
+  return { kind: 'vuelta', recipeId: r.id, state: 'abierta', left: span > 0 ? Math.max(0, Math.min(1, (w.to - p) / span)) : 0 };
+}
+
+/** Termina ya el trabajo si el golpe o la vuelta lo completó (como lo haría el tick). */
+function finishIfDone(sim: Simulation, m: ModuleInstance, kind: StationKind, r: RecipeDef, job: Job): boolean {
+  if (job.progress < r.time - 1e-9) return false;
+  const at = m.queue.indexOf(job);
+  if (at >= 0) m.queue.splice(at, 1);
+  finishJob(sim, m, kind, r, job);
+  return true;
+}
+
+/**
+ * Un martillazo en el banco. Bueno (`good`, en la zona dorada): adelanta `HAMMER_BONUS` del tiempo
+ * de la receta. Flojo: no adelanta nada ni castiga. Los dos piden la espera `HAMMER_COOLDOWN_MIN`
+ * hasta el siguiente (que se arrastra a la pieza siguiente si este golpe terminó la actual).
+ */
+export function hammerStrike(sim: Simulation, moduleId: number, good: boolean): ActionResult {
+  const m = findModule(sim, moduleId);
+  if (!m || stationKindOf(m) !== 'banco') return fail('Aquí no hay nada que martillar');
+  const job = playerJob(sim, m, 'banco');
+  const r = job ? RECIPES[job.recipeId] : undefined;
+  if (!job || !r) return fail('No hay nada tuyo en marcha');
+  const now = sim.state.time;
+  const last = lastHit(job, now);
+  if (last !== null && now - last < HAMMER_COOLDOWN_MIN - 1e-9) return fail('Espera');
+  job.hitAt = now;
+  if (!good) {
+    sfxAt(sim, 'soltar', m);
+    return { ok: true };
+  }
+  job.progress = Math.min(r.time, Math.max(0, finite(job.progress)) + HAMMER_BONUS * r.time);
+  sfxAt(sim, 'martillo', m);
+  if (finishIfDone(sim, m, 'banco', r, job)) {
+    const next = m.queue[workIndex(m)] as Job | undefined;
+    if (next && next.by !== 'npc') next.hitAt = now;
+  }
+  return { ok: true };
+}
+
+/**
+ * «¡Dale la vuelta!» en la cocina: a tiempo (dentro de `flipWindow`) el plato sale en su punto y
+ * antes (`FLIP_BONUS` de su tiempo). Una sola vez por plato; fuera de tiempo no pasa nada.
+ */
+export function flipFood(sim: Simulation, moduleId: number): ActionResult {
+  const m = findModule(sim, moduleId);
+  if (!m || stationKindOf(m) !== 'cocina') return fail('Aquí no hay nada que voltear');
+  const job = playerJob(sim, m, 'cocina');
+  const r = job ? RECIPES[job.recipeId] : undefined;
+  if (!job || !r || !flippable(r)) return fail('No hay nada tuyo al fuego');
+  if (flipped(job)) return fail('Ya tiene su vuelta');
+  const w = flipWindow(r);
+  const p = Math.max(0, finite(job.progress));
+  if (p < w.from - 1e-9) return fail('Aún no');
+  if (p > w.to + 1e-9) return fail('Tarde');
+  job.flip = true;
+  job.progress = Math.min(r.time, p + FLIP_BONUS * r.time);
+  sfxAt(sim, 'pesca_perfecta', m);
+  finishIfDone(sim, m, 'cocina', r, job);
+  return { ok: true };
 }
 
 /* ------------------------------------------------------------------ */

@@ -335,6 +335,9 @@ export class Interaction implements ToolEnv {
 
     // --- Objetivos ---
     this.focus = scanFocus(aim);
+    // Tercera persona: manda lo que hay bajo la mira; si la mira no está sobre nada, vale lo que el
+    // gatito tiene justo delante (rayo desde sus ojos que converge con el de la mira).
+    if (!this.focus && this.aimNear) this.focus = scanFocus(this.aimNear);
     this.updateAttention(aim, enabled);
     this.repairTarget = scanRepair(aim, this.focus);
     this.fireTarget = sim.state.ship.modules.some((m) => m.fire > 0) ? scanFire(aim) : null;
@@ -424,21 +427,41 @@ export class Interaction implements ToolEnv {
     ctx.npcView?.setAttention?.(id, id ? { x: cam.position.x, y: cam.position.y, z: cam.position.z } : null);
   }
 
+  /**
+   * Tercera persona: rayo desde los ojos del gatito que converge con el de la mira (lo que tiene
+   * delante). Se usa si la mira no está sobre nada. Null en primera persona.
+   */
+  private aimNear: Aim | null = null;
+
   private makeAim(): Aim {
+    this.aimNear = null;
     const player = this.ctx.player;
     const eye = player.eye();
     let dir = player.lookDirection();
     if (!player.firstPersonView) {
-      // En tercera persona la mira está en el centro de la pantalla, no en la cara del personaje:
-      // se apunta desde los ojos hacia el punto que la cámara tiene delante.
+      // En tercera persona se apunta con la MIRA (centro de la pantalla): el rayo de la cámara,
+      // que empieza a la altura del gatito (donde el rayo pasa junto a sus ojos, sobre el hombro).
+      // Lo que queda bajo la mira es lo que se usa, sin el desvío entre la cámara y la cara, y lo
+      // que hay entre la cámara y el gatito no cuenta.
       const cam = player.camera;
       const cd = lookDir(cam.rotation.y, cam.rotation.x);
-      const reach = cam.position.distanceTo(_o.set(eye.x, eye.y, eye.z)) + INTERACT_RANGE + 0.8;
-      const tx = cam.position.x + cd.x * reach - eye.x;
-      const ty = cam.position.y + cd.y * reach - eye.y;
-      const tz = cam.position.z + cd.z * reach - eye.z;
-      const l = Math.hypot(tx, ty, tz) || 1;
-      dir = { x: tx / l, y: ty / l, z: tz / l };
+      const cp = cam.position;
+      if (Number.isFinite(cd.x + cd.y + cd.z + cp.x + cp.y + cp.z)) {
+        const along = Math.max(0, (eye.x - cp.x) * cd.x + (eye.y - cp.y) * cd.y + (eye.z - cp.z) * cd.z);
+        const start = { x: cp.x + cd.x * along, y: cp.y + cd.y * along, z: cp.z + cd.z * along };
+        // Rayo de los ojos que converge con el de la mira un poco más allá del alcance.
+        const reach = cp.distanceTo(_o.set(eye.x, eye.y, eye.z)) + INTERACT_RANGE + 0.8;
+        const tx = cp.x + cd.x * reach - eye.x;
+        const ty = cp.y + cd.y * reach - eye.y;
+        const tz = cp.z + cd.z * reach - eye.z;
+        const l = Math.hypot(tx, ty, tz) || 1;
+        dir = { x: tx / l, y: ty / l, z: tz / l };
+        // Por si la cámara estuviera lejos (transición): la mira, solo a menos de 0,9 m de los ojos.
+        if (Math.hypot(start.x - eye.x, start.y - eye.y, start.z - eye.z) <= 0.9) {
+          this.aimNear = { sim: this.ctx.sim, pos: this.ctx.sim.state.player.pos, eye, dir };
+          return { sim: this.ctx.sim, pos: this.ctx.sim.state.player.pos, eye: start, dir: cd };
+        }
+      }
     }
     return { sim: this.ctx.sim, pos: this.ctx.sim.state.player.pos, eye, dir };
   }

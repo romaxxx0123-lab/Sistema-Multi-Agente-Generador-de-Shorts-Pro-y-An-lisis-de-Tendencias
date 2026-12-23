@@ -18,7 +18,7 @@ import { DEFAULT_SETTINGS, type Quality, type Settings } from '../game/types';
 import { STORY_PAGES } from '../data/story';
 import { slotName, type SaveSlotInfo } from '../sim/save';
 import { dayOf, clockText } from '../sim/time';
-import { resumeTutorial } from '../sim/tutorial';
+import { currentTutorial, restartTutorial, resumeTutorial, TUTORIAL_CORE } from '../sim/tutorial';
 import { currentRegion } from '../sim/voyage';
 import type { UiEnv } from './env';
 import { realDate } from './fmt';
@@ -653,12 +653,60 @@ export class Menus {
                 { key: 'load', label: 'Cargar partida', glyph: 'folder', disabled: this.list.length === 0, act: () => this.openSub('load') },
                 { key: 'set', label: 'Ajustes', glyph: 'gear', act: () => this.openSettings('juego') },
                 { key: 'ctl', label: 'Controles', glyph: 'keyboard', act: () => this.openSettings('controles') },
+                // Guía del tutorial: encenderla o saltarla, y repetirla desde el principio.
+                { key: 'guide', label: `Guía: ${this.tipsOn() ? 'Sí' : 'No'}`, glyph: 'compass', act: () => this.setTips(!this.tipsOn()) },
+                { key: 'retut', label: 'Repetir tutorial', glyph: 'swap', act: () => this.repeatTutorial() },
                 { key: 'quit', label: 'Salir al menú principal', glyph: 'exit', act: () => this.openSub('quit') },
               ]),
             ),
             this.postcard(),
+            this.firstSteps(),
             h('div', { key: 'keys', class: 'gm-keys' }, this.hints(['↑↓', 'Elegir'], ['Intro', 'Aceptar'], ['Esc', 'Seguir'])),
           ],
+    );
+  }
+
+  /** «Repetir tutorial»: los pasos vuelven a empezar (sin azar) y se sigue jugando con la guía. */
+  private repeatTutorial(): void {
+    restartTutorial(this.ctx.sim);
+    if (!this.ctx.settings.tutorial) this.set('tutorial', true);
+    this.resume();
+  }
+
+  /** Tarjeta «Primeros pasos» (pausa): el recorrido del tutorial con sus palomitas. */
+  private firstSteps(): VNode | null {
+    const st = this.ctx.sim?.state;
+    if (!st?.tutorial) return null;
+    const done = st.tutorial.done;
+    if (TUTORIAL_CORE.every((id) => done.includes(id))) return null;
+    let now: string | null = null;
+    try {
+      now = currentTutorial(this.ctx.sim)?.id ?? null;
+    } catch {
+      now = null;
+    }
+    const NAMES: Record<string, string> = {
+      mover: 'Muévete',
+      gancho: 'Rescata restos',
+      fabricar: 'Fabrica una caña',
+      pescar: 'Pesca',
+      cocinar: 'Cocina',
+      comer: 'Come',
+      construir: 'Construye',
+      dormir: 'Duerme',
+    };
+    return h(
+      'aside',
+      { key: 'first-steps', class: 'gm-postcard gm-first-steps', 'aria-label': 'Primeros pasos' },
+      h('div', { class: 'fs-title' }, gl('flag', 'gl'), 'Primeros pasos'),
+      h(
+        'ul',
+        { class: 'tut-steps' },
+        TUTORIAL_CORE.map((id) => {
+          const ok = done.includes(id);
+          return h('li', { key: id, class: cx(ok && 'ok', !ok && id === now && 'now') }, h('i', { class: 'tk' }, ok ? gl('check', 'gl') : null), h('span', null, NAMES[id] ?? id));
+        }),
+      ),
     );
   }
 

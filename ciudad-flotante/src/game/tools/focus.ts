@@ -36,6 +36,12 @@ export const FOCUS_NARROW_PX = 1000;
 export const FOCUS_MIN_DIST = 0.75;
 /** FOV máximo (grados) al abrir el plano del inventario cuando la cámara tiene que acercarse. */
 export const FOCUS_MAX_FOV = 80;
+/**
+ * Lo mismo en ventanas estrechas o altas (paneles centrados, o más alta que ancha): un FOV muy
+ * abierto con el gatito cerca le estiraba la cabezota. Ahí apenas se abre: el gatito sale algo
+ * más grande, pero sin deformarse.
+ */
+export const FOCUS_MAX_FOV_NARROW = 64;
 /** Distancia ideal del plano del inventario (m): el chibi de ~1,27 m ocupa ~40 % del alto. */
 export const INVENTORY_DIST = 2.9;
 /** Distancia mínima del plano del inventario (m): más cerca, el gatito taparía la izquierda. */
@@ -323,7 +329,8 @@ export function focusShot(inp: FocusInput): FocusShot | null {
     let fv = fov;
     if (f.keepSize && best.d < f.dist) {
       const half = Math.atan((Math.tan((fov * Math.PI) / 360) * f.dist) / Math.max(0.1, best.d));
-      fv = Math.min(Math.max(fov, FOCUS_MAX_FOV), (half * 360) / Math.PI);
+      const narrow = (inp.viewWidth > 0 && inp.viewWidth < FOCUS_NARROW_PX) || (inp.aspect > 0 && inp.aspect < 1.2);
+      fv = Math.min(Math.max(fov, narrow ? FOCUS_MAX_FOV_NARROW : FOCUS_MAX_FOV), (half * 360) / Math.PI);
     }
     return shot(lookFrom(best.c, fv), false);
   }

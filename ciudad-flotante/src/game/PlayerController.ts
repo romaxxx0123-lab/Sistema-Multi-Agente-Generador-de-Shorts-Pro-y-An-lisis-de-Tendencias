@@ -31,7 +31,7 @@ import type { Vec3 } from '../sim/types';
 import type { GameContext } from './context';
 import { boxAt, damp, lookDir, wrapAngle, type V3 } from './tools/aim';
 import { approachVelocity, NPC_RADIUS, NpcCollider, steerAround, stepAssist, type Obstacle } from './tools/locomotion';
-import { ARM_INDOOR, ARM_LENGTH, computeArm, THIRD_PITCH_MAX, THIRD_PITCH_MIN, verticalLimits } from './tools/cameraRig';
+import { ARM_INDOOR, ARM_LENGTH, armPosition, boomFor, computeArm, preferredShoulder, shoulderRoom, THIRD_PITCH_MAX, THIRD_PITCH_MIN, verticalLimits } from './tools/cameraRig';
 import { LEAN_TILT, leanAmount, leanArm, leanOffset } from './tools/lean';
 import { cameraBoxes, canHookFrom, railFacing } from './tools/targets';
 import { FocusDriver, focusKey, focusShot, rewardShot, type CamPose, type FocusShot } from './tools/focus';
@@ -113,6 +113,17 @@ export function edgeFactor(pos: number, size: number, band = EDGE_BAND, minBand 
 
 const _v = new THREE.Vector3();
 
+/**
+ * Cámara a menos de esto (m) del centro de la cabeza del gatito: se oculta (no llena la pantalla).
+ * Vuelve a verse pasada AVATAR_SHOW_DIST.
+ */
+export const AVATAR_HIDE_DIST = 0.95;
+export const AVATAR_SHOW_DIST = 1.15;
+/** Altura del centro de la cabeza del gatito chibi sobre los pies (m). */
+const AVATAR_HEAD_Y = 0.85;
+/** Lo que el brazo de cámara puede ir por delante del hueco libre mientras se acerca (m; < CAMERA_RADIUS). */
+const ARM_SLACK = 0.1;
+
 /** Segundos tras despertar sin avisos desactivados en el HUD. */
 export const WAKE_QUIET = 4;
 
@@ -124,9 +135,14 @@ const REWARD_CUT_HOLD = ['KeyW', 'KeyA', 'KeyS', 'KeyD', 'ArrowUp', 'ArrowDown',
 export function rewardInterrupted(input: { pressed(code: string): boolean; down(code: string): boolean }): boolean {
   return REWARD_CUT_PRESS.some((c) => input.pressed(c)) || REWARD_CUT_HOLD.some((c) => input.down(c));
 }
-/** Segundos jugando en primera persona antes del consejo de la tecla V. */
-export const V_TIP_AFTER = 30;
-const V_TIP_KEY = 'cf-consejo-v';
+/**
+ * Segundos jugando en tercera persona (la vista de serie) antes del consejo de la tecla V, que
+ * cambia a la vista de ojos. Si el jugador ya ha usado la V, no sale.
+ */
+export const V_TIP_AFTER = 90;
+/** Texto del consejo de la V (corto: tecla + verbo). */
+export const V_TIP_TEXT = 'V para mirar con sus ojos';
+const V_TIP_KEY = 'cf-consejo-v3';
 
 /**
  * Yaw para mirar hacia la puerta más cercana de la sala en la que se está (mismo nivel, a menos de
@@ -215,6 +231,15 @@ export class PlayerController {
   leanK = 0;
   /** Largo del brazo según el sitio (más corto en interiores), suavizado. */
   private armRoom = ARM_LENGTH;
+  /** La cámara está tan cerca de la cabeza del gatito que se oculta (ver AVATAR_HIDE_DIST). */
+  private avatarTooClose = false;
+  /** Hombro de la cámara en tercera persona, suavizado (1 derecho, −1 izquierdo). */
+  private shoulderSide = 1;
+  /** Hombro impuesto un rato (s que quedan) porque el otro lado estaba encajonado. */
+  private shoulderHold = 0;
+  private shoulderForced: 1 | -1 = 1;
+  /** Subida del brazo de cámara por falta de sitio detrás (0..1, suavizada; ver cameraRig.boomFor). */
+  private boom = 0;
   /** Momentos de recompensa (tools/reward.ts): cola, reloj y escucha del bus. */
   readonly rewards = new RewardDirector();
   private readonly rewardWatch: RewardWatch;
@@ -227,8 +252,8 @@ export class PlayerController {
   /** Dormía el frame anterior (para notar el despertar) y cuándo se despertó (s de este reloj). */
   private wasSleeping = false;
   private wokeAt = -Infinity;
-  /** Segundos jugando en primera persona (para el consejo de la tecla V, una sola vez). */
-  private firstPersonTime = 0;
+  /** Segundos jugando en tercera persona (para el consejo de la tecla V, una sola vez). */
+  private viewTipTime = 0;
   private vTipDone = false;
 
   /** Fase de los pasos (π por pisada) para el cabeceo y el modelo en mano. */
@@ -277,13 +302,14 @@ export class PlayerController {
 
   /**
    * Consejo de la tecla V, una sola vez (se recuerda en el navegador): tras un rato jugando en
-   * primera persona, «Pulsa V para ver a tu gatito».
+   * tercera persona (la vista de serie), «V para mirar con sus ojos». Quien ya ha pulsado la V no
+   * lo ve nunca.
    */
   private updateViewTip(dt: number, canControl: boolean): void {
     if (this.vTipDone) return;
-    if (this.perspective !== 'first' || !canControl) return;
-    this.firstPersonTime += dt;
-    if (this.firstPersonTime < V_TIP_AFTER) return;
+    if (this.perspective !== 'third' || !canControl) return;
+    this.viewTipTime += dt;
+    if (this.viewTipTime < V_TIP_AFTER) return;
     this.vTipDone = true;
     try {
       if (typeof localStorage !== 'undefined') {
@@ -293,7 +319,7 @@ export class PlayerController {
     } catch {
       /* sin almacenamiento: se enseña igual */
     }
-    this.ctx.ui?.toast?.('Pulsa V para ver a tu gatito', 'info');
+    this.ctx.ui?.toast?.(V_TIP_TEXT, 'info');
   }
 
   /** ¿Hay un momento de recompensa en pantalla? (sin control mientras dura). */
@@ -404,6 +430,15 @@ export class PlayerController {
 
   togglePerspective(): void {
     this.perspective = this.perspective === 'first' ? 'third' : 'first';
+    // Ya sabe usar la V: el consejo sobra (también en las partidas siguientes).
+    if (!this.vTipDone) {
+      this.vTipDone = true;
+      try {
+        if (typeof localStorage !== 'undefined') localStorage.setItem(V_TIP_KEY, '1');
+      } catch {
+        /* sin almacenamiento */
+      }
+    }
     // Se recuerda como preferencia del jugador.
     if (this.ctx.settings.perspective !== this.perspective) {
       this.ctx.settings.perspective = this.perspective;
@@ -944,16 +979,35 @@ export class PlayerController {
     // y el agua de delante a la vez).
     const la = leanArm(lean, this.leanRail);
     const pitch = Math.max(THIRD_PITCH_MIN, Math.min(THIRD_PITCH_MAX, st.pitch + la.pitchBias));
-    const res = computeArm({ layout: this.ctx.sim.layout, feet: st.pos, yaw: st.yaw, pitch, length: this.armFree * la.length, shoulder: la.shoulder, lift: la.lift, shift: la.shift, obstacles: this.npcCameraBoxes() });
-    // Acorta al instante al chocar; se alarga despacio cuando se libera.
-    if (res.length < this.arm) this.arm = res.length;
-    else this.arm += (res.length - this.arm) * damp(4, dt);
-    const t = res.length > 1e-6 ? this.arm / res.length : 0;
-    const pos = {
-      x: res.pivot.x + (res.pos.x - res.pivot.x) * t,
-      y: res.pivot.y + (res.pos.y - res.pivot.y) * t,
-      z: res.pivot.z + (res.pos.z - res.pivot.z) * t,
-    };
+    const npcBoxes = this.npcCameraBoxes();
+    // Pared pegada al hombro derecho: la cámara se pasa al izquierdo (suave), para que el gatito no
+    // quede justo detrás de la mira.
+    this.shoulderHold = Math.max(0, this.shoulderHold - dt);
+    const side = this.shoulderHold > 0 ? this.shoulderForced : preferredShoulder(shoulderRoom(this.ctx.sim.layout, st.pos, st.yaw, npcBoxes), this.shoulderSide);
+    this.shoulderSide += (side - this.shoulderSide) * damp(5, dt);
+    const armIn = { layout: this.ctx.sim.layout, feet: st.pos, yaw: st.yaw, pitch, length: this.armFree * la.length, shoulder: la.shoulder * this.shoulderSide, lift: la.lift, shift: la.shift, obstacles: npcBoxes };
+    // Pared a la espalda (camarote, cocina): el brazo sube por encima de la cabezota, suave, en vez
+    // de acabar en sus ojos.
+    const free = this.armFree > 1 && lean < 0.05 ? computeArm(armIn).length : Infinity;
+    this.boom += (boomFor(free) - this.boom) * damp(4, dt);
+    if (this.boom < 0.002) this.boom = 0;
+    const res = computeArm({ ...armIn, boom: this.boom });
+    // Encajonado por este lado (el brazo no sale del hombro): si por el otro hombro hay sitio, la
+    // cámara se pasa a ese lado un rato (suave).
+    if (res.length < 0.6 && armIn.length > 1.2 && this.shoulderHold <= 0) {
+      const other = computeArm({ ...armIn, shoulder: -armIn.shoulder, boom: this.boom });
+      if (other.length > res.length + 0.5) {
+        this.shoulderForced = this.shoulderSide >= 0 ? -1 : 1;
+        this.shoulderHold = 1.5;
+      }
+    }
+    // Al chocar se acerca deprisa pero sin salto: como mucho ARM_SLACK por delante de lo libre (el
+    // radio de la cámara deja ese margen ante la pared, así que no la atraviesa). Al liberarse se
+    // aleja despacio.
+    if (res.length < this.arm) this.arm = Math.min(res.length + ARM_SLACK, this.arm + (res.length - this.arm) * damp(18, dt));
+    else this.arm += (res.length - this.arm) * damp(3.5, dt);
+    // El margen se mide en metros, no en proporción (ver armPosition).
+    const pos = armPosition(res, this.arm, ARM_SLACK);
     // Mezcla con la vista subjetiva durante la transición.
     const blend = Math.min(1, this.armFree / 0.6);
     const eyeY = st.pos.y + EYE_HEIGHT;
@@ -985,7 +1039,14 @@ export class PlayerController {
     if (moving && this.speed > 0.5 && action === 'idle') want = Math.atan2(-this.vel.x, -this.vel.z);
     this.avatarYaw += wrapAngle(want - this.avatarYaw) * damp(12, dt);
     const focusAvatar = this.focusShowsAvatar;
-    const shown = ctx.mode === 'build' || this.arm > 0.6 || focusAvatar;
+    // Cámara pegada a la cabezota (pared detrás, rincón del camarote): el gatito se oculta en vez de
+    // llenar la pantalla (con histéresis, para que no parpadee en el límite).
+    const cp = this.camera.position;
+    const headD = Math.hypot(cp.x - st.pos.x, cp.y - (st.pos.y + AVATAR_HEAD_Y), cp.z - st.pos.z);
+    if (this.avatarTooClose) {
+      if (headD > AVATAR_SHOW_DIST) this.avatarTooClose = false;
+    } else if (headD < AVATAR_HIDE_DIST) this.avatarTooClose = true;
+    const shown = ctx.mode === 'build' || focusAvatar || (this.arm > 0.6 && !this.avatarTooClose);
     const override = ctx.interaction?.avatarTool;
     this.avatar.update(
       {

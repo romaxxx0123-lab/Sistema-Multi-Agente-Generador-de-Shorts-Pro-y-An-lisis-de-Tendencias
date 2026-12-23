@@ -238,6 +238,14 @@ export class Simulation {
   cancelCraft(moduleId: number, jobIndex: number): ActionResult {
     return stations.cancelCraft(this, moduleId, jobIndex);
   }
+  /** Martillazo en el banco: `good` = en la zona dorada (adelanta tu trabajo); flojo, nada. Con espera. */
+  hammerStrike(moduleId: number, good: boolean): ActionResult {
+    return stations.hammerStrike(this, moduleId, good);
+  }
+  /** «¡Dale la vuelta!» a tu guiso a mitad de cocción: a tiempo sale en su punto y antes. */
+  flipFood(moduleId: number): ActionResult {
+    return stations.flipFood(this, moduleId);
+  }
   plant(moduleId: number, plot: number, seed: ItemId): ActionResult {
     return stations.plant(this, moduleId, plot, seed);
   }
@@ -429,6 +437,10 @@ export class Simulation {
   /** Cola con progreso y tiempo restante, texto de estado ("Sin energía", "Sin combustible"…). */
   stationStatus(moduleId: number) {
     return stations.stationStatus(this, moduleId);
+  }
+  /** Minijuego de la estación ahora mismo (martillo en el banco, vuelta en la cocina) o null. */
+  stationSkill(moduleId: number) {
+    return stations.stationSkill(this, moduleId);
   }
   plotStatus(moduleId: number, plot: number): string {
     return stations.plotStatus(this, moduleId, plot);

@@ -448,6 +448,11 @@ export class UI {
   /* API pública (contrato)                                              */
   /* ================================================================== */
 
+  /** Paso del tutorial que enseña la tarjeta del HUD (lo sigue la guía del mundo), o null. */
+  get guideStep(): string | null {
+    return this.hud.guideStep;
+  }
+
   get panelOpen(): boolean {
     return this.panel !== null;
   }

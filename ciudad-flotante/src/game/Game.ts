@@ -29,7 +29,8 @@ import { Input } from './Input';
 import { Interaction } from './Interaction';
 import { PlayerController } from './PlayerController';
 import { needJumps, PickupPopups } from './tools/popups';
-import { DEFAULT_SETTINGS, type GameMode, type HighlightTarget, type Settings } from './types';
+import { WorldGuide } from './guide';
+import { DEFAULT_SETTINGS, migrateSettings, type GameMode, type HighlightTarget, type Settings } from './types';
 import { addItem } from '../sim/inventory';
 import { BLUEPRINT_ORDER } from '../data/loot';
 import { ITEMS } from '../data/items';
@@ -223,6 +224,8 @@ export class Game implements GameContext {
   readonly overlay: CoreOverlay;
   /** «+3 Madera» flotantes al conseguir algo jugando. */
   readonly popups: PickupPopups;
+  /** Guía del tutorial en el mundo: flecha que bota sobre el objetivo y flecha al borde. */
+  private readonly guide: WorldGuide;
   /** Necesidades del frame anterior (para que salte «+34 Sed» al beber). */
   private lastNeeds: Record<string, number> | null = null;
   /** Aviso de dispositivo (pantalla táctil o estrecha); se recalcula al cambiar el tamaño. */
@@ -251,6 +254,7 @@ export class Game implements GameContext {
     this.ui = new UI(container, this);
     this.overlay = new CoreOverlay(container);
     this.popups = new PickupPopups(container);
+    this.guide = new WorldGuide(this, container);
     this.audio = new Audio(this);
     // Cada estallido de los fuegos de Puerto Esperanza suena en su posición (marco del océano ≈ local).
     this.renderer.onFirework = (x, y, z) => this.bus.emit('sfx', { name: 'fuego_artificial', x, y, z });
@@ -315,9 +319,16 @@ export class Game implements GameContext {
   private loadSettings(): Settings {
     try {
       const raw = localStorage.getItem(SETTINGS_KEY);
-      if (raw) return { ...DEFAULT_SETTINGS, ...(JSON.parse(raw) as Partial<Settings>) };
+      if (raw) {
+        const parsed = JSON.parse(raw) as unknown;
+        const s = migrateSettings(parsed);
+        // Migración de una sola vez (p. ej. a tercera persona): se guarda ya con la versión actual,
+        // así lo que el jugador elija después (V o Ajustes) se respeta en las siguientes partidas.
+        if ((parsed as { version?: unknown } | null)?.version !== s.version) localStorage.setItem(SETTINGS_KEY, JSON.stringify(s));
+        return s;
+      }
     } catch {
-      /* sin almacenamiento */
+      /* sin almacenamiento o ajustes ilegibles */
     }
     return { ...DEFAULT_SETTINGS };
   }
@@ -629,6 +640,7 @@ export class Game implements GameContext {
     this.renderer.update(st, layout, dt, camera);
     if (this._mode === 'play') this.interaction.lateUpdate();
     this.popups.update(dt, camera, this.renderer.shipRoot, this._mode === 'play' && !this.paused && !ui.panelOpen && !ui.menuOpen);
+    this.guide.update(dt, camera, playing && !this.paused && !ui.menuOpen);
     this.renderer.render(camera);
     ui.update(dt);
     this.audio.update(dt);

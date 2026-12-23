@@ -1596,8 +1596,9 @@ describe('tutorial', () => {
     sim.state.time += 19;
     expect(tutorial.currentTutorial(sim)).toBeNull();
     sim.state.time += 1;
-    // Sin restos flotando, el gancho espera y se muestra comer.
-    expect(tutorial.currentTutorial(sim)?.id).toBe('comer');
+    // Sin restos flotando, el gancho espera; comer, sin hambre ni sed de verdad, también (antes salía
+    // «Comer y beber» con hambre 73 y sed 64): toca la hoja del cuaderno.
+    expect(tutorial.currentTutorial(sim)?.id).toBe('cuaderno');
     sim.state.debris.push({ id: 77, kind: 'tablones', pos: { x: 30, z: 10 }, vel: { x: -1, z: 0 }, loot: [], spin: 0 });
     const step = tutorial.currentTutorial(sim)!;
     expect(step.id).toBe('gancho');
@@ -2729,48 +2730,51 @@ describe('tutorial: primer día (ronda de pruebas 2)', () => {
 
   it('un paso hecho por adelantado no esconde ni marca como «¡Hecho!» el consejo a la vista', () => {
     const { sim } = setup();
+    sim.state.welcome!.stage = 'hecha';
     const { box, wait } = tutorialHud(sim);
-    // Sin contador de pasos («0/15» parecía una lista de tareas): icono, nombre y teclas.
-    expect(box().text).toMatch(/^MoverseWASD/);
-    expect(box().text).not.toMatch(/\d+\/\d+/);
+    // Tarjeta de tutorial: cinta con el paso del primer día (de 8, no los 15 consejos), verbo y teclas.
+    expect(box().text).toMatch(/^Tutorial1\/8MuéveteWASD/);
+    expect(box().text).not.toMatch(/\/15/);
     // Lee la hoja (o come) sin haberse movido: el consejo «Moverse» sigue ahí, sin pausa.
     tutorial.markTutorial(sim, 'cuaderno');
     expect(tutorial.shownTutorialCompleted(sim)).toBe(false);
     let b = box();
     expect(b.cls).not.toContain('done');
-    expect(b.text).toMatch(/^MoverseWASD/);
+    expect(b.text).toMatch(/MuéveteWASD/);
     sim.state.time += 5;
     tutorial.markTutorial(sim, 'comer');
-    expect(box().text).toMatch(/^MoverseWASD/);
+    expect(box().text).toMatch(/MuéveteWASD/);
     // Ahora sí se mueve: «¡Hecho!» de «Moverse» y la pausa de 20 min.
     tutorial.markTutorial(sim, 'mover');
     expect(tutorial.shownTutorialCompleted(sim)).toBe(true);
     b = box();
     expect(b.cls).toContain('done');
-    expect(b.text).toMatch(/^Moverse¡Hecho!/);
+    expect(b.text).toMatch(/Muévete/);
     wait(2);
     expect(box().cls).toContain('hidden');
     // Otro paso hecho durante la pausa no repite el «¡Hecho!» de un consejo que ya no se ve.
     tutorial.markTutorial(sim, 'almacen');
     expect(box().cls).toContain('hidden');
     sim.state.time += 20;
-    expect(box().text).not.toMatch(/Moverse/);
+    expect(box().text).not.toMatch(/Muévete/);
   });
 
   it('llegar andando a un mueble completa «Moverse» a la vista: ese «¡Hecho!» sí es cierto', () => {
     const { sim } = setup();
+    sim.state.welcome!.stage = 'hecha';
     const { box } = tutorialHud(sim);
-    expect(box().text).toMatch(/^Moverse/);
+    expect(box().text).toMatch(/Muévete/);
     tutorial.markTutorial(sim, 'almacen');
     const b = box();
     expect(b.cls).toContain('done');
-    expect(b.text).toMatch(/^Moverse¡Hecho!/);
+    expect(b.text).toMatch(/Muévete/);
   });
 
   it('con los consejos ocultos (X o F1) o desactivados, completar un paso no enseña nada', () => {
     const { sim } = setup();
+    sim.state.welcome!.stage = 'hecha';
     const { box, wait } = tutorialHud(sim);
-    expect(box().text).toMatch(/^Moverse/);
+    expect(box().text).toMatch(/Muévete/);
     tutorial.dismissTutorial(sim);
     expect(box().cls).toContain('hidden');
     tutorial.markTutorial(sim, 'mover');
@@ -2780,12 +2784,13 @@ describe('tutorial: primer día (ronda de pruebas 2)', () => {
     wait(0.5);
     const b = box();
     expect(b.cls).not.toContain('done');
-    expect(b.text).not.toMatch(/Moverse/);
+    expect(b.text).not.toMatch(/Muévete/);
     // Desactivados en Ajustes: lo mismo.
     const { sim: s2 } = setup();
+    s2.state.welcome!.stage = 'hecha';
     const settings = { tutorial: true };
     const h2 = tutorialHud(s2, settings);
-    expect(h2.box().text).toMatch(/^Moverse/);
+    expect(h2.box().text).toMatch(/Muévete/);
     settings.tutorial = false;
     expect(h2.box().cls).toContain('hidden');
     tutorial.markTutorial(s2, 'comer');

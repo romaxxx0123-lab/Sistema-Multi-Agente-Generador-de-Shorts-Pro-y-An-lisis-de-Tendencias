@@ -591,3 +591,234 @@
 :is(.ui-panels, .ui-panels-out) .pn:has(.station-quick) > .pn-prompts {
   display: none;
 }
+
+/* ---------- Ronda 5: el banco se martillea y el guiso se voltea («En marcha») ---------- */
+
+/* La chispa del golpe se coloca sobre la ficha (también tras la vuelta, con la estrellita). */
+:is(.ui-panels, .ui-panels-out) .st-now {
+  position: relative;
+}
+
+:is(.ui-panels, .ui-panels-out) .st-now.sk-hammer,
+:is(.ui-panels, .ui-panels-out) .st-now.sk-flip {
+  padding-right: 8px;
+}
+
+/* El ritmo: una barra corta con la zona dorada y una marca que va y viene. */
+:is(.ui-panels, .ui-panels-out) .st-now .st-beat {
+  position: relative;
+  height: 14px;
+  margin-top: 4px;
+  overflow: hidden;
+  border: 2.5px solid var(--line);
+  border-radius: 999px;
+  background: rgba(255, 255, 255, 0.4);
+}
+
+:is(.ui-panels, .ui-panels-out) .st-now .st-beat-zone {
+  position: absolute;
+  top: 0;
+  bottom: 0;
+  left: 58%;
+  width: 22%;
+  background: linear-gradient(180deg, #ffe89a, var(--brass, #ffc94a));
+  box-shadow:
+    inset 2px 0 0 rgba(59, 31, 0, 0.35),
+    inset -2px 0 0 rgba(59, 31, 0, 0.35);
+}
+
+:is(.ui-panels, .ui-panels-out) .st-now .st-beat-mark {
+  position: absolute;
+  top: 0;
+  bottom: 0;
+  left: 4%;
+  width: 6px;
+  margin-left: -3px;
+  border-radius: 3px;
+  background: var(--line);
+  box-shadow: 0 0 0 1.5px #fffaf0;
+  animation: st-beat 0.9s linear infinite alternate;
+}
+
+@keyframes st-beat {
+  from {
+    left: 4%;
+  }
+  to {
+    left: 96%;
+  }
+}
+
+/* El botón del minijuego: verbo y tecla dibujada, grande y dorado. */
+:is(.ui-panels, .ui-panels-out) .st-now .st-skill {
+  display: inline-flex;
+  flex: none;
+  align-items: center;
+  gap: 6px;
+  padding: 6px 12px;
+  border: 3px solid var(--line);
+  border-radius: 999px;
+  background: linear-gradient(180deg, #ffe89a, var(--brass, #ffc94a));
+  box-shadow: 0 3px 0 var(--line);
+  color: #3b1f00;
+  font-family: var(--font-game);
+  font-size: 17px;
+  font-weight: 700;
+  cursor: pointer;
+  transition:
+    transform 0.08s,
+    filter 0.12s;
+}
+
+:is(.ui-panels, .ui-panels-out) .st-now .st-skill:active {
+  box-shadow: 0 1px 0 var(--line);
+  transform: translateY(2px);
+}
+
+/* Durante la espera entre golpes el martillo «se levanta»: más apagado. */
+:is(.ui-panels, .ui-panels-out) .st-now .st-skill.cool {
+  filter: saturate(0.45) brightness(0.92);
+  transform: translateY(1px);
+}
+
+:is(.ui-panels, .ui-panels-out) .st-now .st-skill .kbd {
+  font-size: 12px;
+}
+
+:is(.ui-panels, .ui-panels-out) .st-now .st-skill.flip {
+  animation: st-flip-pulse 0.55s ease-in-out infinite;
+}
+
+@keyframes st-flip-pulse {
+  50% {
+    transform: scale(1.07) rotate(-2deg);
+  }
+}
+
+/* La vuelta: la ficha se calienta y el aro dorado se vacía mientras hay tiempo. */
+:is(.ui-panels, .ui-panels-out) .st-now.sk-flip {
+  background: linear-gradient(180deg, #ffe0a3, #f6a95e);
+}
+
+:is(.ui-panels, .ui-panels-out) .st-now.sk-flip .q-name {
+  color: #3b1f00;
+}
+
+:is(.ui-panels, .ui-panels-out) .st-now .st-now-ring.flip {
+  background: conic-gradient(#ff9f1c var(--p), rgba(255, 255, 255, 0.3) var(--p));
+  box-shadow:
+    0 0 0 2.5px var(--line),
+    0 0 14px 3px rgba(255, 201, 74, 0.85);
+}
+
+:is(.ui-panels, .ui-panels-out) .st-now.sk-flip .st-now-ico {
+  animation: st-flip-ico 0.5s ease-in-out infinite;
+}
+
+@keyframes st-flip-ico {
+  50% {
+    transform: translateY(-4px) rotate(12deg);
+  }
+}
+
+/* Ya volteado: una estrellita dorada hasta que sale en su punto. */
+:is(.ui-panels, .ui-panels-out) .st-now .st-skill-done {
+  display: inline-flex;
+  flex: none;
+  color: var(--brass, #ffc94a);
+  filter: drop-shadow(0 1px 0 var(--line));
+}
+
+:is(.ui-panels, .ui-panels-out) .st-now .st-skill-done .gl {
+  width: 24px;
+  height: 24px;
+}
+
+:is(.ui-panels, .ui-panels-out) .st-now .st-skill-done .gl svg path {
+  fill: currentColor;
+}
+
+/* «¡Bien!» / «¡Perfecto!» con su chispa: sube y se va. El golpe flojo, solo un soplo gris. */
+:is(.ui-panels, .ui-panels-out) .st-now .st-skill-fx {
+  position: absolute;
+  top: -18px;
+  right: 64px;
+  display: inline-flex;
+  align-items: center;
+  gap: 2px;
+  pointer-events: none;
+  animation: st-fx-up 0.75s ease-out forwards;
+}
+
+:is(.ui-panels, .ui-panels-out) .st-now .st-skill-fx b {
+  color: #fffaf0;
+  font-family: var(--font-game);
+  font-size: 22px;
+  font-weight: 800;
+  paint-order: stroke;
+  -webkit-text-stroke: 4px var(--line);
+}
+
+:is(.ui-panels, .ui-panels-out) .st-now .st-skill-fx.perfecto b {
+  color: #ffe27a;
+}
+
+:is(.ui-panels, .ui-panels-out) .st-now .st-spark {
+  position: relative;
+  width: 30px;
+  height: 30px;
+  background: radial-gradient(circle, #fffaf0 0 18%, #ffe27a 19% 34%, transparent 35%);
+}
+
+:is(.ui-panels, .ui-panels-out) .st-now .st-spark::before,
+:is(.ui-panels, .ui-panels-out) .st-now .st-spark::after {
+  position: absolute;
+  inset: 0;
+  background:
+    linear-gradient(90deg, transparent 45%, #ffd23f 45% 55%, transparent 55%),
+    linear-gradient(0deg, transparent 45%, #ffd23f 45% 55%, transparent 55%);
+  content: '';
+}
+
+:is(.ui-panels, .ui-panels-out) .st-now .st-spark::after {
+  transform: rotate(45deg) scale(0.75);
+}
+
+:is(.ui-panels, .ui-panels-out) .st-now .st-skill-fx.flojo .st-spark {
+  filter: grayscale(1) opacity(0.55);
+  transform: scale(0.7);
+}
+
+@keyframes st-fx-up {
+  0% {
+    opacity: 0;
+    transform: translateY(8px) scale(0.6);
+  }
+  20% {
+    opacity: 1;
+    transform: translateY(0) scale(1.15);
+  }
+  100% {
+    opacity: 0;
+    transform: translateY(-20px) scale(1);
+  }
+}
+
+/*
+ * Con «menos movimiento» (ajuste del sistema), la regla general de `.ui-root` deja cada animación en
+ * una sola vuelta de 0,01 ms: la marca del ritmo se quedaría quieta fuera de la zona dorada y nunca
+ * habría golpe bueno. La marca es el juego, no un adorno: sigue yendo y viniendo. Lo decorativo
+ * (latido del botón, salto del pescado) se para, y el «¡Bien!» se ve quieto en vez de esfumarse.
+ */
+@media (prefers-reduced-motion: reduce) {
+  :is(.ui-panels, .ui-panels-out) .st-now .st-beat-mark {
+    animation-duration: 0.9s !important;
+    animation-iteration-count: infinite !important;
+  }
+
+  :is(.ui-panels, .ui-panels-out) .st-now .st-skill.flip,
+  :is(.ui-panels, .ui-panels-out) .st-now.sk-flip .st-now-ico,
+  :is(.ui-panels, .ui-panels-out) .st-now .st-skill-fx {
+    animation: none !important;
+  }
+}

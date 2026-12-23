@@ -1,0 +1,431 @@
+/*
+ * [AGENTE tutorial] Tarjeta de OBJETIVO del tutorial, flecha al borde de la pantalla, ayudas de
+ * primera vez y ranura de la barra que late. Estilo de juego: cartón grueso, contorno marino,
+ * cinta roja, nada de web (sin bordes finos ni grises de formulario).
+ */
+
+/* ---------------- Tarjeta de objetivo ---------------- */
+/* Va en la columna del reloj (`.hud-tl`), bajo las chapitas urgentes: no las tapa. */
+.hud .tut-card {
+  position: relative;
+  margin-top: 14px;
+  z-index: 6;
+  min-width: 228px;
+  max-width: 330px;
+  padding: 18px 16px 12px 12px;
+  border-radius: 18px;
+  background: linear-gradient(180deg, #fffaf0 0%, #ffeccc 100%);
+  border: 3px solid #1d2a44;
+  box-shadow: 0 5px 0 #1d2a44, 0 12px 22px rgba(10, 20, 40, 0.35);
+  color: #1d2a44;
+  font-family: inherit;
+  pointer-events: none;
+  transform-origin: 0 0;
+  animation: tc-in 0.5s cubic-bezier(0.2, 1.6, 0.4, 1) both;
+}
+/* Con un panel o una charla abiertos, la tarjeta se aparta (su sitio lo usan los avisos y el día). */
+.hud .tut-card.under {
+  visibility: hidden;
+  animation: none;
+}
+.hud .tut-card .tc-ribbon {
+  position: absolute;
+  left: -8px;
+  top: -14px;
+  display: flex;
+  align-items: baseline;
+  gap: 6px;
+  padding: 3px 12px 4px;
+  border-radius: 8px 8px 8px 2px;
+  background: #ff5a4e;
+  border: 3px solid #1d2a44;
+  color: #fff;
+  font-weight: 900;
+  font-size: 12px;
+  letter-spacing: 0.08em;
+  text-transform: uppercase;
+  box-shadow: 0 3px 0 #1d2a44;
+  transform: rotate(-3deg);
+}
+.hud .tut-card .tc-ribbon b {
+  font-size: 15px;
+  letter-spacing: 0.02em;
+}
+.hud .tut-card .tc-body {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+}
+.hud .tut-card .tc-icon {
+  flex: none;
+  width: 58px;
+  height: 58px;
+  display: grid;
+  place-items: center;
+  border-radius: 50%;
+  background: radial-gradient(circle at 35% 30%, #fff3b0 0%, #ffd166 55%, #f4a93b 100%);
+  border: 3px solid #1d2a44;
+  box-shadow: inset 0 -4px 0 rgba(0, 0, 0, 0.12);
+  animation: tc-bob 1.6s ease-in-out infinite;
+}
+.hud .tut-card .tc-icon .gl,
+.hud .tut-card .tc-icon .ico {
+  width: 36px;
+  height: 36px;
+  color: #1d2a44;
+}
+.hud .tut-card .tc-icon svg {
+  width: 36px;
+  height: 36px;
+}
+.hud .tut-card .tc-main {
+  display: flex;
+  flex-direction: column;
+  gap: 7px;
+  min-width: 0;
+}
+.hud .tut-card .tc-verb {
+  font-size: 21px;
+  font-weight: 900;
+  line-height: 1.05;
+  letter-spacing: 0.01em;
+}
+.hud .tut-card .tc-keys {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px 9px;
+  align-items: flex-end;
+}
+.hud .tut-card .tc-key {
+  display: inline-flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 1px;
+  animation: tc-key 1.1s ease-in-out infinite;
+}
+.hud .tut-card .tc-key .kbd {
+  min-width: 26px;
+  padding: 3px 7px 4px;
+  border-radius: 7px;
+  background: #ffffff;
+  border: 2px solid #1d2a44;
+  box-shadow: 0 3px 0 #1d2a44;
+  color: #1d2a44;
+  font-weight: 900;
+  font-size: 13px;
+  line-height: 1.1;
+  text-align: center;
+}
+.hud .tut-card .tc-key i {
+  font-style: normal;
+  font-size: 10.5px;
+  font-weight: 800;
+  opacity: 0.72;
+  text-transform: lowercase;
+}
+.hud .tut-card.calm .tc-key,
+.hud .tut-card.calm .tc-icon {
+  animation: none;
+}
+.hud .tut-card.warn {
+  background: linear-gradient(180deg, #fff1e6 0%, #ffd3b0 100%);
+}
+.hud .tut-card.warn .tc-icon {
+  background: radial-gradient(circle at 35% 30%, #ffd0c0 0%, #ff8a5c 60%, #e8603c 100%);
+}
+.hud .tut-card .tut-x {
+  position: absolute;
+  right: 5px;
+  top: 5px;
+  width: 20px;
+  height: 20px;
+  padding: 0;
+  display: grid;
+  place-items: center;
+  border: 0;
+  border-radius: 50%;
+  background: transparent;
+  color: #1d2a44;
+  opacity: 0.35;
+  pointer-events: auto;
+  cursor: pointer;
+}
+.hud .tut-card .tut-x:hover {
+  opacity: 0.9;
+  background: rgba(29, 42, 68, 0.1);
+}
+.hud .tut-card .tut-x .gl {
+  width: 13px;
+  height: 13px;
+}
+
+/* Completado: sello con palomita que cae girando; después la tarjeta se va hacia la izquierda. */
+.hud .tut-card.done .tc-verb {
+  text-decoration: line-through;
+  text-decoration-thickness: 3px;
+  text-decoration-color: rgba(46, 160, 67, 0.8);
+}
+.hud .tut-card.done .tc-key {
+  animation: none;
+  opacity: 0.45;
+}
+.hud .tut-card .tc-stamp {
+  position: absolute;
+  right: -14px;
+  top: -16px;
+  width: 54px;
+  height: 54px;
+  display: grid;
+  place-items: center;
+  border-radius: 50%;
+  background: #3fbf5f;
+  border: 3px solid #1d2a44;
+  box-shadow: 0 4px 0 #1d2a44;
+  color: #fff;
+  animation: tc-stamp 0.45s cubic-bezier(0.2, 1.8, 0.4, 1) both;
+}
+.hud .tut-card .tc-stamp .gl {
+  width: 32px;
+  height: 32px;
+  stroke-width: 3;
+}
+.hud .tut-card.out {
+  animation: tc-out 0.6s cubic-bezier(0.6, -0.4, 0.8, 0.6) both;
+}
+
+@keyframes tc-in {
+  0% { opacity: 0; transform: translateX(-60px) scale(0.7) rotate(-6deg); }
+  70% { opacity: 1; }
+  100% { opacity: 1; transform: none; }
+}
+@keyframes tc-out {
+  0% { transform: none; opacity: 1; }
+  100% { transform: translateX(-130%) rotate(-8deg); opacity: 0; }
+}
+@keyframes tc-stamp {
+  0% { transform: scale(2.6) rotate(-40deg); opacity: 0; }
+  100% { transform: scale(1) rotate(-8deg); opacity: 1; }
+}
+@keyframes tc-bob {
+  0%, 100% { transform: translateY(0) rotate(-3deg); }
+  50% { transform: translateY(-3px) rotate(3deg); }
+}
+@keyframes tc-key {
+  0%, 100% { transform: translateY(0); }
+  45% { transform: translateY(-2px) scale(1.08); }
+  60% { transform: translateY(1px) scale(0.98); }
+}
+
+/* ---------------- Ranura de la barra rápida que pide el paso ---------------- */
+.hud .hud-hotbar .hb-slot.guide {
+  animation: tc-slot 1s ease-in-out infinite;
+  box-shadow: 0 0 0 3px #ffd166, 0 0 18px 4px rgba(255, 209, 102, 0.75);
+  z-index: 2;
+}
+.hud .hud-hotbar .hb-slot.guide .hk {
+  background: #ffd166;
+  color: #1d2a44;
+  border-radius: 5px;
+  font-weight: 900;
+}
+@keyframes tc-slot {
+  0%, 100% { transform: translateY(0) scale(1); }
+  50% { transform: translateY(-5px) scale(1.08); }
+}
+
+/* ---------------- Flecha al borde de la pantalla ---------------- */
+.guide-edge {
+  position: absolute;
+  left: 0;
+  top: 0;
+  z-index: 4;
+  width: 0;
+  height: 0;
+  pointer-events: none;
+  display: none;
+}
+.guide-edge.on {
+  display: block;
+}
+.guide-edge .ge-arrow {
+  position: absolute;
+  left: -26px;
+  top: -26px;
+  width: 52px;
+  height: 52px;
+  border-radius: 50%;
+  background: #ffd166;
+  border: 3px solid #1d2a44;
+  box-shadow: 0 4px 0 #1d2a44, 0 8px 16px rgba(0, 0, 0, 0.35);
+  display: grid;
+  place-items: center;
+  animation: ge-pulse 0.9s ease-in-out infinite;
+}
+.guide-edge .ge-arrow svg {
+  width: 30px;
+  height: 30px;
+}
+.guide-edge .ge-dist {
+  position: absolute;
+  left: -30px;
+  top: 30px;
+  width: 60px;
+  text-align: center;
+  font-weight: 900;
+  font-size: 14px;
+  color: #fff;
+  text-shadow: 0 2px 0 #1d2a44, 0 0 4px #1d2a44, 0 0 2px #1d2a44;
+}
+@keyframes ge-pulse {
+  0%, 100% { transform: scale(1); }
+  50% { transform: scale(1.12); }
+}
+
+/* Distancia bajo el marcador cuando el objetivo sí está a la vista (lejos). */
+.guide-tag {
+  position: absolute;
+  left: 0;
+  top: 0;
+  z-index: 4;
+  pointer-events: none;
+  display: none;
+  transform: translate(-50%, 0);
+  font-weight: 900;
+  font-size: 14px;
+  color: #fff;
+  text-shadow: 0 2px 0 #1d2a44, 0 0 4px #1d2a44, 0 0 2px #1d2a44;
+}
+.guide-tag.on {
+  display: block;
+}
+
+/* ---------------- Ayudas de primera vez (dibujo + tecla, casi sin texto) ---------------- */
+.guide-help {
+  position: absolute;
+  left: 50%;
+  top: 62%;
+  z-index: 7;
+  display: none;
+  align-items: center;
+  gap: 10px;
+  padding: 8px 14px 9px;
+  transform: translate(-50%, 0);
+  border-radius: 16px;
+  background: #fffaf0;
+  border: 3px solid #1d2a44;
+  box-shadow: 0 4px 0 #1d2a44, 0 10px 18px rgba(0, 0, 0, 0.3);
+  color: #1d2a44;
+  font-weight: 900;
+  font-size: 18px;
+  pointer-events: none;
+  white-space: nowrap;
+}
+.guide-help.on {
+  display: flex;
+  animation: gh-in 0.35s cubic-bezier(0.2, 1.7, 0.4, 1) both;
+}
+.guide-help.hot {
+  background: #ffe066;
+}
+.guide-help .gh-pic {
+  width: 40px;
+  height: 40px;
+  display: grid;
+  place-items: center;
+}
+.guide-help .gh-pic svg {
+  width: 40px;
+  height: 40px;
+}
+.guide-help .kbd {
+  min-width: 30px;
+  padding: 3px 8px 4px;
+  border-radius: 7px;
+  background: #fff;
+  border: 2px solid #1d2a44;
+  box-shadow: 0 3px 0 #1d2a44;
+  font-size: 14px;
+  font-weight: 900;
+  text-align: center;
+  animation: tc-key 0.8s ease-in-out infinite;
+}
+.guide-help .gh-sep {
+  opacity: 0.45;
+}
+@keyframes gh-in {
+  0% { opacity: 0; transform: translate(-50%, 16px) scale(0.7); }
+  100% { opacity: 1; transform: translate(-50%, 0) scale(1); }
+}
+
+/* ---------------- Menú de pausa: «Primeros pasos» ---------------- */
+.tut-steps {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+.tut-steps li {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  font-weight: 800;
+  font-size: 14px;
+}
+.tut-steps li .tk {
+  width: 20px;
+  height: 20px;
+  flex: none;
+  display: grid;
+  place-items: center;
+  border-radius: 50%;
+  border: 2px solid currentColor;
+  opacity: 0.5;
+}
+.tut-steps li.ok .tk {
+  background: #3fbf5f;
+  border-color: #1d2a44;
+  color: #fff;
+  opacity: 1;
+}
+.tut-steps li.ok span {
+  opacity: 0.6;
+  text-decoration: line-through;
+}
+.tut-steps li.now {
+  color: #ff5a4e;
+}
+.tut-steps li .tk .gl {
+  width: 13px;
+  height: 13px;
+}
+
+/* La tarjeta «Primeros pasos» va a la izquierda de la postal (pausa). */
+.ui-root .gm-postcard.gm-first-steps {
+  right: calc(max(40px, 7%) + 384px);
+  width: 210px;
+  margin-top: -120px;
+  padding: 16px 18px 14px;
+  transform: rotate(1.5deg);
+}
+.ui-root .gm-postcard.gm-first-steps .pc-day {
+  margin-bottom: 8px;
+}
+@media (max-width: 1100px) {
+  .ui-root .gm-postcard.gm-first-steps {
+    display: none;
+  }
+}
+.ui-root .gm-first-steps .fs-title {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  margin-bottom: 8px;
+  font-size: 19px;
+  font-weight: 900;
+}
+.ui-root .gm-first-steps .fs-title .gl {
+  width: 18px;
+  height: 18px;
+}

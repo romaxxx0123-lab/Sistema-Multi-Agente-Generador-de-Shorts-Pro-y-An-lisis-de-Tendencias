@@ -123,6 +123,14 @@ const gl = (name: string, cls = 'bm-gl'): string => `<i class="${cls}">${glyph(n
 export const HUD_GLYPHS = ['alert', 'arrow', 'battery', 'bed', 'box', 'check', 'clock', 'drop', 'exit', 'eye', 'fire', 'hammer', 'info', 'keyboard', 'lock', 'map', 'medical', 'people', 'power', 'ship', 'star', 'swap', 'trash', 'wrench'] as const;
 const kbd = (k: string): string => `<span class="kbd">${esc(k)}</span>`;
 
+/**
+ * Las teclas de un consejo, dibujadas como chapitas: «(Re Pág)», «(X)» y «Pulsa R» (el texto ya
+ * viene escapado; las chapitas que ya trae se quedan como están).
+ */
+export function drawKeys(html: string): string {
+  return html.replace(/\((Re Pág|Av Pág|Esc|Tab|[A-Z])\)/g, (_m, k: string) => kbd(k)).replace(/\bPulsa ([A-Z])\b/g, (_m, k: string) => `Pulsa ${kbd(k)}`);
+}
+
 /** Estructura de un diálogo (lo que no se puede parchear sin repintarlo). */
 function confirmShape(c: ConfirmModel): string {
   return [c.kind, c.title, c.lines.length, c.progress !== undefined, c.items.length, c.warnings?.length ?? 0].join('|');
@@ -953,7 +961,7 @@ export class BuildHud {
       this.tip.classList.remove('show');
       return;
     }
-    const html = `<div class="bm-tip-title">${m.tone === 'bad' || m.tone === 'warn' ? gl('alert') : m.tone === 'ok' ? gl('check') : gl('info')}<b>${esc(m.title)}</b></div>${m.text ? `<div class="bm-tip-text">${esc(m.text)}</div>` : ''}${m.sub ? `<div class="bm-tip-sub">${m.sub}</div>` : ''}`;
+    const html = `<div class="bm-tip-title">${m.tone === 'bad' || m.tone === 'warn' ? gl('alert') : m.tone === 'ok' ? gl('check') : gl('info')}<b>${esc(m.title)}</b></div>${m.text ? `<div class="bm-tip-text">${esc(m.text)}</div>` : ''}${m.sub ? `<div class="bm-tip-sub">${drawKeys(m.sub)}</div>` : ''}`;
     setHtml(this.tip, html);
     this.tip.className = `bm-tip show ${m.tone}`;
     this.position(this.tip, x, y, true);
@@ -1058,7 +1066,7 @@ export class BuildHud {
 
   showConfirm(c: ConfirmModel): void {
     const items = c.items.length
-      ? `<div class="bm-confirm-label">${esc(c.itemsLabel)}</div><div class="bm-confirm-items">${c.items
+      ? `${c.itemsLabel ? `<div class="bm-confirm-label">${esc(c.itemsLabel)}</div>` : ''}<div class="bm-confirm-items">${c.items
           .map((i) => {
             const miss = i.have !== undefined && i.have < i.qty;
             return `<span class="bm-cost big${miss ? ' miss' : ''}"><i class="bm-item">${itemIcon(i.id)}</i>${i.have !== undefined ? `<b>${i.have}</b><span class="bm-need">/${i.qty}</span>` : `<b>${i.qty}×</b>`}<span class="bm-cost-name">${esc(i.name)}</span></span>`;
@@ -1074,7 +1082,8 @@ export class BuildHud {
       items +
       (c.note ? `<div class="bm-confirm-note">${gl('box')}<span>${esc(c.note)}</span></div>` : '') +
       (c.warnings ?? []).map((w) => `<div class="bm-confirm-warn" role="alert">${gl('alert')}<span>${esc(w)}</span></div>`).join('') +
-      `<div class="bm-confirm-actions"><button type="button" class="btn" data-act="cancel">Cancelar ${kbd('Esc')}</button><button type="button" class="btn primary${c.danger ? ' bm-danger' : ''}" data-act="confirm">${esc(c.confirmLabel)} ${kbd('Intro')}</button></div>` +
+      // Como un mando: la tecla dibujada y el verbo («Esc Volver», «Intro Mejorar»).
+      `<div class="bm-confirm-actions"><button type="button" class="btn" data-act="cancel">${kbd('Esc')} Volver</button><button type="button" class="btn primary${c.danger ? ' bm-danger' : ''}" data-act="confirm">${kbd('Intro')} ${esc(c.confirmLabel)}</button></div>` +
       `</div>`;
     setHtml(this.modal, html);
     this.modal.classList.add('show');

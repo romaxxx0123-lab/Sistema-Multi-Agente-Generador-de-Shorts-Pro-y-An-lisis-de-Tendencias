@@ -4844,14 +4844,15 @@ function petitionLines(sim: Simulation, npc: NpcState): string[] {
     }
     case 'jardinero':
       if (!sim.state.ship.modules.some((m) => m.plots.length && m.status === 'active')) out.push('Me encantaría tener un huerto a bordo.');
-      else if (!seedFor(sim)) out.push('Sin semillas en el almacén no puedo plantar nada.');
+      else if (!seedFor(sim)) out.push('Faltan semillas en el almacén.');
       else if (sim.state.utilities.waterL < 2) out.push('Las plantas necesitan agua de los depósitos.');
       break;
     case 'mecanico': {
       const broken = sim.state.ship.modules.find((m) => needsFixing(sim, m) && !repairInfo(sim, m.id, { by: 'npc' }).ok);
       if (broken) {
         const part = repairInfo(sim, broken.id, { by: 'npc' }).part;
-        out.push(`Para arreglar ${moduleLabel(broken)} necesito ${part === 'pieza_mecanica' ? 'piezas mecánicas' : 'kits de reparación'} en el almacén.`);
+        // «en el almacén»: el gatito no coge piezas de tu mochila (repairInfo by npc), solo de ahí.
+        out.push(`Para ${moduleLabel(broken)} faltan ${part === 'pieza_mecanica' ? 'piezas mecánicas' : 'kits de reparación'} en el almacén.`);
       }
       break;
     }
@@ -5135,7 +5136,8 @@ const INTRO_TRAIT: Readonly<Record<string, string>> = {
   optimista: '¡Qué alegría tenerte a bordo! Lo pasaremos genial.',
   grunon: 'Si necesitas algo, me avisas. Pero no toques mi taza.',
   madrugador: 'Me levanto antes que el sol. ¡Un día te enseño el amanecer!',
-  dormilon: 'Perdona si bostezo: ¡la siesta me llama!',
+  // Sin bostezo aquí: si luego te pide algo, su muletilla ya es «*Bostezo*».
+  dormilon: 'Si me oyes roncar, tú ni caso.',
   gloton: 'Tú y yo nos llevaremos bien. ¿Traes algo de picar?',
   trabajador: 'Si hay faena, cuenta conmigo. ¡Y si no, me la invento!',
   hablador: '¿Sabías que las ballenas cantan? ¡Luego te cuento!',

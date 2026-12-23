@@ -27,12 +27,12 @@ import { RANKS } from '../data/ranks';
 import { rankBadge } from './progress';
 import { currentRegion, isAnchored, milesToRegionEnd } from '../sim/voyage';
 import { barometer, weatherName } from '../sim/weather';
-import { currentTutorial, type TutorialStep } from '../sim/tutorial';
+import { currentTutorial, tutorialChapter, type TutorialStep } from '../sim/tutorial';
 import { blueprintShort, duration, itemName, num } from './fmt';
 import { EVENT_GLYPH, WEATHER_GLYPH } from './icons';
 import { eventTone, sortedEvents } from './model';
 import { cx, h, patch, type VNode } from './vdom';
-import { gl, icon, kbd, richKeys } from './widgets';
+import { gl, icon, kbd } from './widgets';
 import { LANE_RANK, ToastLane, toastShape, type LaneOpts, type ToastEntry } from './lane';
 
 export { toastShape, type ToastEntry } from './lane';
@@ -275,24 +275,48 @@ export function pushToast(list: ToastEntry[], t: Omit<ToastEntry, 'count'>, max 
   return out;
 }
 
-/** Línea corta del tutorial (con teclas) por paso; el texto completo va en el tooltip. */
-const TUT_SHORT: Record<string, string> = {
-  mover: 'WASD moverte · Mayús correr · Espacio saltar',
-  gancho: 'Gancho (1) · Clic a los restos',
-  comer: 'Comida en la mano · F o Clic derecho',
-  cuaderno: 'Tab mochila · Clic derecho en la hoja',
-  almacen: 'E en las estanterías: guardar',
-  fabricar: 'E en el banco: fabrica una caña',
-  pescar: 'Caña · Clic lanzar · Clic al picar',
-  cocinar: 'E en la cocina: leña y pescado',
-  beber: 'E en el depósito · R llenar botella',
-  dormir: 'E en tu cama',
-  construir: 'B construir · Clic colocar · R girar',
-  mejorar: 'B construir · U mejorar',
-  plantar: 'B huerto · E en el bancal',
-  timon: 'Sube al puente · E en la rueda',
-  reparar: 'R junto a lo dañado',
+/**
+ * Tarjeta de OBJETIVO del tutorial por paso: verbo + objeto (2 a 5 palabras), su icono grande y
+ * las teclas dibujadas (con un rótulo de una palabra si hace falta). El texto largo va en el tooltip.
+ */
+export const TUT_CARD: Record<string, { verb: string; glyph?: string; item?: string; keys: [string, string?][] }> = {
+  bienvenida: { verb: 'Habla con Marina', glyph: 'chat', keys: [['E']] },
+  mover: { verb: 'Muévete', glyph: 'person', keys: [['WASD', 'andar'], ['Mayús', 'correr'], ['Espacio', 'saltar']] },
+  gancho: { verb: 'Rescata restos', item: 'gancho', keys: [['1', 'gancho'], ['Clic', 'lanzar']] },
+  comer: { verb: 'Come algo', item: 'pescado_asado', keys: [['F']] },
+  cuaderno: { verb: 'Lee la hoja', glyph: 'page', keys: [['Tab'], ['Clic der.']] },
+  almacen: { verb: 'Guarda tus cosas', glyph: 'box', keys: [['E']] },
+  fabricar: { verb: 'Fabrica una caña', item: 'cana', keys: [['E', 'banco']] },
+  pescar: { verb: 'Pesca en la borda', glyph: 'fish', keys: [['Clic', 'lanzar'], ['Clic', 'recoger']] },
+  cocinar: { verb: 'Asa el pescado', glyph: 'pot', keys: [['E', 'fogón']] },
+  beber: { verb: 'Bebe agua', glyph: 'drop', keys: [['E'], ['R', 'botella']] },
+  dormir: { verb: 'Duerme en la cama', glyph: 'bed', keys: [['E']] },
+  construir: { verb: 'Construye algo', glyph: 'hammer', keys: [['B'], ['Clic', 'colocar'], ['R', 'girar']] },
+  mejorar: { verb: 'Mejora el barco', glyph: 'upgrade', keys: [['B'], ['U']] },
+  plantar: { verb: 'Planta semillas', glyph: 'sprout', keys: [['E', 'bancal']] },
+  timon: { verb: 'Toma el timón', glyph: 'helm', keys: [['E']] },
+  reparar: { verb: 'Repara lo roto', glyph: 'wrench', keys: [['R']] },
 };
+
+const done_ = (state: string): boolean => state.startsWith('done');
+
+/** Ranura de la barra rápida (0..7) que pide el paso del tutorial (gancho, caña, comida o agua), o -1. */
+export function guideSlot(slots: readonly ({ id: string } | null)[], step: string | null): number {
+  if (!step) return -1;
+  const bar = slots.slice(0, 8);
+  const find = (ok: (id: string) => boolean): number => bar.findIndex((s) => !!s && ok(s.id));
+  if (step === 'gancho') return find((id) => id === 'gancho');
+  if (step === 'pescar') return find((id) => id === 'cana');
+  if (step === 'comer') {
+    const i = find((id) => ITEMS[id]?.category === 'comida' && id !== 'pescado_crudo');
+    return i >= 0 ? i : find((id) => ITEMS[id]?.category === 'comida' || ITEMS[id]?.category === 'bebida');
+  }
+  return -1;
+}
+
+/** Cuánto se ve el sello de «hecho» y cuándo empieza a salir la tarjeta (s). */
+const TUT_DONE_S = 1.9;
+const TUT_OUT_S = 1.25;
 
 /** Tiempo restante compacto: «45m», «1h59», «2h». */
 function shortLeft(min: number): string {
@@ -666,6 +690,9 @@ export class Hud {
       out.push(this.fx());
       // La capa de sueño va debajo del resto del HUD: reloj y necesidades siguen legibles.
       if (sleeping) out.push(this.sleep());
+      // La tarjeta del tutorial va en la columna del reloj, DEBAJO de las chapitas urgentes
+      // («¡Tormenta!», fondeo, «¡Elige rumbo!»): suelta, encima de ellas, las tapaba.
+      if (!(mode === 'play' && !sleeping)) this.guideId = null;
       out.push(this.topLeft(mode === 'play' && !sleeping ? this.tutorial(opts.panelOpen) : null));
       // Con un panel abierto, el HUD se aparta: los medidores se van (el panel ya enseña lo suyo).
       out.push(this.needs(opts.panelOpen || sleeping));
@@ -876,6 +903,8 @@ export class Hud {
     const slots = p.inventory.slots.slice(0, 8);
     const sel = p.inventory.slots[p.hotbar];
     const age = this.time - this.hotbarFlash.born;
+    // La ranura que pide el paso del tutorial late con su tecla (guide.css).
+    const guide = guideSlot(p.inventory.slots, this.guideId);
     return h(
       'div',
       { key: 'hb', class: 'hud-hotbar' },
@@ -886,7 +915,7 @@ export class Hud {
         slots.map((s, i) =>
           h(
             'div',
-            { key: i, class: cx('slot', 'hb-slot', i === p.hotbar && 'sel', !s && 'empty') },
+            { key: i, class: cx('slot', 'hb-slot', i === p.hotbar && 'sel', !s && 'empty', i === guide && 'guide') },
             h('span', { class: 'hk' }, String(i + 1)),
             s ? icon(s.id) : null,
             // Con clave por cantidad: al cambiar, la cifra se monta de nuevo y hace «pop» (theme.css).
@@ -993,8 +1022,22 @@ export class Hud {
     });
   }
 
+  /** Paso que la guía enseña ahora (tarjeta, marcador 3D y ranura que late), o null. */
+  get guideStep(): string | null {
+    return this.guideId;
+  }
+
+  private guideId: string | null = null;
+
+  /**
+   * Tarjeta de OBJETIVO del tutorial: cinta «Tutorial 2/8», icono grande, verbo + objeto y teclas
+   * dibujadas que laten. Al completar el paso a la vista sale un sello con la palomita (el sonido lo
+   * pone Audio con `tutorialStep`) y la tarjeta se va animada antes de que entre la siguiente (cada
+   * paso tiene su clave: la nueva entra con su animación).
+   */
   private tutorial(panelOpen: boolean): VNode {
     const ctx = this.ctx;
+    this.guideId = null;
     // Ocultos (X o F1) o desactivados en Ajustes: nada, ni un «¡Hecho!» de un consejo que no se ve.
     if (!this.tutorialActive()) {
       this.tutShown = null;
@@ -1007,9 +1050,19 @@ export class Hud {
       step = null;
     }
     const s = this.tutShown;
-    if (s && this.tutDoneId === s.id && this.time - this.tutDoneAt < 1.8 && step?.id !== s.id) {
-      // Chapita de «¡Hecho!» del consejo a la vista que se acaba de completar.
-      return h('div', { key: 'tut', class: cx('hud-tut', 'done', panelOpen && 'under') }, gl('check'), h('b', null, s.title), h('span', { class: 'tut-n' }, '¡Hecho!'));
+    const age = this.time - this.tutDoneAt;
+    if (s && this.tutDoneId === s.id && age < TUT_DONE_S && step?.id !== s.id) {
+      // Sello del consejo a la vista que se acaba de completar; luego la tarjeta sale.
+      return this.tutCard(s.id, s, panelOpen, age < TUT_OUT_S ? 'done' : 'done out');
+    }
+    // Un paso que vuelve a estar pendiente («Repetir tutorial») se puede volver a sellar.
+    if (step && step.id === this.tutDoneId) this.tutDoneId = null;
+    // Partida nueva: Marina viene a recibirte. Primero se habla con ella (E).
+    let welcome = false;
+    try {
+      welcome = ctx.sim.tutorialCallout()?.step === 'bienvenida' && (!step || step.id === 'mover');
+    } catch {
+      welcome = false;
     }
     // Durante un suceso o un peligro, el consejo calla (no se insiste con «Rescatar restos» en plena
     // tormenta): vuelve cuando pasa. Una necesidad de verdad baja (`warn`) sí se avisa.
@@ -1019,32 +1072,63 @@ export class Hud {
     }
     if (step && step.id !== this.tutShown?.id) this.tutShownAt = this.time;
     this.tutShown = step;
+    if (welcome) {
+      // La tarjeta a la vista es la de Marina, no «Muévete»: andar 5 m no sella una tarjeta que no se vio.
+      this.tutShown = null;
+      this.guideId = 'bienvenida';
+      return this.tutCard('bienvenida', null, panelOpen, '');
+    }
     if (!step) return h('div', { key: 'tut', class: 'hud-tut hidden' });
-    // Pasados unos segundos, se encoge a icono y nombre (las teclas vuelven al pasar el ratón).
-    const mini = !step.urgent && !step.warn && this.time - this.tutShownAt > 25;
-    const line = TUT_SHORT[step.id] ?? firstClause(step.text, 7);
-    // Una línea: icono, nombre del paso y teclas; sin contador de pasos (no es una lista de tareas).
+    this.guideId = step.id;
+    return this.tutCard(step.id, step, panelOpen, '');
+  }
+
+  private tutCard(id: string, step: TutorialStep | null, panelOpen: boolean, state: string): VNode {
+    const c = TUT_CARD[id] ?? { verb: step?.title ?? '', glyph: 'star', keys: [] };
+    const chapter = tutorialChapter(id === 'bienvenida' ? 'mover' : id);
+    // Las teclas laten al aparecer; pasado medio minuto se calman (la tarjeta sigue a la vista).
+    const calm = !done_(state) && this.time - this.tutShownAt > 30;
+    const done = done_(state);
     return h(
       'div',
-      // La guía no regaña: siempre la estrella neutra; el tono de aviso, solo con una necesidad por
-      // debajo del 20 % (`step.warn`), no por ser un paso oportuno (`urgent`, que solo ordena).
-      { key: 'tut', class: cx('hud-tut', panelOpen && 'under', step.warn && 'urgent', mini && 'mini'), title: `${step.text}\n(F1 oculta los consejos)` },
-      gl(step.warn ? 'alert' : 'star'),
-      h('b', null, step.title),
-      h('span', { class: 'tut-text' }, richKeys(line)),
+      {
+        key: `tut-${id}`,
+        class: cx('tut-card', panelOpen && 'under', step?.warn && 'warn', calm && 'calm', state),
+        title: step ? `${step.text}\n(F1 oculta los consejos)` : 'Marina viene a recibirte',
+        'data-step': id,
+      },
+      h('div', { class: 'tc-ribbon' }, h('span', null, 'Tutorial'), chapter ? h('b', null, `${chapter.n}/${chapter.total}`) : null),
       h(
-        'button',
-        {
-          class: 'tut-x interactive',
-          type: 'button',
-          title: 'Ocultar los consejos (F1)',
-          onclick: (e: MouseEvent) => {
-            e.stopPropagation();
-            this.onDismissTutorial();
-          },
-        },
-        gl('close'),
+        'div',
+        { class: 'tc-body' },
+        h('div', { class: 'tc-icon' }, c.item ? icon(c.item) : gl(step?.warn ? 'alert' : (c.glyph ?? 'star'))),
+        h(
+          'div',
+          { class: 'tc-main' },
+          h('div', { class: 'tc-verb' }, c.verb),
+          h(
+            'div',
+            { class: 'tc-keys' },
+            c.keys.map(([k, cap], i) => h('span', { key: i, class: 'tc-key', style: { animationDelay: `${(i * 0.18).toFixed(2)}s` } }, kbd(k), cap ? h('i', null, cap) : null)),
+          ),
+        ),
       ),
+      done ? h('div', { class: 'tc-stamp' }, gl('check')) : null,
+      done
+        ? null
+        : h(
+            'button',
+            {
+              class: 'tut-x interactive',
+              type: 'button',
+              title: 'Ocultar los consejos (F1)',
+              onclick: (e: MouseEvent) => {
+                e.stopPropagation();
+                this.onDismissTutorial();
+              },
+            },
+            gl('close'),
+          ),
     );
   }
 

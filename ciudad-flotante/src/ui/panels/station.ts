@@ -26,7 +26,7 @@ import { countIn, countItem } from '../../sim/inventory';
 import { maxTier, moduleDisplayName, moduleMult, moduleStat, moduleTier, nextUpgrade } from '../../sim/moduleStats';
 import type { ActionResult, InvRef } from '../../sim/Simulation';
 import { bedComfortBonus } from '../../sim/needs';
-import { MAX_QUEUE, plotLight, stationKindOf, viveroStatus } from '../../sim/stations';
+import { MAX_QUEUE, plotLight, stationKindOf, viveroStatus, type StationSkill } from '../../sim/stations';
 import { daylight } from '../../sim/time';
 import type { ModuleInstance } from '../../sim/types';
 import { conditionFactor, fuelMinutes, hasGrowLamps, hasPowerSwitch, moduleHasSky } from '../../sim/utilities';
@@ -347,6 +347,7 @@ function craftStation(env: UiEnv, m: ModuleInstance, _def: ModuleDef): { body: V
     };
   }
 
+  bindSkillKeys(env);
   const recipes = sim.stationRecipes(m.id);
   const ss = sim.stationStatus(m.id);
   const tut = stationTutorial(env, m);
@@ -401,19 +402,32 @@ function craftStation(env: UiEnv, m: ModuleInstance, _def: ModuleDef): { body: V
   // Lo que está en marcha, en una línea: el trabajo actual con su barra y cuántos esperan.
   const jobs = ss?.jobs ?? [];
   const cur = jobs[0];
+  // Ronda 5: con lo tuyo en marcha, el banco se martillea y el guiso se voltea (aquí mismo).
+  const skill = cur && ss?.working ? sim.stationSkill(m.id) : null;
+  const flipOpen = skill?.kind === 'vuelta' && skill.state === 'abierta';
+  // Durante la vuelta, el aro dorado cuenta lo que queda para dársela (se vacía).
+  const ringP = flipOpen ? skill.left : Math.max(0, Math.min(1, cur?.progress ?? 0));
   const working = cur
     ? h(
         'div',
-        { class: cx('st-now', ss?.working ? 'on' : 'stopped'), title: ss?.status ?? false },
+        { class: cx('st-now', ss?.working ? 'on' : 'stopped', skill?.kind === 'martillo' && 'sk-hammer', flipOpen && 'sk-flip'), title: skill ? false : (ss?.status ?? false) },
         // El tiempo que queda es un aro que se llena alrededor del objeto (sin relojes en texto).
         h(
           'span',
-          { class: 'st-now-ring', style: `--p:${Math.round(Math.max(0, Math.min(1, cur.progress)) * 360)}deg`, title: cur.etaMin === null ? false : `≈ ${duration(cur.etaMin)}` },
+          { key: 'ring', class: cx('st-now-ring', flipOpen && 'flip'), style: `--p:${Math.round(ringP * 360)}deg`, title: flipOpen || cur.etaMin === null ? false : `≈ ${duration(cur.etaMin)}` },
           h('span', { class: 'st-now-ico' }, icon(Object.keys(cur.recipe.outputs)[0] ?? '', 'ico ico-md')),
         ),
-        h('div', { class: 'q-main' }, h('div', { class: 'q-name' }, cur.recipe.name), bar(cur.progress, 'var(--accent)', 'thin')),
-        ss?.working ? null : h('span', { class: 'q-eta' }, gl('alert')),
-        jobs.length > 1 ? h('span', { class: 'st-more-n', title: `${jobs.length - 1} más en cola` }, `+${jobs.length - 1}`) : null,
+        h(
+          'div',
+          { key: 'main', class: 'q-main' },
+          h('div', { class: 'q-name' }, cur.recipe.name),
+          // El martillo: una marca que va y viene sobre una barra corta con la zona dorada.
+          skill?.kind === 'martillo' ? h('div', { key: 'beat', class: 'st-beat', 'aria-hidden': 'true' }, h('i', { class: 'st-beat-zone' }), h('i', { class: 'st-beat-mark' })) : bar(cur.progress, 'var(--accent)', 'thin'),
+        ),
+        skillButton(env, m.id, skill),
+        skillFxNode(m.id),
+        ss?.working ? null : h('span', { key: 'eta', class: 'q-eta' }, gl('alert')),
+        jobs.length > 1 ? h('span', { key: 'more', class: 'st-more-n', title: `${jobs.length - 1} más en cola` }, `+${jobs.length - 1}`) : null,
       )
     : null;
 
@@ -505,6 +519,125 @@ function craftStation(env: UiEnv, m: ModuleInstance, _def: ModuleDef): { body: V
       h('div', { class: 'st-fold' }, moreBtn, more ? h('div', { class: 'st-fold-body' }, fold) : null),
     ),
   };
+}
+
+/* ---------- Ronda 5: el banco se martillea y el guiso se voltea ---------- */
+
+/** Lo último que pasó en el minijuego: el «¡Bien!» y la chispa viven unos instantes. */
+let skillFx: { id: number; moduleId: number; cls: 'bien' | 'flojo' | 'perfecto'; at: number } | null = null;
+let skillFxSeq = 0;
+/** Instante real del último martillazo: durante la espera el botón no golpea. */
+let lastStrikeAt = -Infinity;
+/** Espera de la interfaz entre golpes (un pelo más que `HAMMER_COOLDOWN_MIN` a velocidad normal). */
+export const STRIKE_GAP_MS = 480;
+/** Lo que dura el «¡Bien!» / «¡Perfecto!» con su chispa. */
+const SKILL_FX_MS = 750;
+
+const nowMs = (): number => (typeof performance !== 'undefined' ? performance.now() : Date.now());
+
+/** ¿La marca del ritmo está sobre la zona dorada? Se mira lo que se ve: la marca y la zona dibujadas. */
+export function beatOnGold(card: Element | null): boolean {
+  const mark = card?.querySelector('.st-beat-mark');
+  const zone = card?.querySelector('.st-beat-zone');
+  if (!mark || !zone) return false;
+  const a = mark.getBoundingClientRect();
+  const z = zone.getBoundingClientRect();
+  if (z.width <= 0) return false;
+  const c = a.left + a.width / 2;
+  return c >= z.left - 2 && c <= z.right + 2;
+}
+
+/** Golpe (banco) o vuelta (cocina): la simulación solo sabe si fue bueno, flojo o a tiempo. */
+function playSkill(env: UiEnv, moduleId: number, kind: 'martillo' | 'vuelta', card: Element | null): void {
+  const sim = env.ctx.sim;
+  const t = nowMs();
+  if (!skillLive(env)) return;
+  if (kind === 'martillo') {
+    if (t - lastStrikeAt < STRIKE_GAP_MS) return;
+    const good = beatOnGold(card);
+    if (!sim.hammerStrike(moduleId, good).ok) return;
+    lastStrikeAt = t;
+    skillFx = { id: ++skillFxSeq, moduleId, cls: good ? 'bien' : 'flojo', at: t };
+  } else {
+    if (!sim.flipFood(moduleId).ok) return;
+    skillFx = { id: ++skillFxSeq, moduleId, cls: 'perfecto', at: t };
+  }
+  env.refresh();
+}
+
+/** «Martillar [Clic]» o «¡Dale la vuelta! [Clic]» dentro de la ficha «En marcha». */
+function skillButton(env: UiEnv, moduleId: number, skill: StationSkill | null): VNode | null {
+  if (!skill) return null;
+  const go = (kind: 'martillo' | 'vuelta') => (e: MouseEvent) => {
+    e.stopPropagation();
+    const el = e.currentTarget as Element | null;
+    playSkill(env, moduleId, kind, el?.closest?.('.st-now') ?? null);
+  };
+  if (skill.kind === 'martillo') {
+    const cool = nowMs() - lastStrikeAt < STRIKE_GAP_MS || skill.coolLeft > 0;
+    return h('button', { key: 'skill', type: 'button', class: cx('st-skill', 'hammer', cool && 'cool'), 'data-skill': 'martillo', onclick: go('martillo') }, gl('hammer'), h('span', { class: 'st-skill-t' }, 'Martillar'), kbd('Clic'));
+  }
+  if (skill.state === 'abierta') {
+    return h('button', { key: 'skill', type: 'button', class: cx('st-skill', 'flip'), 'data-skill': 'vuelta', onclick: go('vuelta') }, gl('pot'), h('span', { class: 'st-skill-t' }, '¡Dale la vuelta!'), kbd('Clic'));
+  }
+  // Ya volteado: una estrellita dorada hasta que sale («en su punto»).
+  if (skill.state === 'hecha') return h('span', { key: 'skill', class: 'st-skill-done', 'aria-label': 'En su punto' }, gl('star'));
+  return null;
+}
+
+/** El «¡Bien!» o «¡Perfecto!» con su chispa (el golpe flojo, solo un soplo gris y sin palabras). */
+function skillFxNode(moduleId: number): VNode | null {
+  const fx = skillFx;
+  if (!fx || fx.moduleId !== moduleId || nowMs() - fx.at > SKILL_FX_MS) return null;
+  const text = fx.cls === 'bien' ? '¡Bien!' : fx.cls === 'perfecto' ? '¡Perfecto!' : null;
+  return h('span', { key: `fx${fx.id}`, class: cx('st-skill-fx', fx.cls), 'aria-hidden': 'true' }, h('i', { class: 'st-spark' }), text ? h('b', null, text) : null);
+}
+
+/**
+ * Espacio o Intro sirven igual que el clic mientras se ve el minijuego (antes de que el panel use
+ * la tecla para su cursor y de que el juego salte). Se engancha una sola vez.
+ */
+let skillKeysBound = false;
+let skillKeyEnv: UiEnv | null = null;
+
+/** ¿Se puede jugar ahora? Ni en pausa, ni con un menú encima, ni fuera del modo de juego. */
+function skillLive(env: UiEnv | null): boolean {
+  const c = env?.ctx as { paused?: boolean; mode?: string; ui?: { menuOpen?: boolean } } | undefined;
+  return !!c && !c.paused && !c.ui?.menuOpen && (!c.mode || c.mode === 'play');
+}
+
+function bindSkillKeys(env: UiEnv): void {
+  skillKeyEnv = env;
+  if (skillKeysBound || typeof window === 'undefined' || typeof document === 'undefined') return;
+  if (typeof window.addEventListener !== 'function' || typeof document.querySelector !== 'function') return;
+  skillKeysBound = true;
+  window.addEventListener(
+    'keydown',
+    (e: KeyboardEvent) => {
+      if (e.code !== 'Space' && e.code !== 'Enter' && e.code !== 'NumpadEnter') return;
+      if (e.ctrlKey || e.altKey || e.metaKey) return;
+      const tgt = e.target as HTMLElement | null;
+      if (tgt && (tgt.tagName === 'INPUT' || tgt.tagName === 'TEXTAREA' || tgt.isContentEditable)) return;
+      let el: HTMLElement | null = null;
+      try {
+        el = document.querySelector<HTMLElement>('.ui-panels .st-now .st-skill[data-skill]');
+      } catch {
+        return;
+      }
+      if (!el || !skillLive(skillKeyEnv)) return;
+      // Intro respeta el aro de latón si lo llevaste a otro botón del panel (Fabricar, Cancelar, Más,
+      // la leña…): si no, con un trabajo tuyo en marcha no se podían pulsar con el teclado. Sobre la
+      // receta elegida (donde se abre el panel), Intro juega; Espacio juega siempre.
+      if (e.code !== 'Space') {
+        const cur = document.querySelector('.ui-panels .pn .nav-on');
+        if (cur && !cur.closest('.st-now') && !cur.matches('.rc-row')) return;
+      }
+      e.preventDefault();
+      e.stopImmediatePropagation();
+      if (!e.repeat) el.click();
+    },
+    true,
+  );
 }
 
 /**

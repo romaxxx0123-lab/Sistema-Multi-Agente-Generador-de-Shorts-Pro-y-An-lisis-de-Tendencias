@@ -68,11 +68,15 @@ export function nearestLevel(def: ModuleDef, level: number): number {
   return [...def.levels].sort((a, b) => Math.abs(a - level) - Math.abs(b - level) || a - b)[0] ?? level;
 }
 
-/** Tecla para llegar al nivel permitido más cercano: "Baja a la cubierta principal con Av Pág". */
+/** Adónde subir o bajar, en corto (la tecla entre paréntesis: el cartelito la dibuja). */
+const LEVEL_TO = ['a la bodega', 'a cubierta', 'a la superior'] as const;
+
+/** Tecla para llegar al nivel permitido más cercano: "Baja a cubierta (Av Pág)". */
 export function levelHint(def: ModuleDef, level: number): string {
   const to = nearestLevel(def, level);
   if (to === level) return '';
-  return to > level ? `Sube a ${levelPlace(to)} con Re Pág` : `Baja a ${levelPlace(to)} con Av Pág`;
+  const where = LEVEL_TO[to] ?? `al nivel ${to}`;
+  return to > level ? `Sube ${where} (Re Pág)` : `Baja ${where} (Av Pág)`;
 }
 
 /* ------------------------------------------------------------------ */
@@ -96,29 +100,29 @@ const GENERIC_ISOLATION = 'Dejaría otra zona del barco sin acceso';
 
 /** Texto de la pista "gira la pieza" según cuántas veces hay que pulsar R. */
 export function rotateHintText(times: number): string {
-  if (times <= 1) return 'Pulsa R para girarla: así sí cabe';
-  return `Pulsa R ${times === 2 ? 'dos' : 'tres'} veces para girarla: así sí cabe`;
+  if (times <= 1) return 'Pulsa R: así sí cabe';
+  return `Pulsa R ${times === 2 ? 'dos' : 'tres'} veces: así sí cabe`;
 }
 
 /** Pista genérica según el motivo, cuando ni girar ni una escalera lo arreglan. */
 export function fallbackHint(reason: string | null): string | null {
   if (!reason) return null;
   if (reason.startsWith('Faltan') || reason.startsWith('Necesitas')) return null;
-  if (reason.startsWith('Sin soporte')) return 'Arriba solo se construye sobre el techo de una habitación';
-  if (reason.startsWith('El espacio ya está ocupado')) return 'Busca un hueco libre o desmonta lo que estorba (X)';
-  if (reason.startsWith('Necesita estar a cielo abierto')) return 'Sube a la cubierta principal con Re Pág';
-  if (reason.startsWith('No hay nivel superior')) return 'Baja de nivel con Av Pág';
+  if (reason.startsWith('Sin soporte')) return 'Arriba, solo sobre el techo de una habitación';
+  if (reason.startsWith('El espacio ya está ocupado')) return 'Busca hueco libre o desmonta (X)';
+  if (reason.startsWith('Necesita estar a cielo abierto')) return 'Sube a cubierta (Re Pág)';
+  if (reason.startsWith('No hay nivel superior')) return 'Baja de nivel (Av Pág)';
   if (reason.startsWith('Fuera del casco')) return 'Acerca la pieza al barco';
-  if (reason.startsWith('Sin acceso: la puerta')) return 'Su puerta (la marca del fantasma) debe dar a cubierta libre';
-  if (reason.startsWith('Sin acceso')) return 'Colócala junto a una zona por la que se pueda pasar';
-  if (reason.startsWith('Su puerta quedaría tapada')) return 'Busca un sitio donde su puerta dé a un espacio despejado';
+  if (reason.startsWith('Sin acceso: la puerta')) return 'Su puerta debe dar a cubierta libre';
+  if (reason.startsWith('Sin acceso')) return 'Colócala junto a una zona de paso';
+  if (reason.startsWith('Su puerta quedaría tapada')) return 'Su puerta necesita sitio libre delante';
   if (reason.startsWith('No quedaría sitio')) return 'Déjale espacio delante: muévela a otra celda';
-  if (reason.startsWith('La entrada')) return 'Abajo necesita espacio libre para entrar (la flecha marca la subida)';
-  if (reason.startsWith('La salida')) return 'Arriba debe salir a cubierta libre o al techo de una habitación';
+  if (reason.startsWith('La entrada')) return 'Deja libre su entrada de abajo';
+  if (reason.startsWith('La salida')) return 'Su salida de arriba debe quedar libre';
   if (reason.startsWith('No se puede atravesar')) return 'Colócala en la cubierta, fuera de las habitaciones';
   if (reason.startsWith('Partiría la cubierta')) return 'Déjale paso alrededor o arrímala a la borda';
-  if (reason.startsWith('Debe ir junto a la borda')) return 'Arrímala a la borda: las celdas del borde se marcan en verde';
-  if (/^(Taparía|Dejaría|Bloquearía|No se podría)/.test(reason)) return 'Muévela a otra celda para dejar libre el paso';
+  if (reason.startsWith('Debe ir junto a la borda')) return 'Arrímala al borde: celdas en verde';
+  if (/^(Taparía|Dejaría|Bloquearía|No se podría)/.test(reason)) return 'Muévela: deja libre el paso';
   return null;
 }
 
@@ -222,8 +226,7 @@ export function isolatedReason(area: IsolatedArea): string {
 
 /** Pista inmediata (antes de buscar sitio para la escalera). */
 export function isolatedHint(area: IsolatedArea): string {
-  if (area.roomsBelow.length) return 'Construye una escalera que suba a este techo';
-  return area.level < 1 ? 'Construye una escalera que baje hasta aquí' : 'Construye una escalera que llegue hasta aquí';
+  return area.roomsBelow.length ? 'Construye una escalera hasta este techo' : 'Construye una escalera hasta aquí';
 }
 
 /** Escaleras candidatas (nivel inferior) cuya salida desemboca en la zona. */
@@ -260,10 +263,10 @@ export function explainPlacement(sim: Simulation, spot: PlaceSpot, reason: strin
   const def = spot.def;
   if (!def.levels.includes(spot.level)) return { reason: levelReason(def), hint: levelHint(def, spot.level), area: null };
   if (!reason) return { reason: null, hint: null, area: null };
-  if (reason.startsWith('Faltan')) return { reason, hint: 'El sitio es bueno: consigue los materiales (cuentan los almacenes)', area: null };
+  if (reason.startsWith('Faltan')) return { reason, hint: 'Buen sitio: consigue los materiales', area: null };
   if (reason.startsWith('Necesitas')) {
     // Huerto bajo techo sin el plano de lámparas: al sol crece sin ellas.
-    const sun = /no llega el sol/.test(reason) ? 'Constrúyelo en la cubierta, a cielo abierto: allí crece sin lámparas' : null;
+    const sun = /no llega el sol/.test(reason) ? 'Al sol, en cubierta, crece sin lámparas' : null;
     return { reason, hint: sun, area: null };
   }
   if (reason.startsWith('Sin acceso')) {
@@ -272,7 +275,7 @@ export function explainPlacement(sim: Simulation, spot: PlaceSpot, reason: strin
   }
   if (reason.startsWith('Debe ir junto a la borda')) {
     const fem = isFeminineName(def.name);
-    return { reason: `${withArticle(def.name, true)} debe ir junto a la borda`, hint: `Colóca${fem ? 'la' : 'lo'} en una celda del borde de la cubierta (en verde en la rejilla)`, area: null };
+    return { reason: `${withArticle(def.name, true)} debe ir junto a la borda`, hint: `Colóca${fem ? 'la' : 'lo'} en una celda verde del borde`, area: null };
   }
   if (reason === GENERIC_ISOLATION) {
     const named = isolationReason(sim, spot);
@@ -327,11 +330,11 @@ export function* placeHintSteps(sim: Simulation, spot: PlaceSpot, reason: string
     const stair = yield* stairSteps(sim, ex.area);
     if (stair) {
       const where = stair.nextTo ? ` junto ${toArticle(stair.nextTo)}` : '';
-      return ex.area.roomsBelow.length ? `Construye una escalera${where} que suba a este techo` : `Construye una escalera${where} que llegue hasta aquí`;
+      return `Construye una escalera${where}`;
     }
     return ex.area.roomsBelow.length
-      ? 'Ninguna escalera cabe junto a este techo: prueba en otro techo con acceso'
-      : 'Ninguna escalera cabe hasta aquí: prueba en otra zona';
+      ? 'No cabe escalera: prueba otro techo'
+      : 'No cabe escalera: prueba otra zona';
   }
   return ex.hint ?? fallbackHint(ex.reason ?? reason);
 }

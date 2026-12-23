@@ -3196,7 +3196,8 @@ describe('QA2: dar comida, textos y frases', () => {
     const talk = sim.talkTo(tomas.id)!;
     const all = [...talk.lines, ...sim.state.log.map((l) => l.text)].join(' | ');
     expect(all).not.toMatch(/radar y radio/);
-    expect(talk.lines.some((l) => /arreglar el radar necesito/.test(l))).toBe(true);
+    // Corto, pero dice dónde: el gatito solo coge piezas del almacén, no de tu mochila.
+    expect(talk.lines.some((l) => /^Para el radar faltan piezas mecánicas en el almacén\.$/.test(l))).toBe(true);
     const notes: string[] = [];
     sim.bus.on('notify', (e) => notes.push(e.text));
     addItem(mod(sim, 'almacen').inventory!, 'pieza_mecanica', 2);
