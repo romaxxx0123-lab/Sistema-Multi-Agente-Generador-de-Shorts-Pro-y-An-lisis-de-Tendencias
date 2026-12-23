@@ -612,7 +612,7 @@ function detail(v: CollectionView): VNode {
     h('div', { class: 'pz-det-stars', 'aria-label': RARITY_NAME[sp.rarity], html: stars(RARITY_STARS[sp.rarity]) }),
     h('div', { class: cx('pz-det-pic', e.caught && sp.look.glow && 'glow'), html: fishSvg(sp.id, 'det') }, null),
     !e.caught ? h('div', { class: 'pz-det-q' }, '?') : null,
-    h('div', { class: 'pz-det-name' }, e.caught ? sp.name : '¿?'),
+    h('div', { class: 'pz-det-name' }, e.caught ? sp.name : '???'),
     h('div', { class: 'pz-det-rar' }, RARITY_NAME[sp.rarity], e.caught ? ` · ${TEMPER_NAME[sp.temper]}` : ''),
     e.caught
       ? h(
@@ -631,6 +631,8 @@ function detail(v: CollectionView): VNode {
 export function collectionPage(env: UiEnv): VNode {
   const v = env.ctx.sim.fishCollection();
   const pct = v.total ? v.caught / v.total : 0;
+  // Especies nuevas que pican aquí y ahora: la chapa verde lleva a la primera.
+  const fresh = v.entries.filter((e) => e.now && !e.caught);
   const head = h(
     'div',
     { class: 'pz-head' },
@@ -638,6 +640,27 @@ export function collectionPage(env: UiEnv): VNode {
     h('div', { class: 'pz-bar' }, h('i', { style: { width: `${(pct * 100).toFixed(1)}%` } })),
     h('div', { class: 'pz-chip', title: 'Peces pescados', 'aria-label': `Peces pescados: ${v.catches}` }, ico('fish'), h('b', null, `×${v.catches}`)),
     h('div', { class: 'pz-chip', title: 'Tesoros' }, ico('chest'), h('b', null, `${v.treasuresFound}/${v.treasures.length}`)),
+    fresh.length
+      ? h(
+          'button',
+          {
+            type: 'button',
+            'data-nav': true,
+            class: 'pz-chip pz-chip-now',
+            title: 'Especies nuevas que pican aquí ahora',
+            'aria-label': `${fresh.length} especies nuevas pican aquí ahora`,
+            onclick: () => {
+              const i = fresh.findIndex((e) => e.sp.id === pick);
+              pick = fresh[(i + 1) % fresh.length]!.sp.id;
+              env.ctx.bus.emit('sfx', { name: 'ui_tab' });
+              env.refresh();
+            },
+          },
+          ico('fish'),
+          h('b', null, `${fresh.length}`),
+          fresh.length === 1 ? '¡pica ya!' : '¡pican ya!',
+        )
+      : null,
   );
   const cells = v.entries.map((e) =>
     h(
@@ -657,7 +680,7 @@ export function collectionPage(env: UiEnv): VNode {
       h('span', { class: cx('pz-port', e.caught && e.sp.look.glow && 'glow'), html: fishSvg(e.sp.id, 'pz') }),
       e.caught ? null : h('span', { class: 'pz-q' }, '?'),
       e.now && !e.caught ? h('span', { class: 'pz-bubble', title: '¡Pica ahora!' }, ico('fish')) : null,
-      h('span', { class: 'pz-name' }, e.caught ? e.sp.name : '¿?'),
+      h('span', { class: 'pz-name' }, e.caught ? e.sp.name : '???'),
       e.caught ? h('span', { class: 'pz-meta' }, h('b', null, `${e.best}`), ' cm · ×', `${e.n}`) : hintRow(e.sp),
     ),
   );

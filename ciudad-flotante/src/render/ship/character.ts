@@ -36,6 +36,58 @@ export function characterModelsActive(): boolean {
   return useModels && characterTemplate() !== null;
 }
 
+let blobShadows = false;
+
+/**
+ * Sombra redonda bajo los pies de cada personaje: solo cuando no hay sombras de verdad (calidad
+ * baja), para que los gatitos no parezcan flotar sobre la cubierta. La fija el Renderer.
+ */
+export function setBlobShadows(on: boolean): void {
+  blobShadows = on;
+}
+
+/** ¿Se dibujan las sombras redondas? */
+export function blobShadowsOn(): boolean {
+  return blobShadows;
+}
+
+let blobGeo: THREE.BufferGeometry | null = null;
+let blobMat: THREE.ShaderMaterial | null = null;
+
+/** Disco plano oscuro y difuminado a ras del suelo (geometría y material compartidos). */
+function makeShadowBlob(): THREE.Mesh {
+  if (!blobGeo) {
+    blobGeo = new THREE.CircleGeometry(0.36, 20);
+    blobGeo.rotateX(-Math.PI / 2);
+  }
+  blobMat ??= new THREE.ShaderMaterial({
+    vertexShader: /* glsl */ `
+      varying vec2 vP;
+      void main() {
+        vP = position.xz / 0.36;
+        gl_Position = projectionMatrix * modelViewMatrix * vec4(position, 1.0);
+      }`,
+    fragmentShader: /* glsl */ `
+      varying vec2 vP;
+      void main() {
+        float r = length(vP);
+        gl_FragColor = vec4(0.06, 0.09, 0.18, 0.34 * (1.0 - smoothstep(0.2, 1.0, r)));
+      }`,
+    transparent: true,
+    depthWrite: false,
+    polygonOffset: true,
+    polygonOffsetFactor: -1,
+    polygonOffsetUnits: -2,
+  });
+  blobMat.name = 'sombra-redonda';
+  const m = new THREE.Mesh(blobGeo, blobMat);
+  m.name = 'sombra-redonda';
+  m.position.y = 0.015;
+  m.renderOrder = 1;
+  m.visible = false;
+  return m;
+}
+
 export type RigPose =
   | 'stand'
   | 'walk'
@@ -313,6 +365,8 @@ export class CharacterRig {
   private highlighted = false;
   /** Modelo con esqueleto (null = rig procedimental). */
   readonly model: CharacterModel | null = null;
+  /** Sombra redonda bajo los pies (solo sin sombras de verdad). */
+  readonly shadowBlob: THREE.Mesh = makeShadowBlob();
   /** Enganche de la herramienta (la mano derecha del modelo o del procedimental). */
   private toolSocket: THREE.Object3D = this.handR;
   look: CharacterLook;
@@ -320,6 +374,7 @@ export class CharacterRig {
   constructor(look: CharacterLook, readonly seed = 0) {
     this.look = look;
     this.root.add(this.body);
+    this.root.add(this.shadowBlob);
     const tpl = useModels ? characterTemplate() : null;
     if (tpl) {
       this.model = new CharacterModel(tpl, look, seed);
@@ -526,6 +581,7 @@ export class CharacterRig {
 
   /** Avanza la animación. `dt` en segundos reales. */
   animate(st: RigState, dt: number): void {
+    this.shadowBlob.visible = blobShadows && st.pose !== 'lie';
     this.time += dt;
     const t = this.time;
     const tg: Joints = { ...ZERO };

@@ -167,7 +167,7 @@ export function steerAround(pos: { x: number; y: number; z: number }, vx: number
 }
 
 /** Tiempo (s) empujando contra un habitante sin avanzar tras el cual se le deja atravesar. */
-export const NPC_SQUEEZE_TIME = 2.5;
+export const NPC_SQUEEZE_TIME = 1.8;
 
 /**
  * Choque con los habitantes con salida de emergencia: si el jugador lleva NPC_SQUEEZE_TIME

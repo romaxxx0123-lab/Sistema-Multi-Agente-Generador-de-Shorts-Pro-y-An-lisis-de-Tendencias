@@ -58,7 +58,9 @@ import { RECIPES } from '../src/data/recipes';
 import { slot as slotNode } from '../src/ui/widgets';
 import { CATEGORY_NAMES, moduleSubtitle, radioMessages, upgradeEffectsText } from '../src/ui/model';
 import { finalRegionOnChart, helmNotices, renderHelm } from '../src/ui/panels/helm';
-import { renderInventory } from '../src/ui/panels/inventory';
+import { diaryStamps, renderInventory } from '../src/ui/panels/inventory';
+import { craftReady } from '../src/ui/hud';
+import { applyWeatherLook, groupSpot, introWeather, mixLook, OVERCAST_LOOK, stageCats, STORM_LOOK, unstageCats, weatherLook } from '../src/ui/stage';
 import { relationTone, renderNpc } from '../src/ui/panels/npc';
 import { gruaObjective, renderStation, upgradeLine } from '../src/ui/panels/station';
 import { DEBRIS_NAMES } from '../src/sim/debris';
@@ -428,7 +430,9 @@ describe('paneles: pilas, combustible, guardar y avisos', () => {
     pinv.slots[6] = { id: 'tela', qty: 2 };
     pinv.slots[7] = { id: 'tornillos', qty: 2 };
     storeAll(env, ref);
-    expect(toasts.at(-1)!.text).toMatch(/Mayús\+clic o «Guardar también la barra»/);
+    // Sin atajos de escritorio (Mayús+clic): el botón «Guardar también la barra».
+    expect(toasts.at(-1)!.text).toMatch(/usa «Guardar también la barra»/);
+    expect(toasts.at(-1)!.text).not.toMatch(/Mayús/);
     expect(countItem(pinv, 'madera')).toBe(4);
     storeAll(env, ref, true);
     expect(pinv.slots.slice(0, HOTBAR_SLOTS).map((x) => x?.id ?? null)).toEqual(['gancho', 'martillo', 'cubo', null, null, null, null, null]);
@@ -1090,9 +1094,10 @@ describe('c2-ui: relaciones, cuaderno y llegada', () => {
     // Con el rumbo revelado, se destaca en el cuaderno.
     sim.state.story!.revealed = true;
     expect(vtext(renderInventory(env))).toMatch(new RegExp(`${CAPTAIN_COURSE_LABEL}: fíjalo en el timón`));
-    // El diario de a bordo sigue siendo la vista por defecto.
+    // El diario de a bordo sigue siendo la vista por defecto: el cuaderno manuscrito por días.
     env.ps.diary = undefined;
-    expect(vtext(renderInventory(env))).toContain('Situaciones en curso');
+    expect(findByClass(renderInventory(env), 'diary-book')).toHaveLength(1);
+    expect(vtext(renderInventory(env))).toMatch(/Día \d+/);
   });
 
   it('utilidades del lector: hojas nuevas, párrafos, tiempo de lectura y hoja por defecto', () => {
@@ -2371,5 +2376,61 @@ describe('foco: todo con teclado en la Ficha y en la carta', () => {
     expect(guard).toBeLessThan(30);
     expect(helmMod.helmKey(env, 'Enter')).toBe(true);
     expect(sim.state.voyage.anchoredUntil).not.toBeNull();
+  });
+});
+
+describe('interfaz de juego, ola 2: diario, lo terminado, intro y portada', () => {
+  it('diario manuscrito: fechas del barco, sin «hace…», sellos solo de lo conseguido y sin barra de consejos', () => {
+    const sim = newSim();
+    const { env } = fakeEnv(sim);
+    env.ps.tab = 'diario';
+    const t = vtext(renderInventory(env));
+    expect(t).toMatch(/Día 1/);
+    expect(t).not.toMatch(/hace \d+ min/);
+    expect(t).not.toMatch(/aprendidos/);
+    // B6: el primer día no hay sello «Días 0» (ni ninguna casilla a cero).
+    expect(diaryStamps(env)).toEqual([]);
+    expect(findByClass(renderInventory(env), 'stamp')).toHaveLength(0);
+    sim.state.player.stats.daysSurvived = 2;
+    sim.state.player.stats.fishCaught = 3;
+    const stamps = diaryStamps(env);
+    expect(stamps.map((x) => x.key)).toEqual(['dias', 'peces']);
+    expect(findByClass(renderInventory(env), 'stamp')).toHaveLength(2);
+    // Las entradas van por día con la hora del barco.
+    expect(findByClass(renderInventory(env), 'diary-date').length).toBeGreaterThan(0);
+  });
+
+  it('lo terminado en una estación se reconoce para saltar a la vista en grande', () => {
+    expect(craftReady('Caña de pescar lista en el banco de trabajo')).toEqual({ itemId: 'cana', name: 'Caña de pescar', where: 'En la bandeja' });
+    expect(craftReady('Pescado asado listo en la cocina')?.where).toBe('En la despensa');
+    expect(craftReady('Pescado asado listo en la cocina (bandeja llena: se ha guardado en el almacén)')?.where).toBe('En el almacén');
+    expect(craftReady('Cosecha lista en el huerto: Patata')).toBeNull();
+    expect(craftReady('¡Fuego en la cocina!')).toBeNull();
+  });
+
+  it('intro: tormenta que amaina, nublado y vuelta al tiempo real; los gatitos vuelven a su sitio', () => {
+    const sim = newSim();
+    const w = sim.state.weather;
+    const real = weatherLook(w);
+    expect(introWeather(0, 0, real)).toEqual(STORM_LOOK);
+    expect(introWeather(0, 1, real).rain).toBeLessThan(STORM_LOOK.rain);
+    expect(introWeather(1, 1, real)).toEqual(OVERCAST_LOOK);
+    expect(introWeather(4, 1, real)).toEqual(mixLook(OVERCAST_LOOK, real, 1));
+    applyWeatherLook(w, STORM_LOOK);
+    expect(w.rain).toBe(STORM_LOOK.rain);
+    applyWeatherLook(w, real);
+    expect(weatherLook(w)).toEqual(real);
+    // El corro: juntos y de cara a la cámara; al acabar, cada uno exactamente donde estaba.
+    const before = JSON.stringify(sim.state.npcs);
+    const g = groupSpot(sim, 6);
+    expect(g).not.toBeNull();
+    const cam = { x: g!.spot.x + g!.dir.x * 5, z: g!.spot.z + g!.dir.z * 5 };
+    const staged = stageCats(sim, g!.spot, cam);
+    for (const n of sim.state.npcs) {
+      expect(Math.hypot(n.pos.x - g!.spot.x, n.pos.z - g!.spot.z)).toBeLessThan(2.5);
+      expect(n.activity).toBe('idle');
+    }
+    unstageCats(staged);
+    expect(JSON.stringify(sim.state.npcs)).toBe(before);
   });
 });

@@ -10,7 +10,7 @@ import { OUTLINE, outlineMaterial, outlinesOn, outlineUniforms, setOutlineQualit
 import { gradeFor, sfxSplash } from '../src/render/Renderer';
 import { ShipView } from '../src/render/ShipView';
 import { bakeParts } from '../src/render/ship/bake';
-import { CharacterRig, lookFromAppearance, type CharacterLook, type RigState } from '../src/render/ship/character';
+import { CharacterRig, blobShadowsOn, lookFromAppearance, setBlobShadows, type CharacterLook, type RigState } from '../src/render/ship/character';
 import { HALO_LOOK, ShipHalos } from '../src/render/ship/halos';
 import { Particles } from '../src/render/ship/particles';
 import { GRADE, colorGradeActive, installColorGrade, setColorGrade } from '../src/render/toon';
@@ -52,6 +52,7 @@ beforeAll(async () => {
 });
 
 afterEach(() => {
+  setBlobShadows(false);
   // las pruebas de juego corren sin Renderer: como en calidad baja, sin contornos
   setOutlineQuality('baja');
   setColorGrade([0, 0, 0], [0, 0, 0], 0);
@@ -172,6 +173,29 @@ describe('contorno de tinta', () => {
   });
 });
 
+describe('sombra redonda (calidad baja)', () => {
+  it('sin sombras de verdad cada gatito lleva una sombra redonda a sus pies (menos tumbado)', () => {
+    const rig = new CharacterRig(lookFromAppearance({ skin: 1, shirt: 2, pants: 1, hair: 0, hat: false, height: 1 }, 3), 3);
+    const blob = rig.root.getObjectByName('sombra-redonda') as THREE.Mesh;
+    expect(blob).toBeTruthy();
+    expect(blob.parent).toBe(rig.root);
+    expect(blob.position.y).toBeLessThan(0.05);
+    expect(blob.castShadow).toBe(false);
+    rig.animate({ pose: 'stand', speed: 0 }, 1 / 60);
+    expect(blob.visible).toBe(false);
+    setBlobShadows(true);
+    expect(blobShadowsOn()).toBe(true);
+    rig.animate({ pose: 'walk', speed: 1 }, 1 / 60);
+    expect(blob.visible).toBe(true);
+    rig.animate({ pose: 'lie', speed: 0 }, 1 / 60);
+    expect(blob.visible).toBe(false);
+    setBlobShadows(false);
+    rig.animate({ pose: 'stand', speed: 0 }, 1 / 60);
+    expect(blob.visible).toBe(false);
+    rig.dispose();
+  });
+});
+
 describe('líneas de viento', () => {
   it('la cinta avanza a favor del viento y acaba en un rizo', () => {
     const g = windLineGeometry();
@@ -193,11 +217,13 @@ describe('líneas de viento', () => {
 
   it('salen de día con viento, nunca sobre el barco, y se borran solas; de noche y en calma, no', () => {
     const w = new WindLines();
-    const cam = new THREE.Vector3(0, 6, 0);
+    // desde la borda de babor, mirando al mar
+    const cam = new THREE.Vector3(0, 6, -10);
+    const az = -Math.PI / 2;
     const over = (x: number, z: number): boolean => Math.abs(x) < 25 && Math.abs(z) < 9;
     const col = new THREE.Color('#ffffff');
     for (let i = 0; i < 100; i++) {
-      w.update(0.1, 0, cam, 0, 0.6, 0.5, 1, 1, col, over);
+      w.update(0.1, 0, cam, az, 0.6, 0.5, 1, 1, col, over);
       expect(w.active).toBeLessThanOrEqual(WIND_LINES_MAX);
       for (const m of w.group.children) {
         if (!m.visible) continue;
@@ -209,11 +235,11 @@ describe('líneas de viento', () => {
     expect(w.spawned).toBeGreaterThan(5);
     // calidad baja: la mitad
     w.setQuality('baja');
-    for (let i = 0; i < 60; i++) w.update(0.1, 0, cam, 0, 0.6, 0.5, 1, 1, col, over);
+    for (let i = 0; i < 60; i++) w.update(0.1, 0, cam, az, 0.6, 0.5, 1, 1, col, over);
     expect(w.active).toBeLessThanOrEqual(Math.ceil(WIND_LINES_MAX / 2));
     // de noche y sin viento no salen; las que había se borran
     const n0 = w.spawned;
-    for (let i = 0; i < 40; i++) w.update(0.1, 0, cam, 0, 0.6, 0, 0, 1, col, over);
+    for (let i = 0; i < 40; i++) w.update(0.1, 0, cam, az, 0.6, 0, 0, 1, col, over);
     expect(w.spawned).toBe(n0);
     expect(w.active).toBe(0);
     expect(w.group.children.every((m) => !m.visible)).toBe(true);

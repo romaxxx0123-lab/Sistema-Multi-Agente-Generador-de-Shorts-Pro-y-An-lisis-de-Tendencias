@@ -82,6 +82,12 @@ export class FishingTool {
   private reelSfx = 0;
   /** Tirones del pez ya sentidos (sacudida y sonido en cada uno nuevo). */
   private jerksSeen = 0;
+  /** Eje lateral del lanzamiento (a lo largo de la borda): por él se va el corcho con el pez. */
+  private sideX = 1;
+  private sideZ = 0;
+  /** Punto donde cayó el corcho (el pez lo mueve, pero no lo aleja más de 1 m de aquí). */
+  private castX = 0;
+  private castZ = 0;
   /** Material propio del pez que sale del agua (teñido según la especie). */
   private fishMat: THREE.MeshLambertMaterial | null = null;
 
@@ -142,6 +148,10 @@ export class FishingTool {
     const lateral = Number.isFinite(lat) ? Math.max(-4, Math.min(4, lat)) : 0;
     this.tx = rail.edgeX + rail.nx * out + tx * lateral;
     this.tz = rail.edgeZ + rail.nz * out + tz * lateral;
+    this.sideX = tx;
+    this.sideZ = tz;
+    this.castX = this.tx;
+    this.castZ = this.tz;
     this.phase = 'casting';
     this.t = 0;
     this.env.vm.play('cast');
@@ -210,6 +220,14 @@ export class FishingTool {
       this.env.fx.particles.burst(this.bob, { count: 10, color: '#e8f4f2', speed: 1.4, up: 2, life: 0.45, size: 0.05, gravity: 8, floor: this.bob.y - 0.2 });
       this.startRetract();
     } else {
+      // El corcho se queda donde lo dejó el pez (sin saltos, a 1 m como mucho de donde cayó).
+      if (finiteVec(this.bob)) {
+        const dx = this.bob.x - this.castX;
+        const dz = this.bob.z - this.castZ;
+        const f = Math.min(1, 1 / (Math.hypot(dx, dz) || 1));
+        this.tx = this.castX + dx * f;
+        this.tz = this.castZ + dz * f;
+      }
       this.view.end('Se escapa', false);
       this.env.toast('Se ha escapado', 'info');
       this.startWaiting();
@@ -445,10 +463,12 @@ export class FishingTool {
           fx.ripples.spawn(this.bob, 1, 0.7);
           fx.particles.burst(this.bob, { count: 8, color: '#e8f4f2', speed: 1.4, up: 2.4, life: 0.45, size: 0.06, gravity: 8, floor: this.bob.y - 0.2 });
         }
-        // El corcho se hunde y da tirones tanto más fuertes cuanto más vivo es el pez.
+        // El corcho se hunde y da tirones tanto más fuertes cuanto más vivo es el pez; además sigue al
+        // pez de la barra (el rápido se va de lado, el nervioso zigzaguea) y se hunde en cada tirón.
         const k = 0.1 + g.vivo * 0.22;
-        const sink = -0.18 - Math.abs(Math.sin(this.t * (10 + g.vivo * 8))) * 0.1 - g.danger * 0.08;
-        this.floatAt(this.tx + Math.sin(this.t * (7 + g.vivo * 6)) * k, this.tz + Math.cos(this.t * (5 + g.vivo * 5)) * k, sink);
+        const drift = Number.isFinite(g.center) ? (g.center - 0.48) * 1.6 : 0;
+        const sink = -0.18 - Math.abs(Math.sin(this.t * (10 + g.vivo * 8))) * 0.1 - g.danger * 0.08 - (g.jerking ? 0.16 : 0);
+        this.floatAt(this.tx + Math.sin(this.t * (7 + g.vivo * 6)) * k + this.sideX * drift, this.tz + Math.cos(this.t * (5 + g.vivo * 5)) * k + this.sideZ * drift, sink);
         if (this.t % 0.3 < dt) fx.ripples.spawn(this.bob, 0.5 + g.vivo * 0.5, 0.45);
         this.reelSfx -= dt;
         if ((this.auto || this.holding) && g.inZone && this.reelSfx <= 0) {

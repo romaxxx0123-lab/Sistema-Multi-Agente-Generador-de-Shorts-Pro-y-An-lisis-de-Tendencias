@@ -24,7 +24,7 @@ import { DEBRIS_NAMES, type GruaStatus } from '../../sim/debris';
 import { findModule, payInventories } from '../../sim/helpers';
 import { countIn, countItem } from '../../sim/inventory';
 import { maxTier, moduleDisplayName, moduleMult, moduleStat, moduleTier, nextUpgrade } from '../../sim/moduleStats';
-import type { InvRef } from '../../sim/Simulation';
+import type { ActionResult, InvRef } from '../../sim/Simulation';
 import { bedComfortBonus } from '../../sim/needs';
 import { MAX_QUEUE, plotLight, stationKindOf, viveroStatus } from '../../sim/stations';
 import { daylight } from '../../sim/time';
@@ -291,6 +291,14 @@ function kvRow(k: string, v: VInput): VNode {
 /* Estaciones de fabricación                                           */
 /* ================================================================== */
 
+/**
+ * Con el panel delante, «En cola en el banco…» sobra: el trabajo ya se ve en marcha (y el dibujo
+ * vuela a la cola). Solo se avisa si hay matiz («solo alcanzaba para 3») o si falla.
+ */
+export function quietQueued(res: ActionResult): ActionResult {
+  return res.ok && res.msg && /^En cola en /.test(res.msg) && !res.msg.includes('(') ? { ok: true } : res;
+}
+
 function craftStation(env: UiEnv, m: ModuleInstance, _def: ModuleDef): { body: VNode; tabs: VInput } {
   const sim = env.ctx.sim;
   const isKitchen = m.type === 'cocina';
@@ -375,7 +383,7 @@ function craftStation(env: UiEnv, m: ModuleInstance, _def: ModuleDef): { body: V
       sel.reason,
       [
         // «Cocinar» grande con una chapita «×1» (con «Más», al lado sale ×5).
-        btn([verb, h('span', { class: 'st-go-n' }, ' ×1')], (e) => craftFeedback(env, e, mainOutput(r), env.act(sim.queueCraft(m.id, r.id, 1), 'info'), QUEUE_SEL), {
+        btn([verb, h('span', { class: 'st-go-n' }, ' ×1')], (e) => craftFeedback(env, e, mainOutput(r), env.act(quietQueued(sim.queueCraft(m.id, r.id, 1)), 'info'), QUEUE_SEL), {
           primary: true,
           cls: 'st-go',
           disabled: !sel.canCraft || queueFull,
@@ -384,7 +392,7 @@ function craftStation(env: UiEnv, m: ModuleInstance, _def: ModuleDef): { body: V
             ? 'La leña va en la receta. Se paga al encargarlo con tu inventario y los almacenes; cancelar lo devuelve.'
             : 'Se paga al encargarlo con tu inventario y los almacenes. Cancelar devuelve los ingredientes.',
         }),
-        more ? btn('×5', (e) => craftFeedback(env, e, mainOutput(r), env.act(sim.queueCraft(m.id, r.id, 5), 'info'), QUEUE_SEL), { disabled: !sel.canCraft || queueFull, title: 'Encola hasta 5 (los que alcancen)' }) : null,
+        more ? btn('×5', (e) => craftFeedback(env, e, mainOutput(r), env.act(quietQueued(sim.queueCraft(m.id, r.id, 5)), 'info'), QUEUE_SEL), { disabled: !sel.canCraft || queueFull, title: 'Encola hasta 5 (los que alcancen)' }) : null,
       ],
       queueFull ? h('span', { class: 'warn' }, gl('clock'), ' Cola llena') : null,
     );

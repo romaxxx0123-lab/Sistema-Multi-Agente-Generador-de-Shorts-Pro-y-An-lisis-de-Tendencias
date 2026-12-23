@@ -92,6 +92,7 @@ function rewardRow(items: { id: string; qty: number }[], blueprint: boolean, dec
     'div',
     { class: 'rk-gift', title: 'Premio del siguiente rango' },
     gl('star', 'gl rk-gift-star'),
+    h('span', { class: 'rk-gift-cap' }, 'Premio'),
     blueprint ? h('span', { key: 'plano', class: 'rk-gift-it', title: 'Plano nuevo' }, h('span', { class: 'ico', html: itemIcon('plano_taller') }), h('b', null, '?')) : null,
     items.map((it) => h('span', { key: it.id, class: 'rk-gift-it', title: itemName(it.id) }, h('span', { class: 'ico', html: itemIcon(it.id) }), h('b', null, `×${it.qty}`))),
     decor ? h('span', { key: 'decor', class: 'rk-gift-it decor', title: decor }, gl('flag'), h('b', null, decor)) : null,

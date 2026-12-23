@@ -531,6 +531,14 @@ describe('[pecera] dibujos, tarjeta y página', () => {
     const sardina = cells.find((n) => n.key === 'sardina')!;
     expect(/is-now/.test(cls(sardina))).toBe(true);
     expect(text(page)).toContain('2/20'.replace('20', String(FISH_SPECIES.length)));
+    // Chapa verde «N ¡pican ya!»: especies nuevas que pican aquí ahora; cada clic enseña la siguiente.
+    const freshN = cells.filter((n) => /is-now/.test(cls(n)) && /is-unknown/.test(cls(n))).length;
+    const chipNow = all.find((n) => /pz-chip-now/.test(cls(n)))!;
+    expect(freshN).toBeGreaterThan(0);
+    expect(text(chipNow)).toContain(`${freshN}`);
+    (chipNow.props['onclick'] as () => void)();
+    expect(refreshed).toBe(1);
+    refreshed = 0;
     expect(all.filter((n) => /(^|\s)pz-tr(\s|$)/.test(cls(n))).length).toBe(TREASURES.length);
     // Elegir una especie repinta.
     (cab.props['onclick'] as () => void)();
@@ -586,6 +594,13 @@ describe('[pecera] dibujos, tarjeta y página', () => {
     run(f, 'waiting', REEL_TIME + 1);
     expect(f.lastFight?.result).toBe('escaped');
     expect(released).toBe(2);
+    // El corcho sigue al pez, pero se queda cerca de donde cayó (sin saltos ni NaN).
+    const inner = f as unknown as { bob: THREE.Vector3; castX: number; castZ: number };
+    for (let i = 0; i < 30; i++) {
+      f.update(1 / 60);
+      expect(Number.isFinite(inner.bob.x) && Number.isFinite(inner.bob.z)).toBe(true);
+      expect(Math.hypot(inner.bob.x - inner.castX, inner.bob.z - inner.castZ)).toBeLessThan(1.6);
+    }
     expect(sim.state.collection!.hooked).toBeUndefined();
     // Otra picada, jugada bien: sale el pez enganchado (sin el aviso de texto: va en su tarjeta).
     run(f, 'bite');

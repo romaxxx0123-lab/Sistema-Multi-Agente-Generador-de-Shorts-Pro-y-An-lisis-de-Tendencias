@@ -248,10 +248,10 @@
 .ui-intro .intro-book {
   position: absolute;
   left: 50%;
-  bottom: 13%;
+  bottom: 12.5%;
   z-index: 2;
-  width: min(34vw, 360px);
-  margin-left: calc(min(34vw, 360px) / -2);
+  width: min(22vw, 250px);
+  margin-left: calc(min(22vw, 250px) / -2);
   filter: drop-shadow(0 10px 0 rgba(6, 18, 36, 0.35));
   pointer-events: none;
   animation:

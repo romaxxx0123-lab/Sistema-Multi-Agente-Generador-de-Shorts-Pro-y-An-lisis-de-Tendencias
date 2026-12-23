@@ -52,6 +52,7 @@ import { Ocean } from './world/ocean';
 import { Rain } from './world/rain';
 import { Ripples } from './world/ripples';
 import { WindLines } from './world/windLines';
+import { setBlobShadows } from './ship/character';
 import { ShipMotion } from './world/shipMotion';
 import { Sky } from './world/sky';
 import { Spray } from './world/spray';
@@ -337,6 +338,8 @@ export class Renderer {
     // Contorno de tinta de gatitos y muebles: solo en media y alta.
     setOutlineQuality(q);
     this.windLines.setQuality(q);
+    // sin sombras de verdad, sombra redonda bajo los gatitos
+    setBlobShadows(!cfg.shadows);
     this.renderer.setPixelRatio(Math.min(window.devicePixelRatio || 1, cfg.pixelRatio));
     this.resize();
     this.renderer.shadowMap.enabled = cfg.shadows;

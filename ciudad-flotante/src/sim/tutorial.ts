@@ -362,6 +362,8 @@ function pickStep(sim: Simulation): TutorialStep | null {
   if (t.dismissed || !st.player.alive || st.player.sleeping) return null;
   const memo = memoOf(sim);
   if (st.time - memo.lastDoneAt < TUTORIAL_GAP_MIN) return null;
+  // En plena tormenta o con fuego a bordo la guía calla lo que no corre prisa (solo lo oportuno).
+  const busy = st.weather.kind === 'tormenta' || st.ship.modules.some((m) => m.fire > 0);
   let first = -1;
   let deferred = -1;
   for (let i = 0; i < STEPS.length; i++) {
@@ -369,6 +371,7 @@ function pickStep(sim: Simulation): TutorialStep | null {
     if (t.done.includes(s.id)) continue;
     if (s.when && !s.when(sim)) continue;
     if (s.now?.(sim)) return stepView(sim, i, true);
+    if (busy) continue;
     if (s.defer) {
       if (deferred < 0) deferred = i;
       continue;
@@ -439,7 +442,7 @@ export function newWelcome(): WelcomeState {
 /** Quien da la bienvenida (Marina, `npc1`). */
 export const WELCOME_NPC = 'npc1';
 /** Minutos de juego desde el arranque en que Marina te espera a tu lado. */
-export const WELCOME_WINDOW_MIN = 4;
+export const WELCOME_WINDOW_MIN = 12;
 /** Distancia (m) a la que la bienvenida se abre sola. */
 export const WELCOME_RANGE = 4.5;
 /** Minutos desde el arranque en que Marina aún te da la bienvenida al hablarle (la mañana del día 1). */
@@ -680,9 +683,9 @@ export function deliverThanks(sim: Simulation): string | null {
 const staged = new WeakSet<Simulation>();
 
 /**
- * Al empezar partida desde el menú (lo pide la interfaz): Marina espera a un par de pasos delante
- * del jugador, algo a su izquierda, mirándole, hasta que te recibe o pasa el rato. Solo con la
- * bienvenida pendiente en los primeros minutos del día 1. Devuelve true si la ha traído.
+ * Al empezar partida desde el menú (lo pide la interfaz): Marina se acerca andando hasta quedar a un
+ * par de pasos delante del jugador, algo a su izquierda, y le espera mirándole hasta que le recibe o
+ * pasa el rato. Solo con la bienvenida pendiente en los primeros minutos del día 1. true si la trae.
  */
 export function beginWelcome(sim: Simulation): boolean {
   const st = sim.state;
@@ -693,11 +696,11 @@ export function beginWelcome(sim: Simulation): boolean {
   if (!g || g.activity === 'sleeping' || !p.alive || p.sleeping) return false;
   const fx = -Math.sin(p.yaw);
   const fz = -Math.cos(p.yaw);
-  // Delante (3 m) y un poco a la izquierda (1,1 m) del jugador.
-  const at = { x: p.pos.x + fx * 3 + fz * 1.1, y: p.pos.y, z: p.pos.z + fz * 3 - fx * 1.1 };
-  if (!stageNpcAt(sim, g, at)) return false;
+  // Sale de algo más lejos (6 m delante) y se acerca andando hasta quedar a unos 3 m, un poco a la
+  // izquierda del jugador: así se la ve llegar al abrirse el plano.
+  const spot = (ahead: number, left: number): { x: number; y: number; z: number } => ({ x: p.pos.x + fx * ahead + fz * left, y: p.pos.y, z: p.pos.z + fz * ahead - fx * left });
+  if (!stageNpcAt(sim, g, spot(6, 1.8), spot(3, 1.1))) return false;
   staged.add(sim);
-  holdNpc(sim, g.id, 1);
   return true;
 }
 
@@ -713,8 +716,9 @@ function tickWelcome(sim: Simulation): void {
   const now = st.time;
   const call = tutorialCallout(sim);
   if (w.stage === 'pendiente' && call && staged.has(sim) && welcomeWindowOpen(sim)) {
+    // Ya a tu lado (no mientras se acerca andando), te espera mirándote.
     const g = st.npcs.find((n) => n.id === call.npcId);
-    if (g && playerDist(sim, g) <= WELCOME_WAIT_RANGE) holdNpc(sim, g.id, 1);
+    if (g && g.activity !== 'walking' && playerDist(sim, g) <= WELCOME_WAIT_RANGE) holdNpc(sim, g.id, 1);
   }
   for (const n of st.npcs) {
     if (call?.npcId === n.id && aboard(n) && n.activity !== 'sleeping') {

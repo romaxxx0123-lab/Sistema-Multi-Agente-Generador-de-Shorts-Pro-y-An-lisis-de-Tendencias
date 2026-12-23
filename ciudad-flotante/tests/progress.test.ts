@@ -614,6 +614,48 @@ describe('progresión: presentación', () => {
     expect(text(rankCard(env))).toContain('¡Rango máximo!');
     expect(progressOf(sim)).toBe(sim.state.progress);
   });
+
+  it('el inventario registra la página Logros del Diario y la ficha de rango en la pestaña Barco', async () => {
+    const { renderInventory } = await import('../src/ui/panels/inventory');
+    const sim = fresh();
+    sim.state.player.stats.fishCaught = 1;
+    tickProgress(sim);
+    const ps: Record<string, unknown> = { tab: 'diario' };
+    const env = {
+      ctx: { sim, bus: sim.bus, settings: { tutorial: true } },
+      tip: { hide: () => {}, show: () => {} },
+      drag: { begin: () => {}, swallowClick: false, active: false },
+      ps,
+      hover: null,
+      toast: () => {},
+      act: (r: { ok: boolean } | null) => !!r?.ok,
+      open: () => {},
+      close: () => {},
+      refresh: () => {},
+    } as unknown as UiEnv;
+    const all = (v: unknown): string => {
+      if (v === null || v === undefined || typeof v === 'boolean') return '';
+      if (typeof v === 'string' || typeof v === 'number') return String(v);
+      if (Array.isArray(v)) return v.map(all).join(' ');
+      const n = v as { tag?: string; children?: unknown[] };
+      if (n.tag !== undefined) return all(n.children ?? []);
+      return ['head', 'tabs', 'body', 'foot'].map((k) => all((v as Record<string, unknown>)[k])).join(' ');
+    };
+    // Lengüeta con el recuento; por defecto sigue el diario de a bordo.
+    let t = all(renderInventory(env));
+    expect(t).toContain('Logros');
+    expect(t).toContain(`1/${ACHIEVEMENTS.length}`);
+    expect(t).not.toContain(`1 de ${ACHIEVEMENTS.length}`);
+    ps['diary'] = 'logros';
+    t = all(renderInventory(env));
+    expect(t).toContain(`1 de ${ACHIEVEMENTS.length}`);
+    expect(t).toContain('Primera pesca');
+    ps['tab'] = 'barco';
+    t = all(renderInventory(env));
+    expect(t).toContain('Rango de la ciudad');
+    expect(t).toContain('Balsa a la deriva');
+    expect(t).toContain('Premio');
+  });
 });
 
 /* ------------------------------------------------------------------ */

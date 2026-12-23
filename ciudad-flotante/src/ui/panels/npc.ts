@@ -915,7 +915,9 @@ export function renderNpc(env: UiEnv, npcId: string): PanelView | null {
     },
     nameplate(npc, favor),
     byeButton(env),
-    h('div', { class: 'dlg-status', title: 'Ahora mismo' }, gl('eye'), h('span', null, sim.npcStatus(npc.id) || '—')),
+    st.welcome
+      ? h('div', { class: 'dlg-status', title: 'Ahora mismo' }, gl('anchor'), h('span', null, 'Te recibe a bordo'))
+      : h('div', { class: 'dlg-status', title: 'Ahora mismo' }, gl('eye'), h('span', null, sim.npcStatus(npc.id) || '—')),
     typedText(st),
     done && more ? h('span', { key: 'next', class: 'dlg-next', 'aria-hidden': 'true' }, '▼') : null,
     h('i', { class: 'dlg-tail' }),
@@ -1056,14 +1058,21 @@ export function welcomeTick(host: WelcomeHost, ctx: { sim: UiEnv['ctx']['sim']; 
     welcomeRun.beat = 0;
     return false;
   }
-  // Primer frame de juego (bajo el fundido de la intro): Marina se pone a tu lado.
+  // Primer frame de juego (bajo el fundido de la intro): Marina sale a tu encuentro.
+  const p = sim.state.player.pos;
   if (!welcomeRun.staged) {
     welcomeRun.staged = true;
+    welcomeRun.from = { x: p.x, z: p.z };
     try {
       sim.beginWelcome();
     } catch {
       /* simulación sin bienvenida */
     }
+  }
+  // Si echas a andar antes de que llegue, no insiste: te espera con su «!».
+  if (welcomeRun.from && Math.hypot(p.x - welcomeRun.from.x, p.z - welcomeRun.from.z) > WELCOME_MOVE) {
+    welcomeRun.gaveUp = true;
+    return false;
   }
   let id: string | null = null;
   try {
@@ -1074,12 +1083,6 @@ export function welcomeTick(host: WelcomeHost, ctx: { sim: UiEnv['ctx']['sim']; 
   if (!id) return false;
   if (ctx.paused || host.transitioning || host.panelOpen) {
     welcomeRun.beat = 0;
-    return false;
-  }
-  const p = sim.state.player.pos;
-  if (!welcomeRun.from) welcomeRun.from = { x: p.x, z: p.z };
-  if (Math.hypot(p.x - welcomeRun.from.x, p.z - welcomeRun.from.z) > WELCOME_MOVE) {
-    welcomeRun.gaveUp = true;
     return false;
   }
   welcomeRun.beat += Math.max(0, dt);

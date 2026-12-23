@@ -51,3 +51,17 @@ describe('holdNpc', () => {
     expect(JSON.stringify(sim.state)).not.toContain('holds');
   });
 });
+
+describe('holdNpc(id, 0) suelta la espera (al echar a andar tras la charla o al dejar de mirarle)', () => {
+  it('el habitante retenido vuelve a andar en el siguiente paso', () => {
+    const sim = Simulation.newGame(3);
+    const n = walker(sim)!;
+    expect(n).not.toBeNull();
+    sim.holdNpc(n.id, 2);
+    for (let i = 0; i < 2; i++) sim.tick(0.25);
+    const before = { ...n.pos };
+    sim.holdNpc(n.id, 0);
+    for (let i = 0; i < 12 && Math.hypot(n.pos.x - before.x, n.pos.z - before.z) < 0.05; i++) sim.tick(0.25);
+    expect(Math.hypot(n.pos.x - before.x, n.pos.z - before.z)).toBeGreaterThan(0.05);
+  });
+});

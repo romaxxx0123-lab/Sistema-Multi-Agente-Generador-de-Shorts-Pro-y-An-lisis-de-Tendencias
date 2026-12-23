@@ -236,6 +236,27 @@ export function tooltipPos(b: TooltipBox): { left: number; top: number } {
 export type PaletteTool = 'build' | 'demolish' | 'upgrade';
 
 /** Pestañas de categoría: iconos grandes; la activa enseña su nombre. ⇧Tab / Tab a los lados. */
+/** Veces que el modo construcción enseña las teclas en sus botones antes de callarlas. */
+export const BUILD_LEGEND_USES = 4;
+const BUILD_USES_STORE = 'ciudad-flotante.leyendas-construccion';
+
+function readBuildUses(): number {
+  try {
+    const v = Number(globalThis.localStorage?.getItem(BUILD_USES_STORE) ?? 0);
+    return Number.isFinite(v) && v > 0 ? Math.floor(v) : 0;
+  } catch {
+    return 0;
+  }
+}
+
+function writeBuildUses(n: number): void {
+  try {
+    globalThis.localStorage?.setItem(BUILD_USES_STORE, String(n));
+  } catch {
+    /* sin almacenamiento */
+  }
+}
+
 export function tabsHtml(category: ModuleCategory, tool: PaletteTool): string {
   const tabs = CATEGORIES.map((c) => {
     const on = c.id === category && tool === 'build';
@@ -463,6 +484,8 @@ export class BuildHud {
   private sizeKey = '';
   /** Atajos plegados de partida: la chapita «Atajos H» los despliega (pantalla limpia). */
   private keysCollapsed = true;
+  /** Veces que se ha entrado en el modo construcción (persistente; para las leyendas de teclas). */
+  private buildUses = readBuildUses();
   private palH = 0;
   /** Estructura del diálogo abierto (`confirmShape`). */
   private confirmShape = '';
@@ -604,7 +627,16 @@ export class BuildHud {
     this.leaveTimer = null;
     this.root.classList.remove('bm-leaving');
     this.root.style.display = '';
+    // Leyendas de teclas en los botones (R, U, X, F, B, Tab, Re Pág…): solo en las primeras veces;
+    // después, con los atajos abiertos (H).
+    if (this.buildUses <= BUILD_LEGEND_USES) writeBuildUses(++this.buildUses);
+    this.syncQuiet();
     this.updateScale();
+  }
+
+  /** Sin leyendas de teclas pasadas las primeras veces, salvo con los atajos abiertos (H). */
+  private syncQuiet(): void {
+    this.root.classList.toggle('bm-quiet', this.buildUses > BUILD_LEGEND_USES && this.keysCollapsed);
   }
 
   hide(): void {
@@ -746,10 +778,13 @@ export class BuildHud {
         html += expansionTileHtml(m.expansion, m.cards.length);
         fichas.set('x', { kind: 'x', x: m.expansion });
       }
-      if (!html) html = `<div class="bm-empty">No hay piezas aquí</div>`;
-      // Huecos vacíos hasta 8, como la barra de un juego (la fila no queda coja).
-      const n = m.cards.length + (m.expansion ? 1 : 0);
-      for (let i = n; i < EMPTY_SLOTS_TO; i++) html += `<div class="bm-slot-empty" aria-hidden="true" style="--i:${i}"></div>`;
+      // Bandeja vacía: un cartel a lo ancho de la fila (sin huecos al lado que lo estrujen).
+      if (!html) html = `<div class="bm-empty">${gl('box', 'bm-gl bm-empty-gl')}<span>No hay piezas aquí</span></div>`;
+      else {
+        // Huecos vacíos hasta 8, como la barra de un juego (la fila no queda coja).
+        const n = m.cards.length + (m.expansion ? 1 : 0);
+        for (let i = n; i < EMPTY_SLOTS_TO; i++) html += `<div class="bm-slot-empty" aria-hidden="true" style="--i:${i}"></div>`;
+      }
     }
     this.fichas = fichas;
     // Lista nueva (otra categoría o herramienta): las piezas entran escalonadas, con rebote.
@@ -889,6 +924,7 @@ export class BuildHud {
   toggleKeys(): void {
     this.keysCollapsed = !this.keysCollapsed;
     this.keys.dataset.html = '';
+    this.syncQuiet();
   }
 
   /* ---------------- Rótulo junto al cursor ---------------- */

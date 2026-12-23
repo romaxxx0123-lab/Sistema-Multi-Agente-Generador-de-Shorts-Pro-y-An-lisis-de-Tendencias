@@ -129,6 +129,9 @@ export class Interaction implements ToolEnv {
   focus: Focus | null = null;
   /** Gatito al que se mira de cerca: se para y te mira (ver `updateAttention`). */
   attention: string | null = null;
+  /** Gatito que esta mirada mantiene parado, y el último con el que se habló (se sueltan al andar). */
+  private heldNpc: string | null = null;
+  private talkedNpc: string | null = null;
   repairTarget: RepairTarget | null = null;
   fireTarget: FireTarget | null = null;
   debrisTarget: DebrisTarget | null = null;
@@ -367,7 +370,8 @@ export class Interaction implements ToolEnv {
 
     // --- Aviso y resaltado ---
     // Con el panel abierto y la cámara encuadrando el mueble, sin brillo de resaltado (lo lavaba).
-    if (ctx.ui.panelOpen) this.publish(null, ctx.player?.focus?.active ? null : this.focusHighlight(this.focus));
+    if (ctx.player?.rewardActive) this.publish(null, null);
+    else if (ctx.ui.panelOpen) this.publish(null, ctx.player?.focus?.active ? null : this.focusHighlight(this.focus));
     else this.composePrompt(heldId, tool);
     this.updateViewModel(dt, heldId);
   }
@@ -380,15 +384,35 @@ export class Interaction implements ToolEnv {
   private updateAttention(aim: Aim, enabled: boolean): void {
     const ctx = this.ctx;
     const f = this.focus;
+    const panel = ctx.ui?.currentPanel ?? null;
+    if (panel?.kind === 'npc') {
+      // De charla: la interfaz lo mantiene quieto; al cerrar y echar a andar se le suelta.
+      this.talkedNpc = panel.npcId;
+      this.heldNpc = null;
+    }
     let id: string | null = null;
     if (enabled) {
       if (f?.kind === 'npc' && f.npc && f.dist <= ATTENTION_RANGE) id = f.npc.id;
       else if (!f || f.kind !== 'prop') id = scanAttention(aim)?.id ?? null;
     }
-    // Se para quien pasea o está de charla; quien trabaja, come o está sentado sigue con lo suyo
-    // (solo gira la cabeza).
+    // Se para quien pasea o está de charla (si el jugador no va andando: así no se le planta
+    // delante); quien trabaja, come o está sentado sigue con lo suyo (solo gira la cabeza).
+    const moving = (ctx.player?.speed ?? 0) > 1.0;
     const n = id ? ctx.sim.state.npcs.find((o) => o.id === id) : null;
-    if (n && (n.activity === 'walking' || n.activity === 'idle' || n.activity === 'socializing' || n.path.length > 0)) ctx.sim.holdNpc?.(n.id, 0.6);
+    let holdId: string | null = null;
+    if (n && !moving && (n.activity === 'walking' || n.activity === 'idle' || n.activity === 'socializing' || n.path.length > 0)) {
+      if (ctx.sim.holdNpc?.(n.id, 0.6)) holdId = n.id;
+    }
+    if (panel?.kind !== 'npc') {
+      // Suelta al que ya no se mira, y al de la última charla en cuanto el jugador echa a andar
+      // (la espera de la charla duraba aún un rato y podía cortarle el paso: B10).
+      if (this.heldNpc && this.heldNpc !== holdId) ctx.sim.holdNpc?.(this.heldNpc, 0);
+      this.heldNpc = holdId;
+      if (this.talkedNpc && moving) {
+        if (this.talkedNpc !== holdId) ctx.sim.holdNpc?.(this.talkedNpc, 0);
+        this.talkedNpc = null;
+      }
+    }
     this.attention = id;
     const cam = ctx.player.camera;
     ctx.npcView?.setAttention?.(id, id ? { x: cam.position.x, y: cam.position.y, z: cam.position.z } : null);
@@ -1331,10 +1355,14 @@ export class Interaction implements ToolEnv {
       const d = ctx.sim.state.debris.find((x) => x.id === id);
       if (!d) return null;
       const st = ctx.sim.state.player;
-      const e = ctx.player.eye();
-      const yp = yawPitchTo(e, { x: d.pos.x, y: this.waterHeight(d.pos.x, d.pos.z) + 0.3, z: d.pos.z });
+      // Desde la cámara (en primera persona puede ir asomada a la borda, por delante de los ojos).
+      const e = ctx.player.firstPersonView ? this.cameraRay().o : ctx.player.eye();
+      const yp = yawPitchTo({ x: e.x, y: e.y, z: e.z }, { x: d.pos.x, y: this.waterHeight(d.pos.x, d.pos.z) + 0.3, z: d.pos.z });
+      // Asomada, la cámara se inclina un poco hacia el agua: se descuenta para centrar la mira.
+      const cam = ctx.player.camera;
+      const tilt = ctx.player.firstPersonView && Number.isFinite(cam.rotation.x) ? cam.rotation.x - st.pitch : 0;
       st.yaw = yp.yaw;
-      st.pitch = yp.pitch;
+      st.pitch = yp.pitch - (Math.abs(tilt) < 0.3 ? tilt : 0);
       return yp;
     }) as never);
     // Pulsa y suelta una tecla avanzando frames (simula una pulsación real).

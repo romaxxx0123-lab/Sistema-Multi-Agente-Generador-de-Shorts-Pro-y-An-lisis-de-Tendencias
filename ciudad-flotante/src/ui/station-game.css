@@ -160,8 +160,10 @@
 /* Dibujo y nombre a la izquierda, lo que pide a la derecha; el botón, debajo y centrado. */
 :is(.ui-panels, .ui-panels-out) .pn-quick .rc-detail {
   display: flex;
+  flex-direction: row;
   flex-wrap: wrap;
   align-items: center;
+  align-content: flex-start;
   gap: 8px 14px;
 }
 
@@ -482,6 +484,46 @@
 /* La vista rápida cabe sin barra de desplazamiento a 1280×720 (con el pliegue abierto, se desplaza). */
 :is(.ui-panels, .ui-panels-out) .pn-quick .pn-body {
   overflow-y: auto;
+}
+
+/* Con la leyenda de teclas abajo (primeras veces), el final no queda tapado por ella. */
+:is(.ui-panels, .ui-panels-out) .pn-quick:not(.pn-quiet) .station-quick {
+  padding-bottom: 30px;
+}
+
+/* La cocina lleva pestañas y fogón: todo un poco más bajo para que quepa sin desplazar. */
+:is(.ui-panels, .ui-panels-out) .pn-quick.st-cocina .station-quick {
+  gap: 8px;
+}
+
+:is(.ui-panels, .ui-panels-out) .pn-quick.st-cocina .rc-carousel {
+  padding-top: 8px;
+  padding-bottom: 9px;
+}
+
+:is(.ui-panels, .ui-panels-out) .pn-quick.st-cocina .rc-carousel .rc-row {
+  min-height: 92px;
+}
+
+:is(.ui-panels, .ui-panels-out) .pn-quick.st-cocina .st-detail {
+  padding-top: 7px;
+  padding-bottom: 9px;
+}
+
+:is(.ui-panels, .ui-panels-out) .pn-quick .st-detail .st-tut {
+  margin-bottom: 4px;
+  padding-top: 2px;
+  padding-bottom: 2px;
+}
+
+:is(.ui-panels, .ui-panels-out) .pn-quick.st-cocina .st-fuel {
+  padding-top: 3px;
+  padding-bottom: 3px;
+}
+
+:is(.ui-panels, .ui-panels-out) .pn-quick.st-cocina .st-ready.pantry {
+  padding-top: 4px;
+  padding-bottom: 4px;
 }
 
 @media (prefers-reduced-motion: reduce) {

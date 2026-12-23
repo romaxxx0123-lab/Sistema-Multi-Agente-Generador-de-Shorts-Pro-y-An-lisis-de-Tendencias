@@ -12,6 +12,7 @@ import {
   THANKS_RANGE,
   WELCOME_RANGE,
   askLine,
+  currentTutorial,
   legacyWelcome,
   markTutorial,
   sanitizeWelcome,
@@ -76,11 +77,15 @@ describe('bienvenida de Marina', () => {
     expect(sim.beginWelcome()).toBe(true);
     const m = npc(sim, 'npc1');
     const p = sim.state.player.pos;
-    expect(dist(m.pos, p)).toBeGreaterThan(2);
-    expect(dist(m.pos, p)).toBeLessThan(WELCOME_RANGE);
+    // Aparece algo más lejos, delante, y se acerca andando.
+    const d0 = dist(m.pos, p);
+    expect(d0).toBeGreaterThan(WELCOME_RANGE);
+    expect(m.activity).toBe('walking');
+    for (let i = 0; i < 12 && sim.welcomeCall() === null; i++) sim.tick(0.5);
     expect(sim.welcomeCall()).toBe('npc1');
-    // Mira al jugador y le espera un rato sin irse.
-    for (let i = 0; i < 6; i++) sim.tick(0.5);
+    // Llega y le espera un rato mirándole, sin irse.
+    for (let i = 0; i < 8; i++) sim.tick(0.5);
+    expect(dist(m.pos, p)).toBeGreaterThan(2);
     expect(dist(npc(sim, 'npc1').pos, p)).toBeLessThan(WELCOME_RANGE);
     const yaw = Math.atan2(-(p.x - m.pos.x), -(p.z - m.pos.z));
     expect(Math.abs(Math.atan2(Math.sin(m.yaw - yaw), Math.cos(m.yaw - yaw)))).toBeLessThan(0.05);
@@ -153,14 +158,21 @@ describe('bienvenida de Marina', () => {
     expect(npc(sim, 'npc1').pos.x).not.toBeCloseTo(sim.state.player.pos.x + 3, 0);
     const sim2 = newSim();
     const ctx2 = { sim: sim2, mode: 'play', paused: false };
+    // Marina se acerca andando (1 s real = 1 min de juego) y, ya cerca, la charla se abre sola.
     let open = false;
-    for (let i = 0; i < 20 && !open; i++) open = npcMod.welcomeTick(host, ctx2, 0.1, '?seed=1');
+    for (let i = 0; i < 60 && !open; i++) {
+      open = npcMod.welcomeTick(host, ctx2, 0.1, '?seed=1');
+      sim2.tick(0.1);
+    }
     expect(open).toBe(true);
     expect(opened).toEqual(['npc1']);
     // Con ?autostart&bienvenida también (capturas).
     const sim3 = newSim();
     let open3 = false;
-    for (let i = 0; i < 20 && !open3; i++) open3 = npcMod.welcomeTick(host, { sim: sim3, mode: 'play', paused: false }, 0.1, '?autostart&bienvenida');
+    for (let i = 0; i < 60 && !open3; i++) {
+      open3 = npcMod.welcomeTick(host, { sim: sim3, mode: 'play', paused: false }, 0.1, '?autostart&bienvenida');
+      sim3.tick(0.1);
+    }
     expect(open3).toBe(true);
   });
 
@@ -382,5 +394,25 @@ describe('gatitos con personalidad', () => {
     }
     expect(a.rng.state).toBe(b.rng.state);
     expect(a.state.npcs.map((n) => [n.pos.x, n.pos.z])).toEqual(b.state.npcs.map((n) => [n.pos.x, n.pos.z]));
+  });
+});
+
+describe('la guía calla en plena tormenta o con fuego (salvo lo oportuno)', () => {
+  it('con tormenta o fuego no insiste con «Rescatar restos»; lo urgente sí sale', () => {
+    const sim = newSim();
+    sim.state.tutorial.done = ['mover'];
+    sim.state.debris.push({ id: 99, kind: 'tablones', pos: { x: 30, z: 8 }, vel: { x: 0, z: 0 }, loot: [], spin: 0 } as never);
+    expect(currentTutorial(sim)?.id).toBe('gancho');
+    sim.state.weather.kind = 'tormenta';
+    expect(currentTutorial(sim)).toBeNull();
+    // Con hambre, comer es oportuno y sí se muestra.
+    sim.state.player.needs.hunger = 20;
+    expect(currentTutorial(sim)?.id).toBe('comer');
+    sim.state.player.needs.hunger = 90;
+    sim.state.weather.kind = 'despejado';
+    sim.state.ship.modules[0]!.fire = 0.5;
+    expect(currentTutorial(sim)).toBeNull();
+    sim.state.ship.modules[0]!.fire = 0;
+    expect(currentTutorial(sim)?.id).toBe('gancho');
   });
 });

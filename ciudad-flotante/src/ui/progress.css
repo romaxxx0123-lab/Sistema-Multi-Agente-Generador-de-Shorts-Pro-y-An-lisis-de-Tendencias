@@ -321,7 +321,10 @@
 }
 
 /* Con un panel abierto (a la derecha), el sello sale a la izquierda. */
+/* Con un panel abierto la cámara encuadra el objeto o al gatito a la izquierda: el sello va entre
+   el rótulo del día (arriba) y la cabeza del gatito. */
 .ui-root .pg-layer.pg-left .pg-stamp {
+  top: 168px;
   right: auto;
   left: 26px;
 }
@@ -791,12 +794,14 @@
 }
 
 .ui-root .pc-rank small {
+  display: -webkit-box;
   overflow: hidden;
   color: #2f6fae;
   font-weight: 700;
   font-size: 14px;
-  white-space: nowrap;
-  text-overflow: ellipsis;
+  line-height: 1.15;
+  -webkit-line-clamp: 2;
+  -webkit-box-orient: vertical;
 }
 
 /* ------------------------------------------------------------------ */
@@ -947,6 +952,15 @@
   width: 20px;
   height: 20px;
   color: var(--brass-hi);
+}
+
+.ui-root .rk-gift-cap {
+  color: var(--brass-hi);
+  font-family: var(--font-game);
+  font-weight: 700;
+  font-size: 12px;
+  letter-spacing: 0.06em;
+  text-transform: uppercase;
 }
 
 .ui-root .rk-gift-it {

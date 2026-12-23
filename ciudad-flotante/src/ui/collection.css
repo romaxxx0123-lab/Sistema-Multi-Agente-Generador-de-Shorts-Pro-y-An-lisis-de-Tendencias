@@ -497,6 +497,36 @@
   color: var(--brass, #f4c242);
 }
 
+/* «3 ¡pican ya!»: especies nuevas que pican aquí ahora (cada clic enseña la siguiente). */
+.pz-chip-now {
+  font: inherit;
+  font-weight: 700;
+  background: linear-gradient(180deg, #c9ff9c, #5fc24a);
+  color: var(--line, #12233a);
+  text-shadow: none;
+  box-shadow: 0 3px 0 var(--line, #12233a);
+  cursor: pointer;
+  animation: pz-nudge 1.6s ease-in-out infinite;
+}
+
+@keyframes pz-nudge {
+  0%,
+  100% {
+    transform: scale(1);
+  }
+  50% {
+    transform: scale(1.07);
+  }
+}
+
+.pz-chip-now .gl {
+  color: var(--line, #12233a);
+}
+
+.pz-chip-now:hover {
+  filter: brightness(1.08);
+}
+
 .pz-layout {
   display: grid;
   grid-template-columns: minmax(0, 1fr) 196px;
@@ -977,6 +1007,7 @@
 
 @media (prefers-reduced-motion: reduce) {
   .pz-cell .pz-port svg,
+  .pz-chip-now,
   .pz-bubble,
   .pz-now-tag {
     animation: none !important;

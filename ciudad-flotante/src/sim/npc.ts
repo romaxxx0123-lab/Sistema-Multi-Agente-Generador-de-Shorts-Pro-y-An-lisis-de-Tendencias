@@ -4852,17 +4852,22 @@ export function giveItem(sim: Simulation, npcId: string, slot: number): ActionRe
  */
 
 /**
- * Coloca a un habitante en un punto de la cubierta (el alcanzable más cercano) mirando al jugador,
- * sin tarea: para la bienvenida (tutorial.beginWelcome). false si no hay sitio alcanzable cerca.
+ * Para la bienvenida (tutorial.beginWelcome): coloca a un habitante en `from` (el punto alcanzable
+ * más cercano) y lo manda andando hasta `to`, donde se queda mirando al jugador un rato. Sin `to`
+ * (o si no hay ruta) se queda en `from` mirándole. false si no hay sitio alcanzable cerca.
  */
-export function stageNpcAt(sim: Simulation, npc: NpcState, at: Vec3): boolean {
+export function stageNpcAt(sim: Simulation, npc: NpcState, from: Vec3, to?: Vec3): boolean {
   if (!isPresent(npc)) return false;
-  const p = snapReachable(sim, at, 2.5);
+  const p = snapReachable(sim, from, 2.5);
   if (!p) return false;
   clearTask(sim, npc);
   npc.pos = { ...p };
-  npc.yaw = yawTo(npc.pos, sim.state.player.pos);
-  memoOf(sim, npc).nextDecideAt = sim.state.time;
+  const player = sim.state.player.pos;
+  npc.yaw = yawTo(npc.pos, player);
+  const dest = to ? snapReachable(sim, to, 1.5) : null;
+  // Se acerca andando y espera (sin decidir otra cosa durante el paseo).
+  memoOf(sim, npc).nextDecideAt = sim.state.time + 8;
+  if (dest) startPlan(sim, npc, { kind: 'ocio', prio: PRIO.ocio, target: dest, data: { job: 'quieto', faceYaw: yawTo(dest, player) }, duration: 6 });
   return true;
 }
 
