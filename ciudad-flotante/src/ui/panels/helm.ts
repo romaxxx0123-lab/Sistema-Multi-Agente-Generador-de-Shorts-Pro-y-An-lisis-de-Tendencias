@@ -3,8 +3,8 @@
  * manchas y bordes quemados, líneas de rumbo, rosa de los vientos y un monstruo marino; las regiones
  * son manchas de acuarela con su dibujito (islas, sargazos, icebergs, faro…) y su nombre, las
  * desconocidas van con niebla y «?»; la ruta, a puntos; el barco, una ficha que se balancea.
- * Elegir rumbo: clic (o flechas + Intro) en una región → ficha con temperatura, peligro (calaveras)
- * y «Fijar rumbo». Alrededor, instrumentos de latón: corredera (velocidad), regla del tramo, reloj
+ * Elegir rumbo: clic (o flechas + Intro) en una región → ficha con temperatura, peligro (sello de
+ * 1 a 3 olas de color y una palabra) y «Fijar rumbo». Alrededor, instrumentos de latón: corredera (velocidad), regla del tramo, reloj
  * (tiempo hasta el final de la región) y barómetro. Avistamientos y decisiones, notas clavadas.
  */
 import { REGIONS } from '../../data/regions';
@@ -353,34 +353,64 @@ function seaMonster(x: number, y: number): VNode {
   );
 }
 
-/** Calaveras de peligro (1..5). */
-function skulls(d: number): VNode {
+/** Nivel de oleaje (1..3) de un peligro 1..5: 1 tranquilo, 2-3 movido, 4-5 peligroso. */
+export function dangerLevel(d: number): 1 | 2 | 3 {
+  return d <= 1 ? 1 : d <= 3 ? 2 : 3;
+}
+
+/** Palabra corta de cada nivel de oleaje. */
+export const DANGER_WORD: Record<1 | 2 | 3, string> = { 1: 'Tranquilo', 2: 'Movido', 3: 'Peligroso' };
+
+/**
+ * Peligro de una región de un vistazo: un sello redondo de color (verde, ámbar o rojo) con 1, 2 o 3
+ * olas dibujadas. Con `word`, además la palabra corta («Tranquilo», «Movido», «Peligroso»).
+ */
+function dangerMark(d: number, word = false): VNode {
+  const lv = dangerLevel(d);
+  const rows = lv === 1 ? [12] : lv === 2 ? [9, 15] : [6.6, 12, 17.4];
   return h(
     'span',
-    { class: 'ch-skulls', title: `Peligro: ${dangerText(d)}`, 'aria-label': `Peligro ${d} de 5` },
-    [1, 2, 3, 4, 5].map((i) => h('i', { key: i, class: cx('sk', i <= d && 'on') }, gl('skull'))),
+    { class: cx('ch-danger', `lv${lv}`), title: `Peligro: ${dangerText(d)}`, 'aria-label': `Mar ${DANGER_WORD[lv].toLowerCase()}` },
+    h(
+      'svg',
+      { class: 'ch-waves', viewBox: '0 0 24 24', 'aria-hidden': 'true' },
+      h('circle', { cx: 12, cy: 12, r: 10.6, class: 'ch-waves-bg' }),
+      rows.map((y, i) => h('path', { key: i, d: `M4.6 ${y} q1.85 -2.6 3.7 0 t3.7 0 t3.7 0 t3.7 0`, class: 'ch-wave' })),
+    ),
+    word ? h('b', null, DANGER_WORD[lv]) : null,
   );
 }
 
-/** Carta náutica de pergamino. */
+/** Especies pescadas a partir de las cuales la carta empieza a señalar dónde faltan otras. */
+export const FISH_HINT_MIN = 5;
+
 /**
- * Pececito con el número de especies de la Pecera que aún no tienes y pican en esa región: así la
- * colección también guía el rumbo. Solo en regiones conocidas.
+ * Pececito con el número de especies que te faltan y que pican en esa región pero NO donde estás:
+ * la colección guía el rumbo sin llenar la carta de números. Solo sale cuando ya llevas
+ * `FISH_HINT_MIN` especies o más, en regiones conocidas y nunca en la actual.
  */
-function fishBadge(sim: UiEnv['ctx']['sim'], regionId: string, known: boolean): VNode | null {
-  if (!known) return null;
-  const n = newSpeciesIn(sim, regionId).length;
+function fishBadge(sim: UiEnv['ctx']['sim'], regionId: string, known: boolean, hint: FishHintCtx): VNode | null {
+  if (!known || hint.caught < FISH_HINT_MIN || regionId === hint.here) return null;
+  const n = newSpeciesIn(sim, regionId).filter((sp) => !hint.hereIds.has(sp.id)).length;
   if (n <= 0) return null;
   return h(
     'g',
     { class: 'ch-fish', transform: 'translate(-18 -12)' },
-    h('title', null, n === 1 ? '1 especie por pescar aquí' : `${n} especies por pescar aquí`),
+    h('title', null, n === 1 ? 'Allí pica 1 especie que te falta y aquí no' : `Allí pican ${n} especies que te faltan y aquí no`),
     h('path', { d: 'M5 0 L11 -4.5 L11 4.5 Z', class: 'tail' }),
     h('ellipse', { rx: 7.5, ry: 5.5, class: 'body' }),
     h('text', { x: -0.5, y: 2.6, 'text-anchor': 'middle' }, String(n)),
   );
 }
 
+/** Lo que necesita `fishBadge`: dónde estás, qué te falta aquí y cuántas especies llevas. */
+interface FishHintCtx {
+  here: string;
+  hereIds: Set<string>;
+  caught: number;
+}
+
+/** Carta náutica de pergamino. */
 function chart(env: UiEnv, sel: string | null): VNode {
   const sim = env.ctx.sim;
   const v = sim.state.voyage;
@@ -391,6 +421,11 @@ function chart(env: UiEnv, sel: string | null): VNode {
   const gated = new Set(gatedRoutes(sim).map((g) => g.id));
   const showFinal = finalRegionOnChart(sim);
   const captain = captainCourseOpen(sim);
+  const fishCtx: FishHintCtx = {
+    here: cur,
+    hereIds: new Set(newSpeciesIn(sim, cur).map((sp) => sp.id)),
+    caught: Object.values(sim.state.collection?.fish ?? {}).filter((f) => f.n > 0).length,
+  };
   const edges: VNode[] = [];
   const drawn = new Set<string>();
   for (const r of Object.values(REGIONS)) {
@@ -458,7 +493,7 @@ function chart(env: UiEnv, sel: string | null): VNode {
       known ? regionArt(r.id) : null,
       !known ? h('g', { class: 'ch-fog' }, h('circle', { cx: -8, cy: 0, r: 9 }), h('circle', { cx: 4, cy: -4, r: 10 }), h('circle', { cx: 10, cy: 4, r: 8 }), h('text', { y: 4, 'text-anchor': 'middle', class: 'ch-q' }, '?')) : null,
       option ? h('ellipse', { rx: 25, ry: 18, class: 'ch-ring' }) : null,
-      fishBadge(sim, r.id, known),
+      fishBadge(sim, r.id, known, fishCtx),
       gated.has(r.id) ? h('g', { transform: 'translate(14 -12)', class: 'ch-lock' }, h('circle', { r: 5.5 }), h('path', { d: 'M-2 0 l0 -2 a2 2 0 0 1 4 0 l0 2 M-3 0 l6 0 l0 3.5 l-6 0 z' })) : null,
       label,
     );
@@ -522,7 +557,7 @@ function rhumbLines(cx: number, cy: number, r: number): string {
   return d.trim();
 }
 
-/** Ficha de la región señalada: temperatura, peligro (calaveras) y «Fijar rumbo». */
+/** Ficha de la región señalada: temperatura, peligro (sello de olas) y «Fijar rumbo». */
 function regionPop(env: UiEnv, id: string): VNode | null {
   const sim = env.ctx.sim;
   const o = routeOptions(sim).find((r) => r.id === id);
@@ -536,7 +571,7 @@ function regionPop(env: UiEnv, id: string): VNode | null {
     { key: `pop-${id}`, class: cx('ch-pop', flip && 'flip', top > 55 && 'up'), style: { left: `${left}%`, top: `${top}%` } },
     o.captain ? h('div', { class: 'ch-pop-cap' }, gl('quill'), CAPTAIN_COURSE_LABEL) : null,
     h('b', { class: 'ch-pop-name' }, o.name),
-    h('div', { class: 'ch-pop-row' }, h('span', { class: 'ch-temp', title: 'Temperatura' }, gl('thermo'), `${o.baseTemp} °C`), skulls(o.danger)),
+    h('div', { class: 'ch-pop-row' }, h('span', { class: 'ch-temp', title: 'Temperatura' }, gl('thermo'), `${o.baseTemp} °C`), dangerMark(o.danger, true)),
     o.chosen
       ? h('div', { class: 'ch-pop-set' }, gl('check'), 'Rumbo fijado')
       : h(
@@ -631,7 +666,7 @@ export function renderHelm(env: UiEnv): PanelView {
   const banner = h(
     'div',
     { key: 'banner', class: 'ch-banners' },
-    h('div', { class: 'ch-here', title: region.desc }, gl('anchor'), h('b', null, region.name), skulls(region.danger)),
+    h('div', { class: 'ch-here', title: region.desc }, gl('anchor'), h('b', null, region.name), dangerMark(region.danger)),
     mustChoose ? h('div', { key: 'must', class: 'ch-must' }, gl('compass'), '¡Elige rumbo!') : v.chosenNext ? h('div', { key: 'set', class: 'ch-set-note' }, gl('check'), `Rumbo a ${REGIONS[v.chosenNext]?.name ?? v.chosenNext}`) : null,
     notices.map((n) => noticeNode(n)),
     mustChoose ? h('div', { key: 'pilot', class: 'ch-pilot', title: 'Si no eliges, el piloto sigue hacia' }, gl('ship'), `Piloto: ${REGIONS[opts.find((o) => o.autopilot)?.id ?? '']?.name ?? 'a la deriva'}`) : null,

@@ -2950,3 +2950,95 @@ body.ui-dragging * {
   height: 10px;
   vertical-align: 0;
 }
+
+/* ---------- Lengüetas sin fracciones: sello «nuevo» y aro de progreso ---------- */
+
+/* Sello rojo de lacre: hay algo nuevo (una hoja a bordo sin leer). */
+:is(.ui-root, .ui-panels, .ui-panels-out) .seg-dot {
+  flex: none;
+  width: 10px;
+  height: 10px;
+  margin-left: 3px;
+  border-radius: 50%;
+  background: radial-gradient(circle at 35% 30%, #ff9a7a, #d63a28 60%, #8e1d12);
+  box-shadow: 0 0 0 1.5px rgba(60, 20, 8, 0.6);
+  animation: seg-pulse 1.4s ease-in-out infinite;
+}
+
+/* Punto verde tranquilo (sin latido): en ese banco ya puedes fabricar algo. */
+:is(.ui-root, .ui-panels, .ui-panels-out) .seg-dot.can {
+  width: 9px;
+  height: 9px;
+  background: radial-gradient(circle at 35% 30%, #c9ffb0, #3fae4a 60%, #1f6b2a);
+  animation: none;
+}
+
+/* Aro de progreso: pista gris y arco de latón; lleno, dorado con brillo. */
+:is(.ui-root, .ui-panels, .ui-panels-out) .seg-ring {
+  flex: none;
+  display: inline-flex;
+  margin-left: 3px;
+}
+:is(.ui-root, .ui-panels, .ui-panels-out) .seg-ring svg {
+  width: 14px;
+  height: 14px;
+}
+.seg-ring .trk {
+  fill: none;
+  stroke: rgba(0, 0, 0, 0.28);
+  stroke-width: 2.6;
+}
+.seg-ring .arc {
+  fill: none;
+  stroke: #f4c242;
+  stroke-width: 2.6;
+  stroke-linecap: round;
+}
+.seg-btn.active .seg-ring .trk {
+  stroke: rgba(60, 35, 10, 0.25);
+}
+.seg-btn.active .seg-ring .arc {
+  stroke: #7a4a12;
+}
+.seg-ring.full .arc {
+  stroke: #ffd84a;
+  filter: drop-shadow(0 0 2px rgba(255, 216, 74, 0.9));
+}
+
+/* Mochila de la cabecera: el aro se llena con los huecos ocupados (ámbar casi llena, rojo llena). */
+.bag-fill {
+  position: relative;
+  display: inline-grid;
+  place-items: center;
+  width: 34px;
+  height: 34px;
+}
+.bag-fill svg {
+  position: absolute;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+}
+.bag-fill .trk {
+  fill: rgba(20, 30, 40, 0.45);
+  stroke: rgba(255, 255, 255, 0.22);
+  stroke-width: 3.5;
+}
+.bag-fill .arc {
+  fill: none;
+  stroke: #9be8b4;
+  stroke-width: 3.5;
+  stroke-linecap: round;
+}
+.bag-fill.almost .arc {
+  stroke: #ffc94a;
+}
+.bag-fill.full .arc {
+  stroke: #ff6b55;
+}
+.bag-fill .gl {
+  position: relative;
+  width: 17px;
+  height: 17px;
+  color: #fff;
+}

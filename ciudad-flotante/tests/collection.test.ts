@@ -503,7 +503,10 @@ describe('[pecera] dibujos, tarjeta y página', () => {
 
   it('pistas cortas, sello y duración de la tarjeta', () => {
     expect(fishHint(FISH['sardina']!).where).toBe('Todo el mar');
-    expect(fishHint(FISH['anguila']!).where).toBe('Sargazos +2');
+    expect(fishHint(FISH['anguila']!).where).toBe('Sargazos');
+    // Sin abreviaturas: si pica donde está el barco, «Aquí».
+    expect(fishHint(FISH['caballa']!, 'templadas')).toMatchObject({ where: 'Aquí', here: true });
+    expect(fishHint(FISH['anguila']!, 'templadas').where).toBe('Sargazos');
     expect(fishHint(FISH['pez_fantasma']!)).toMatchObject({ when: ['noche'], weather: ['niebla'] });
     expect(cardStamp({ isNew: true, isRecord: false })).toBe('¡Nuevo!');
     expect(cardStamp({ isNew: false, isRecord: true })).toBe('¡Récord!');
@@ -565,7 +568,8 @@ describe('[pecera] dibujos, tarjeta y página', () => {
       expect(hint.children.filter((k) => typeof k !== 'string' && cls(k) === 'pz-tag').length).toBeLessThanOrEqual(2);
     }
     const fogHint = unknown.children.find((k): k is VNode => typeof k !== 'string' && cls(k) === 'pz-hint')!;
-    expect(text(fogHint)).toContain('Cementerio +2');
+    expect(text(fogHint)).toContain('Cementerio');
+    expect(text(fogHint)).not.toMatch(/\+\d/);
     expect(JSON.stringify(fogHint)).toContain('Niebla');
     // Las que faltan y pican ahora (noche en Templadas: la sardina sí, el calamar ya está) llevan burbuja.
     const sardina = cells.find((n) => n.key === 'sardina')!;
@@ -737,7 +741,10 @@ describe('[pecera] página del Diario', () => {
     let all = nodes(renderInventory(env).body);
     const seg = all.find((n) => String(n.props['class'] ?? '').includes('seg-btn') && txt(n).includes('Pecera'))!;
     expect(seg).toBeDefined();
-    expect(txt(seg)).toContain(`1/${FISH_SPECIES.length}`);
+    // La lengüeta no lleva fracción: un aro de progreso con la cuenta en el `title`.
+    expect(txt(seg)).not.toMatch(/\d+\/\d+/);
+    const ring = nodes(seg).find((n) => String(n.props['class'] ?? '').includes('seg-ring'))!;
+    expect(ring.props['title']).toBe(`Especies pescadas: 1 de ${FISH_SPECIES.length}`);
     (seg.props['onclick'] as () => void)();
     expect(env.ps.diary as string).toBe('pecera');
     all = nodes(renderInventory(env).body);

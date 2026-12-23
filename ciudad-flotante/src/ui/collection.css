@@ -479,43 +479,70 @@
   gap: 10px;
 }
 
+/* Contador de especies: placa de latón atornillada (cifras grabadas), no una insignia de web. */
 .pz-count {
+  position: relative;
   display: inline-flex;
   align-items: baseline;
   gap: 2px;
-  padding: 2px 12px 3px 8px;
-  border: 3px solid var(--line, #12233a);
-  border-radius: 999px;
-  background: linear-gradient(180deg, #8fdcff, #3f9fd6);
-  box-shadow: 0 3px 0 var(--line, #12233a);
-  color: #fff;
-  text-shadow: var(--stroke-2);
+  padding: 3px 16px 4px 14px;
+  border: 2px solid #5a3a12;
+  border-radius: 6px;
+  background: linear-gradient(180deg, #f8e29a 0%, #e0b24c 48%, #b9842a 100%);
+  box-shadow:
+    inset 0 1.5px 0 rgba(255, 255, 255, 0.6),
+    inset 0 -2px 0 rgba(90, 58, 18, 0.35),
+    0 3px 0 #3a250c;
+  color: #4a2c0a;
+  text-shadow: 0 1px 0 rgba(255, 244, 200, 0.7);
+}
+
+/* Tornillos de la placa. */
+.pz-count::before,
+.pz-count::after {
+  content: '';
+  position: absolute;
+  top: 50%;
+  width: 5px;
+  height: 5px;
+  margin-top: -2.5px;
+  border-radius: 50%;
+  background: radial-gradient(circle at 35% 35%, #fff3c4, #9a6a1c 70%);
+  box-shadow: 0 0 0 1px rgba(74, 44, 10, 0.55);
+}
+.pz-count::before {
+  left: 4px;
+}
+.pz-count::after {
+  right: 4px;
 }
 
 .pz-count.done {
-  background: linear-gradient(180deg, #ffe070, #f5a524);
+  background: linear-gradient(180deg, #fff3b0 0%, #f5c842 48%, #d1921c 100%);
   box-shadow:
-    0 3px 0 var(--line, #12233a),
+    inset 0 1.5px 0 rgba(255, 255, 255, 0.7),
+    0 3px 0 #3a250c,
     0 0 14px rgba(255, 224, 112, 0.9);
 }
 
 .pz-count .gl {
   align-self: center;
-  width: 22px;
-  height: 22px;
+  width: 20px;
+  height: 20px;
   margin-right: 4px;
-  color: #fff6c2;
-  filter: drop-shadow(0 1.5px 0 var(--line, #12233a));
+  color: #6b4210;
+  filter: drop-shadow(0 1px 0 rgba(255, 244, 200, 0.7));
 }
 
 .pz-count b {
-  font-size: 24px;
+  font-size: 22px;
   line-height: 1;
 }
 
 .pz-count span:last-child {
-  font-size: 16px;
+  font-size: 15px;
   font-weight: 700;
+  opacity: 0.8;
 }
 
 .pz-bar {
@@ -538,29 +565,35 @@
   transition: width 0.5s var(--bounce, ease);
 }
 
+/* Peces pescados y tesoros: etiquetas de latón pequeñas, como las de una vitrina. */
 .pz-chip {
   display: inline-flex;
   align-items: center;
   gap: 4px;
-  padding: 1px 9px 1px 5px;
-  border: 3px solid var(--line, #12233a);
-  border-radius: 999px;
-  background: rgba(255, 255, 255, 0.14);
-  color: #fff;
-  font-weight: 700;
-  text-shadow: var(--stroke-2);
+  padding: 1px 9px 1px 6px;
+  border: 2px solid #5a3a12;
+  border-radius: 5px;
+  background: linear-gradient(180deg, #f3d98a, #cf9f3e 60%, #a8741f);
+  box-shadow:
+    inset 0 1px 0 rgba(255, 255, 255, 0.55),
+    0 2px 0 #3a250c;
+  color: #4a2c0a;
+  font-weight: 800;
+  text-shadow: 0 1px 0 rgba(255, 244, 200, 0.65);
 }
 
 .pz-chip .gl {
-  width: 18px;
-  height: 18px;
-  color: var(--brass, #f4c242);
+  width: 17px;
+  height: 17px;
+  color: #6b4210;
 }
 
 /* «3 ¡pican ya!»: especies nuevas que pican aquí ahora (cada clic enseña la siguiente). */
 .pz-chip-now {
   font: inherit;
   font-weight: 700;
+  border: 3px solid var(--line, #12233a);
+  border-radius: 999px;
   background: linear-gradient(180deg, #c9ff9c, #5fc24a);
   color: var(--line, #12233a);
   text-shadow: none;
@@ -1052,8 +1085,8 @@
 }
 
 .pz-detail .pz-hint {
-  flex-direction: column;
-  gap: 3px;
+  flex-wrap: wrap;
+  gap: 3px 9px;
   margin-top: 2px;
   color: #3d2a1a;
   font-size: 12px;
@@ -1061,8 +1094,19 @@
 }
 
 .pz-detail .pz-where {
-  white-space: normal;
+  white-space: nowrap;
   justify-content: center;
+}
+
+/* «Aquí»: la especie pica en la región donde está el barco. */
+.pz-where.is-here {
+  color: #b7f5c4;
+}
+.pz-detail .pz-where.is-here {
+  color: #1f6b33;
+}
+.pz-detail .pz-where.is-here .gl {
+  color: #2a8a44;
 }
 
 .pz-detail .pz-hint .gl,

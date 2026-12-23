@@ -36,7 +36,7 @@ import { h, patch, type VNode } from '../src/ui/vdom';
 import { richKeys } from '../src/ui/widgets';
 import type { UiEnv } from '../src/ui/env';
 import { EVENT_HEADLINE, firstClause, Hud, MAX_TOASTS, pushToast, toastHeadline, toastShape, type ToastEntry } from '../src/ui/hud';
-import { wieldFromSlot } from '../src/ui/panels/inventory';
+import { progressRing, wieldFromSlot } from '../src/ui/panels/inventory';
 import { addFuel, demolishLossNote, FUEL_BATCH, stationTutorial } from '../src/ui/panels/station';
 import { clickMode, containerGrid, modeQty, playerSlotFor, quickMove, storeAll, takeAllFrom } from '../src/ui/panels/transfer';
 import { CELL, HOTBAR_SLOTS, LEVEL_H, SHIP_ORIGIN_X } from '../src/sim/constants';
@@ -57,7 +57,7 @@ import { craftFeedback, recipeDetail } from '../src/ui/panels/crafting';
 import { RECIPES } from '../src/data/recipes';
 import { slot as slotNode } from '../src/ui/widgets';
 import { CATEGORY_NAMES, moduleSubtitle, radioMessages, upgradeEffectsText } from '../src/ui/model';
-import { finalRegionOnChart, helmNotices, renderHelm } from '../src/ui/panels/helm';
+import { DANGER_WORD, dangerLevel, FISH_HINT_MIN, finalRegionOnChart, helmNotices, renderHelm } from '../src/ui/panels/helm';
 import { diaryStamps, renderInventory } from '../src/ui/panels/inventory';
 import { craftReady } from '../src/ui/hud';
 import { applyWeatherLook, groupSpot, introWeather, mixLook, OVERCAST_LOOK, stageCats, STORM_LOOK, unstageCats, weatherLook } from '../src/ui/stage';
@@ -904,6 +904,35 @@ describe('c2-ui: objetos, glifos y datos nuevos', () => {
     expect(findByClass(view, 'captain-badge').length).toBe(1);
     // El rumbo dorado de la región actual a Puerto Esperanza, en la carta.
     expect(findByClass(view, 'captain').some((n) => n.tag === 'path')).toBe(true);
+  });
+
+  it('carta: el peligro es un sello de 1 a 3 olas y los pececitos solo salen cuando ayudan', () => {
+    expect([1, 2, 3, 4, 5].map(dangerLevel)).toEqual([1, 2, 2, 3, 3]);
+    expect(Object.values(DANGER_WORD)).toEqual(['Tranquilo', 'Movido', 'Peligroso']);
+    const sim = newSim();
+    let view = renderHelm(fakeEnv(sim).env);
+    // Sin calaveras ni círculos: un sello de olas con su nivel.
+    expect(findByClass(view, 'ch-skulls').length).toBe(0);
+    const marks = findByClass(view, 'ch-danger');
+    expect(marks.length).toBeGreaterThan(0);
+    expect(marks.every((m) => /lv[123]/.test(String(m.props['class'])))).toBe(true);
+    // Al principio (menos de FISH_HINT_MIN especies) la carta no lleva números de peces.
+    expect(findByClass(view, 'ch-fish').length).toBe(0);
+    // Con varias especies, solo las regiones con especies que faltan y aquí no pican; nunca la actual.
+    sim.state.collection = { fish: {}, seq: 0 };
+    for (const id of ['sardina', 'caballa', 'dorada', 'calamar', 'pez_volador', 'pez_globo'].slice(0, FISH_HINT_MIN + 1)) sim.state.collection.fish[id] = { n: 1, best: 20, first: 0 };
+    view = renderHelm(fakeEnv(sim).env);
+    const fish = findByClass(view, 'ch-fish');
+    expect(fish.length).toBeGreaterThan(0);
+    expect(vtext(fish[0])).toMatch(/te faltan? y aquí no/);
+  });
+
+  it('lengüetas del diario: aro de progreso sin fracción, y nada a cero', () => {
+    expect(progressRing(0, 20, 'x')).toBeNull();
+    const r = progressRing(5, 20, 'Especies pescadas: 5 de 20')!;
+    expect(r.props['title']).toBe('Especies pescadas: 5 de 20');
+    expect(vtext(r)).not.toMatch(/\d+\/\d+/);
+    expect(String(progressRing(20, 20, 'x')!.props['class'])).toContain('full');
   });
 
   it('efectos de una mejora en pocas palabras y subtítulo según el nivel', () => {
@@ -2294,7 +2323,7 @@ describe('foco: conversación con un habitante y carta náutica del timón', () 
     expect(npcMod.dialogOptions(env, npc).map((o) => o.id)).toEqual(['ficha']);
   });
 
-  it('carta: flechas señalan un rumbo, salta su ficha (temperatura y calaveras) e Intro lo fija; clic en la región también', async () => {
+  it('carta: flechas señalan un rumbo, salta su ficha (temperatura y sello de olas) e Intro lo fija; clic en la región también', async () => {
     const helmMod = await import('../src/ui/panels/helm');
     const sim = newSim();
     const { env } = fakeEnv(sim);
@@ -2315,7 +2344,9 @@ describe('foco: conversación con un habitante y carta náutica del timón', () 
     expect(pop).toHaveLength(1);
     expect(vtext(pop[0])).toContain('Fijar rumbo');
     expect(vtext(pop[0])).toContain('°C');
-    expect(findByClass(pop[0], 'sk')).toHaveLength(5);
+    // Peligro: un sello de olas con una palabra corta, sin calaveras en fila.
+    expect(findByClass(pop[0], 'ch-danger')).toHaveLength(1);
+    expect(vtext(pop[0])).toMatch(/Tranquilo|Movido|Peligroso/);
     expect(helmMod.helmKey(env, 'Enter')).toBe(true);
     expect(sim.state.voyage.chosenNext).toBe(sel);
     expect(vtext(renderHelm(env))).toContain('Rumbo a');

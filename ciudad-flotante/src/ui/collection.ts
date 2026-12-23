@@ -658,29 +658,37 @@ const TIME_NAME: Record<string, string> = { amanecer: 'Amanecer', dia: 'Día', n
 const WEATHER_GLYPH: Record<string, string> = { despejado: 'sun', nublado: 'cloud', lluvia: 'rain', tormenta: 'storm', niebla: 'fog' };
 const WEATHER_NAME: Record<string, string> = { despejado: 'Despejado', nublado: 'Nublado', lluvia: 'Lluvia', tormenta: 'Tormenta', niebla: 'Niebla' };
 
-/** Pista corta de dónde y cuándo pica: «Sargazos +2», horas y tiempo. */
-export function fishHint(sp: FishSpecies): { where: string; when: string[]; weather: string[] } {
-  const where = !sp.regions ? 'Todo el mar' : sp.regions.length <= 2 ? sp.regions.map((r) => REGION_SHORT[r] ?? r).join(' · ') : `${REGION_SHORT[sp.regions[0]!] ?? sp.regions[0]} +${sp.regions.length - 1}`;
-  return { where, when: sp.time ? [...sp.time] : [], weather: sp.weather ? [...sp.weather] : [] };
+/**
+ * Pista de dónde y cuándo pica, sin abreviaturas: «Todo el mar», «Aquí» (si pica en la región donde
+ * está el barco, `here`) o el nombre de una región donde vive; más sus horas y su tiempo.
+ */
+export function fishHint(sp: FishSpecies, here?: string): { where: string; here: boolean; when: string[]; weather: string[] } {
+  const isHere = !!here && !!sp.regions?.includes(here);
+  const where = !sp.regions ? 'Todo el mar' : isHere ? 'Aquí' : (REGION_SHORT[sp.regions[0]!] ?? sp.regions[0]!);
+  return { where, here: isHere, when: sp.time ? [...sp.time] : [], weather: sp.weather ? [...sp.weather] : [] };
 }
 
 const ico = (name: string, title?: string): VNode => h('span', { class: 'gl', html: glyph(name), title: title ?? false });
 
-function hintRow(sp: FishSpecies, full = false): VNode {
-  const hint = fishHint(sp);
+function hintRow(sp: FishSpecies, full = false, here?: string): VNode {
+  const hint = fishHint(sp, here);
   if (!full) {
-    // Casilla: una línea corta (región y, como mucho, dos iconos: el tiempo raro o la hora).
-    const where = !sp.regions ? 'Todo el mar' : `${REGION_SHORT[sp.regions[0]!] ?? sp.regions[0]}${sp.regions.length > 1 ? ` +${sp.regions.length - 1}` : ''}`;
+    // Casilla: una línea corta (dónde y, como mucho, dos iconos: el tiempo raro o la hora).
     const odd = hint.weather.filter((w) => w !== 'despejado' && w !== 'nublado');
     const icons = odd.length
       ? odd.slice(0, 2).map((w) => h('span', { key: `w-${w}`, class: 'pz-tag' }, ico(WEATHER_GLYPH[w] ?? 'cloud', WEATHER_NAME[w])))
       : hint.when.slice(0, 2).map((t) => h('span', { key: `t-${t}`, class: 'pz-tag' }, ico(TIME_GLYPH[t] ?? 'clock', TIME_NAME[t])));
-    return h('span', { class: 'pz-hint' }, h('span', { class: 'pz-where' }, where), icons);
+    const title = sp.regions ? sp.regions.map((r) => REGION_SHORT[r] ?? r).join(', ') : false;
+    return h('span', { class: 'pz-hint' }, h('span', { class: cx('pz-where', hint.here && 'is-here'), title }, hint.here ? ico('anchor') : null, hint.where), icons);
   }
+  // Ficha: todas sus regiones como etiquetas (la del barco, primero y con ancla), horas y tiempo.
+  const regs = sp.regions ? [...sp.regions].sort((a, b) => Number(b === here) - Number(a === here)) : null;
   return h(
     'span',
     { class: 'pz-hint' },
-    h('span', { class: 'pz-where' }, ico('map'), sp.regions ? sp.regions.map((r) => REGION_SHORT[r] ?? r).join(', ') : hint.where),
+    regs
+      ? regs.map((r) => h('span', { key: `r-${r}`, class: cx('pz-where', 'pz-reg', r === here && 'is-here') }, ico(r === here ? 'anchor' : 'map'), r === here ? 'Aquí' : (REGION_SHORT[r] ?? r)))
+      : h('span', { class: 'pz-where' }, ico('waves'), hint.where),
     hint.when.map((t) => h('span', { key: `t-${t}`, class: 'pz-tag' }, ico(TIME_GLYPH[t] ?? 'clock', TIME_NAME[t]), TIME_NAME[t])),
     hint.weather.map((w) => h('span', { key: `w-${w}`, class: 'pz-tag' }, ico(WEATHER_GLYPH[w] ?? 'cloud', WEATHER_NAME[w]), WEATHER_NAME[w])),
   );
@@ -704,7 +712,7 @@ function treasureDetail(t: CollectionView['treasures'][number]): VNode {
   );
 }
 
-function detail(v: CollectionView): VNode {
+function detail(v: CollectionView, here: string): VNode {
   if (pick?.startsWith(TREASURE_PICK)) {
     const t = v.treasures.find((x) => x.def.id === pick!.slice(TREASURE_PICK.length));
     if (t) return treasureDetail(t);
@@ -727,7 +735,7 @@ function detail(v: CollectionView): VNode {
           h('span', { class: 'pz-stat', title: 'Capturas' }, ico('fish'), h('b', null, `×${e.n}`)),
         )
       : null,
-    hintRow(sp, true),
+    hintRow(sp, true, here),
     e.now ? h('div', { class: 'pz-now-tag' }, ico('fish'), '¡Pica ahora!') : null,
   );
 }
@@ -735,6 +743,7 @@ function detail(v: CollectionView): VNode {
 /** Página «Pecera» del Diario. */
 export function collectionPage(env: UiEnv): VNode {
   const v = env.ctx.sim.fishCollection();
+  const here = env.ctx.sim.state.voyage?.regionId ?? '';
   const pct = v.total ? v.caught / v.total : 0;
   // Especies nuevas que pican aquí y ahora: la chapa verde lleva a la primera.
   const fresh = v.entries.filter((e) => e.now && !e.caught);
@@ -775,7 +784,7 @@ export function collectionPage(env: UiEnv): VNode {
         type: 'button',
         'data-nav': true,
         class: cx('pz-cell', `r-${e.sp.rarity}`, e.caught ? 'is-caught' : 'is-unknown', e.now && 'is-now', pick === e.sp.id && 'is-pick'),
-        'aria-label': e.caught ? `${e.sp.name}: récord ${e.best} cm, ${e.n} capturas` : `Especie sin pescar. ${fishHint(e.sp).where}`,
+        'aria-label': e.caught ? `${e.sp.name}: récord ${e.best} cm, ${e.n} capturas` : `Especie sin pescar. ${fishHint(e.sp, here).where}`,
         onclick: () => {
           pick = e.sp.id;
           env.ctx.bus.emit('sfx', { name: 'ui_tab' });
@@ -786,7 +795,7 @@ export function collectionPage(env: UiEnv): VNode {
       e.caught ? null : h('span', { class: 'pz-q' }, '?'),
       e.now && !e.caught ? h('span', { class: 'pz-bubble', title: '¡Pica ahora!' }, ico('fish')) : null,
       h('span', { class: 'pz-name' }, e.caught ? e.sp.name : '???'),
-      e.caught ? h('span', { class: 'pz-meta' }, h('b', null, `${e.best}`), ' cm · ×', `${e.n}`) : hintRow(e.sp),
+      e.caught ? h('span', { class: 'pz-meta' }, h('b', null, `${e.best}`), ' cm · ×', `${e.n}`) : hintRow(e.sp, false, here),
     ),
   );
   const vitrina = h(
@@ -818,7 +827,7 @@ export function collectionPage(env: UiEnv): VNode {
       ),
     ),
   );
-  return h('div', { class: 'pecera' }, head, h('div', { class: 'pz-layout' }, h('div', { class: 'pz-tank scroll' }, h('div', { class: 'pz-grid' }, cells)), h('div', { class: 'pz-side' }, detail(v), vitrina)));
+  return h('div', { class: 'pecera' }, head, h('div', { class: 'pz-layout' }, h('div', { class: 'pz-tank scroll' }, h('div', { class: 'pz-grid' }, cells)), h('div', { class: 'pz-side' }, detail(v, here), vitrina)));
 }
 
 /* ================================================================== */

@@ -28,7 +28,7 @@ import { storyStatus } from '../../sim/actions';
 import { ensureNotebookFont, notebookView } from '../story';
 import { collectionPage } from '../collection';
 import { achievementCount, achievementsView, rankCard } from './achievements';
-import { bar, btn, chip, empty, gl, grid, icon, kbd, meter, section, type SlotOpts } from '../widgets';
+import { bar, btn, empty, gl, grid, icon, kbd, meter, section, type SlotOpts } from '../widgets';
 import type { PanelView } from './index';
 import { craftFeedback, mainOutput, STATION_GLYPH, STATION_LABEL, recipeDetail, recipeRow } from './crafting';
 
@@ -83,8 +83,8 @@ export function renderInventory(env: UiEnv): PanelView {
   const used = st.player.inventory.slots.filter((s) => !!s).length;
   return {
     title: 'Inventario',
-    // Huecos: chapita con cifras en la cabecera, sin frase.
-    head: h('div', { class: 'pn-chips' }, chip(`${used}/${st.player.inventory.slots.length}`, used >= st.player.inventory.slots.length ? 'warn' : 'dim', 'bag', 'Ranuras ocupadas')),
+    // Huecos: la mochila con un aro que se llena (rojo si no cabe nada más), sin cifras.
+    head: h('div', { class: 'pn-chips' }, bagFill(used, st.player.inventory.slots.length)),
     glyph: 'bag',
     tabs,
     body,
@@ -391,7 +391,8 @@ function craftTab(env: UiEnv): VNode {
         },
         gl(STATION_GLYPH[s]),
         station === s ? STATION_LABEL[s] : null,
-        n ? h('span', { class: 'seg-n' }, String(n)) : null,
+        // Sin cifra: un punto verde si en ese banco hay algo que ya puedes hacer.
+        n ? h('span', { class: 'seg-dot can', title: n === 1 ? 'Hay 1 receta que puedes hacer ya' : `Hay ${n} recetas que puedes hacer ya`, 'aria-label': 'Puedes fabricar algo' }) : null,
       );
     }),
   );
@@ -437,6 +438,44 @@ function craftTab(env: UiEnv): VNode {
 /* ================================================================== */
 
 /** Pestaña Diario: el diario de a bordo, el Cuaderno del Albatros o la Pecera (colección de peces). */
+/**
+ * Aro de progreso pequeño para una lengüeta: se llena con lo conseguido, sin cifras (la cuenta
+ * exacta queda en el `title` y dentro de la página). A cero no se dibuja: nada que contar aún.
+ */
+export function progressRing(done: number, total: number, title: string): VNode | null {
+  if (total <= 0 || done <= 0) return null;
+  const f = Math.min(1, done / total);
+  const c = 2 * Math.PI * 5;
+  return h(
+    'span',
+    { class: cx('seg-ring', f >= 1 && 'full'), title, 'aria-label': title },
+    h(
+      'svg',
+      { viewBox: '0 0 14 14', 'aria-hidden': 'true' },
+      h('circle', { cx: 7, cy: 7, r: 5, class: 'trk' }),
+      h('circle', { cx: 7, cy: 7, r: 5, class: 'arc', 'stroke-dasharray': `${(f * c).toFixed(2)} ${c.toFixed(2)}`, transform: 'rotate(-90 7 7)' }),
+    ),
+  );
+}
+
+/** Mochila de la cabecera con un aro que se llena según los huecos ocupados (rojo si está llena). */
+function bagFill(used: number, total: number): VNode {
+  const f = total > 0 ? Math.min(1, used / total) : 0;
+  const c = 2 * Math.PI * 15;
+  const title = `Mochila: ${used} de ${total} huecos ocupados`;
+  return h(
+    'span',
+    { class: cx('bag-fill', f >= 1 && 'full', f >= 0.8 && f < 1 && 'almost'), title, 'aria-label': title },
+    h(
+      'svg',
+      { viewBox: '0 0 36 36', 'aria-hidden': 'true' },
+      h('circle', { cx: 18, cy: 18, r: 15, class: 'trk' }),
+      f > 0 ? h('circle', { cx: 18, cy: 18, r: 15, class: 'arc', 'stroke-dasharray': `${(f * c).toFixed(2)} ${c.toFixed(2)}`, transform: 'rotate(-90 18 18)' }) : null,
+    ),
+    gl('bag'),
+  );
+}
+
 function diaryTab(env: UiEnv): VNode {
   const view: string = env.ps.diary ?? 'log';
   const fish = typeof env.ctx.sim.fishCollection === 'function' ? env.ctx.sim.fishCollection() : null;
@@ -471,9 +510,15 @@ function diaryTab(env: UiEnv): VNode {
       'div',
       { class: 'seg' },
       tab('log', 'book', 'Diario de a bordo'),
-      tab('cuaderno', 'quill', 'Cuaderno del Albatros', h('span', { class: cx('seg-n', story.aboard && 'pulse'), title: story.aboard ? 'Hay una hoja a bordo sin leer' : 'Hojas leídas' }, `${story.read}/${story.total}`)),
-      fish && tab('pecera', 'fish', 'Pecera', h('span', { class: 'seg-n', title: 'Especies pescadas' }, `${fish.caught}/${fish.total}`)),
-      ach && tab('logros', 'star', 'Logros', h('span', { class: 'seg-n', title: 'Logros conseguidos' }, `${ach.got}/${ach.total}`)),
+      // Lengüetas sin fracciones: un sello si hay una hoja a bordo sin leer, si no un aro de progreso.
+      tab(
+        'cuaderno',
+        'quill',
+        'Cuaderno del Albatros',
+        story.aboard ? h('span', { class: 'seg-dot', title: 'Hay una hoja a bordo sin leer', 'aria-label': 'Hoja sin leer' }) : progressRing(story.read, story.total, `Hojas leídas: ${story.read} de ${story.total}`),
+      ),
+      fish && tab('pecera', 'fish', 'Pecera', progressRing(fish.caught, fish.total, `Especies pescadas: ${fish.caught} de ${fish.total}`)),
+      ach && tab('logros', 'star', 'Logros', progressRing(ach.got, ach.total, `Logros conseguidos: ${ach.got} de ${ach.total}`)),
     ),
   );
   const page = view === 'cuaderno' ? notebookView(env) : view === 'pecera' && fish ? collectionPage(env) : view === 'logros' && ach ? achievementsView(env) : logTab(env);

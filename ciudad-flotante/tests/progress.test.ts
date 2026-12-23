@@ -677,10 +677,10 @@ describe('progresión: presentación', () => {
       if (n.tag !== undefined) return all(n.children ?? []);
       return ['head', 'tabs', 'body', 'foot'].map((k) => all((v as Record<string, unknown>)[k])).join(' ');
     };
-    // Lengüeta con el recuento; por defecto sigue el diario de a bordo.
+    // Lengüeta sin fracción (un aro de progreso); por defecto sigue el diario de a bordo.
     let t = all(renderInventory(env));
     expect(t).toContain('Logros');
-    expect(t).toContain(`1/${ACHIEVEMENTS.length}`);
+    expect(t).not.toContain(`1/${ACHIEVEMENTS.length}`);
     expect(t).not.toContain(`1 de ${ACHIEVEMENTS.length}`);
     ps['diary'] = 'logros';
     t = all(renderInventory(env));

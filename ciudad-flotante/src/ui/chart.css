@@ -379,25 +379,53 @@
     transform: none;
   }
 }
-.ch-skulls {
+/* Peligro: sello redondo de color con 1, 2 o 3 olas (verde tranquilo, ámbar movido, rojo peligroso). */
+.ch-danger {
   display: inline-flex;
-  gap: 1px;
+  align-items: center;
+  gap: 5px;
   vertical-align: middle;
+  --dg: #3f9e4d;
+  --dg-ink: #1f5a2a;
 }
-.ch-skulls .sk .gl {
-  width: 15px;
-  height: 15px;
-  color: rgba(58, 33, 13, 0.25);
+.ch-danger.lv2 {
+  --dg: #e3a21c;
+  --dg-ink: #8a5a06;
 }
-.ch-skulls .sk.on .gl {
-  color: #2a1a0c;
+.ch-danger.lv3 {
+  --dg: #d9463a;
+  --dg-ink: #8e2017;
 }
-.ch-here .ch-skulls .sk .gl {
-  color: rgba(255, 255, 255, 0.35);
+.ch-waves {
+  width: 22px;
+  height: 22px;
+  flex: none;
+  filter: drop-shadow(0 1.5px 0 rgba(42, 26, 12, 0.55));
 }
-.ch-here .ch-skulls .sk.on .gl {
-  color: #fff;
-  filter: drop-shadow(0 1px 0 var(--line));
+.ch-waves-bg {
+  fill: var(--dg);
+  stroke: #2a1a0c;
+  stroke-width: 1.6;
+}
+.ch-wave {
+  fill: none;
+  stroke: #fff;
+  stroke-width: 2.1;
+  stroke-linecap: round;
+  stroke-linejoin: round;
+}
+.ch-danger b {
+  font-size: 15px;
+  font-weight: 800;
+  color: var(--dg-ink);
+}
+.ch-here .ch-waves {
+  width: 25px;
+  height: 25px;
+}
+.ch-pop .ch-waves {
+  width: 26px;
+  height: 26px;
 }
 
 /* ------------------------------------------------------------------ */
@@ -617,10 +645,6 @@
   color: #1d5fa8;
 }
 .ch-temp .gl {
-  width: 18px;
-  height: 18px;
-}
-.ch-pop .ch-skulls .sk .gl {
   width: 18px;
   height: 18px;
 }
