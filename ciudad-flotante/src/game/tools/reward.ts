@@ -169,7 +169,8 @@ export function fishNews(before: Map<string, { n: number; best: number }>, after
   for (const [id, r] of after) {
     const b = before.get(id);
     if (!b) return { id, isNew: true };
-    if (r.best > b.best + 0.5 && b.n > 0) rec = id;
+    // Récord que se nota (un 12 % más grande): no cada pez un poco mayor.
+    if (r.best > b.best * 1.12 + 0.5 && b.n > 0) rec = id;
   }
   return rec ? { id: rec, isNew: false } : null;
 }
@@ -243,9 +244,9 @@ export class RewardWatch {
       );
       this.offs.push(
         onProgressEvent(bus, (e) => {
-          // El rango levanta su primer regalo; un logro, solo el gesto (y si no hay otro momento cerca).
+          // El rango levanta su primer regalo. Los logros no mueven la cámara: al principio llegan
+          // muchos seguidos (primer resto, primer guiso, primer trago…) y ya tienen su tarjeta.
           if (e.kind === 'rango') this.director.push({ kind: 'rango', item: e.reward?.[0]?.id ?? null, key: `rango:${e.rank}` });
-          else if (e.kind === 'logro') this.director.pushQuiet({ kind: 'logro', item: null, key: `logro:${e.id}` });
         }),
       );
     } catch {

@@ -1672,7 +1672,8 @@ describe('[habilidad] la caña con la pelea', () => {
     runUntil(f, 'bite');
     f.click();
     expect(f.phase).toBe('fight');
-    expect(f.prompt?.text).toBe('¡Tira!');
+    // Una sola instrucción durante la pelea: la barra del minijuego (sin aviso «¡Tira!» encima).
+    expect(f.prompt).toBeNull();
     let t = 0;
     while (f.phase === 'fight' && t < REEL_TIME + 1) {
       f.setHold(f.game!.autoHold());

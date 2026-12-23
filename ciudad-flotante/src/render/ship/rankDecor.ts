@@ -76,9 +76,11 @@ export function popScale(t: number): number {
 const PENNANT_COLORS = ['#e2564a', '#f4c542', '#3f8fd0', '#4caf6a', '#f08ab0', '#f7f0e0'];
 const LANTERN_COLORS = ['#e8473d', '#f29a38', '#f6d04d', '#ef7aa0'];
 const CONFETTI = ['#e2564a', '#f4c542', '#3f8fd0', '#4caf6a', '#f08ab0', '#ffffff'].map((c) => new THREE.Color(c));
-const GOLD = '#f2c14e';
-const BRASS = '#d9a54a';
-const NAVY = '#27548f';
+const GOLD = '#ffd04a';
+const BRASS = '#eab64e';
+/** Campo del escudo: azul vivo (el casco es azul marino: así se despega). */
+const FIELD = '#2f7fd6';
+const NAVY = '#1d3f73';
 const CORD = '#f3ead6';
 const LANTERN_GLOW = '#ffc070';
 
@@ -411,8 +413,8 @@ export class RankDecorView {
     const _c = new THREE.Vector3();
     if (kind === 'banderines') {
       const cloth = new GeoBuilder();
-      const count = Math.max(6, Math.floor(len / 0.5));
-      const du = 0.2 / len; // media anchura del banderín (0,4 m) en fracción de cuerda
+      const count = Math.max(6, Math.floor(len / 0.66));
+      const du = 0.27 / len; // media anchura del banderín (0,54 m) en fracción de cuerda
       const tipIdx: number[] = [];
       const base: number[] = [];
       for (let k = 0; k < count; k++) {
@@ -420,7 +422,7 @@ export class RankDecorView {
         catenaryPoint(a, b, sag, Math.max(0, u - du), _a);
         catenaryPoint(a, b, sag, Math.min(1, u + du), _b);
         _c.addVectors(_a, _b).multiplyScalar(0.5);
-        _c.y -= 0.5;
+        _c.y -= 0.72;
         const color = PENNANT_COLORS[k % PENNANT_COLORS.length]!;
         tipIdx.push(k * 3 + 2);
         base.push(_c.x, _c.y, _c.z);
@@ -439,7 +441,7 @@ export class RankDecorView {
         const u = (k + 0.5) / count;
         catenaryPoint(a, b, sag, u, _a);
         const drop = 0.16 + (k % 2) * 0.12;
-        const r = 0.24;
+        const r = 0.28;
         const cy = _a.y - drop - r;
         cord.cylinderBetween(_a.x, _a.y, _a.z, _a.x, cy + r * 0.8, _a.z, 0.012, 3, '#3a2a22');
         // tapas de madera oscura arriba y abajo
@@ -454,7 +456,7 @@ export class RankDecorView {
         bodies.rotateX(Math.PI / 2);
         bodies.ring(0, 0, 0, r * 0.99, 0.012, 12, shade(color, 0.72), 3);
         bodies.pop();
-        spots.push({ p: [_a.x, cy, _a.z], color: LANTERN_GLOW, size: 1.25, flicker: 0.3 });
+        spots.push({ p: [_a.x, cy, _a.z], color: LANTERN_GLOW, size: 1.9, flicker: 0.3 });
       }
       this.mesh(p, inner, bodies.build(), this.paper, 'farolillos', true);
       // halo cálido de cada farolillo (se balancean con su cordel)
@@ -500,7 +502,7 @@ export class RankDecorView {
     const g = new GeoBuilder();
     const top = this.topmast(g, m, !this.wanted.has('corona'));
     this.mesh(p, inner, g.build(), this.solid, 'mastelero', true);
-    const flag = new Flag(4.6, 0.44, ['#f2c14e', '#1f9a93', '#1f9a93', '#f2c14e'], true);
+    const flag = new Flag(4.8, 0.5, ['#e04848', '#e04848', '#fff6e0', '#fff6e0', '#2f7fd6', '#2f7fd6'], true);
     flag.mesh.name = 'gallardete';
     flag.mesh.position.set(m.x, top - 0.08, m.z);
     flag.mesh.rotation.y = Math.PI;
@@ -524,6 +526,7 @@ export class RankDecorView {
       const g = new GeoBuilder();
       g.push();
       g.apply(new THREE.Matrix4().makeBasis(xa, ya, n).setPosition(at));
+      g.scale(1.2, 1.2, 1.2);
       medallion(g);
       g.pop();
       this.mesh(p, inner, g.build(), this.solid, 'escudo', true);
@@ -574,7 +577,8 @@ function medallion(g: GeoBuilder): void {
   g.cylinder(0, -0.05, 0, R, R, 0.1, 18, shade(BRASS, 0.9));
   g.pop();
   g.ring(0, 0, 0.05, R - 0.03, 0.05, 18, BRASS, 4);
-  g.disc(0, 0, 0.056, R - 0.09, 18, NAVY);
+  g.disc(0, 0, 0.056, R - 0.09, 18, FIELD);
+  g.ring(0, 0, 0.058, R - 0.17, 0.012, 18, shade(GOLD, 1.02), 3);
   // remaches del aro
   for (let k = 0; k < 8; k++) {
     const a = (k / 8) * Math.PI * 2 + Math.PI / 8;
@@ -658,9 +662,13 @@ function crown(g: GeoBuilder, x: number, y: number, z: number): void {
     const B2 = B.clone().add(new THREE.Vector3(inX, 0, inZ));
     const C2 = C.clone().add(new THREE.Vector3(inX, 0, inZ));
     g.triV(A, B, C, gold);
+    g.triV(B, A, C, gold);
     g.triV(B2, A2, C2, dark);
+    g.triV(A2, B2, C2, dark);
     g.quad(B, B2, C2, C, dark);
+    g.quad(C, C2, B2, B, dark);
     g.quad(A2, A, C, C2, dark);
+    g.quad(C2, C, A, A2, dark);
     g.sphere(C.x, C.y + 0.05, C.z, 0.07, '#fff4d6', 1);
     // gema en el aro, entre las puntas
     const b = a + Math.PI / n;

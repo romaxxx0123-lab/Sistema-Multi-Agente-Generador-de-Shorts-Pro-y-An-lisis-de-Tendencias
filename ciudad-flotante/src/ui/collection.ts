@@ -501,10 +501,19 @@ function cardHtml(d: CardData): { html: string; cls: string; label: string; dur:
   };
 }
 
+/** Congela el carril de avisos mientras se ve una tarjeta (lo engancha la interfaz). */
+let cardHold: ((seconds: number) => void) | null = null;
+
+/** La interfaz pasa aquí su `holdToasts`: los avisos esperan a que la tarjeta se vaya. */
+export function setCardToastHold(fn: ((seconds: number) => void) | null): void {
+  cardHold = fn;
+}
+
 function nextCard(): void {
   const d = queue.shift();
   if (!d) {
     showing = false;
+    cardHold?.(0);
     return;
   }
   showing = true;
@@ -519,6 +528,7 @@ function nextCard(): void {
   el.setAttribute('aria-label', label);
   el.innerHTML = html;
   document.body.appendChild(el);
+  cardHold?.(dur + 0.4);
   cardBus?.emit('sfx', { name: sfx });
   if (el.querySelector('.cf-stamp')) window.setTimeout(() => cardBus?.emit('sfx', { name: 'ui_swoosh', pitch: 1.2 }), 420);
   window.setTimeout(() => {

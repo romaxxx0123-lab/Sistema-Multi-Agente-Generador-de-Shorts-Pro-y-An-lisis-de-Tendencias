@@ -52,6 +52,7 @@ import '../build/build-game.css';
 // HUD de juego (ola 2): medidores que se esconden, carril de avisos y aviso de acción apuntada.
 import './hud-game.css';
 import './station-game.css';
+import { setCardToastHold } from './collection';
 
 /**
  * Segundos de celebración que se ven (despierto, sin pausa y al aire libre o en el puente) antes de
@@ -312,6 +313,8 @@ export class UI {
     this.root.appendChild(this.layer);
 
     this.hud = new Hud(this.layer, ctx);
+    // Mientras se ve la tarjeta de un pez o un tesoro, los avisos esperan (no se tapan).
+    setCardToastHold((s) => this.hud.holdToasts(s));
     this.hud.onDismissTutorial = () => {
       dismissTutorial(this.ctx.sim);
       this.hud.toast('Consejos ocultos', 'info', 'consejos');

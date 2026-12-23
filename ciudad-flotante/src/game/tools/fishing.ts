@@ -135,7 +135,8 @@ export class FishingTool {
       case 'bite':
         return { key: 'Clic', text: '¡Ha picado!', progress: clamp01(this.windowLeft / BITE_WINDOW) };
       case 'fight':
-        return { key: 'Clic', text: '¡Tira!', progress: this.game ? clamp01(this.game.progress) : 0 };
+        // Una sola instrucción en la pelea: la de la barra de tensión («Clic · Mantén y suelta»).
+        return null;
       case 'reeling':
       case 'retract':
         return { key: '', text: 'Recogiendo el sedal…' };
