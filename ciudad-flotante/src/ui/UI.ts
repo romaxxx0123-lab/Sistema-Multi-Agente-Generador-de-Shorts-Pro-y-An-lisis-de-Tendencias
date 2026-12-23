@@ -23,7 +23,9 @@ import { dismissTutorial, resumeTutorial } from '../sim/tutorial';
 import { DragManager } from './drag';
 import { refKey, type PanelState, type UiEnv } from './env';
 import { Hud } from './hud';
+import { Intro } from './intro';
 import { Menus } from './menus';
+import { Transition, type TransitionKind } from './transition';
 import { renderPanel } from './panels/index';
 import { newPages, PageReader, pageDestination } from './story';
 import { Tooltip } from './tooltip';
@@ -170,6 +172,14 @@ export class UI {
   private readonly tip: Tooltip;
   private readonly drag: DragManager;
   private readonly menus: Menus;
+  /** Transiciones de pantalla completa (iris de gatito, fundidos, sueño y amanecer). */
+  private readonly fx: Transition;
+  /** Intro de partida nueva (cine con rótulos). */
+  private readonly intro: Intro;
+  /** La partida que se va a crear tendrá intro: el «Día 1» lo pone la intro al acabar. */
+  private introNext = false;
+  /** ¿Dormía el jugador el frame anterior? (fundido al dormirse, amanecer al despertar) */
+  private wasSleeping = false;
   private readonly env: UiEnv;
   private panel: PanelRequest | null = null;
   private ps: PanelState = {};
@@ -237,7 +247,8 @@ export class UI {
     this.panelLayer.className = 'ui-panels';
     this.layer.appendChild(this.panelLayer);
     this.leaveLayer = document.createElement('div');
-    this.leaveLayer.className = 'ui-panels ui-panels-out';
+    // Sin la clase `ui-panels`: las escenas y pruebas que buscan el panel abierto no lo confunden.
+    this.leaveLayer.className = 'ui-panels-out';
     this.layer.appendChild(this.leaveLayer);
     // Ratón por encima de las opciones: el cursor de latón va con él y suena un toque suave.
     this.panelLayer.addEventListener('mouseover', (e) => this.onPanelHover(e));
@@ -277,6 +288,12 @@ export class UI {
     };
 
     this.menus = new Menus(this.layer, ctx, this.env);
+    this.intro = new Intro(this.layer, (pose) => this.placeCamera(pose), (name, pitch) => this.ctx.bus.emit('sfx', pitch === undefined ? { name } : { name, pitch }), () => this.skipIntro());
+    this.fx = new Transition(this.root, (name) => this.sfx(name));
+    this.menus.hooks = {
+      transition: (kind, mid) => this.transition(kind, mid),
+      newGame: () => this.startNewGame(),
+    };
 
     const bus = ctx.bus;
     bus.on('notify', (e) => {
@@ -295,12 +312,18 @@ export class UI {
     bus.on('tutorialStep', () => this.hud.tutorialDone());
 
     bus.on('simReplaced', (e) => {
-      if (e.reason === 'new') this.hud.newDay(1);
+      // Con intro, el «Día 1» sale al acabarla.
+      if (e.reason === 'new' && !this.introNext) this.hud.newDay(1);
     });
 
     // Depuración y pruebas automáticas: pantalla de menú actual y subpantallas.
     registerDebug('uiScreen', (() => this.menus.screen) as never);
     registerDebug('uiMenu', ((sub: 'settings' | 'controls' | 'load' | 'save' | 'quit' | 'new') => this.menus.showSub(sub)) as never);
+    // Intro y transiciones (pruebas y capturas): estado, saltar la intro y lanzar una transición.
+    registerDebug('uiIntro', (() => ({ playing: this.intro.playing, ...this.intro.shot, transition: this.fx.current })) as never);
+    registerDebug('uiIntroSaltar', (() => this.skipIntro()) as never);
+    registerDebug('uiTransicion', ((kind: TransitionKind) => this.transition(kind)) as never);
+    registerDebug('uiPortada', (() => this.menus.pressStart()) as never);
     // Hilo narrativo: lector de una hoja y pantalla de llegada (pruebas y capturas).
     registerDebug('uiLeer', ((n: number) => {
       this.reader.show(n);
@@ -326,7 +349,8 @@ export class UI {
           // seguir navegando; los menús desaparecen al volver al juego, así que no se repite nada.
           if ((e as MouseEvent).detail !== 0 || !b.closest('.ui-menus')) b.blur();
           // Las lengüetas de los paneles pasan página con su propio sonido.
-          this.sfx(b.classList.contains('tab') && b.closest('.ui-panels') ? 'ui_tab' : 'ui_clic');
+          // (Los menús ponen sus propios sonidos: aceptar, lengüeta, error.)
+          if (!b.closest('.ui-menus')) this.sfx(b.classList.contains('tab') && b.closest('.ui-panels') ? 'ui_tab' : 'ui_clic');
         }
       },
       true,
@@ -347,9 +371,71 @@ export class UI {
     return this.panel;
   }
 
-  /** true si hay un menú (principal, pausa, muerte) a pantalla completa. */
+  /** true si hay un menú (principal, pausa, muerte) a pantalla completa o la intro en marcha. */
   get menuOpen(): boolean {
-    return this.menus.open;
+    return this.menus.open || this.intro.playing;
+  }
+
+  /** La intro de partida nueva está en marcha. */
+  get introPlaying(): boolean {
+    return this.intro.playing;
+  }
+
+  /** Hay una transición de pantalla en marcha. */
+  get transitioning(): boolean {
+    return this.fx.active;
+  }
+
+  /**
+   * Transición de pantalla completa: 'iris' (cabeza de gatito), 'fundido', 'sueno' o 'amanecer'.
+   * `mid` corre con la pantalla tapada del todo (cambiar de partida o de pantalla).
+   */
+  transition(kind: TransitionKind, mid?: () => void): void {
+    this.fx.run(kind, mid ?? null);
+  }
+
+  /** Partida nueva desde los menús: iris, partida y (salvo con `autostart` en la URL) la intro. */
+  startNewGame(): void {
+    if (this.fx.active) return;
+    const q = typeof location !== 'undefined' ? new URLSearchParams(location.search) : new URLSearchParams();
+    const intro = q.has('intro') || !q.has('autostart');
+    this.fx.run('iris', () => {
+      this.introNext = intro;
+      try {
+        this.ctx.newGame();
+      } finally {
+        this.introNext = false;
+      }
+      if (intro) this.playIntro();
+    });
+  }
+
+  /** Intro de partida nueva sobre la partida recién creada (en pausa). Esc, Espacio o clic la saltan. */
+  playIntro(): void {
+    const ctx = this.ctx;
+    if (ctx.mode !== 'play' || !ctx.sim.state.player.alive) return;
+    this.closePanel();
+    this.reader.hide();
+    // La partida espera a que acabe la intro: el «Día 1» del HUD sale al final.
+    this.hud.reset();
+    ctx.paused = true;
+    ctx.interaction?.hideViewModel();
+    this.intro.play(ctx.sim, () => this.endIntro());
+  }
+
+  /** Salta la intro con un fundido a negro. */
+  skipIntro(): void {
+    if (!this.intro.playing || this.fx.active) return;
+    this.sfx('ui_ok');
+    this.fx.run('fundido', () => this.endIntro(), { inDur: 0.35, hold: 0.05, outDur: 0.05 });
+  }
+
+  /** Fin de la intro (pantalla en negro): la partida arranca con el rótulo del primer día. */
+  private endIntro(): void {
+    this.intro.stop();
+    if (this.ctx.mode === 'play') this.ctx.paused = false;
+    this.hud.newDay(Math.floor(this.ctx.sim.state.time / 1440) + 1);
+    this.fx.run('fundido', null, { inDur: 0, hold: 0.15, outDur: 0.9 });
   }
 
   openPanel(p: PanelRequest): void {
@@ -441,6 +527,8 @@ export class UI {
 
   /** Reinicio tras nueva partida / carga. */
   reset(): void {
+    if (this.intro.playing) this.intro.stop();
+    this.wasSleeping = !!this.ctx.sim.state.player.sleeping;
     this.closePanel();
     this.hud.reset();
     this.tip.hide();
@@ -519,6 +607,9 @@ export class UI {
   update(dtReal: number): void {
     this.updateScale();
     const ctx = this.ctx;
+    this.fx.update(dtReal);
+    this.intro.update(dtReal);
+    this.watchSleep();
     // Si el panel ya no tiene sentido (muerte, construcción, sueño), se cierra.
     if (this.panel && (ctx.mode !== 'play' || !ctx.sim.state.player.alive || ctx.sim.state.player.sleeping)) this.closePanel();
     // E cierra el panel (salvo en el frame en que se abrió).
@@ -543,7 +634,7 @@ export class UI {
     }
     this.watchStory();
     // La pantalla de llegada se ve sola, sobre la celebración: sin HUD ni avisos encima.
-    this.hud.update(dtReal, { panelOpen: this.panelOpen, menuOpen: this.menuOpen, quiet: this.menus.screen === 'arrival' });
+    this.hud.update(dtReal, { panelOpen: this.panelOpen, menuOpen: this.menuOpen, quiet: this.menus.screen === 'arrival' || this.intro.playing });
     this.reader.update(dtReal, { hidden: this.menuOpen || this.panelOpen || ctx.mode !== 'play' || !ctx.sim.state.player.alive });
     this.menus.update(dtReal);
     this.tip.update(dtReal);
@@ -575,6 +666,16 @@ export class UI {
   private arrivalCamera(dt: number): void {
     this.arrivalShotTime += Math.min(0.1, Math.max(0, dt));
     this.placeCamera(arrivalShot(this.ctx.sim.state.ship.length, this.arrivalShotTime));
+  }
+
+  /** Fundido a negro con «Zzz» al dormirse y amanecer al despertar (no al morir ni al cargar). */
+  private watchSleep(): void {
+    const p = this.ctx.sim.state.player;
+    const sl = !!p.sleeping;
+    if (sl === this.wasSleeping) return;
+    this.wasSleeping = sl;
+    if (!p.alive || (this.ctx.mode !== 'play' && this.ctx.mode !== 'build') || this.fx.active) return;
+    this.fx.run(sl ? 'sueno' : 'amanecer');
   }
 
   private placeCamera(shot: OrbitShot): void {
@@ -928,6 +1029,12 @@ export class UI {
   }
 
   private onKey(e: KeyboardEvent): void {
+    // La intro se salta con Esc, Espacio o Intro; durante una transición de menú no se acepta nada.
+    if (this.intro.onKey(e) || (this.fx.active && this.menuOpen && this.fx.current !== 'sueno' && this.fx.current !== 'amanecer')) {
+      e.preventDefault?.();
+      this.ctx.input.consume(e.code);
+      return;
+    }
     if (this.menus.onKey(e)) {
       this.ctx.input.consume(e.code);
       return;

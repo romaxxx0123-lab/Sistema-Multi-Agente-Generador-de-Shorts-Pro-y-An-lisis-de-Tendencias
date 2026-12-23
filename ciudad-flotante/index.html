@@ -5,9 +5,167 @@
     <meta name="viewport" content="width=device-width, initial-scale=1.0" />
     <title>Ciudad Flotante</title>
     <meta name="description" content="Survival 3D low-poly: vive, fabrica y construye a bordo de un barco que es tu hogar." />
+    <style>
+      /* Pantalla de carga: se ve nada más abrir la página, antes de que arranque el juego (main.ts la retira). */
+      #cf-loading {
+        position: fixed;
+        inset: 0;
+        z-index: 1000;
+        display: flex;
+        flex-direction: column;
+        align-items: center;
+        justify-content: center;
+        gap: 18px;
+        overflow: hidden;
+        background: radial-gradient(120% 90% at 50% 30%, #2a6aa3 0%, #164a7c 45%, #0b2747 100%);
+        color: #fff6e2;
+        font-family: 'Fredoka', 'Baloo 2', 'Nunito', 'Trebuchet MS', sans-serif;
+        user-select: none;
+        transition: opacity 0.5s ease;
+      }
+      #cf-loading.done {
+        opacity: 0;
+        pointer-events: none;
+      }
+      #cf-loading .ld-title {
+        margin: 0;
+        font-size: 44px;
+        font-weight: 700;
+        letter-spacing: 0.01em;
+        color: #ffd84a;
+        text-shadow: 0 3px 0 #12233a, 3px 0 0 #12233a, -3px 0 0 #12233a, 0 -3px 0 #12233a, 2px 2px 0 #12233a, -2px 2px 0 #12233a, 2px -2px 0 #12233a, -2px -2px 0 #12233a, 0 6px 0 #12233a;
+      }
+      #cf-loading .ld-scene {
+        position: relative;
+        width: 300px;
+        height: 120px;
+        overflow: hidden;
+        border-radius: 0 0 60px 60px;
+      }
+      #cf-loading .ld-cat {
+        position: absolute;
+        left: 50%;
+        bottom: 34px;
+        width: 86px;
+        height: 72px;
+        margin-left: -43px;
+        animation: ld-hop 0.36s ease-in-out infinite alternate;
+      }
+      #cf-loading .ld-cat svg {
+        width: 100%;
+        height: 100%;
+        overflow: visible;
+      }
+      #cf-loading .ld-legs-a {
+        animation: ld-legs 0.36s steps(1) infinite;
+      }
+      #cf-loading .ld-legs-b {
+        animation: ld-legs 0.36s steps(1) -0.18s infinite;
+      }
+      #cf-loading .ld-wave {
+        position: absolute;
+        left: 0;
+        bottom: 0;
+        width: 600px;
+        height: 52px;
+        animation: ld-run 1.1s linear infinite;
+      }
+      #cf-loading .ld-wave.back {
+        bottom: 10px;
+        opacity: 0.5;
+        animation-duration: 2.2s;
+      }
+      #cf-loading .ld-bar {
+        position: relative;
+        width: 320px;
+        height: 22px;
+        border: 3px solid #12233a;
+        border-radius: 999px;
+        background: rgba(8, 24, 44, 0.6);
+        box-shadow: inset 0 3px 0 rgba(0, 0, 0, 0.35), 0 4px 0 rgba(8, 20, 38, 0.5);
+        overflow: hidden;
+      }
+      #cf-loading .ld-fill {
+        position: absolute;
+        left: 0;
+        top: 0;
+        bottom: 0;
+        width: calc(var(--p, 0.08) * 100%);
+        border-right: 3px solid #12233a;
+        border-radius: 999px;
+        background: repeating-linear-gradient(115deg, #f1d79b 0 6px, #c9a25e 6px 11px);
+        box-shadow: inset 0 2px 0 rgba(255, 255, 255, 0.45);
+        transition: width 0.25s ease-out;
+      }
+      #cf-loading .ld-tip {
+        margin: 0;
+        max-width: 90vw;
+        font-size: 19px;
+        font-weight: 600;
+        color: #e3f0fb;
+        text-shadow: 0 2px 0 #12233a;
+        text-align: center;
+      }
+      #cf-loading .ld-tip b {
+        color: #ffd84a;
+      }
+      @keyframes ld-hop {
+        from {
+          transform: translateY(0) rotate(-2deg);
+        }
+        to {
+          transform: translateY(-9px) rotate(3deg);
+        }
+      }
+      @keyframes ld-legs {
+        0% {
+          opacity: 1;
+        }
+        50% {
+          opacity: 0;
+        }
+      }
+      @keyframes ld-run {
+        to {
+          transform: translateX(-100px);
+        }
+      }
+    </style>
   </head>
   <body>
     <div id="app"></div>
+    <div id="cf-loading" role="status" aria-live="polite" aria-label="Cargando">
+      <h1 class="ld-title">Ciudad Flotante</h1>
+      <div class="ld-scene" aria-hidden="true">
+        <svg class="ld-wave back" viewBox="0 0 600 52" preserveAspectRatio="none"><path d="M0 22 C25 8 50 8 75 22 C100 36 125 36 150 22 C175 8 200 8 225 22 C250 36 275 36 300 22 C325 8 350 8 375 22 C400 36 425 36 450 22 C475 8 500 8 525 22 C550 36 575 36 600 22 L600 52 L0 52 Z" fill="#7fd4ff"/></svg>
+        <div class="ld-cat">
+          <svg viewBox="0 0 86 72">
+            <path d="M14 40 C4 36 2 24 8 16" fill="none" stroke="#12233a" stroke-width="9" stroke-linecap="round" />
+            <path d="M14 40 C4 36 2 24 8 16" fill="none" stroke="#f6a04d" stroke-width="5" stroke-linecap="round" />
+            <g class="ld-legs-a" stroke="#12233a" stroke-width="2.5" fill="#f6a04d">
+              <path d="M22 48 L14 60 L20 63 L29 52 Z" /><path d="M48 50 L58 61 L63 57 L54 47 Z" />
+            </g>
+            <g class="ld-legs-b" stroke="#12233a" stroke-width="2.5" fill="#f6a04d">
+              <path d="M26 48 L28 63 L35 63 L33 49 Z" /><path d="M46 49 L44 63 L51 63 L53 50 Z" />
+            </g>
+            <ellipse cx="36" cy="42" rx="20" ry="12" fill="#f6a04d" stroke="#12233a" stroke-width="3" />
+            <path d="M24 36 L30 40 M36 32 L37 38 M46 34 L44 39" stroke="#c96a22" stroke-width="2.5" stroke-linecap="round" />
+            <path d="M48 16 L50 2 L60 12 Z M66 12 L76 2 L76 17 Z" fill="#f6a04d" stroke="#12233a" stroke-width="3" stroke-linejoin="round" />
+            <circle cx="62" cy="26" r="17" fill="#f6a04d" stroke="#12233a" stroke-width="3" />
+            <path d="M52 13 L55 7 M70 9 L73 8" stroke="#ff9fb4" stroke-width="2.5" stroke-linecap="round" />
+            <ellipse cx="68" cy="24" rx="2.6" ry="3.6" fill="#12233a" />
+            <ellipse cx="57" cy="24" rx="2.6" ry="3.6" fill="#12233a" />
+            <path d="M60 31 Q62.5 33.5 65 31" fill="none" stroke="#12233a" stroke-width="2" stroke-linecap="round" />
+            <ellipse cx="73" cy="30" rx="3" ry="2" fill="#ff9fb4" />
+            <path d="M44 18 C50 10 72 8 79 18" fill="none" stroke="#fff6e2" stroke-width="5" stroke-linecap="round" />
+            <path d="M44 18 C50 10 72 8 79 18" fill="none" stroke="#2f6fae" stroke-width="2" stroke-linecap="round" stroke-dasharray="4 5" />
+          </svg>
+        </div>
+        <svg class="ld-wave" viewBox="0 0 600 52" preserveAspectRatio="none"><path d="M0 26 C25 12 50 12 75 26 C100 40 125 40 150 26 C175 12 200 12 225 26 C250 40 275 40 300 26 C325 12 350 12 375 26 C400 40 425 40 450 26 C475 12 500 12 525 26 C550 40 575 40 600 26 L600 52 L0 52 Z" fill="#2f8fd0" stroke="#12233a" stroke-width="3" /><path d="M0 26 C25 12 50 12 75 26 C100 40 125 40 150 26 C175 12 200 12 225 26 C250 40 275 40 300 26 C325 12 350 12 375 26 C400 40 425 40 450 26 C475 12 500 12 525 26 C550 40 575 40 600 26" fill="none" stroke="#fff6e2" stroke-width="4" stroke-dasharray="18 20" /></svg>
+      </div>
+      <div class="ld-bar"><div class="ld-fill"></div></div>
+      <p class="ld-tip">Zarpando…</p>
+    </div>
     <script type="module" src="/src/main.ts"></script>
   </body>
 </html>

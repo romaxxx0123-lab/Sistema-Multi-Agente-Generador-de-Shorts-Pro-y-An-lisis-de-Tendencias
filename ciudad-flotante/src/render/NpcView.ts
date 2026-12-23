@@ -218,6 +218,22 @@ export function decideNpcPose(n: NpcState, state: GameState, speed: number, seat
   }
 }
 
+/** Segundos que saluda al empezar una conversación antes del gesto de hablar. */
+export const TALK_WAVE = 1.2;
+/** Poses en las que el habitante se vuelve de cuerpo entero hacia el jugador al hablar. */
+const TALK_TURN = new Set(['stand', 'talk', 'cardsStand', 'shelter']);
+
+/**
+ * Pose de un habitante que habla con el jugador: de pie y quieto se vuelve hacia él, saluda al
+ * empezar y luego gesticula ('hablar'); en cualquier otra pose (sentado, tumbado, trabajando) la
+ * conserva. Pura (pruebas).
+ */
+export function talkPose(info: NpcPoseInfo, talk: { x: number; y: number; z: number; age: number }, speed: number): NpcPoseInfo {
+  if (!TALK_TURN.has(info.pose) || speed > 0.35) return info;
+  const yaw = Math.atan2(-(talk.x - info.x), -(talk.z - info.z));
+  return { ...info, pose: talk.age < TALK_WAVE ? 'wave' : 'talk', yaw, snap: false, tool: null, carry: false };
+}
+
 export class NpcView {
   private entries = new Map<string, NpcEntry>();
   private highlightId: string | null = null;
@@ -225,7 +241,25 @@ export class NpcView {
   private stools: Seat[] = [];
   private seatsRev = -1;
 
+  /** Habitante con el que habla el jugador (panel abierto): mira al jugador y gesticula. */
+  private talk: { id: string; x: number; y: number; z: number; age: number } | null = null;
+
   constructor(readonly root: THREE.Group) {}
+
+  /**
+   * Conversación con el jugador (foco del panel de habitante): el gatito `id` se vuelve hacia `at`
+   * (los pies del jugador), saluda al empezar (`age` < TALK_WAVE s) y luego hace el gesto de hablar.
+   * Solo si está de pie y quieto: sentado, tumbado o trabajando sigue con lo suyo (y gira la cara).
+   * Su bocadillo se oculta: lo que dice va en la caja de diálogo.
+   */
+  setTalking(id: string | null, at?: { x: number; y: number; z: number }, age = 0): void {
+    this.talk = id && at ? { id, x: at.x, y: at.y, z: at.z, age: Number.isFinite(age) ? age : 0 } : null;
+  }
+
+  /** Habitante en conversación (pruebas). */
+  get talkingWith(): string | null {
+    return this.talk?.id ?? null;
+  }
 
   reset(): void {
     for (const e of this.entries.values()) this.disposeEntry(e);
@@ -292,7 +326,9 @@ export class NpcView {
       const level = levelOfY(n.pos.y);
       const visible = n.activity !== 'away' && (hideAboveLevel === null || level <= hideAboveLevel);
       e.container.visible = visible;
-      const info = decideNpcPose(n, state, e.speed, this.seats, this.stools, occupied);
+      let info = decideNpcPose(n, state, e.speed, this.seats, this.stools, occupied);
+      const talking = this.talk !== null && this.talk.id === n.id;
+      if (talking) info = talkPose(info, this.talk!, e.speed);
       e.container.position.set(info.x, info.y, info.z);
       if (info.snap) e.yaw = info.yaw;
       else e.yaw += wrapAngle(info.yaw - e.yaw) * Math.min(1, dt * 8);
@@ -302,7 +338,7 @@ export class NpcView {
       // bocadillo
       const saying = n.say && state.time < n.say.until ? n.say.text : null;
       e.bubble.setFov(fov);
-      e.bubble.set(saying, info.pose === 'lie');
+      e.bubble.set(talking ? null : saying, info.pose === 'lie');
       // encima de la cabezota del gatito chibi (con las orejas): ~1,27 m de pie, subido al asiento
       // algo más, de rodillas o en el suelo algo menos y tumbado a ras de la cama
       const headY = info.pose === 'lie' ? 0.7 : (BUBBLE_HEAD_Y[info.pose] ?? 1.45) * n.appearance.height;

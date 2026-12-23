@@ -58,6 +58,10 @@ import {
 import { runAudioSelfTest } from './selftest';
 import { SFX, resolveSfx, type SfxBus, type SfxOpts } from './sfx';
 import { shownTutorialCompleted } from '../sim/tutorial';
+import { QUEST_EVENT } from '../sim/quests';
+import { hourOf } from '../sim/time';
+import type { GameMode } from '../game/types';
+import { MOODS, MusicDirector, STINGERS, type MusicInput, type MusicMood, type StingerName } from './music';
 
 /** Avisos → sonido. */
 const NOTIFY_SFX: Record<NotifyKind, string> = { info: 'aviso_info', good: 'aviso_bien', warn: 'aviso_atencion', danger: 'aviso_peligro' };
@@ -97,6 +101,34 @@ const CUE_NAMES = new Set([
 export const SOUND_SPEED = 343;
 /** La música de la llegada no se repite antes de este tiempo (s reales). */
 const ARRIVAL_MUSIC_GAP = 30;
+/** La banda sonora calla mientras suena la música de la llegada (≈ 8–14 s). */
+const ARRIVAL_MUSIC_LEN = 14;
+
+/** Nivel de la banda sonora en la mezcla con el volumen de música al máximo. */
+export const MUSIC_LEVEL = 1.3;
+/** Efectos que agachan la música mientras suenan (nivel 0..1): diálogos y avisos importantes. */
+export const MUSIC_DUCK: Record<string, number> = {
+  voz_gato: 0.62,
+  voz: 0.78,
+  fanfarria: 0.4,
+  aviso_peligro: 0.5,
+  aviso_atencion: 0.75,
+  muerte: 0.25,
+  desmayo: 0.4,
+  descubrimiento: 0.5,
+  obra_terminada: 0.55,
+  mejora_terminada: 0.55,
+  radio: 0.45,
+  campana: 0.6,
+  trueno: 0.72,
+  expedicion_vuelve: 0.5,
+  tutorial: 0.75,
+  sirena: 0.5,
+  pesca_perfecta: 0.6,
+  rescate: 0.6,
+};
+/** Avistamientos que tocan su cortinilla (en lugar del arpegio de descubrimiento). */
+const SIGHTING_EVENTS = new Set(['isla', 'naufragio', 'estructura', 'naufragos']);
 
 /** Grúa con sus campos de avance guardados (debris.ts). */
 type CraneModule = ModuleInstance & { prodProgress?: number; prodTarget?: number | null };
@@ -161,12 +193,26 @@ export class Audio {
   /** `story.arrived` en el frame anterior (la música suena al pasar a true, no al cargar). */
   private prevArrived = false;
   private lastArrivalMusic = -Infinity;
+  /** Director de la banda sonora (se crea con el motor). */
+  private director: MusicDirector | null = null;
+  /** Una cortinilla sonó en este frame (la fanfarria del mismo momento sobra). */
+  private stingerThisFrame = false;
+  /** Fanfarria pedida por el bus: se decide al final del frame (puede taparla una cortinilla). */
+  private pendingFanfare = false;
+  /** Habitantes en el frame anterior (nuevo habitante → cortinilla); −1 = sin referencia. */
+  private prevNpcs = -1;
 
   constructor(private readonly ctx: GameContext) {
     this.volume = clamp(Number.isFinite(ctx.settings?.volume) ? ctx.settings.volume : 0.7, 0, 1);
     this.seenSettingsVolume = this.volume;
     const bus = ctx.bus;
-    bus.on('sfx', (e) => this.guard(() => this.onSfx(e.name, e.x, e.y, e.z)));
+    bus.on('sfx', (e) => this.guard(() => this.onSfx(e.name, e.x, e.y, e.z, e.pitch)));
+    // Encargo cumplido (quests.ts emite un evento propio fuera del tipo del bus).
+    (bus as unknown as { on(type: string, fn: (p: unknown) => void): () => void }).on(QUEST_EVENT, (p) =>
+      this.guard(() => {
+        if ((p as { kind?: string } | null)?.kind === 'cumplido') this.musicStinger('encargo');
+      }),
+    );
     bus.on('toolUsed', (e) => this.pendingTools.push({ tool: e.tool, phase: e.phase }));
     bus.on('itemGained', () => this.pendingGains++);
     bus.on('notify', (e) => {
@@ -249,6 +295,8 @@ export class Audio {
     this.pendingTools.length = 0;
     this.pendingNotify.length = 0;
     this.pendingGains = 0;
+    this.pendingFanfare = false;
+    this.stingerThisFrame = false;
   }
 
   /* ================= Arranque y estado ================= */
@@ -336,7 +384,7 @@ export class Audio {
 
   /* ================= Eventos ================= */
 
-  private onSfx(raw: string, x?: number, y?: number, z?: number): void {
+  private onSfx(raw: string, x?: number, y?: number, z?: number, pitch?: number): void {
     const name = resolveSfx(raw);
     this.frameSfx.add(raw);
     this.frameSfx.add(name);
@@ -351,7 +399,13 @@ export class Audio {
     }
     // La música de la llegada ya celebra: la fanfarria del mismo momento sobra.
     if (name === 'fanfarria' && this.time - this.lastArrivalMusic < 3) return;
+    // Se decide al final del frame: la cortinilla del encargo cumplido la sustituye.
+    if (name === 'fanfarria') {
+      this.pendingFanfare = true;
+      return;
+    }
     const opts: SfxOpts = {};
+    if (typeof pitch === 'number' && Number.isFinite(pitch) && pitch > 0) opts.pitch = clamp(pitch, 0.4, 2.5);
     if (name === 'paso') {
       const st = this.ctx.sim.state;
       opts.surface = this.env.surface;
@@ -397,6 +451,8 @@ export class Audio {
     this.lastArrivalMusic = this.time;
     this.lastCueAt = this.time;
     this.lastEventCueAt = this.time;
+    // La banda sonora calla mientras suena (y deja un silencio después).
+    if (this.engine?.ready) this.director?.block(this.engine.now, ARRIVAL_MUSIC_LEN);
     this.playAt('llegada', {});
   }
 
@@ -423,6 +479,7 @@ export class Audio {
     this.lastEventCueAt = this.time;
     if (c[0] === 'trueno') this.thunder(c[1].distance ?? 700, (Math.random() * 2 - 1) * 0.6);
     else if (c[0] === 'llegada') this.arrivalMusic();
+    else if (SIGHTING_EVENTS.has(type) && this.musicStinger('avistamiento')) return;
     else this.cue(c[0], c[1]);
   }
 
@@ -436,6 +493,8 @@ export class Audio {
     this.prevLightning = this.safeState()?.weather.lightning ?? 0;
     this.emitterMix.clear();
     this.lastPlayed.clear();
+    this.director?.reset();
+    this.prevNpcs = -1;
   }
 
   /* ================= Reproducción ================= */
@@ -477,6 +536,8 @@ export class Audio {
     const end = eng.play(name, opts, { gain, pan, cutoff, bus, delay: extra.delay });
     if (end === null) return false;
     this.lastPlayed.set(key, this.time);
+    const duck = MUSIC_DUCK[name];
+    if (duck !== undefined && eng.music) eng.music.duck(duck, Math.max(0.25, end - eng.now + 0.15));
     return true;
   }
 
@@ -575,8 +636,60 @@ export class Audio {
     if (L > 0 && this.prevLightning <= 0 && this.time - this.lastThunder > 0.4) this.thunder(260 + Math.random() * 260, (Math.random() * 2 - 1) * 0.6);
     this.prevLightning = L;
 
+    this.musicStep(eng, st, mode);
     this.flush();
     eng.voices.cleanup();
+  }
+
+  /* ================= Banda sonora ================= */
+
+  /** Elige el tema según el contexto, aplica el volumen de música y programa las notas. */
+  private musicStep(eng: AudioEngine, st: GameState, mode: GameMode): void {
+    const music = eng.music;
+    if (!music) return;
+    const raw = this.ctx.settings?.musicVolume;
+    const mv = clamp(typeof raw === 'number' && Number.isFinite(raw) ? raw : 0.6, 0, 1);
+    const enabled = mv > 0.001 && this.volume > 0.001;
+    const input: MusicInput = {
+      mode,
+      paused: !!this.ctx.paused,
+      hour: hourOf(st.time),
+      storm: st.weather.kind === 'tormenta',
+      fire: st.ship.modules.some((m) => m.fire > 0),
+      sleeping: !!st.player.sleeping,
+      dead: !st.player.alive || mode === 'dead',
+    };
+    this.director ??= new MusicDirector(music, Math.random);
+    this.director.update(eng.now, input, enabled);
+    // Conversación con un habitante: la música se aparta.
+    if (this.panelKind() === 'npc') music.duck(0.7, 0.3);
+    const pause = this.ctx.paused ? 0.55 : input.sleeping ? 0.8 : 1;
+    music.update(enabled ? volumeCurve(mv) * MUSIC_LEVEL * pause : 0);
+    // Nuevo habitante a bordo (no al empezar ni al cargar partida).
+    const n = st.npcs.length;
+    if (this.prevNpcs >= 0 && n > this.prevNpcs && mode === 'play') this.musicStinger('habitante');
+    this.prevNpcs = n;
+  }
+
+  /** Cortinilla musical; true si sonó (con la música apagada no suena y queda el efecto de siempre). */
+  private musicStinger(name: StingerName): boolean {
+    const eng = this.live();
+    if (!eng || !eng.music || !this.director) return false;
+    if (this.director.stinger(name, eng.now) <= 0) return false;
+    this.stingerThisFrame = true;
+    this.lastCueAt = this.time;
+    this.lastEventCueAt = this.time;
+    this.frameSfx.add(`musica_${name}`);
+    return true;
+  }
+
+  /** Panel abierto en la interfaz (contrato `ui.currentPanel`), o null. */
+  private panelKind(): string | null {
+    try {
+      return (this.ctx.ui as { currentPanel?: { kind?: string } | null } | undefined)?.currentPanel?.kind ?? null;
+    } catch {
+      return null;
+    }
   }
 
   /**
@@ -739,6 +852,10 @@ export class Audio {
 
   /** Resuelve al final del frame lo que depende de otros eventos del mismo frame (evita duplicados). */
   private flush(): void {
+    if (this.pendingFanfare) {
+      this.pendingFanfare = false;
+      if (!this.stingerThisFrame && this.time - this.lastArrivalMusic >= 3 && this.playAt('fanfarria', {})) this.lastCueAt = this.time;
+    }
     const pos = this.ctx.sim.state.player.pos;
     for (const t of this.pendingTools) {
       const n = toolFallback(t.tool, t.phase, this.frameSfx);
@@ -784,7 +901,29 @@ export class Audio {
         reproducidos: eng ? Object.fromEntries(eng.voices.played) : {},
         desconocidos: [...this.unknown],
         errores: this.errors,
+        musica: eng?.music
+          ? {
+              tema: this.director?.current ?? null,
+              sonando: eng.music.playing,
+              voces: eng.music.voiceCount,
+              notas: eng.music.notes,
+              agachada: round2(eng.music.duckNow),
+              silencioHasta: this.director ? Math.round((this.director.silenceEnds - eng.now) * 10) / 10 : null,
+              reverb: eng.music.hasReverb,
+            }
+          : null,
       };
+    }) as never);
+    // `audioMusic('dia')` toca un tema ya; `audioMusic('encargo')`, una cortinilla.
+    registerDebug('audioMusic', ((name: string) => {
+      const eng = this.live();
+      if (!eng?.music) return 'audio sin arrancar';
+      if ((STINGERS as readonly string[]).includes(name)) return this.director?.stinger(name as StingerName, eng.now) ?? 0;
+      if ((MOODS as readonly string[]).includes(name)) {
+        eng.music.fadeOut(1);
+        return eng.music.play(name as MusicMood, 0.5);
+      }
+      return `temas: ${MOODS.join(', ')}; cortinillas: ${STINGERS.join(', ')}`;
     }) as never);
     registerDebug('audioMeter', (() => this.engine?.meter() ?? null) as never);
     registerDebug('audioPlay', ((name: string, x?: number, y?: number, z?: number) => {

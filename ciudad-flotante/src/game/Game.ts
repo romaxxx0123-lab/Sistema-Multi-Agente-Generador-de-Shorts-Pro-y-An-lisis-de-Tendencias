@@ -278,6 +278,8 @@ export class Game implements GameContext {
     if (params.has('autostart')) {
       const seed = params.get('seed');
       this.newGame(seed ? Number(seed) : undefined);
+      // `?intro` fuerza la intro de partida nueva (capturas); con `autostart` solo no hay intro.
+      if (params.has('intro')) this.ui.playIntro();
     } else {
       this.ui.showMainMenu();
     }

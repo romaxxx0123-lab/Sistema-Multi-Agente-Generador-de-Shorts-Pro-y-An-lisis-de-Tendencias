@@ -2,7 +2,8 @@
  * [AGENTE audio] Motor de audio: grafo de mezcla (buses), reserva de voces con límite y
  * prioridades, y el `AudioContext` real del juego.
  *
- *   ui ─────────────────────────────────────────────┐
+ *   música (musicPlayer: temas, cortinillas, reverb y ducking) ──┐
+ *   ui ─────────────────────────────────────────────┐            │
  *   sfx ──────────────┐                              ├─► master (volumen) ─► limitador ─► salida
  *   amb ─────────┐    ├─► world ─► muffle (dormir, ─┘
  *   ext ─► filtro ─► extGain ─┘   pausa, muerte)
@@ -13,6 +14,7 @@
 import { clamp } from '../core/math';
 import { Ambience } from './ambience';
 import { seededRandom, type RandFn } from './dsp';
+import { MusicPlayer } from './musicPlayer';
 import { SFX, type SfxBus, type SfxDef, type SfxOpts } from './sfx';
 import { noiseBankSteps, type NoiseBank, type Synth } from './synth';
 
@@ -238,6 +240,8 @@ export class AudioEngine {
   graph!: MixGraph;
   ambience!: Ambience;
   voices!: VoicePool;
+  /** Banda sonora (bus propio hacia el master, con reverb y ducking). */
+  music!: MusicPlayer;
   private builder: Generator<void, NoiseBank, void> | null;
 
   private constructor(readonly ctx: AudioContext) {
@@ -259,6 +263,7 @@ export class AudioEngine {
     this.graph = createMixGraph(this.ctx, bank);
     this.voices = new VoicePool(this.graph, Math.random);
     this.ambience = new Ambience(this.ctx, bank, this.graph.ext, this.graph.amb, this.graph.sfx);
+    this.music = new MusicPlayer(this.ctx, this.graph.master, seededRandom((Math.random() * 1e9) | 0));
     return true;
   }
 
@@ -343,6 +348,7 @@ export class AudioEngine {
     this.builder = null;
     if (this.voices) this.voices.stopAll();
     if (this.ambience) this.ambience.dispose();
+    if (this.music) this.music.dispose();
     this.analyser?.disconnect();
     void this.ctx.close().catch(() => undefined);
   }

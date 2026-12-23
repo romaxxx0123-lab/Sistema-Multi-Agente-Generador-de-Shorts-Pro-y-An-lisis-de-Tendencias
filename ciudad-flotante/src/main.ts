@@ -5,6 +5,47 @@ import { preloadModels } from './render/assets';
 const container = document.getElementById('app');
 if (!container) throw new Error('Falta #app');
 
+/** Consejos de una línea para la pantalla de carga (index.html). */
+const LOADING_TIPS = [
+  'Pesca desde la borda con la <b>caña</b>',
+  'El <b>gancho</b> rescata restos flotantes',
+  'Duerme en una <b>cama</b> para pasar la noche',
+  'Mantén <b>E</b> para abrir un almacén',
+  'Con <b>B</b> construyes salas nuevas',
+  'Los gatitos quieren <b>cama</b> y <b>comida</b>',
+  'Las hojas del <b>cuaderno</b> marcan el rumbo',
+];
+
+/**
+ * Pantalla de carga (marcado y estilo en index.html): gatito corriendo sobre una ola, barra de
+ * cuerda y un consejo. La barra avanza sola mientras se decodifican los modelos y se completa al
+ * arrancar; luego se funde y se retira.
+ */
+const loading = (() => {
+  const el = document.getElementById('cf-loading');
+  const fill = el?.querySelector<HTMLElement>('.ld-fill') ?? null;
+  const tip = el?.querySelector<HTMLElement>('.ld-tip') ?? null;
+  if (tip) tip.innerHTML = LOADING_TIPS[Math.floor(Math.random() * LOADING_TIPS.length)]!;
+  let p = 0.1;
+  let raf = 0;
+  const set = (v: number) => fill?.style.setProperty('--p', v.toFixed(3));
+  const tick = () => {
+    p += (0.9 - p) * 0.035;
+    set(p);
+    raf = requestAnimationFrame(tick);
+  };
+  if (el) raf = requestAnimationFrame(tick);
+  return {
+    done(): void {
+      cancelAnimationFrame(raf);
+      if (!el) return;
+      set(1);
+      setTimeout(() => el.classList.add('done'), 180);
+      setTimeout(() => el.remove(), 800);
+    },
+  };
+})();
+
 /**
  * Gancho OPCIONAL de un visor que conserve la partida al publicar versiones nuevas (`ready`,
  * `snapshot`, `data`). El contrato de las páginas de claude.ai no lo garantiza (solo promete
@@ -49,6 +90,7 @@ let fatalShown = false;
 function showFatal(kind: 'webgl' | 'error', err?: unknown): void {
   if (fatalShown) return;
   fatalShown = true;
+  loading.done();
   if (err !== undefined) {
     if (kind === 'webgl') console.warn('[Ciudad Flotante] sin WebGL 2', err);
     else console.error('[Ciudad Flotante] no se pudo iniciar el juego', err);
@@ -124,6 +166,7 @@ function boot(data: unknown): void {
     .then(() => preloadModels())
     .catch((err: unknown) => console.warn('Modelos no disponibles', err))
     .then(() => start(data))
+    .then(() => loading.done())
     .catch((err: unknown) => showFatal('error', err));
 }
 

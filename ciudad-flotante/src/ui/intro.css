@@ -1,1 +1,232 @@
-/* intro.css — ronda «interfaz de juego». */
+/*
+ * intro.css — ronda «interfaz de juego» (área menús): intro de partida nueva (bandas de cine,
+ * rótulos letra a letra) y transiciones de pantalla completa (iris de gatito, fundido, sueño y
+ * amanecer; src/ui/transition.ts).
+ */
+
+/* ================================================================== */
+/* Intro                                                               */
+/* ================================================================== */
+
+.ui-intro {
+  position: absolute;
+  inset: 0;
+  z-index: 40;
+  pointer-events: none;
+}
+
+.ui-intro .intro-screen {
+  position: absolute;
+  inset: 0;
+  pointer-events: auto;
+  font-family: var(--font-game);
+}
+
+.ui-intro .intro-bar {
+  position: absolute;
+  left: 0;
+  right: 0;
+  height: 13%;
+  background: #05080f;
+  animation: intro-bar-in 1s cubic-bezier(0.2, 0.9, 0.25, 1) both;
+}
+
+.ui-intro .intro-bar.top {
+  top: 0;
+  transform-origin: 50% 0;
+}
+
+.ui-intro .intro-bar.bottom {
+  bottom: 0;
+  transform-origin: 50% 100%;
+}
+
+@keyframes intro-bar-in {
+  from {
+    transform: scaleY(0);
+  }
+}
+
+/* Rótulo en la banda de abajo, letra a letra. */
+.ui-intro .intro-caption {
+  position: absolute;
+  left: 0;
+  right: 0;
+  bottom: 0;
+  height: 13%;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  gap: 14px;
+  color: #fff6e2;
+  font-weight: 700;
+  font-size: 34px;
+  letter-spacing: 0.01em;
+  text-shadow: 0 3px 0 #000;
+}
+
+.ui-intro .intro-glyph {
+  display: inline-flex;
+  width: 38px;
+  height: 38px;
+  color: #ffd84a;
+  animation: intro-pop 0.55s var(--bounce) 0.3s backwards;
+}
+
+.ui-intro .intro-glyph svg {
+  width: 100%;
+  height: 100%;
+}
+
+@keyframes intro-pop {
+  from {
+    opacity: 0;
+    transform: scale(0.2) rotate(-30deg);
+  }
+}
+
+.ui-intro .intro-text {
+  white-space: nowrap;
+}
+
+.ui-intro .intro-caret {
+  display: inline-block;
+  width: 4px;
+  height: 0.85em;
+  margin-left: 5px;
+  border-radius: 2px;
+  background: #ffd84a;
+  vertical-align: -0.08em;
+  animation: intro-blink 0.8s steps(2, start) infinite;
+}
+
+@keyframes intro-blink {
+  to {
+    visibility: hidden;
+  }
+}
+
+/* Avance de planos y «Saltar», en la banda de arriba. */
+.ui-intro .intro-dots {
+  position: absolute;
+  left: 4%;
+  top: 0;
+  height: 13%;
+  display: flex;
+  align-items: center;
+  gap: 9px;
+}
+
+.ui-intro .intro-dots i {
+  width: 10px;
+  height: 10px;
+  border-radius: 50%;
+  background: rgba(255, 246, 226, 0.22);
+  transition: background 0.3s, transform 0.3s var(--bounce);
+}
+
+.ui-intro .intro-dots i.done {
+  background: rgba(255, 246, 226, 0.65);
+}
+
+.ui-intro .intro-dots i.now {
+  background: #ffd84a;
+  transform: scale(1.35);
+}
+
+.ui-intro .intro-skip {
+  position: absolute;
+  right: 4%;
+  top: 0;
+  height: 13%;
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  color: rgba(255, 246, 226, 0.78);
+  font-weight: 600;
+  font-size: 17px;
+  animation: intro-fade-in 0.6s ease-out 1.5s backwards;
+}
+
+.ui-intro .intro-skip .kbd {
+  font-size: 12px;
+}
+
+@keyframes intro-fade-in {
+  from {
+    opacity: 0;
+  }
+}
+
+.ui-intro .intro-dip {
+  position: absolute;
+  inset: 0;
+  background: #05080f;
+  pointer-events: none;
+}
+
+/* ================================================================== */
+/* Transiciones                                                        */
+/* ================================================================== */
+
+.ui-transition {
+  position: absolute;
+  inset: 0;
+  z-index: 200;
+  pointer-events: none;
+}
+
+.ui-transition.on {
+  pointer-events: auto;
+}
+
+.ui-transition .tr-iris-svg {
+  position: absolute;
+  inset: 0;
+  display: block;
+  width: 100%;
+  height: 100%;
+}
+
+.ui-transition .tr-fade {
+  position: absolute;
+  inset: 0;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  background: #070d18;
+}
+
+.ui-transition .tr-fade.tr-zz {
+  background: radial-gradient(ellipse at 50% 55%, #1c2c4f 0%, #070b16 72%);
+}
+
+.ui-transition .tr-zzz {
+  display: flex;
+  align-items: flex-end;
+  height: 80px;
+  color: #fff6e2;
+  font-family: var(--font-game);
+  font-weight: 700;
+  text-shadow: var(--stroke-3);
+}
+
+.ui-transition .tr-zzz span {
+  display: inline-block;
+}
+
+.ui-transition .tr-fade.tr-dawn {
+  overflow: hidden;
+  background: linear-gradient(180deg, #2d3270 0%, #8f4f8c 30%, #e8737a 55%, #ffb06a 78%, #ffe1a0 100%);
+}
+
+.ui-transition .tr-sun {
+  position: absolute;
+  left: 50%;
+  bottom: -18vh;
+  width: 52vh;
+  height: 52vh;
+  margin-left: -26vh;
+  border-radius: 50%;
+  background: radial-gradient(circle, #fffbe0 0 34%, #ffd86b 52%, rgba(255, 190, 90, 0) 70%);
+}

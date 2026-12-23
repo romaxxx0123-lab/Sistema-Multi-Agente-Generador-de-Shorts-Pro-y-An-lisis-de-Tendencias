@@ -50,7 +50,10 @@ import type { ModuleInstance } from '../src/sim/types';
 import { CAPTAIN_COURSE_LABEL } from '../src/sim/voyage';
 import { SIGHTING_GLYPH } from '../src/ui/icons';
 import { Menus } from '../src/ui/menus';
-import { ARRIVAL_INDOOR_MAX, ARRIVAL_SCREEN_DELAY, arrivalCountdown, arrivalShot, panelViewKey, seesCelebration, type ArrivalWait } from '../src/ui/UI';
+import { ARRIVAL_INDOOR_MAX, ARRIVAL_SCREEN_DELAY, arrivalCountdown, arrivalShot, nextInDirection, PANEL_NAV_SEL, panelViewKey, seesCelebration, type ArrivalWait } from '../src/ui/UI';
+import { craftFeedback, recipeDetail } from '../src/ui/panels/crafting';
+import { RECIPES } from '../src/data/recipes';
+import { slot as slotNode } from '../src/ui/widgets';
 import { CATEGORY_NAMES, moduleSubtitle, radioMessages, upgradeEffectsText } from '../src/ui/model';
 import { finalRegionOnChart, helmNotices, renderHelm } from '../src/ui/panels/helm';
 import { renderInventory } from '../src/ui/panels/inventory';
@@ -1703,5 +1706,148 @@ describe('encargos en la interfaz', () => {
     expect(q).toBeTruthy();
     const toasts = (hud as unknown as { toasts: ToastEntry[] }).toasts;
     expect(toasts.at(-1)?.text).toBe(`Encargo de ${sim.state.npcs[0]!.name}`);
+  });
+});
+
+/* ------------------------------------------------------------------ */
+/* Paneles de juego (ola 1): marco, cursor, fichas y materiales        */
+/* ------------------------------------------------------------------ */
+
+describe('paneles de juego: cursor, fichas y materiales', () => {
+  it('el cursor salta a la opción más cercana en cada dirección y se queda quieto en el borde', () => {
+    // Rejilla 3×2 de ranuras (centros) y un botón ancho debajo.
+    const items = [
+      { el: 'a', x: 0, y: 0 },
+      { el: 'b', x: 60, y: 0 },
+      { el: 'c', x: 120, y: 0 },
+      { el: 'd', x: 0, y: 60 },
+      { el: 'e', x: 60, y: 60 },
+      { el: 'f', x: 120, y: 60 },
+      { el: 'btn', x: 100, y: 140 },
+    ];
+    const at = (id: string) => items.find((i) => i.el === id)!;
+    const others = (id: string) => items.filter((i) => i.el !== id);
+    expect(nextInDirection(at('a'), { dx: 1, dy: 0 }, others('a'))).toBe('b');
+    expect(nextInDirection(at('b'), { dx: 0, dy: 1 }, others('b'))).toBe('e');
+    expect(nextInDirection(at('e'), { dx: 0, dy: 1 }, others('e'))).toBe('btn');
+    expect(nextInDirection(at('btn'), { dx: 0, dy: -1 }, others('btn'))).toBe('f');
+    expect(nextInDirection(at('c'), { dx: 1, dy: 0 }, others('c'))).toBeNull();
+    expect(nextInDirection(at('a'), { dx: 0, dy: -1 }, others('a'))).toBeNull();
+    // Lo que se aparta del eje pesa más que la distancia: de «d» a la derecha va a «e», no a «b».
+    expect(nextInDirection(at('d'), { dx: 1, dy: 0 }, others('d'))).toBe('e');
+    // El cursor recorre ranuras, recetas y botones del cuerpo y del pie (no las pestañas: Q/E).
+    expect(PANEL_NAV_SEL).toContain('.inv-slot');
+    expect(PANEL_NAV_SEL).toContain('.rc-row');
+    expect(PANEL_NAV_SEL).toContain('.pn-foot .btn');
+    expect(PANEL_NAV_SEL).not.toContain('.tab');
+  });
+
+  it('ficha de receta: dibujo grande, tiempo con icono e ingredientes con contador verde o rojo', () => {
+    const sim = newSim();
+    const { env } = fakeEnv(sim);
+    const r = RECIPES['cana'] ?? Object.values(RECIPES)[0]!;
+    const view = recipeDetail(env, r, null, null);
+    expect(findByClass(view, 'rd-hero').length).toBe(1);
+    expect(findByClass(view, 'rd-ico').length).toBe(1);
+    // Sin el rótulo «Ingredientes»: los dibujos con su cifra lo dicen solos.
+    expect(vtext(view)).not.toContain('Ingredientes');
+    const ings = findByClass(view, 'ing');
+    expect(ings.length).toBe(Object.keys(r.inputs).length);
+    for (const ing of ings) {
+      expect(findByClass(ing, 'ing-count').length).toBe(1);
+      expect(String(ing.props['class'])).toMatch(/\b(ok|short)\b/);
+      // El detalle (tienes/necesitas y almacenes), al pasar el ratón.
+      expect(String(ing.props['title'])).toMatch(/tienes \d+ de \d+/);
+    }
+    // Con todo de sobra, todos en verde; sin nada, en rojo.
+    for (const id of Object.keys(r.inputs)) addItem(sim.state.player.inventory, id, 99);
+    expect(findByClass(recipeDetail(env, r, null, null), 'short').length).toBe(0);
+    sim.state.player.inventory.slots.fill(null);
+    for (const m of sim.state.ship.modules) m.inventory?.slots.fill(null);
+    expect(findByClass(recipeDetail(env, r, null, null), 'ok').length).toBe(0);
+  });
+
+  it('fabricar con éxito suena a «aceptar»; si falla, no (el error lo pone la interfaz)', () => {
+    const sim = newSim();
+    const { env } = fakeEnv(sim);
+    const heard: string[] = [];
+    sim.bus.on('sfx', (e) => heard.push(e.name));
+    craftFeedback(env, null, 'cuerda', false, '.nada');
+    expect(heard).toEqual([]);
+    craftFeedback(env, null, 'cuerda', true, '.nada');
+    expect(heard).toEqual(['ui_ok']);
+  });
+
+  it('ranuras: el dibujo lleva clave por objeto y la cifra por cantidad (pop y rebote al cambiar)', () => {
+    const sim = newSim();
+    const { env } = fakeEnv(sim);
+    const a = slotNode(env, { ref: PLAYER, index: 3, stack: { id: 'madera', qty: 4 } });
+    const b = slotNode(env, { ref: PLAYER, index: 3, stack: { id: 'madera', qty: 5 } });
+    const c = slotNode(env, { ref: PLAYER, index: 3, stack: { id: 'cuerda', qty: 5 } });
+    const ico = (n: VNode) => findByClass(n, 'ico')[0]!;
+    const qty = (n: VNode) => findByClass(n, 'qty')[0]!;
+    expect(ico(a).key).toBe(ico(b).key);
+    expect(ico(b).key).not.toBe(ico(c).key);
+    expect(qty(a).key).not.toBe(qty(b).key);
+    expect(qty(b).key).toBe(qty(c).key);
+    // Orden de aparición al montar (escalonado).
+    expect(String(a.props['style'])).toBe('--i:3');
+  });
+
+  it('Objetos: ficha del objeto sin párrafos, franja de estado con iconos y material por pestaña', () => {
+    const sim = newSim();
+    const { env } = fakeEnv(sim);
+    env.ps.tab = 'objetos';
+    let view = renderInventory(env);
+    expect(view.cls).toContain('inv-tab-objetos');
+    expect(findByClass(view, 'it-none').length).toBe(1);
+    expect(findByClass(view, 'inv-bottom').length).toBe(1);
+    const pills = findByClass(view, 'nt-row');
+    expect(pills.length).toBe(5);
+    for (const p of pills) expect(String(p.props['aria-label'])).toMatch(/^(Salud|Hambre|Sed|Energía|Calor): \d+$/);
+    // Con un objeto elegido: dibujo grande que flota, nombre y la descripción solo al pasar el ratón.
+    const i = sim.state.player.inventory.slots.findIndex((x) => !!x);
+    env.ps.sel = i;
+    view = renderInventory(env);
+    const def = ITEMS[sim.state.player.inventory.slots[i]!.id]!;
+    const hero = findByClass(view, 'it-hero')[0]!;
+    expect(String(hero.props['title'])).toContain(def.desc);
+    expect(findByClass(view, 'it-desc').length).toBe(0);
+    expect(vtext(view)).toContain(def.name);
+    env.ps.tab = 'fabricar';
+    expect(renderInventory(env).cls).toContain('inv-tab-fabricar');
+  });
+
+  it('Fabricar: marcapáginas de mesa con icono; el nombre, solo en la elegida', () => {
+    const sim = newSim();
+    const { env } = fakeEnv(sim);
+    env.ps.tab = 'fabricar';
+    const view = renderInventory(env);
+    const segs = findByClass(view, 'seg-btn');
+    expect(segs.length).toBe(5);
+    const active = segs.filter((n) => String(n.props['class']).includes('active'));
+    expect(active.length).toBe(1);
+    expect(vtext(active[0])).toContain('A mano');
+    for (const n of segs) expect(String(n.props['aria-label'])).toBeTruthy();
+    expect(segs.filter((n) => vtext(n).includes('Banco de trabajo')).length).toBe(0);
+  });
+
+  it('estaciones: clase por tipo de módulo (material) y fogón dibujado que se enciende', () => {
+    const sim = newSim();
+    const { env } = fakeEnv(sim);
+    const coc = mod(sim, 'cocina');
+    const view = renderStation(env, coc.id)!;
+    expect(view.cls).toContain('st-cocina');
+    // Cocinar ×1 sigue siendo la acción principal (la escena primer-dia la pulsa por su texto).
+    expect(vtext(view)).toContain('Cocinar ×1');
+    expect(findByClass(view, 'fuel-art').length).toBe(1);
+    const fuel = findByClass(view, 'fuel')[0]!;
+    expect(String(fuel.props['class'])).not.toContain('lit');
+    coc.fuelBurn = 1;
+    coc.powered = true;
+    const lit = findByClass(renderStation(env, coc.id), 'fuel')[0]!;
+    expect(String(lit.props['class'])).toContain('lit');
+    const ban = mod(sim, 'banco_trabajo');
+    expect(renderStation(env, ban.id)!.cls).toContain('st-banco_trabajo');
   });
 });

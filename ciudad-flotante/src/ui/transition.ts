@@ -59,6 +59,8 @@ export class Transition {
   private age = 0;
   /** Cuántas transiciones han terminado (pruebas). */
   completed = 0;
+  /** Cambia con cada `run` (un `mid` puede lanzar otra transición). */
+  private gen = 0;
 
   constructor(
     parent: HTMLElement,
@@ -99,6 +101,7 @@ export class Transition {
    */
   run(kind: TransitionKind, mid?: (() => void) | null, o: Partial<TransitionTiming> & { onEnd?: () => void } = {}): void {
     if (this.kind) this.finish();
+    this.gen++;
     this.kind = kind;
     this.timing = { ...TRANSITION_TIMING[kind], ...pickTiming(o) };
     this.mid = mid ?? null;
@@ -118,13 +121,16 @@ export class Transition {
     const step = Number.isFinite(dt) ? Math.max(0, Math.min(0.25, dt)) : 0;
     this.t += step;
     this.age += step;
-    const tm = this.timing;
+    const gen = this.gen;
     // Varias fases pueden acabar en un mismo paso largo (frames lentos).
     for (let guard = 0; guard < 4; guard++) {
+      const tm = this.timing;
       if (this.phase === 'in' && this.t >= tm.inDur) {
         this.t -= tm.inDur;
         this.phase = 'hold';
         this.callMid();
+        // El cambio de pantalla lanzó otra transición: sigue esa.
+        if (this.gen !== gen || !this.kind) return;
         continue;
       }
       if (this.phase === 'hold' && this.t >= tm.hold) {
@@ -207,7 +213,7 @@ export class Transition {
       ),
       h('rect', { x: 0, y: 0, width: w, height: hh, fill: '#0b1626', mask: 'url(#cf-iris-mask)' }),
       // Borde de latón de la silueta (se ve al cerrarse).
-      s > 0.001 ? h('path', { d: CAT_HEAD_PATH, transform: tr, fill: 'none', stroke: '#f4c242', 'stroke-width': (3 / Math.max(0.2, s)).toFixed(3), 'vector-effect': 'non-scaling-stroke', opacity: String(Math.min(1, c * 1.6)) }) : null,
+      s > 0.001 ? h('path', { d: CAT_HEAD_PATH, transform: tr, fill: 'none', stroke: '#f4c242', 'stroke-width': '5', 'vector-effect': 'non-scaling-stroke', opacity: String(Math.min(1, c * 1.6)) }) : null,
     );
   }
 

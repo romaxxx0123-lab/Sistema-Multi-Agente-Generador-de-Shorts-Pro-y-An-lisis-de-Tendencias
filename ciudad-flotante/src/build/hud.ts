@@ -794,7 +794,8 @@ export class BuildHud {
     let left = r.left + r.width / 2 - w / 2;
     left = Math.max(8, Math.min(vw - w - 8, left));
     this.ficha.style.left = `${left / s}px`;
-    this.ficha.style.bottom = `${(window.innerHeight - pr.top) / s + 10}px`;
+    // Por encima de las pestañas, que asoman sobre el borde del muelle.
+    this.ficha.style.bottom = `${(window.innerHeight - pr.top) / s + 40}px`;
     // Pico de la ficha apuntando a la pieza.
     const arrow = Math.max(18, Math.min(w - 18, r.left + r.width / 2 - left));
     this.ficha.style.setProperty('--arrow', `${arrow / s}px`);

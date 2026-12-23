@@ -1,7 +1,11 @@
 /**
- * Panel del TIMÓN: carta del viaje (regiones visitadas, ruta, posición), progreso de la región,
- * velocidad, distancia y fondeo, barómetro, opciones de rumbo (descripción, peligro, temperatura)
- * y avistamientos con sus decisiones (`sim.eventChoice`). Acceso al comercio con el mercante.
+ * Panel del TIMÓN como carta náutica ilustrada de pergamino (área foco): papel envejecido con
+ * manchas y bordes quemados, líneas de rumbo, rosa de los vientos y un monstruo marino; las regiones
+ * son manchas de acuarela con su dibujito (islas, sargazos, icebergs, faro…) y su nombre, las
+ * desconocidas van con niebla y «?»; la ruta, a puntos; el barco, una ficha que se balancea.
+ * Elegir rumbo: clic (o flechas + Intro) en una región → ficha con temperatura, peligro (calaveras)
+ * y «Fijar rumbo». Alrededor, instrumentos de latón: corredera (velocidad), regla del tramo, reloj
+ * (tiempo hasta el final de la región) y barómetro. Avistamientos y decisiones, notas clavadas.
  */
 import { REGIONS } from '../../data/regions';
 import { FINAL_REGION } from '../../data/story';
@@ -31,10 +35,9 @@ import { duration, num } from '../fmt';
 import { EVENT_GLYPH, WEATHER_GLYPH } from '../icons';
 import { CHART_POS, dangerText, eventTone } from '../model';
 import { cx, h, type VInput, type VNode } from '../vdom';
-import { bar, btn, chip, empty, gl, section } from '../widgets';
+import { btn, gl } from '../widgets';
 import type { PanelView } from './index';
-
-const DANGER_COLOR = ['#8ac66b', '#8ac66b', '#c9d36a', '#f2c14e', '#f4a261', '#e5604d'];
+import { bindPanelKeys, hoverSfx, uiSfx } from './npc';
 
 /**
  * ¿Se dibuja Puerto Esperanza en la carta? Solo cuando el cuaderno ha revelado su rumbo, se ofrece
@@ -112,16 +115,207 @@ export function helmNotices(sim: UiEnv['ctx']['sim']): HelmNotice[] {
 }
 
 function noticeNode(n: HelmNotice): VNode {
-  return h('div', { key: n.id, class: cx('note', 'helm-notice', n.tone !== 'info' && n.tone) }, gl(n.glyph), h('span', null, n.text));
+  return h('div', { key: n.id, class: cx('ch-banner-note', n.tone !== 'info' && n.tone) }, gl(n.glyph), h('span', null, n.text));
 }
 
-/** Carta náutica en SVG. */
-function chart(env: UiEnv): VNode {
+/* ================================================================== */
+/* Carta náutica ilustrada                                             */
+/* ================================================================== */
+
+/** Estado local de la carta: región señalada (ficha abierta) y si la eligió el jugador. */
+interface ChartState {
+  sel: string | null;
+  /** El jugador ya movió la selección (si no, con rumbo pendiente se señala la primera opción). */
+  touched: boolean;
+}
+const CHART = new WeakMap<object, ChartState>();
+function chartState(env: UiEnv): ChartState {
+  let st = CHART.get(env.ps);
+  if (!st) {
+    st = { sel: null, touched: false };
+    CHART.set(env.ps, st);
+  }
+  return st;
+}
+
+/** Región señalada ahora (la del jugador o, con rumbo pendiente, la primera opción). */
+export function chartSelection(env: UiEnv): string | null {
+  const st = chartState(env);
+  const opts = routeOptions(env.ctx.sim);
+  if (st.sel && opts.some((o) => o.id === st.sel)) return st.sel;
+  if (!st.touched && env.ctx.sim.state.voyage.nextChoices && !env.ctx.sim.state.voyage.chosenNext) return opts[0]?.id ?? null;
+  return null;
+}
+
+/** Señala una región de la carta (null: ninguna). */
+export function selectRegion(env: UiEnv, id: string | null): void {
+  const st = chartState(env);
+  st.sel = id;
+  st.touched = true;
+}
+
+/** Tecla en la carta: flechas/WASD recorren los rumbos posibles, Intro fija el señalado, Esc cierra la ficha. */
+export function helmKey(env: UiEnv, code: string): boolean {
+  const sim = env.ctx.sim;
+  const opts = routeOptions(sim);
+  const cur = chartSelection(env);
+  if (/^Arrow|^Key[WASD]$/.test(code)) {
+    if (!opts.length) return false;
+    const i = cur ? opts.findIndex((o) => o.id === cur) : -1;
+    const back = code === 'ArrowLeft' || code === 'ArrowUp' || code === 'KeyA' || code === 'KeyW';
+    const next = i < 0 ? 0 : (i + (back ? opts.length - 1 : 1)) % opts.length;
+    selectRegion(env, opts[next]!.id);
+    uiSfx(env, 'ui_hover');
+    env.refresh();
+    return true;
+  }
+  if ((code === 'Enter' || code === 'NumpadEnter' || code === 'Space') && cur) {
+    const o = opts.find((r) => r.id === cur);
+    if (!o) return false;
+    if (o.chosen) return true;
+    uiSfx(env, 'ui_ok');
+    if (env.act(sim.chooseRoute(o.id), 'good')) selectRegion(env, null);
+    return true;
+  }
+  if ((code === 'Escape' || code === 'Backspace') && cur && chartState(env).touched) {
+    selectRegion(env, null);
+    uiSfx(env, 'ui_cerrar');
+    env.refresh();
+    return true;
+  }
+  return false;
+}
+
+let helmTarget: { env: UiEnv; npcId: string; handle: (code: string) => boolean } | null = null;
+bindPanelKeys('helm', () => helmTarget);
+
+/** Dibujito de cada región (en su sitio de la carta, a escala 1 = 360×210). */
+function regionArt(id: string): VNode | null {
+  const ink = '#4a2f17';
+  const s = { stroke: ink, 'stroke-width': 1.1, 'stroke-linejoin': 'round', 'stroke-linecap': 'round' };
+  switch (id) {
+    case 'templadas':
+      return h('g', { class: 'ch-art' }, h('path', { d: 'M-14 4 q3.5 -4 7 0 t7 0 t7 0 t7 0 M-10 10 q3.5 -4 7 0 t7 0 t7 0', fill: 'none', ...s }));
+    case 'sargazos':
+      return h('g', { class: 'ch-art' }, h('path', { d: 'M-12 10 q-3 -6 1 -12 q3 -5 -1 -9 M-4 10 q2 -7 -1 -12 q-2 -5 2 -10 M5 10 q-3 -6 1 -11 q3 -5 0 -9 M12 10 q2 -5 -1 -9', fill: 'none', stroke: '#3f7a2f', 'stroke-width': 1.6, 'stroke-linecap': 'round' }));
+    case 'archipielago':
+      return h(
+        'g',
+        { class: 'ch-art' },
+        h('path', { d: 'M-18 6 q4 -10 12 -8 q8 2 8 8 z', fill: '#9fcf6a', ...s }),
+        h('path', { d: 'M4 8 q3 -7 9 -6 q6 1 5 6 z', fill: '#b8dc7c', ...s }),
+        h('path', { d: 'M-9 -1 l1 -9 M-8 -10 q-5 -1 -7 2 M-8 -10 q5 -2 7 1 M-8 -10 q0 -4 3 -5', fill: 'none', ...s }),
+      );
+    case 'cementerio':
+      return h(
+        'g',
+        { class: 'ch-art' },
+        h('path', { d: 'M-12 6 l6 -3 l8 1 l-2 4 z', fill: '#8a6a44', ...s }),
+        h('path', { d: 'M-6 3 l1 -14 M-6 -9 l6 3 M4 7 l2 -11 M6 -3 l-4 2', fill: 'none', ...s }),
+        h('path', { d: 'M8 8 q2 -3 6 -2', fill: 'none', ...s }),
+      );
+    case 'boreal':
+      return h('g', { class: 'ch-art' }, h('path', { d: 'M-14 8 l6 -14 l4 6 l3 -4 l7 12 z', fill: '#e8f6ff', ...s }), h('path', { d: 'M4 8 l5 -8 l5 8 z', fill: '#d4ecfb', ...s }));
+    case 'tormentas':
+      return h(
+        'g',
+        { class: 'ch-art' },
+        h('path', { d: 'M-14 0 q-1 -8 7 -8 q3 -6 10 -2 q7 -2 8 5 q5 1 3 6 z', fill: '#8c96a6', ...s }),
+        h('path', { d: 'M-2 1 l-4 7 l4 0 l-3 7', fill: 'none', stroke: '#e5a51f', 'stroke-width': 1.8, 'stroke-linejoin': 'round' }),
+      );
+    case 'faro':
+      return h(
+        'g',
+        { class: 'ch-art' },
+        h('path', { d: 'M-4 8 l1.5 -16 l5 0 l1.5 16 z', fill: '#fff6e8', ...s }),
+        h('path', { d: 'M-3.4 1 l6.8 0 M-2.8 -4 l5.6 0', stroke: '#c9301f', 'stroke-width': 2.4 }),
+        h('path', { d: 'M-3 -8 l6 0 l-3 -4 z', fill: '#c9301f', ...s }),
+        h('path', { d: 'M4 -10 l10 -4 M4 -9 l10 1', stroke: '#e5a51f', 'stroke-width': 1, opacity: 0.8 }),
+      );
+    case 'esperanza':
+      return h(
+        'g',
+        { class: 'ch-art' },
+        h('path', { d: 'M-12 8 l0 -7 l4 -4 l4 4 l0 7 z M-3 8 l0 -9 l5 -5 l5 5 l0 9 z M8 8 l0 -6 l3 -3 l3 3 l0 6 z', fill: '#ffe1a8', ...s }),
+        h('path', { d: 'M-1 -13 l0 -5 l4 1.5 l-4 1.5', fill: '#c9301f', ...s }),
+      );
+    default:
+      return null;
+  }
+}
+
+/** Ficha de barco que se balancea (posición actual). */
+function shipToken(x: number, y: number): VNode {
+  return h(
+    'g',
+    { key: 'ship', class: 'ch-ship', transform: `translate(${x} ${y - 18})` },
+    h(
+      'g',
+      { class: 'ch-ship-bob' },
+      h('ellipse', { cx: 0, cy: 9, rx: 11, ry: 2.6, class: 'ch-ship-shadow' }),
+      h('path', { d: 'M-10 2 l20 0 l-4 6 l-12 0 z', fill: '#b5652a', stroke: '#3a210d', 'stroke-width': 1.4, 'stroke-linejoin': 'round' }),
+      h('path', { d: 'M0 2 l0 -15', stroke: '#3a210d', 'stroke-width': 1.4 }),
+      h('path', { d: 'M1 -13 q9 5 0 13 z', fill: '#fff8ea', stroke: '#3a210d', 'stroke-width': 1.2, 'stroke-linejoin': 'round' }),
+      h('path', { d: 'M-1 -11 q-7 4 0 10 z', fill: '#ffe1a8', stroke: '#3a210d', 'stroke-width': 1.2, 'stroke-linejoin': 'round' }),
+      h('path', { d: 'M0 -13 l5 -2 l-5 -2', fill: '#e5402f', stroke: '#3a210d', 'stroke-width': 0.8 }),
+    ),
+  );
+}
+
+/** Rosa de los vientos dibujada a tinta. */
+function compassRose(x: number, y: number, r: number): VNode {
+  const pts: string[] = [];
+  for (let i = 0; i < 16; i++) {
+    const a = (i * Math.PI) / 8 - Math.PI / 2;
+    const rr = i % 4 === 0 ? r : i % 2 === 0 ? r * 0.62 : r * 0.4;
+    pts.push(`${(Math.cos(a) * rr).toFixed(1)},${(Math.sin(a) * rr).toFixed(1)}`);
+    const b = a + Math.PI / 16;
+    pts.push(`${(Math.cos(b) * r * 0.16).toFixed(1)},${(Math.sin(b) * r * 0.16).toFixed(1)}`);
+  }
+  return h(
+    'g',
+    { key: 'rose', class: 'ch-rose', transform: `translate(${x} ${y})` },
+    h('circle', { r: r * 1.08, class: 'ch-rose-ring' }),
+    h('circle', { r: r * 0.86, class: 'ch-rose-ring thin' }),
+    h('polygon', { points: pts.join(' '), class: 'ch-rose-star' }),
+    h('circle', { r: 2, fill: '#4a2f17' }),
+    h('text', { y: -r * 1.2, 'text-anchor': 'middle', class: 'ch-rose-n' }, 'N'),
+  );
+}
+
+/** Monstruo marino dibujado en una esquina (decoración de carta antigua). */
+function seaMonster(x: number, y: number): VNode {
+  const ink = { stroke: '#4a2f17', 'stroke-width': 1.3, 'stroke-linejoin': 'round', 'stroke-linecap': 'round' };
+  return h(
+    'g',
+    { key: 'monster', class: 'ch-monster', transform: `translate(${x} ${y})` },
+    h('path', { d: 'M-26 6 q6 -14 12 0 M-10 6 q6 -12 12 0', fill: '#6fae9a', ...ink }),
+    h('path', { d: 'M2 6 q2 -18 14 -20 q8 -1 9 6 q1 5 -5 6 q-5 1 -6 -3', fill: '#6fae9a', ...ink }),
+    h('circle', { cx: 18, cy: -9, r: 1.8, fill: '#fff', stroke: '#4a2f17', 'stroke-width': 0.8 }),
+    h('circle', { cx: 18.4, cy: -9, r: 0.8, fill: '#4a2f17' }),
+    h('path', { d: 'M24 -6 q4 1 6 -1', fill: 'none', ...ink }),
+    h('path', { d: 'M-30 8 q4 -3 8 0 t8 0 t8 0 t8 0 t8 0 t8 0', fill: 'none', ...ink }),
+  );
+}
+
+/** Calaveras de peligro (1..5). */
+function skulls(d: number): VNode {
+  return h(
+    'span',
+    { class: 'ch-skulls', title: `Peligro: ${dangerText(d)}`, 'aria-label': `Peligro ${d} de 5` },
+    [1, 2, 3, 4, 5].map((i) => h('i', { key: i, class: cx('sk', i <= d && 'on') }, gl('skull'))),
+  );
+}
+
+/** Carta náutica de pergamino. */
+function chart(env: UiEnv, sel: string | null): VNode {
   const sim = env.ctx.sim;
   const v = sim.state.voyage;
   const cur = v.regionId;
   const visited = new Set(v.route);
-  const choices = new Set(routeOptions(sim).map((r) => r.id));
+  const opts = routeOptions(sim);
+  const choices = new Set(opts.map((r) => r.id));
+  const gated = new Set(gatedRoutes(sim).map((g) => g.id));
   const showFinal = finalRegionOnChart(sim);
   const captain = captainCourseOpen(sim);
   const edges: VNode[] = [];
@@ -132,7 +326,6 @@ function chart(env: UiEnv): VNode {
     for (const n of r.next) {
       const b = CHART_POS[n];
       if (!b) continue;
-      // Las salidas de Puerto Esperanza solo se conocen después de haber llegado.
       if ((r.id === FINAL_REGION || n === FINAL_REGION) && !visited.has(FINAL_REGION)) continue;
       const key = [r.id, n].sort().join('-');
       if (drawn.has(key)) continue;
@@ -143,7 +336,6 @@ function chart(env: UiEnv): VNode {
       edges.push(h('path', { key, d, class: cx('ch-edge', next && 'next') }));
     }
   }
-  // El rumbo de la capitana: de la región actual a Puerto Esperanza, en dorado.
   const fin = CHART_POS[FINAL_REGION];
   const from = CHART_POS[cur];
   if (captain && fin && from) {
@@ -151,63 +343,142 @@ function chart(env: UiEnv): VNode {
     const my = Math.min(from.y, fin.y) - 18;
     edges.push(h('path', { key: 'captain', d: `M${from.x} ${from.y} Q ${mx} ${my}, ${fin.x} ${fin.y}`, class: cx('ch-edge', 'captain', choices.has(FINAL_REGION) && 'next') }));
   }
-  // Ruta recorrida.
   const pts = v.route.map((id) => CHART_POS[id]).filter((p): p is { x: number; y: number } => !!p);
-  const routePath = pts.length > 1 ? h('polyline', { class: 'ch-route', points: pts.map((p) => `${p.x},${p.y}`).join(' ') }) : null;
-  // Rumbo fijado.
+  const routePath = pts.length > 1 ? h('polyline', { key: 'route', class: 'ch-route', points: pts.map((p) => `${p.x},${p.y}`).join(' ') }) : null;
   const chosen = v.chosenNext ? CHART_POS[v.chosenNext] : null;
   const curPos = CHART_POS[cur];
-  const chosenPath = chosen && curPos ? h('line', { class: 'ch-chosen', x1: curPos.x, y1: curPos.y, x2: chosen.x, y2: chosen.y }) : null;
+  const chosenPath = chosen && curPos ? h('line', { key: 'chosen', class: 'ch-chosen', x1: curPos.x, y1: curPos.y, x2: chosen.x, y2: chosen.y }) : null;
   const nodes = Object.values(REGIONS).map((r) => {
     const p = CHART_POS[r.id];
     if (!p) return null;
     const final = r.id === FINAL_REGION;
     if (final && !showFinal) return null;
     const isCur = r.id === cur;
-    // Puerto Esperanza se conoce por el cuaderno aunque aún no se haya navegado hasta allí.
-    const known = visited.has(r.id) || choices.has(r.id) || final;
-    const y = isCur ? 26 : 21;
-    // El nombre largo del borde de la carta va en dos líneas para no salirse del dibujo.
+    const option = choices.has(r.id);
+    const known = visited.has(r.id) || option || final;
     const words = r.name.split(' ');
     const label: VInput =
-      known && final && words.length > 1
-        ? h('text', { y, 'text-anchor': 'middle' }, h('tspan', { x: 0 }, words[0]!), h('tspan', { x: 0, dy: 12 }, words.slice(1).join(' ')))
-        : h('text', { y, 'text-anchor': 'middle' }, known ? r.name : '¿?');
+      known && words.length > 2
+        ? h('text', { y: 21, 'text-anchor': 'middle', class: 'ch-name' }, h('tspan', { x: 0 }, words.slice(0, 2).join(' ')), h('tspan', { x: 0, dy: 9 }, words.slice(2).join(' ')))
+        : h('text', { y: 21, 'text-anchor': 'middle', class: 'ch-name' }, known ? r.name : '¿?');
+    const pick = option
+      ? (e: MouseEvent) => {
+          e?.stopPropagation?.();
+          selectRegion(env, sel === r.id ? null : r.id);
+          uiSfx(env, sel === r.id ? 'ui_cerrar' : 'ui_pop');
+          env.refresh();
+        }
+      : undefined;
     return h(
       'g',
-      { key: r.id, class: cx('ch-node', isCur && 'cur', visited.has(r.id) && 'visited', choices.has(r.id) && 'option', r.id === v.chosenNext && 'chosen', final && 'final'), transform: `translate(${p.x} ${p.y})` },
-      known ? h('title', null, `${r.name} (peligro: ${dangerText(r.danger).toLowerCase()}, ${r.baseTemp} °C). ${r.desc}`) : h('title', null, 'Región sin explorar'),
-      final ? h('circle', { r: isCur ? 16 : 12, class: 'ch-glow' }) : null,
-      h('circle', { r: isCur ? 10 : 7, fill: final ? '#5fd38d' : known ? DANGER_COLOR[r.danger] : '#53606b' }),
-      isCur ? h('circle', { r: 15, class: 'ch-pulse' }) : null,
+      {
+        key: r.id,
+        class: cx('ch-node', isCur && 'cur', visited.has(r.id) && 'visited', option && 'option', r.id === v.chosenNext && 'chosen', final && 'final', !known && 'unknown', sel === r.id && 'sel', gated.has(r.id) && 'gated'),
+        transform: `translate(${p.x} ${p.y})`,
+        onclick: pick,
+        onmouseenter: option ? () => hoverSfx(env) : undefined,
+        role: option ? 'button' : false,
+        'aria-label': option ? `Rumbo a ${r.name}` : false,
+      },
+      known ? h('title', null, `${r.name}: ${dangerText(r.danger).toLowerCase()}, ${r.baseTemp} °C`) : h('title', null, 'Sin explorar'),
+      h('ellipse', { rx: isCur ? 22 : 19, ry: isCur ? 15 : 13, class: 'ch-blob', style: known ? `fill:${REGION_TINT[r.danger] ?? '#cfe3c0'}` : '' }),
+      known ? regionArt(r.id) : null,
+      !known ? h('g', { class: 'ch-fog' }, h('circle', { cx: -8, cy: 0, r: 9 }), h('circle', { cx: 4, cy: -4, r: 10 }), h('circle', { cx: 10, cy: 4, r: 8 }), h('text', { y: 4, 'text-anchor': 'middle', class: 'ch-q' }, '?')) : null,
+      option ? h('ellipse', { rx: 25, ry: 18, class: 'ch-ring' }) : null,
+      gated.has(r.id) ? h('g', { transform: 'translate(14 -12)', class: 'ch-lock' }, h('circle', { r: 5.5 }), h('path', { d: 'M-2 0 l0 -2 a2 2 0 0 1 4 0 l0 2 M-3 0 l6 0 l0 3.5 l-6 0 z' })) : null,
       label,
     );
   });
+  const ship = curPos ? shipToken(curPos.x, curPos.y) : null;
+  // Rumbo de la capitana: cinta junto a Puerto Esperanza.
+  const captainOpt = opts.find((o) => o.captain);
   return h(
     'svg',
-    { class: 'chart', viewBox: '0 0 360 210', role: 'img', 'aria-label': 'Carta náutica del viaje' },
-    h('rect', { x: 0, y: 0, width: 360, height: 210, rx: 10, class: 'ch-sea' }),
-    h('path', { class: 'ch-grid', d: 'M0 52H360M0 105H360M0 158H360M90 0V210M180 0V210M270 0V210' }),
+    { key: 'chart', class: 'chart ch-paper-svg', viewBox: '0 0 360 220', role: 'img', 'aria-label': 'Carta náutica del viaje' },
+    h(
+      'defs',
+      null,
+      h('radialGradient', { id: 'chPaper', cx: '50%', cy: '45%', r: '70%' }, h('stop', { offset: '0', 'stop-color': '#f8ebc8' }), h('stop', { offset: '0.7', 'stop-color': '#ecd39c' }), h('stop', { offset: '1', 'stop-color': '#c99a5a' })),
+      h('radialGradient', { id: 'chSea', cx: '50%', cy: '50%', r: '60%' }, h('stop', { offset: '0', 'stop-color': '#bfe0dc', 'stop-opacity': 0.55 }), h('stop', { offset: '1', 'stop-color': '#8fc3c8', 'stop-opacity': 0 })),
+    ),
+    h('path', { class: 'ch-paper', d: 'M6 9 L40 4 L92 8 L150 3 L210 7 L268 3 L322 8 L354 5 L356 40 L352 92 L357 150 L353 196 L355 214 L300 217 L240 213 L180 218 L120 214 L60 217 L8 214 L4 170 L8 120 L3 70 Z', fill: 'url(#chPaper)' }),
+    h('rect', { x: 14, y: 14, width: 332, height: 192, rx: 6, class: 'ch-frame' }),
+    h('ellipse', { cx: 180, cy: 110, rx: 170, ry: 96, fill: 'url(#chSea)' }),
+    h('path', { class: 'ch-rhumb', d: rhumbLines(300, 52, 260) }),
+    h('circle', { cx: 86, cy: 186, r: 11, class: 'ch-stain' }),
+    h('circle', { cx: 252, cy: 24, r: 7, class: 'ch-stain' }),
+    h('ellipse', { cx: 168, cy: 120, rx: 18, ry: 9, class: 'ch-stain soft' }),
+    seaMonster(58, 188),
+    compassRose(318, 178, 18),
     edges,
     routePath,
     chosenPath,
     nodes,
-    h('g', { class: 'ch-rose', transform: 'translate(338 186)' }, h('circle', { r: 13 }), h('path', { d: 'M0 -11 L3 0 L0 11 L-3 0 Z' }), h('text', { y: -15, 'text-anchor': 'middle' }, 'N')),
+    ship,
+    captainOpt && fin ? h('g', { key: 'cap', class: 'captain-badge ch-cap', transform: `translate(${fin.x - 2} ${fin.y - 30})` }, h('rect', { x: -40, y: -8, width: 80, height: 13, rx: 3 }), h('text', { y: 2, 'text-anchor': 'middle' }, CAPTAIN_COURSE_LABEL)) : null,
   );
 }
 
-/** Tarjeta de un avistamiento o situación con decisiones. */
-function decisionCard(env: UiEnv, ev: ActiveEvent): VNode {
+/** Tinta de cada nivel de peligro (manchas de acuarela). */
+const REGION_TINT: Record<number, string> = { 1: '#cfe8b8', 2: '#dfe8a8', 3: '#f3dc96', 4: '#f2c08c', 5: '#eea48e' };
+
+/** Líneas de rumbo que salen de un punto (decoración de carta). */
+function rhumbLines(cx: number, cy: number, r: number): string {
+  let d = '';
+  for (let i = 0; i < 16; i++) {
+    const a = (i * Math.PI) / 8;
+    d += `M${cx} ${cy} L${(cx + Math.cos(a) * r).toFixed(1)} ${(cy + Math.sin(a) * r).toFixed(1)} `;
+  }
+  return d.trim();
+}
+
+/** Ficha de la región señalada: temperatura, peligro (calaveras) y «Fijar rumbo». */
+function regionPop(env: UiEnv, id: string): VNode | null {
+  const sim = env.ctx.sim;
+  const o = routeOptions(sim).find((r) => r.id === id);
+  const p = CHART_POS[id];
+  if (!o || !p) return null;
+  const left = (p.x / 360) * 100;
+  const top = (p.y / 220) * 100;
+  const flip = left > 62;
+  return h(
+    'div',
+    { key: `pop-${id}`, class: cx('ch-pop', flip && 'flip', top > 55 && 'up'), style: { left: `${left}%`, top: `${top}%` } },
+    o.captain ? h('div', { class: 'ch-pop-cap' }, gl('quill'), CAPTAIN_COURSE_LABEL) : null,
+    h('b', { class: 'ch-pop-name' }, o.name),
+    h('div', { class: 'ch-pop-row' }, h('span', { class: 'ch-temp', title: 'Temperatura' }, gl('thermo'), `${o.baseTemp} °C`), skulls(o.danger)),
+    o.chosen
+      ? h('div', { class: 'ch-pop-set' }, gl('check'), 'Rumbo fijado')
+      : h(
+          'button',
+          {
+            type: 'button',
+            class: 'btn primary ch-set',
+            onclick: (e: MouseEvent) => {
+              e?.stopPropagation?.();
+              uiSfx(env, 'ui_ok');
+              if (env.act(sim.chooseRoute(o.id), 'good')) selectRegion(env, null);
+            },
+          },
+          gl('compass'),
+          'Fijar rumbo',
+          h('kbd', { class: 'kbd' }, 'Intro'),
+        ),
+  );
+}
+
+/** Nota clavada de un avistamiento o situación con decisiones. */
+function decisionNote(env: UiEnv, ev: ActiveEvent, i: number): VNode {
   const sim = env.ctx.sim;
   const sighting = sim.state.voyage.sightings.find((s) => s.eventId === ev.id);
   const isMerchant = ev.type === 'mercante';
   return h(
     'div',
-    { key: ev.id, class: cx('ev-card', 'big', `tone-${eventTone(ev.type)}`) },
-    h('div', { class: 'ev-head' }, gl(EVENT_GLYPH[ev.type] ?? 'alert', 'gl ev-ico'), h('b', null, ev.title), h('span', { class: 'ev-time' }, eventStatusText(sim, ev))),
-    h('p', { class: 'ev-desc' }, ev.description),
-    sighting ? h('div', { class: 'faint small' }, gl('eye'), ` ${sighting.name} por ${sighting.side < 0 ? 'babor' : 'estribor'}, a unos ${Math.round(sighting.distance)} m`) : null,
-    ev.objectives.length ? h('ul', { class: 'ev-objs' }, ev.objectives.map((o, i) => h('li', { key: i, class: o.done ? 'done' : '' }, h('span', { class: 'ev-check' }, o.done ? '✓' : ''), o.text))) : null,
+    { key: ev.id, class: cx('ch-note', `tone-${eventTone(ev.type)}`), style: { '--tilt': `${i % 2 ? 2.4 : -2}deg` }, title: ev.description },
+    h('i', { class: 'pin' }),
+    h('div', { class: 'ch-note-head' }, gl(EVENT_GLYPH[ev.type] ?? 'alert', 'gl ev-ico'), h('b', null, ev.title)),
+    h('div', { class: 'ch-note-meta' }, sighting ? h('span', null, gl('eye'), `${sighting.side < 0 ? 'Babor' : 'Estribor'} · ${Math.round(sighting.distance)} m`) : null, h('span', { class: 'ev-time' }, eventStatusText(sim, ev))),
+    ev.objectives.length ? h('ul', { class: 'ev-objs' }, ev.objectives.map((o, k) => h('li', { key: k, class: o.done ? 'done' : '' }, h('span', { class: 'ev-check' }, o.done ? '✓' : ''), o.text))) : null,
     h(
       'div',
       { class: 'ev-choices' },
@@ -217,17 +488,32 @@ function decisionCard(env: UiEnv, ev: ActiveEvent): VNode {
           () => {
             const res = sim.eventChoice(ev.id, c.id);
             if (isMerchant && c.id === 'comerciar' && res.ok) {
-              env.toast(res.msg ?? 'El mercante te enseña su mercancía', 'info');
+              uiSfx(env, 'ui_ok');
               env.open({ kind: 'trade', eventId: ev.id });
               return;
             }
             env.act(res, 'good');
           },
-          { key: c.id, primary: c.enabled && ev.choices[0]?.id === c.id, disabled: !c.enabled, title: c.reason ?? '' },
+          { key: c.id, small: true, primary: c.enabled && ev.choices[0]?.id === c.id, disabled: !c.enabled, title: c.reason ?? '' },
         ),
       ),
-      ev.choices.filter((c) => !c.enabled && c.reason).map((c) => h('div', { key: `r-${c.id}`, class: 'warn small' }, c.reason!)),
     ),
+  );
+}
+
+/** Instrumento de latón redondo (corredera, reloj, barómetro). */
+function dial(cls: string, label: string, value: VInput, angle: number | null, glyph: string, title: string): VNode {
+  return h(
+    'div',
+    { key: cls, class: cx('ins', cls), title },
+    h(
+      'div',
+      { class: 'ins-face' },
+      h('i', { class: 'ins-ticks' }),
+      angle === null ? null : h('i', { class: 'ins-needle', style: { transform: `rotate(${angle.toFixed(1)}deg)` } }),
+      gl(glyph, 'gl ins-gl'),
+    ),
+    h('div', { class: 'ins-read' }, h('b', null, value), h('small', null, label)),
   );
 }
 
@@ -245,69 +531,60 @@ export function renderHelm(env: UiEnv): PanelView {
   const decisions = st.events.active.filter((e) => e.choices.length > 0);
   const merchant = st.events.active.find((e) => e.type === 'mercante');
   const notices = helmNotices(sim);
-  const portNote = notices.find((n) => n.id === 'bocana' || n.id === 'puerto');
-  const decisionNote = notices.find((n) => n.id === 'decision');
+  const sel = chartSelection(env);
+  helmTarget = { env, npcId: '', handle: (code) => helmKey(env, code) };
 
-  const regionCard = section(
-    null,
-    h(
-      'div',
-      { class: 'region-card' },
-      h('div', { class: 'rc-top', title: region.desc }, h('div', null, h('div', { class: 'rc-region' }, region.name)), chip(dangerText(region.danger), region.danger >= 4 ? 'danger' : region.danger >= 3 ? 'warn' : 'good', 'alert')),
-      // Bocana o travesía del puerto: arriba, a la vista sin desplazar la columna.
-      portNote ? noticeNode(portNote) : null,
-      h('div', { class: 'rc-prog' }, bar(prog, 'var(--sea)'), h('span', null, `${num(v.regionDistance, 0)} / ${v.regionLength} mi`)),
-      h(
-        'div',
-        { class: 'helm-stats' },
-        h('div', { class: 'hs' }, gl('speed'), h('b', null, anchored ? '0' : num(v.speed, 1)), h('span', null, 'nudos')),
-        h('div', { class: 'hs', title: 'Millas hasta el final de la región' }, gl('map'), h('b', null, num(milesToRegionEnd(sim), 0)), h('span', null, 'mi')),
-        h('div', { class: 'hs', title: 'Tiempo hasta el final de la región a este ritmo' }, gl('clock'), h('b', null, hrs === null ? '—' : duration(hrs * 60))),
-        h('div', { class: 'hs', title: 'Millas navegadas en total' }, gl('ship'), h('b', null, num(v.distance, 0)), h('span', null, 'mi')),
-      ),
-      // En la bocana, el fondeo se renueva hasta el amanecer: su nota dice cuándo se entra, no una cuenta atrás que no baja.
-      anchored && portNote?.id !== 'bocana' ? h('div', { class: 'note', title: v.anchorReason ?? false }, gl('anchor'), `Fondeados · ${duration((v.anchoredUntil ?? st.time) - st.time)}`) : null,
-      h(
-        'div',
-        { class: cx('note', 'baro-note', baro.trend === 'baja' && baro.next === 'tormenta' && 'warn') },
-        gl(WEATHER_GLYPH[st.weather.kind] ?? 'cloud'),
-        h('span', { title: `${weatherName(st.weather.kind)} · Barómetro: ${baro.text}` }, `${Math.round(st.weather.temperature)} °C · ${baro.text}`),
-        baro.radar ? chip('Radar', 'good', 'radar', 'El radar vigila el horizonte: avistamientos con más antelación y aviso de tormenta 3 h antes') : null,
-      ),
-    ),
+  const banner = h(
+    'div',
+    { key: 'banner', class: 'ch-banners' },
+    h('div', { class: 'ch-here', title: region.desc }, gl('anchor'), h('b', null, region.name), skulls(region.danger)),
+    mustChoose ? h('div', { key: 'must', class: 'ch-must' }, gl('compass'), '¡Elige rumbo!') : v.chosenNext ? h('div', { key: 'set', class: 'ch-set-note' }, gl('check'), `Rumbo a ${REGIONS[v.chosenNext]?.name ?? v.chosenNext}`) : null,
+    notices.map((n) => noticeNode(n)),
+    mustChoose ? h('div', { key: 'pilot', class: 'ch-pilot', title: 'Si no eliges, el piloto sigue hacia' }, gl('ship'), `Piloto: ${REGIONS[opts.find((o) => o.autopilot)?.id ?? '']?.name ?? 'a la deriva'}`) : null,
   );
-
-  const routes = section(
-    h('span', { class: 'sec-row' }, h('span', null, gl('compass'), 'Rumbo'), mustChoose ? chip('¡Elige rumbo!', 'warn', 'alert') : v.chosenNext ? chip(`Rumbo a ${REGIONS[v.chosenNext]?.name ?? v.chosenNext}`, 'good', 'check') : null),
-    decisionNote ? noticeNode(decisionNote) : null,
-    h(
-      'div',
-      { class: 'routes' },
-      opts.map((r) =>
-        h(
-          'div',
-          { key: r.id, class: cx('route', r.chosen && 'chosen', r.captain && 'captain') },
-          r.captain ? h('div', { class: 'captain-badge' }, gl('quill'), CAPTAIN_COURSE_LABEL) : null,
-          h('div', { class: 'route-head' }, h('b', null, r.name), h('span', { class: 'danger-pips', title: `Peligro: ${dangerText(r.danger)}` }, [1, 2, 3, 4, 5].map((i) => h('i', { key: i, class: i <= r.danger ? 'on' : '', style: i <= r.danger ? `background:${DANGER_COLOR[r.danger]}` : '' })))),
-          h('div', { class: 'route-meta', title: r.desc }, chip(`${r.baseTemp} °C`, r.baseTemp < 12 ? 'info' : 'dim', 'thermo'), chip(dangerText(r.danger), r.danger >= 4 ? 'danger' : r.danger >= 3 ? 'warn' : 'dim')),
-          r.chosen ? h('div', { class: 'route-set good' }, gl('check'), 'Rumbo fijado') : btn('Fijar rumbo', () => env.act(sim.chooseRoute(r.id), 'good'), { small: true, primary: mustChoose, glyph: 'compass' }),
-        ),
-      ),
-    ),
-    gatedRoutes(sim).length
-      ? h('div', { class: 'routes gated' }, gatedRoutes(sim).map((g) => h('div', { key: `g-${g.id}`, class: 'route disabled', title: g.reason }, h('div', { class: 'route-head' }, h('b', null, g.name), chip('Aún no', 'dim', 'lock')))))
+  const notes = h(
+    'div',
+    { key: 'notes', class: 'ch-notes' },
+    decisions.map((e, i) => decisionNote(env, e, i)),
+    merchant && !decisions.some((e) => e.id === merchant.id)
+      ? h('div', { key: 'trade', class: 'ch-note tone-good', style: { '--tilt': '1.5deg' } }, h('i', { class: 'pin' }), h('div', { class: 'ch-note-head' }, gl('merchant', 'gl ev-ico'), h('b', null, 'Mercante')), btn('Comerciar', () => env.open({ kind: 'trade', eventId: merchant.id }), { small: true, primary: true, glyph: 'swap' }))
       : null,
-    // Solo cuando urge: a dónde irá el piloto si no eliges.
-    mustChoose ? h('div', { class: 'faint small' }, gl('compass'), ` Piloto: ${REGIONS[opts.find((o) => (o as { autopilot?: boolean }).autopilot)?.id ?? '']?.name ?? 'a la deriva'}`) : null,
+    merchant && decisions.some((e) => e.id === merchant.id) ? btn('Comerciar', () => env.open({ kind: 'trade', eventId: merchant.id }), { key: 'trade-btn', small: true, primary: true, glyph: 'swap', cls: 'ch-trade' }) : null,
   );
-
-  const sight = section(
-    h('span', { class: 'sec-row' }, h('span', null, gl('eye'), 'Avistamientos y decisiones'), merchant ? btn('Comerciar', () => env.open({ kind: 'trade', eventId: merchant.id }), { small: true, primary: true, glyph: 'swap' }) : null),
-    decisions.length ? h('div', { class: 'ev-list' }, decisions.map((e) => decisionCard(env, e))) : empty('Nada a la vista', 'eye'),
+  const paper = h(
+    'div',
+    {
+      key: 'paper',
+      class: 'ch-paper-wrap',
+      onclick: () => {
+        if (chartState(env).sel) {
+          selectRegion(env, null);
+          env.refresh();
+        }
+      },
+    },
+    chart(env, sel),
+    banner,
+    notes,
+    sel ? regionPop(env, sel) : null,
   );
-
-  // Si hay que elegir rumbo ya, el rumbo va primero.
-  const right = mustChoose ? [routes, sight] : [sight, routes];
-  const body: VInput = h('div', { class: 'helm-layout' }, h('div', { class: 'helm-left scroll' }, h('div', { class: 'chart-wrap' }, chart(env)), regionCard), h('div', { class: 'helm-right scroll' }, right));
-  return { title: 'Timón', glyph: 'helm', body, cls: 'pn-wide' };
+  // Instrumentos alrededor de la carta: corredera, tramo, reloj y barómetro.
+  const knots = anchored ? 0 : v.speed;
+  const trendAngle = baro.trend === 'tormenta' ? -70 : baro.trend === 'baja' ? -35 : baro.trend === 'sube' ? 40 : 0;
+  const hoursLeft = hrs === null ? null : hrs;
+  const instruments = h(
+    'div',
+    { key: 'ins', class: 'helm-ins' },
+    dial('ins-log', anchored ? 'Fondeados' : 'nudos', anchored ? h('span', null, gl('anchor')) : num(knots, 1), -120 + Math.min(1, knots / 12) * 240, 'speed', anchored ? `Fondeados · ${duration((v.anchoredUntil ?? st.time) - st.time)}` : 'Corredera: velocidad'),
+    h(
+      'div',
+      { key: 'leg', class: 'ins ins-leg', title: `Tramo: ${num(v.regionDistance, 0)} de ${v.regionLength} millas · total ${num(v.distance, 0)} mi` },
+      h('div', { class: 'leg-rule' }, h('i', { class: 'leg-fill', style: { width: `${(prog * 100).toFixed(1)}%` } }), h('i', { class: 'leg-boat', style: { left: `${(prog * 100).toFixed(1)}%` } })),
+      h('div', { class: 'ins-read' }, h('b', null, `${num(v.regionDistance, 0)} / ${v.regionLength}`), h('small', null, `mi · quedan ${num(milesToRegionEnd(sim), 0)}`)),
+    ),
+    dial('ins-clock', 'al final', hoursLeft === null ? '—' : duration(hoursLeft * 60), hoursLeft === null ? null : ((hoursLeft % 12) / 12) * 360, 'clock', 'Tiempo hasta el final de la región'),
+    dial('ins-baro', `${Math.round(st.weather.temperature)} °C`, h('span', { class: 'baro-w' }, gl(WEATHER_GLYPH[st.weather.kind] ?? 'cloud')), trendAngle, 'thermo', `${weatherName(st.weather.kind)} · Barómetro: ${baro.text}${baro.radar ? ' · Radar' : ''}`),
+  );
+  const body: VInput = h('div', { class: 'helm-desk' }, paper, instruments);
+  return { title: 'Timón', glyph: 'helm', body, cls: 'pn-wide pn-chart' };
 }

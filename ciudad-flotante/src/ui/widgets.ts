@@ -197,6 +197,45 @@ export function slot(env: UiEnv, o: SlotOpts): VNode {
   );
 }
 
+/**
+ * El dibujo de un objeto salta desde `from` y vuela en arco hasta `to` (la mochila, la cola de una
+ * estación…), que da un botecito al recibirlo. Va en la capa superior de la interfaz (con su zoom).
+ */
+export function flyIcon(itemId: string, from: Element | null, to: Element | null): void {
+  if (typeof document === 'undefined' || !from || !to) return;
+  const layer = document.querySelector('.ui-over') as HTMLElement | null;
+  if (!layer) return;
+  const z = parseFloat(getComputedStyle(layer).zoom || '1') || 1;
+  const a = from.getBoundingClientRect();
+  const b = to.getBoundingClientRect();
+  const el = document.createElement('div');
+  el.className = 'pg-fly';
+  el.innerHTML = itemIcon(itemId);
+  layer.appendChild(el);
+  const x0 = (a.left + a.width / 2) / z - 28;
+  const y0 = (a.top + a.height / 2) / z - 28;
+  const x1 = (b.left + b.width / 2) / z - 28;
+  const y1 = (b.top + b.height / 2) / z - 28;
+  const top = Math.min(y0, y1) - 90;
+  if (typeof el.animate !== 'function') {
+    el.remove();
+    return;
+  }
+  const anim = el.animate(
+    [
+      { transform: `translate(${x0}px, ${y0}px) scale(0.5)`, opacity: 0 },
+      { transform: `translate(${x0}px, ${y0 - 60}px) scale(1.45) rotate(-12deg)`, opacity: 1, offset: 0.28 },
+      { transform: `translate(${(x0 + x1) / 2}px, ${top}px) scale(1.15) rotate(10deg)`, opacity: 1, offset: 0.62 },
+      { transform: `translate(${x1}px, ${y1}px) scale(0.5) rotate(0deg)`, opacity: 0.85 },
+    ],
+    { duration: 760, easing: 'cubic-bezier(0.33, 0.8, 0.45, 1)' },
+  );
+  anim.onfinish = () => {
+    el.remove();
+    to.animate?.([{ transform: 'scale(1)' }, { transform: 'scale(1.22) rotate(-4deg)' }, { transform: 'scale(1)' }], { duration: 280, easing: 'ease-out' });
+  };
+}
+
 /** Rejilla de ranuras de un inventario completo. */
 export function grid(env: UiEnv, ref: InvRef, cols: number, opts: (i: number, stack: ItemStack | null) => Partial<SlotOpts> = () => ({}), from = 0, to?: number): VNode {
   const inv = env.ctx.sim.inventoryOf(ref);

@@ -37,7 +37,10 @@ import { MODULE_GLYPH, SIGHTING_GLYPH } from '../icons';
 import { moduleSubtitle, radioMessages, upgradeEffectsText } from '../model';
 import { cx, h, type VInput, type VNode } from '../vdom';
 import { bar, btn, chip, empty, gl, icon, kbd, meter, richKeys, section, slot } from '../widgets';
-import { recipeDetail, recipeRow } from './crafting';
+import { craftFeedback, mainOutput, recipeDetail, recipeRow } from './crafting';
+
+/** A dónde vuela lo encargado: la cola de la estación (o su primera sección). */
+const QUEUE_SEL = '.ui-panels .st-side .queue, .ui-panels .st-side .sec';
 import type { PanelView } from './index';
 import { helpTip } from './tip';
 import { moveSlotOpts, takeAllFrom, transferHelp, transferView } from './transfer';
@@ -116,7 +119,7 @@ export function renderStation(env: UiEnv, moduleId: number): PanelView | null {
         cls = 'pn-mid';
     }
   }
-  return { title, glyph: glyphName, head, tabs, body, foot: conditionFoot(env, m, def), cls };
+  return { title, glyph: glyphName, head, tabs, body, foot: conditionFoot(env, m, def), cls: `${cls} st-${m.type}` };
 }
 
 /* ================================================================== */
@@ -359,7 +362,7 @@ function craftStation(env: UiEnv, m: ModuleInstance, _def: ModuleDef): { body: V
       r,
       sel.reason,
       [
-        btn(`${verb} ×1`, () => env.act(sim.queueCraft(m.id, r.id, 1), 'info'), {
+        btn(`${verb} ×1`, (e) => craftFeedback(env, e, mainOutput(r), env.act(sim.queueCraft(m.id, r.id, 1), 'info'), QUEUE_SEL), {
           primary: true,
           disabled: !sel.canCraft,
           glyph: isKitchen ? 'pot' : isSmoker ? 'smoke' : 'hammer',
@@ -367,7 +370,7 @@ function craftStation(env: UiEnv, m: ModuleInstance, _def: ModuleDef): { body: V
             ? 'La leña va en la receta. Se paga al encargarlo con tu inventario y los almacenes; cancelar lo devuelve.'
             : 'Se paga al encargarlo con tu inventario y los almacenes. Cancelar devuelve los ingredientes.',
         }),
-        btn('×5', () => env.act(sim.queueCraft(m.id, r.id, 5), 'info'), { disabled: !sel.canCraft || queueFull, title: 'Encola hasta 5 (los que alcancen)' }),
+        btn('×5', (e) => craftFeedback(env, e, mainOutput(r), env.act(sim.queueCraft(m.id, r.id, 5), 'info'), QUEUE_SEL), { disabled: !sel.canCraft || queueFull, title: 'Encola hasta 5 (los que alcancen)' }),
       ],
       // Cómo se paga, solo en la ayuda del botón; a la vista, solo si la cola está llena.
       queueFull ? h('span', { class: 'warn' }, `Cola llena (${MAX_QUEUE})`) : null,
@@ -469,6 +472,12 @@ function trayRow(env: UiEnv, m: ModuleInstance, max: number, cols = max): VNode 
   );
 }
 
+/** Dibujo de la boca del fogón: dos leños cruzados y una llama (que se anima al arder). */
+const FUEL_ART =
+  '<svg viewBox="0 0 56 46"><g class="fa-flame"><path d="M28 6c6 8 12 12 12 22a12 12 0 0 1-24 0c0-6 4-9 5-14 2 4 4 5 5 6 1-5 0-9 2-14z" fill="#ffb02e" stroke="#12233a" stroke-width="2.5"/><path d="M28 20c3 4 5 6 5 10a5 5 0 0 1-10 0c0-3 2-5 5-10z" fill="#fff1a8"/></g>' +
+  '<g stroke="#12233a" stroke-width="2.5"><rect x="6" y="32" width="44" height="9" rx="4.5" fill="#a2652f" transform="rotate(-10 28 36)"/><rect x="6" y="32" width="44" height="9" rx="4.5" fill="#c27a3c" transform="rotate(10 28 36)"/></g>' +
+  '<g fill="#f1c48c"><circle cx="9" cy="39" r="2.5"/><circle cx="47" cy="39" r="2.5"/></g></svg>';
+
 /** Unidades que echa el botón de combustible con Mayús (o el botón ×5). */
 export const FUEL_BATCH = 5;
 
@@ -525,7 +534,9 @@ function fuelBox(env: UiEnv, m: ModuleInstance, title: string): VNode {
     h('span', { class: 'sec-row' }, h('span', null, gl('fire'), title), m.fuelBurn > 0.01 && m.powered ? chip('Encendido', 'good', 'fire') : null),
     h(
       'div',
-      { class: 'fuel' },
+      { class: cx('fuel', m.fuelBurn > 0.01 && m.powered && 'lit') },
+      // La boca del fogón con sus leños (y la llama, si arde).
+      h('span', { class: 'fuel-art', 'aria-hidden': 'true', html: FUEL_ART }),
       inv
         ? h(
             'div',

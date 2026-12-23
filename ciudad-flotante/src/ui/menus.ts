@@ -1,31 +1,76 @@
 /**
- * MENÚS a pantalla completa:
- *  - principal (título sobre la escena 3D, Continuar, Nueva partida, Cargar, Ajustes, Controles,
- *    créditos);
- *  - pausa (Continuar, Guardar en ranura, Cargar, Ajustes, Controles, Salir al menú);
- *  - muerte (causa, días sobrevividos, estadísticas, cargar la última partida o empezar otra);
- *  - llegada a Puerto Esperanza (final del cuaderno del Albatros: story.ts `arrivalView`);
- *  - y sus pantallas: guardar, cargar (con borrar), ajustes (→ ctx.saveSettings) y controles.
- * Esc vuelve atrás desde las subpantallas. Teclado: Tab y Mayús+Tab (o las flechas arriba y abajo)
- * recorren los botones; Intro o Espacio pulsan el que tiene el foco.
+ * MENÚS de juego a pantalla completa (área menús):
+ *  - portada «Pulsa cualquier tecla» (logo con letras que caen, olas y el barquito meciéndose sobre
+ *    el plano orbital del barco) y menú principal (Continuar, Nueva partida, Cargar, Ajustes,
+ *    Controles);
+ *  - pausa (opciones a la izquierda y una postal con el estado de la travesía a la derecha);
+ *  - muerte, llegada a Puerto Esperanza (story.ts `arrivalView`) y sus tableros: guardar, cargar,
+ *    ajustes con lengüetas (Juego, Imagen, Sonido, Controles), salir y nueva partida.
+ *
+ * Todo son listas de opciones grandes con un cursor de zarpa que salta a la elegida. Teclado:
+ * ↑/↓ (o W/S, Tab) eligen, ←/→ (o A/D) cambian el valor de un ajuste, Intro/Espacio aceptan, Q/E
+ * cambian de lengüeta y Esc vuelve. El ratón elige al pasar por encima y acepta con un clic.
+ * Sonidos de interfaz por el bus (`sfx`): ui_hover, ui_ok, ui_tab, ui_pop, ui_mover, ui_swoosh,
+ * ui_cerrar y ui_error.
  */
 import type { GameContext } from '../game/context';
 import { DEFAULT_SETTINGS, type Quality, type Settings } from '../game/types';
+import { STORY_PAGES } from '../data/story';
 import { slotName, type SaveSlotInfo } from '../sim/save';
 import { dayOf, clockText } from '../sim/time';
 import { resumeTutorial } from '../sim/tutorial';
 import { currentRegion } from '../sim/voyage';
 import type { UiEnv } from './env';
 import { realDate } from './fmt';
+import { WEATHER_GLYPH } from './icons';
 import { latestPlayableSave, sortedSaves } from './model';
+import type { TransitionKind } from './transition';
 import { cx, h, patch, type VInput, type VNode } from './vdom';
 import { arrivalView } from './story';
 import { btn, gl, kbd } from './widgets';
 
-type Root = 'main' | 'pause' | 'death' | 'arrival';
+type Root = 'title' | 'main' | 'pause' | 'death' | 'arrival';
 type Sub = 'settings' | 'controls' | 'load' | 'save' | 'quit' | 'new';
+export type SettingsTab = 'juego' | 'imagen' | 'sonido' | 'controles';
+
+/** Versión que se ve en la esquina del menú principal. */
+export const GAME_VERSION = 'v0.8';
 
 const MANUAL_SLOTS = ['manual', 'manual2', 'manual3'];
+const TABS: { id: SettingsTab; label: string; glyph: string }[] = [
+  { id: 'juego', label: 'Juego', glyph: 'star' },
+  { id: 'imagen', label: 'Imagen', glyph: 'eye' },
+  { id: 'sonido', label: 'Sonido', glyph: 'radio' },
+  { id: 'controles', label: 'Controles', glyph: 'keyboard' },
+];
+
+/** Una opción navegable de la pantalla actual. */
+export interface MenuOpt {
+  key: string;
+  label: string;
+  disabled?: boolean;
+  /** Intro, Espacio o clic. */
+  act?: () => void;
+  /** ← (ajustes). */
+  left?: () => void;
+  /** → (ajustes). */
+  right?: () => void;
+}
+
+/** Enganches con la interfaz (transiciones y partida nueva con intro). Por defecto, sin efectos. */
+export interface MenuHooks {
+  transition(kind: TransitionKind, mid: () => void): void;
+  newGame(): void;
+}
+
+/** Ajustes con deslizador: rango y paso del teclado. */
+const RANGES: Record<'sensitivity' | 'fov' | 'volume' | 'cameraMotion' | 'musicVolume', { min: number; max: number; step: number; key: number; fmt: (v: number) => string; scale: number }> = {
+  sensitivity: { min: 0.5, max: 6, step: 0.1, key: 0.2, fmt: (v) => v.toFixed(1), scale: 1 },
+  fov: { min: 55, max: 100, step: 1, key: 3, fmt: (v) => `${Math.round(v)}°`, scale: 1 },
+  cameraMotion: { min: 0, max: 1, step: 0.05, key: 0.1, fmt: (v) => `${Math.round(v * 100)} %`, scale: 100 },
+  volume: { min: 0, max: 1, step: 0.01, key: 0.05, fmt: (v) => `${Math.round(v * 100)} %`, scale: 100 },
+  musicVolume: { min: 0, max: 1, step: 0.01, key: 0.05, fmt: (v) => `${Math.round(v * 100)} %`, scale: 100 },
+};
 
 export class Menus {
   readonly el: HTMLElement;
@@ -36,8 +81,19 @@ export class Menus {
   private saves: SaveSlotInfo[] | null = null;
   /** Pantalla de llegada: qué hacer con «Ir al mercado del muelle». */
   private onMarket: ((eventId: number) => void) | null = null;
-  /** Se navega con el teclado: al cambiar de pantalla, el foco pasa al primer control. */
+  /** Se navega con el teclado: el foco del documento sigue a la opción elegida. */
   private kbNav = false;
+  /** Ya se pasó la portada «Pulsa cualquier tecla» (al volver de una partida no sale). */
+  private pastTitle = false;
+  /** Opciones de la pantalla pintada (en orden) y la elegida. */
+  private opts: MenuOpt[] = [];
+  private sel = 0;
+  /** Opción elegida por pantalla (al volver de un tablero, la zarpa vuelve a donde estaba). */
+  private readonly selBy = new Map<string, number>();
+  /** Lengüeta de los ajustes. */
+  private tab: SettingsTab = 'juego';
+  private lastHover = -1e9;
+  hooks: MenuHooks;
 
   constructor(
     layer: HTMLElement,
@@ -49,6 +105,10 @@ export class Menus {
     layer.appendChild(this.el);
     // Con el ratón ya no se navega con el teclado (no se mueve el foco por sorpresa).
     this.el.addEventListener?.('mousedown', () => (this.kbNav = false), true);
+    this.hooks = {
+      transition: (_kind, mid) => mid(),
+      newGame: () => this.ctx.newGame(),
+    };
   }
 
   get open(): boolean {
@@ -60,8 +120,23 @@ export class Menus {
     return this.root ? (this.sub ? `${this.root}/${this.sub}` : this.root) : null;
   }
 
+  /** Opciones de la pantalla actual (pruebas). */
+  get options(): string[] {
+    return this.opts.map((o) => o.label);
+  }
+
+  /** Texto de la opción elegida (pruebas). */
+  get selected(): string | null {
+    return this.opts[this.sel]?.label ?? null;
+  }
+
+  /** Lengüeta abierta de los ajustes. */
+  get settingsTab(): SettingsTab {
+    return this.tab;
+  }
+
   showMain(): void {
-    this.go('main');
+    this.go(this.pastTitle ? 'main' : 'title');
   }
 
   showPause(): void {
@@ -81,62 +156,184 @@ export class Menus {
   /** Abre una subpantalla (depuración y pruebas). */
   showSub(sub: Sub): void {
     if (!this.root) return;
-    this.sub = sub;
-    this.confirm = null;
-    this.refresh(true);
+    if (this.root === 'title') this.root = 'main';
+    if (sub === 'controls') this.tab = 'controles';
+    else if (sub === 'settings' && this.tab === 'controles') this.tab = 'juego';
+    this.openSub(sub, false);
   }
 
   hide(): void {
     this.root = null;
     this.sub = null;
     this.confirm = null;
+    this.opts = [];
     patch(this.el, null);
     this.el.classList.remove('open');
   }
 
   private go(root: Root): void {
-    if (root === 'pause') this.ctx.bus.emit('sfx', { name: 'ui_abrir' });
+    if (root === 'pause') this.sfx('ui_abrir');
     this.root = root;
     this.sub = null;
     this.confirm = null;
+    // Cada vez que se abre una pantalla raíz, la zarpa empieza en la primera opción.
+    this.sel = -1;
+    this.selBy.delete(this.screenKey());
     this.refresh(true);
   }
 
+  private screenKey(): string {
+    const tabbed = this.sub === 'settings' || this.sub === 'controls';
+    return `${this.root}/${this.sub ?? ''}${tabbed ? `:${this.tab}` : ''}${this.confirm ? '?' : ''}`;
+  }
+
+  private sfx(name: string): void {
+    this.ctx.bus?.emit('sfx', { name });
+  }
+
+  /* ================================================================== */
+  /* Teclado y selección                                                 */
+  /* ================================================================== */
+
   /**
-   * Teclado: Esc vuelve atrás desde una subpantalla; Tab/Mayús+Tab y las flechas mueven el foco por
-   * los botones del menú (el juego se queda Tab y Espacio para sí, así que aquí se hace a mano) y
-   * Espacio pulsa el botón con el foco. Devuelve true si consumió la tecla.
+   * Teclado de los menús. Devuelve true si consumió la tecla (entonces el juego no la ve). En la
+   * pausa sin tablero, Esc no se consume: el juego la usa para reanudar.
    */
   onKey(e: KeyboardEvent): boolean {
     if (!this.root) return false;
-    if (e.code === 'Tab' || e.code === 'ArrowDown' || e.code === 'ArrowUp') {
+    const code = e.code;
+    if (this.root === 'title') {
+      if (/^(F\d+|Meta|Alt|Control|Shift|OS)/.test(code)) return false;
       e.preventDefault();
-      this.kbNav = true;
-      this.moveFocus(e.code === 'ArrowUp' || (e.code === 'Tab' && e.shiftKey) ? -1 : 1);
+      if (!e.repeat) this.pressStart();
       return true;
     }
-    if (e.code === 'Space' || e.code === 'Enter' || e.code === 'NumpadEnter') {
-      const a = typeof document !== 'undefined' ? document.activeElement : null;
-      if (a instanceof HTMLElement && this.el.contains(a) && (a.tagName === 'BUTTON' || a.getAttribute('role') === 'switch')) {
-        e.preventDefault();
-        this.kbNav = true;
-        if (!e.repeat) a.click();
+    const tabbed = this.sub === 'settings' || this.sub === 'controls';
+    if (code === 'Tab' || code === 'ArrowDown' || code === 'ArrowUp' || code === 'KeyW' || code === 'KeyS') {
+      e.preventDefault();
+      this.kbNav = true;
+      this.moveSel(code === 'ArrowUp' || code === 'KeyW' || (code === 'Tab' && e.shiftKey) ? -1 : 1);
+      return true;
+    }
+    if (code === 'ArrowLeft' || code === 'ArrowRight' || code === 'KeyA' || code === 'KeyD') {
+      const o = this.opts[this.sel];
+      const fn = code === 'ArrowLeft' || code === 'KeyA' ? o?.left : o?.right;
+      if (!fn) return code.startsWith('Arrow');
+      e.preventDefault();
+      this.kbNav = true;
+      fn();
+      return true;
+    }
+    if (tabbed && (code === 'KeyQ' || code === 'KeyE')) {
+      e.preventDefault();
+      this.kbNav = true;
+      this.switchTab(code === 'KeyQ' ? -1 : 1);
+      return true;
+    }
+    if (code === 'Space' || code === 'Enter' || code === 'NumpadEnter') {
+      if (!this.opts.length) return false;
+      e.preventDefault();
+      this.kbNav = true;
+      if (!e.repeat) this.activate(this.sel);
+      return true;
+    }
+    if ((code === 'Delete' || code === 'KeyX') && this.sub === 'load' && !this.confirm) {
+      const info = this.list[this.sel];
+      if (info) {
+        this.setConfirm(`del:${info.slot}`);
         return true;
       }
-      return false;
     }
-    if (e.code !== 'Escape') return false;
+    if (code !== 'Escape') return false;
+    return this.back();
+  }
+
+  /** Esc o «Volver»: cierra la pregunta, el tablero o (en la muerte y el menú) nada. */
+  private back(): boolean {
     if (this.confirm) {
       this.confirm = null;
+      this.sfx('ui_cerrar');
       this.refresh();
       return true;
     }
     if (this.sub) {
       this.sub = null;
+      this.sfx('ui_cerrar');
+      this.sel = this.selBy.get(this.screenKey()) ?? -1;
       this.refresh();
       return true;
     }
     return false;
+  }
+
+  /** Portada → menú principal. */
+  pressStart(): void {
+    if (this.root !== 'title') return;
+    this.pastTitle = true;
+    this.sfx('ui_ok');
+    this.root = 'main';
+    this.sel = -1;
+    this.refresh(true);
+  }
+
+  private firstEnabled(from: number, dir: 1 | -1): number {
+    const n = this.opts.length;
+    if (from < 0 && this.sel < 0) from = dir > 0 ? 0 : n - 1;
+    for (let k = 0; k < n; k++) {
+      const i = (((from + dir * k) % n) + n) % n;
+      if (!this.opts[i]!.disabled) return i;
+    }
+    return -1;
+  }
+
+  /** Mueve la zarpa a la opción siguiente (1) o anterior (−1), saltando las desactivadas. */
+  moveSel(dir: 1 | -1): void {
+    if (!this.opts.length) return;
+    const next = this.firstEnabled(this.sel + dir, dir);
+    if (next < 0 || next === this.sel) return;
+    this.select(next, true);
+  }
+
+  private select(i: number, keyboard = false): void {
+    if (i === this.sel || !this.opts[i] || this.opts[i]!.disabled) return;
+    this.sel = i;
+    this.selBy.set(this.screenKey(), i);
+    const now = typeof performance !== 'undefined' ? performance.now() : Date.now();
+    if (keyboard || now - this.lastHover > 70) {
+      this.lastHover = now;
+      this.sfx('ui_hover');
+    }
+    this.refresh();
+  }
+
+  private activate(i: number): void {
+    const o = this.opts[i];
+    if (!o) return;
+    if (o.disabled) {
+      this.sfx('ui_error');
+      return;
+    }
+    if (i !== this.sel) {
+      this.sel = i;
+      this.selBy.set(this.screenKey(), i);
+    }
+    if (o.act) {
+      this.sfx('ui_ok');
+      o.act();
+    } else o.right?.();
+  }
+
+  private switchTab(dir: 1 | -1): void {
+    const i = TABS.findIndex((t) => t.id === this.tab);
+    this.setTab(TABS[(i + dir + TABS.length) % TABS.length]!.id);
+  }
+
+  private setTab(t: SettingsTab): void {
+    if (t === this.tab) return;
+    this.tab = t;
+    this.sfx('ui_tab');
+    this.sel = this.selBy.get(this.screenKey()) ?? -1;
+    this.refresh();
   }
 
   /** Elementos del menú que pueden recibir el foco, en orden de lectura. */
@@ -145,13 +342,9 @@ export class Menus {
     return list.filter((el) => !(el as HTMLButtonElement).disabled && el.offsetParent !== null);
   }
 
-  /** Lleva el foco al siguiente (dir 1) o al anterior (dir −1) elemento del menú. */
+  /** Lleva la zarpa a la opción siguiente (1) o anterior (−1). */
   moveFocus(dir: 1 | -1): void {
-    const list = this.focusables();
-    if (!list.length) return;
-    const cur = list.indexOf(document.activeElement as HTMLElement);
-    const next = cur < 0 ? (dir > 0 ? 0 : list.length - 1) : (cur + dir + list.length) % list.length;
-    list[next]!.focus();
+    this.moveSel(dir);
   }
 
   update(dt: number): void {
@@ -174,12 +367,23 @@ export class Menus {
       }
     }
     this.el.classList.add('open');
-    patch(this.el, this.render());
-    // Navegando con el teclado, si el control con el foco desapareció (otra pantalla), el foco
-    // pasa al primero de la nueva: Tab, Intro y Esc encadenan pantallas sin ratón.
+    this.opts = [];
+    let tree = this.render();
+    // La opción elegida tiene que existir y estar activa (la lista cambia al guardar o borrar).
+    if (this.opts.length && (!this.opts[this.sel] || this.opts[this.sel]!.disabled)) {
+      const fixed = this.firstEnabled(Math.max(0, Math.min(this.sel, this.opts.length - 1)), 1);
+      if (fixed !== this.sel) {
+        this.sel = fixed;
+        this.opts = [];
+        tree = this.render();
+      }
+    }
+    patch(this.el, tree);
+    // Con el teclado, el foco del documento acompaña a la zarpa (lectores de pantalla).
     if (this.kbNav && typeof document !== 'undefined') {
-      const a = document.activeElement;
-      if (!a || !this.el.contains(a)) this.focusables()[0]?.focus();
+      const nodes = (typeof this.el.querySelectorAll === 'function' ? Array.from(this.el.querySelectorAll('[data-opt]')) : []) as HTMLElement[];
+      const target = nodes.find((n) => n.getAttribute('data-opt') === String(this.sel));
+      if (target && document.activeElement !== target) target.focus?.();
     }
   }
 
@@ -188,13 +392,110 @@ export class Menus {
   }
 
   /* ================================================================== */
+  /* Piezas                                                              */
+  /* ================================================================== */
+
+  /** Registra una opción y devuelve su índice. */
+  private reg(o: MenuOpt): number {
+    this.opts.push(o);
+    return this.opts.length - 1;
+  }
+
+  /** Lista de opciones grandes con la zarpa (menú principal, pausa, muerte, preguntas). */
+  private bigList(items: (MenuOpt & { glyph: string; sub?: VInput; tone?: 'go' | 'danger' })[], cls = ''): VNode {
+    const idx = items.map((o) => this.reg(o));
+    const selRow = idx.indexOf(this.sel);
+    return h(
+      'nav',
+      { key: `list-${cls || 'main'}`, class: cx('gm-list', cls), style: { '--sel': String(Math.max(0, selRow)) }, role: 'menu' },
+      h('i', { key: 'paw', class: cx('gm-paw', selRow < 0 && 'hidden'), 'aria-hidden': 'true' }, h('i', { class: 'gm-paw-i', html: PAW_SVG })),
+      items.map((o, k) => {
+        const i = idx[k]!;
+        return h(
+          'button',
+          {
+            key: o.key,
+            type: 'button',
+            role: 'menuitem',
+            'data-opt': String(i),
+            class: cx('gm-opt', i === this.sel && 'sel', o.disabled && 'off', o.tone && `tone-${o.tone}`),
+            'aria-disabled': o.disabled ? 'true' : false,
+            style: { '--i': String(k) },
+            onmouseenter: () => this.select(i),
+            onclick: () => this.activate(i),
+          },
+          gl(o.glyph, 'gl gm-ico'),
+          h('span', { class: 'gm-label' }, o.label),
+          o.sub ? h('small', { class: 'gm-sub' }, o.sub) : null,
+        );
+      }),
+    );
+  }
+
+  /** Tablero de madera con hoja de lona (subpantallas). */
+  private board(key: string, glyphName: string, title: string, body: VInput, foot?: VInput, cls = ''): VNode {
+    return h(
+      'section',
+      { key: `board-${key}`, class: cx('gm-board', cls), role: 'dialog', 'aria-label': title },
+      h('header', { class: 'gm-board-title' }, gl(glyphName, 'gl gm-board-ico'), h('h2', null, title)),
+      body,
+      h(
+        'footer',
+        { class: 'gm-board-foot' },
+        foot ?? null,
+        h('button', { type: 'button', class: 'gm-back', onclick: () => this.back() }, kbd('Esc'), h('span', null, 'Volver')),
+      ),
+    );
+  }
+
+  /** Pista de teclas al pie de un tablero. */
+  private hints(...pairs: [string, string][]): VNode {
+    return h('div', { class: 'gm-hints' }, pairs.map(([k, t], i) => h('span', { key: `h${i}`, class: 'gm-hint' }, kbd(k), t)));
+  }
+
+  /** Fila de tablero (ajustes, partidas): uniforme para que la zarpa salte entre filas. */
+  private rows(key: string, rows: { opt: MenuOpt; body: VInput; cls?: string }[]): VNode {
+    const idx = rows.map((r) => this.reg(r.opt));
+    const selRow = idx.indexOf(this.sel);
+    return h(
+      'div',
+      { key: `rows-${key}`, class: 'gm-rows', style: { '--sel': String(Math.max(0, selRow)) }, role: 'menu' },
+      h('i', { key: 'paw', class: cx('gm-paw small', selRow < 0 && 'hidden'), 'aria-hidden': 'true' }, h('i', { class: 'gm-paw-i', html: PAW_SVG })),
+      rows.map((r, k) => {
+        const i = idx[k]!;
+        return h(
+          'div',
+          {
+            key: r.opt.key,
+            class: cx('gm-row', i === this.sel && 'sel', r.opt.disabled && 'off', r.cls),
+            'data-opt': String(i),
+            tabindex: '-1',
+            role: 'menuitem',
+            'aria-label': r.opt.label,
+            style: { '--i': String(k) },
+            onmouseenter: () => this.select(i),
+            onclick: (e: MouseEvent) => {
+              // Los controles de dentro (flechas, deslizador, interruptor) ya hacen lo suyo.
+              const t = e.target as Element | null;
+              if (t?.closest?.('button, input')) return;
+              if (r.opt.act || r.opt.disabled) this.activate(i);
+            },
+          },
+          r.body,
+        );
+      }),
+    );
+  }
+
+  /* ================================================================== */
   /* Pintado                                                             */
   /* ================================================================== */
 
   private render(): VNode {
     switch (this.root) {
+      case 'title':
       case 'main':
-        return this.mainScreen();
+        return this.frontScreen();
       case 'pause':
         return this.pauseScreen();
       case 'arrival':
@@ -204,124 +505,139 @@ export class Menus {
     }
   }
 
-  private back(): VNode {
-    return btn('Volver', () => {
-      this.sub = null;
-      this.confirm = null;
-      this.refresh();
-    }, { glyph: 'back', small: true, cls: 'menu-back' });
-  }
-
-  private subCard(): VNode | null {
+  private subBoard(): VNode | null {
     switch (this.sub) {
       case 'settings':
-        return this.settingsCard();
       case 'controls':
-        return this.controlsCard();
+        return this.settingsBoard();
       case 'load':
-        return this.loadCard();
+        return this.loadBoard();
       case 'save':
-        return this.saveCard();
+        return this.saveBoard();
       case 'quit':
-        return this.quitCard();
+        return this.quitBoard();
       case 'new':
-        return this.newCard();
+        return this.newBoard();
       default:
         return null;
     }
   }
 
-  private menuButton(label: string, glyphName: string, onClick: () => void, o: { sub?: VInput; primary?: boolean; disabled?: boolean; key?: string } = {}): VNode {
-    return h(
-      'button',
-      {
-        key: o.key ?? label,
-        type: 'button',
-        class: cx('menu-btn', o.primary && 'primary'),
-        disabled: !!o.disabled,
-        onclick: () => {
-          if (!o.disabled) onClick();
-        },
-      },
-      gl(glyphName),
-      h('span', { class: 'mb-text' }, h('b', null, label), o.sub ? h('small', null, o.sub) : null),
-    );
-  }
+  /* ---------------- Portada y menú principal ---------------- */
 
-  /* ---------------- Principal ---------------- */
-
-  private mainScreen(): VNode {
+  private frontScreen(): VNode {
+    const title = this.root === 'title';
     const latest = latestPlayableSave(this.list);
-    const card = this.subCard();
+    const board = title ? null : this.subBoard();
     return h(
       'div',
-      { key: 'main', class: 'menu-screen menu-main interactive' },
-      h('div', { class: 'menu-shade' }),
-      h(
-        'div',
-        { class: 'menu-side' },
-        h('div', { class: 'logo' }, h('div', { class: 'logo-mark', html: LOGO_SVG }), h('h1', { 'aria-label': 'Ciudad Flotante' }, h('span', { class: 'logo-l1' }, 'Ciudad'), ' ', h('span', { class: 'logo-l2' }, 'Flotante')), h('div', { class: 'tagline' }, 'Tu barco es tu hogar')),
-        h(
-          'nav',
-          { class: 'menu-btns' },
-          latest
-            ? this.menuButton('Continuar', 'play', () => this.load(latest.slot), { primary: true, sub: `${latest.label} · ${realDate(latest.savedAt)}`, key: 'cont' })
-            : null,
-          this.menuButton('Nueva partida', 'ship', () => {
-            if (latest) this.openSub('new');
-            else this.ctx.newGame();
-          }, { primary: !latest, key: 'new' }),
-          this.menuButton('Cargar partida', 'folder', () => this.openSub('load'), { disabled: this.list.length === 0, sub: this.list.length ? `${this.list.length} guardada${this.list.length === 1 ? '' : 's'}` : undefined, key: 'load' }),
-          this.menuButton('Ajustes', 'gear', () => this.openSub('settings'), { key: 'set' }),
-          this.menuButton('Controles', 'keyboard', () => this.openSub('controls'), { key: 'ctl' }),
-        ),
-      ),
-      card ? h('div', { class: 'menu-card-wrap' }, card) : null,
+      {
+        key: 'front',
+        class: cx('menu-screen gm-front interactive', title ? 'is-title' : 'is-main', board && 'has-board'),
+        onclick: title ? () => this.pressStart() : null,
+      },
+      h('div', { key: 'shade', class: 'gm-shade' }),
+      logo(),
+      title
+        ? h('div', { key: 'press', class: 'gm-press' }, h('span', { class: 'gm-press-t' }, 'Pulsa cualquier tecla'))
+        : board
+          ? null
+          : this.bigList([
+              ...(latest
+                ? [{ key: 'cont', label: 'Continuar', glyph: 'play', tone: 'go' as const, sub: `${latest.label} · ${realDate(latest.savedAt)}`, act: () => this.load(latest.slot) }]
+                : []),
+              {
+                key: 'new',
+                label: 'Nueva partida',
+                glyph: 'ship',
+                tone: latest ? undefined : ('go' as const),
+                act: () => {
+                  if (latest) this.openSub('new');
+                  else this.hooks.newGame();
+                },
+              },
+              { key: 'load', label: 'Cargar partida', glyph: 'folder', disabled: this.list.length === 0, act: () => this.openSub('load') },
+              { key: 'set', label: 'Ajustes', glyph: 'gear', act: () => this.openSettings('juego') },
+              { key: 'ctl', label: 'Controles', glyph: 'keyboard', act: () => this.openSettings('controles') },
+            ]),
+      board ? h('div', { key: 'board-wrap', class: 'gm-board-wrap' }, board) : null,
+      h('div', { key: 'ver', class: 'gm-version' }, GAME_VERSION),
     );
   }
 
-  private newCard(): VNode {
-    return h(
-      'div',
-      { class: 'menu-card' },
-      h('h2', null, gl('ship'), 'Nueva partida'),
-      h('p', { class: 'muted', title: 'Tus partidas guardadas en ranuras no se tocan; el guardado automático pasará a ser el de la nueva travesía.' }, 'Un barco por hacer y dos tripulantes.'),
-      h('div', { class: 'menu-row' }, this.back(), btn('Zarpar', () => this.ctx.newGame(), { primary: true, glyph: 'play' })),
+  private openSettings(tab: SettingsTab): void {
+    this.tab = tab;
+    this.openSub(tab === 'controles' ? 'controls' : 'settings');
+  }
+
+  private newBoard(): VNode {
+    return this.board(
+      'new',
+      'ship',
+      '¿Nueva travesía?',
+      h('div', { class: 'gm-sheet gm-ask' }, h('p', { class: 'gm-ask-note' }, gl('save'), 'Tus partidas guardadas no se tocan'), this.bigList([
+        { key: 'go', label: 'Empezar', glyph: 'play', tone: 'go', act: () => this.hooks.newGame() },
+        { key: 'no', label: 'Volver', glyph: 'back', act: () => this.back() },
+      ], 'gm-ask-list')),
     );
   }
 
   /* ---------------- Pausa ---------------- */
 
   private pauseScreen(): VNode {
-    const sim = this.ctx.sim;
-    const st = sim.state;
-    const card = this.subCard();
+    const board = this.subBoard();
     return h(
       'div',
-      { key: 'pause', class: 'menu-screen menu-pause interactive' },
-      h('div', { class: 'menu-blur' }),
-      card
-        ? h('div', { class: 'menu-center' }, card)
-        : h(
-            'div',
-            { class: 'menu-center' },
+      { key: 'pause', class: cx('menu-screen gm-pause interactive', board && 'has-board') },
+      h('div', { key: 'blur', class: 'menu-blur gm-pause-blur' }),
+      board
+        ? h('div', { key: 'board-wrap', class: 'gm-board-wrap center' }, board)
+        : [
             h(
               'div',
-              { class: 'menu-card pause-card' },
-              h('h2', null, gl('anchor'), 'Pausa'),
-              h('div', { class: 'muted small' }, `Día ${dayOf(st.time)} · ${clockText(st.time)} · ${currentRegion(sim).name}`),
-              h(
-                'nav',
-                { class: 'menu-btns' },
-                this.menuButton('Continuar', 'play', () => this.resume(), { primary: true, sub: h('span', null, kbd('Esc')) }),
-                this.menuButton('Guardar partida', 'save', () => this.openSub('save')),
-                this.menuButton('Cargar partida', 'folder', () => this.openSub('load'), { disabled: this.list.length === 0 }),
-                this.menuButton('Ajustes', 'gear', () => this.openSub('settings')),
-                this.menuButton('Controles', 'keyboard', () => this.openSub('controls')),
-                this.menuButton('Salir al menú principal', 'exit', () => this.openSub('quit')),
-              ),
+              { key: 'side', class: 'gm-pause-side' },
+              h('h1', { class: 'gm-pause-title' }, letters('Pausa')),
+              this.bigList([
+                { key: 'resume', label: 'Continuar', glyph: 'play', tone: 'go', sub: kbd('Esc'), act: () => this.resume() },
+                { key: 'save', label: 'Guardar partida', glyph: 'save', act: () => this.openSub('save') },
+                { key: 'load', label: 'Cargar partida', glyph: 'folder', disabled: this.list.length === 0, act: () => this.openSub('load') },
+                { key: 'set', label: 'Ajustes', glyph: 'gear', act: () => this.openSettings('juego') },
+                { key: 'ctl', label: 'Controles', glyph: 'keyboard', act: () => this.openSettings('controles') },
+                { key: 'quit', label: 'Salir al menú principal', glyph: 'exit', act: () => this.openSub('quit') },
+              ]),
             ),
-          ),
+            this.postcard(),
+          ],
+    );
+  }
+
+  /** Postal con el estado de la travesía (pausa). */
+  private postcard(): VNode {
+    const sim = this.ctx.sim;
+    const st = sim.state;
+    let region = '';
+    try {
+      region = currentRegion(sim).name;
+    } catch {
+      region = '';
+    }
+    const pages = st.story?.pages?.length ?? 0;
+    const wx = WEATHER_GLYPH[st.weather?.kind ?? ''] ?? 'sun';
+    const cell = (glyphName: string, value: string, label: string): VNode => h('div', { class: 'pc-cell' }, gl(glyphName, 'gl pc-ico'), h('b', null, value), h('span', null, label));
+    return h(
+      'aside',
+      { key: 'postcard', class: 'gm-postcard', 'aria-label': 'Estado de la travesía' },
+      h('div', { class: 'pc-stamp' }, gl('anchor', 'gl')),
+      h('div', { class: 'pc-day' }, h('b', null, `Día ${dayOf(st.time)}`), h('span', { class: 'pc-clock' }, gl(wx, 'gl'), clockText(st.time))),
+      region ? h('div', { class: 'pc-region' }, gl('compass', 'gl'), region) : null,
+      h(
+        'div',
+        { class: 'pc-grid' },
+        cell('people', String(st.npcs.length), 'habitantes'),
+        cell('waves', String(Math.round(st.voyage.distance)), 'millas'),
+        cell('page', `${pages}/${STORY_PAGES.length}`, 'hojas'),
+        cell('hull', String(st.ship.modules.length), 'módulos'),
+      ),
     );
   }
 
@@ -355,27 +671,26 @@ export class Menus {
     );
   }
 
-  private quitCard(): VNode {
-    return h(
-      'div',
-      { class: 'menu-card' },
-      h('h2', null, gl('exit'), 'Salir al menú principal'),
-      h('p', { class: 'muted' }, 'Lo no guardado se pierde.'),
-      h(
-        'div',
-        { class: 'menu-row' },
-        this.back(),
-        btn('Salir sin guardar', () => this.quitToMenu(false), { danger: true }),
-        btn('Guardar y salir', () => this.quitToMenu(true), { primary: true, glyph: 'save' }),
-      ),
+  private quitBoard(): VNode {
+    return this.board(
+      'quit',
+      'exit',
+      '¿Salir al menú?',
+      h('div', { class: 'gm-sheet gm-ask' }, h('p', { class: 'gm-ask-note warn' }, gl('alert'), 'Lo no guardado se pierde'), this.bigList([
+        { key: 'save', label: 'Guardar y salir', glyph: 'save', tone: 'go', act: () => this.quitToMenu(true) },
+        { key: 'nosave', label: 'Salir sin guardar', glyph: 'exit', tone: 'danger', act: () => this.quitToMenu(false) },
+        { key: 'no', label: 'Volver', glyph: 'back', act: () => this.back() },
+      ], 'gm-ask-list')),
     );
   }
 
   private quitToMenu(save: boolean): void {
-    if (save) this.ctx.saveGame('auto');
-    this.ctx.paused = false;
-    this.ctx.setMode('menu');
-    this.showMain();
+    this.hooks.transition('iris', () => {
+      if (save) this.ctx.saveGame('auto');
+      this.ctx.paused = false;
+      this.ctx.setMode('menu');
+      this.showMain();
+    });
   }
 
   /* ---------------- Muerte ---------------- */
@@ -385,45 +700,48 @@ export class Menus {
     const p = st.player;
     const days = p.stats.daysSurvived;
     const latest = latestPlayableSave(this.list);
-    const card = this.subCard();
+    const board = this.subBoard();
     const s = p.stats;
+    const stat = (glyphName: string, v: string | number, label: string): VNode => h('div', { class: 'ds-stat' }, gl(glyphName, 'gl'), h('b', null, String(v)), h('span', null, label));
     return h(
       'div',
-      { key: 'death', class: 'menu-screen menu-death interactive' },
-      h('div', { class: 'death-shade' }),
-      card
-        ? h('div', { class: 'menu-center' }, card)
+      { key: 'death', class: cx('menu-screen gm-death interactive', board && 'has-board') },
+      h('div', { key: 'shade', class: 'death-shade gm-death-shade' }),
+      board
+        ? h('div', { key: 'board-wrap', class: 'gm-board-wrap center' }, board)
         : h(
             'div',
-            { class: 'menu-center' },
+            { key: 'center', class: 'gm-death-center' },
+            h('div', { class: 'gm-skull', html: SKULL_SVG }),
+            h('h1', { class: 'gm-death-title', 'aria-label': 'Has muerto' }, letters('Has muerto')),
+            h('p', { class: 'gm-death-cause' }, p.deathCause ?? 'El mar se cobró su precio'),
             h(
               'div',
-              { class: 'death-card' },
-              h('div', { class: 'death-skull', html: SKULL_SVG }),
-              h('h1', null, 'Has muerto'),
-              h('p', { class: 'death-cause' }, p.deathCause ?? 'El mar se cobró su precio'),
-              h('p', { class: 'muted' }, days <= 0 ? `No llegaste a completar el primer día a bordo (día ${dayOf(st.time)}, ${clockText(st.time)}).` : `Sobreviviste ${days} ${days === 1 ? 'día' : 'días'} a bordo.`),
-              h(
-                'div',
-                { class: 'death-stats' },
-                stat('Recorrido', `${Math.round(st.voyage.distance)} mi`),
-                stat('Fabricados', s.itemsCrafted),
-                stat('Restos rescatados', s.debrisCollected),
-                stat('Peces', s.fishCaught),
-                stat('Módulos', s.modulesBuilt),
-                stat('Habitantes', st.npcs.length),
-              ),
-              h(
-                'div',
-                { class: 'menu-row center' },
-                latest ? btn(['Cargar la última partida', h('small', null, ` (${latest.label})`)], () => this.load(latest.slot), { primary: true, glyph: 'folder' }) : null,
-                btn('Nueva partida', () => this.ctx.newGame(), { primary: !latest, glyph: 'ship' }),
-                this.list.length > 1 ? btn('Cargar otra…', () => this.openSub('load'), { glyph: 'folder' }) : null,
-                btn('Menú principal', () => {
-                  this.ctx.setMode('menu');
-                  this.showMain();
-                }, { glyph: 'exit' }),
-              ),
+              { class: 'gm-death-stats' },
+              stat('sun', days, days === 1 ? 'día' : 'días'),
+              stat('waves', `${Math.round(st.voyage.distance)}`, 'millas'),
+              stat('hammer', s.itemsCrafted, 'fabricados'),
+              stat('lifebuoy', s.debrisCollected, 'rescatados'),
+              stat('fish', s.fishCaught, 'peces'),
+              stat('people', st.npcs.length, 'habitantes'),
+            ),
+            this.bigList(
+              [
+                ...(latest ? [{ key: 'last', label: 'Cargar la última', glyph: 'folder', tone: 'go' as const, sub: latest.label, act: () => this.load(latest.slot) }] : []),
+                { key: 'new', label: 'Nueva partida', glyph: 'ship', tone: latest ? undefined : ('go' as const), act: () => this.hooks.newGame() },
+                ...(this.list.length > 1 ? [{ key: 'other', label: 'Cargar otra', glyph: 'folder', act: () => this.openSub('load') }] : []),
+                {
+                  key: 'menu',
+                  label: 'Menú principal',
+                  glyph: 'exit',
+                  act: () =>
+                    this.hooks.transition('iris', () => {
+                      this.ctx.setMode('menu');
+                      this.showMain();
+                    }),
+                },
+              ],
+              'gm-death-list',
             ),
           ),
     );
@@ -431,97 +749,140 @@ export class Menus {
 
   /* ---------------- Guardar / cargar ---------------- */
 
-  private openSub(sub: Sub): void {
+  private openSub(sub: Sub, sound = true): void {
     this.sub = sub;
     this.confirm = null;
+    if (sound) this.sfx('ui_swoosh');
+    this.sel = this.selBy.get(this.screenKey()) ?? -1;
     this.refresh(true);
   }
 
   private load(slot: string): void {
-    const ok = this.ctx.loadGame(slot);
-    if (!ok) this.env.toast('No se pudo cargar la partida', 'danger');
+    this.hooks.transition('iris', () => {
+      const ok = this.ctx.loadGame(slot);
+      if (!ok) {
+        this.sfx('ui_error');
+        this.env.toast?.('No se pudo cargar la partida', 'danger');
+      }
+    });
   }
 
-  private saveCard(): VNode {
+  private saveBoard(): VNode {
     const bySlot = new Map(this.list.map((s) => [s.slot, s]));
-    return h(
-      'div',
-      { class: 'menu-card wide' },
-      h('h2', null, gl('save'), 'Guardar partida'),
+    const ask = this.confirm?.startsWith('save:') ? this.confirm.slice(5) : null;
+    if (ask) {
+      return this.board(
+        'save-ask',
+        'save',
+        '¿Sobrescribir?',
+        h('div', { class: 'gm-sheet gm-ask' }, h('p', { class: 'gm-ask-note' }, gl('save'), slotName(ask)), this.bigList([
+          { key: 'yes', label: 'Sobrescribir', glyph: 'save', tone: 'go', act: () => this.doSave(ask) },
+          { key: 'no', label: 'Cancelar', glyph: 'back', act: () => this.back() },
+        ], 'gm-ask-list')),
+      );
+    }
+    return this.board(
+      'save',
+      'save',
+      'Guardar partida',
       h(
         'div',
-        { class: 'save-list' },
-        MANUAL_SLOTS.map((slot) => {
-          const info = bySlot.get(slot);
-          const confirming = this.confirm === `save:${slot}`;
-          return h(
-            'div',
-            { key: slot, class: cx('save-row', !info && 'empty') },
-            gl(info ? 'save' : 'plus', 'gl save-ico'),
-            h('div', { class: 'save-info' }, h('b', null, slotName(slot)), h('small', { class: 'muted' }, info ? `${info.label} · ${realDate(info.savedAt)}` : 'Vacía')),
-            confirming
-              ? h('div', { class: 'save-act' }, h('span', { class: 'warn small' }, '¿Sobrescribir?'), btn('No', () => this.setConfirm(null), { small: true }), btn('Sí', () => this.doSave(slot), { small: true, primary: true }))
-              : h('div', { class: 'save-act' }, btn(info ? 'Sobrescribir' : 'Guardar aquí', () => (info ? this.setConfirm(`save:${slot}`) : this.doSave(slot)), { small: true, primary: !info, glyph: 'save' })),
-          );
-        }),
+        { class: 'gm-sheet' },
+        this.rows(
+          'save',
+          MANUAL_SLOTS.map((slot) => {
+            const info = bySlot.get(slot);
+            return {
+              opt: { key: slot, label: slotName(slot), act: () => (info ? this.setConfirm(`save:${slot}`) : this.doSave(slot)) },
+              cls: cx('gm-save', !info && 'empty'),
+              body: [
+                gl(info ? 'save' : 'plus', 'gl gm-save-ico'),
+                h('div', { class: 'gm-save-info' }, h('b', null, slotName(slot)), h('small', null, info ? `${info.label} · ${realDate(info.savedAt)}` : 'Vacía')),
+                h('span', { class: 'gm-row-act' }, info ? 'Sobrescribir' : 'Guardar'),
+              ],
+            };
+          }),
+        ),
       ),
-      h('div', { class: 'menu-row' }, this.back()),
+      this.hints(['Intro', 'Guardar']),
     );
   }
 
   private doSave(slot: string): void {
     this.ctx.saveGame(slot);
     this.confirm = null;
+    this.sfx('ui_pop');
     this.refresh(true);
   }
 
   private setConfirm(c: string | null): void {
     this.confirm = c;
+    this.sel = -1;
+    this.sfx(c ? 'ui_swoosh' : 'ui_cerrar');
     this.refresh();
   }
 
-  private loadCard(): VNode {
-    return h(
-      'div',
-      { class: 'menu-card wide' },
-      h('h2', null, gl('folder'), 'Cargar partida'),
-      this.list.length
-        ? h(
-            'div',
-            { class: 'save-list scroll' },
-            this.list.map((info) => {
-              const confirming = this.confirm === `del:${info.slot}`;
-              const dead = info.alive === false;
-              return h(
-                'div',
-                { key: info.slot, class: cx('save-row', info.corrupt && 'corrupt') },
-                gl(info.corrupt ? 'alert' : dead ? 'skull' : info.slot === 'auto' ? 'clock' : 'save', 'gl save-ico'),
-                h(
-                  'div',
-                  { class: 'save-info' },
-                  h('b', null, info.slotName ?? slotName(info.slot)),
-                  h('small', { class: 'muted' }, info.corrupt ? 'Partida dañada: no se puede cargar' : `${info.label}${dead ? ' · (muerto)' : ''} · ${realDate(info.savedAt)}`),
-                ),
-                confirming
-                  ? h('div', { class: 'save-act' }, h('span', { class: 'warn small' }, '¿Borrar para siempre?'), btn('No', () => this.setConfirm(null), { small: true }), btn('Borrar', () => this.doDelete(info.slot), { small: true, danger: true }))
-                  : h(
-                      'div',
-                      { class: 'save-act' },
-                      btn('Cargar', () => this.load(info.slot), { small: true, primary: true, disabled: !!info.corrupt, glyph: 'play' }),
-                      btn('', () => this.setConfirm(`del:${info.slot}`), { small: true, glyph: 'trash', title: 'Borrar', cls: 'icon-btn' }),
+  private loadBoard(): VNode {
+    const ask = this.confirm?.startsWith('del:') ? this.confirm.slice(4) : null;
+    if (ask) {
+      const info = this.list.find((s) => s.slot === ask);
+      return this.board(
+        'del-ask',
+        'trash',
+        '¿Borrar partida?',
+        h('div', { class: 'gm-sheet gm-ask' }, h('p', { class: 'gm-ask-note warn' }, gl('alert'), info ? `${info.slotName ?? slotName(info.slot)} · para siempre` : 'Para siempre'), this.bigList([
+          { key: 'no', label: 'Cancelar', glyph: 'back', act: () => this.back() },
+          { key: 'yes', label: 'Borrar', glyph: 'trash', tone: 'danger', act: () => this.doDelete(ask) },
+        ], 'gm-ask-list')),
+      );
+    }
+    return this.board(
+      'load',
+      'folder',
+      'Cargar partida',
+      h(
+        'div',
+        { class: 'gm-sheet' },
+        this.list.length
+          ? this.rows(
+              'load',
+              this.list.map((info) => {
+                const dead = info.alive === false;
+                return {
+                  opt: { key: info.slot, label: info.slotName ?? slotName(info.slot), disabled: !!info.corrupt, act: () => this.load(info.slot) },
+                  cls: cx('gm-save', info.corrupt && 'corrupt'),
+                  body: [
+                    gl(info.corrupt ? 'alert' : dead ? 'skull' : info.slot === 'auto' ? 'clock' : 'save', 'gl gm-save-ico'),
+                    h('div', { class: 'gm-save-info' }, h('b', null, info.slotName ?? slotName(info.slot)), h('small', null, info.corrupt ? 'Dañada' : `${info.label}${dead ? ' · muerto' : ''} · ${realDate(info.savedAt)}`)),
+                    h(
+                      'button',
+                      {
+                        type: 'button',
+                        class: 'gm-trash',
+                        title: 'Borrar',
+                        'aria-label': 'Borrar',
+                        onclick: (e: MouseEvent) => {
+                          e.stopPropagation();
+                          this.setConfirm(`del:${info.slot}`);
+                        },
+                      },
+                      gl('trash'),
                     ),
-              );
-            }),
-          )
-        : h('p', { class: 'muted' }, 'No hay partidas guardadas.'),
-      h('div', { class: 'menu-row' }, this.back()),
+                  ],
+                };
+              }),
+            )
+          : h('p', { class: 'gm-empty' }, gl('folder'), 'Sin partidas'),
+      ),
+      this.hints(['Intro', 'Cargar'], ['X', 'Borrar']),
     );
   }
 
   private doDelete(slot: string): void {
     this.ctx.deleteSave(slot);
     this.confirm = null;
-    this.env.toast('Partida borrada', 'info');
+    this.sfx('ui_pop');
+    this.env.toast?.('Partida borrada', 'info');
     this.refresh(true);
   }
 
@@ -533,6 +894,19 @@ export class Menus {
     if (k === 'perspective' && this.ctx.player) this.ctx.player.perspective = v as Settings['perspective'];
     this.ctx.saveSettings();
     this.refresh();
+  }
+
+  /** Cambia un ajuste numérico con las flechas (paso del teclado, dentro de su rango). */
+  nudge(k: keyof typeof RANGES, dir: 1 | -1): void {
+    const r = RANGES[k];
+    const cur = this.ctx.settings[k];
+    const next = Math.round(Math.max(r.min, Math.min(r.max, cur + dir * r.key)) * 1000) / 1000;
+    if (next === cur) {
+      this.sfx('ui_error');
+      return;
+    }
+    this.sfx('ui_mover');
+    this.set(k, next);
   }
 
   /**
@@ -588,154 +962,243 @@ export class Menus {
     location.reload();
   }
 
-  private settingsCard(): VNode {
-    const s = this.ctx.settings;
-    const reload = this.qualityNeedsReload();
-    const range = (k: 'sensitivity' | 'fov' | 'volume' | 'cameraMotion', min: number, max: number, step: number, fmt: (v: number) => string, scale = 1): VNode =>
-      h(
-        'div',
-        { class: 'set-range' },
-        h('input', {
-          type: 'range',
-          min: min,
-          max: max,
-          step: step,
-          value: String(s[k] * scale),
-          'aria-label': k,
-          oninput: (e: Event) => {
-            const v = Number((e.target as HTMLInputElement).value) / scale;
-            this.ctx.settings[k] = v;
-            this.ctx.saveSettings();
-            const out = (e.target as HTMLElement).parentElement?.querySelector('output');
-            if (out) out.textContent = fmt(v);
-          },
-          onchange: () => this.refresh(),
-        }),
-        h('output', null, fmt(s[k])),
-      );
-    const sw = (on: boolean, onToggle: (v: boolean) => void): VNode =>
-      h('button', {
-        type: 'button',
-        class: cx('switch', on && 'on'),
-        role: 'switch',
-        'aria-checked': on ? 'true' : 'false',
-        onclick: () => onToggle(!on),
-      }, h('i'));
-    const toggle = (k: 'invertY' | 'showFps'): VNode => sw(s[k], (v) => this.set(k, v));
-    const seg = <T extends string>(k: 'quality' | 'perspective', options: [T, string][]): VNode =>
-      h(
-        'div',
-        { class: 'seg' },
-        options.map(([v, label]) =>
-          h('button', { key: v, type: 'button', class: cx('seg-btn', s[k] === v && 'active'), onclick: () => this.set(k, v as never) }, label),
-        ),
-      );
-    // La aclaración de cada ajuste, al pasar el ratón por su nombre (sin frases bajo cada fila).
-    const row = (label: string, ctrl: VNode, hint?: string): VNode => h('div', { class: 'set-row' }, h('div', { class: 'set-label', title: hint ?? false }, h('b', null, label)), ctrl);
-    return h(
+  private settingsBoard(): VNode {
+    const tab = this.tab;
+    const tabs = h(
       'div',
-      { class: 'menu-card wide settings' },
-      h('h2', null, gl('gear'), 'Ajustes'),
-      h('div', { class: 'set-group' }, 'Control'),
-      row('Sensibilidad del ratón', range('sensitivity', 0.5, 6, 0.1, (v) => v.toFixed(1))),
-      row('Invertir eje vertical', toggle('invertY')),
-      row('Cámara', seg('perspective', [['first', 'Primera persona'], ['third', 'Tercera persona']]), 'En partida también se cambia con V'),
-      h('div', { class: 'set-group' }, 'Imagen'),
-      row('Campo de visión', range('fov', 55, 100, 1, (v) => `${Math.round(v)}°`)),
-      row('Movimiento de cámara', range('cameraMotion', 0, 100, 5, (v) => `${Math.round(v * 100)} %`, 100), 'Balanceo al andar, rebote y sacudidas; 0 % si te mareas'),
-      row('Calidad gráfica', seg<Quality>('quality', [['baja', 'Baja'], ['media', 'Media'], ['alta', 'Alta']]), 'Baja si el juego va a tirones'),
-      reload
-        ? h(
-            'div',
-            { class: 'set-reload' },
-            gl('info'),
-            h('span', { title: s.quality === 'baja' ? 'Ya va en calidad baja, pero el suavizado de bordes (y su coste) sigue hasta recargar la página.' : 'El suavizado de bordes de esta calidad se aplica al recargar la página.' }, 'Se aplica al recargar'),
-            btn(this.root === 'pause' ? 'Guardar y recargar' : 'Recargar ahora', () => this.reloadForQuality(), { small: true, glyph: 'save', title: this.root === 'pause' ? 'Guarda en el guardado automático y recarga: luego, «Continuar»' : 'Recarga la página' }),
-          )
-        : null,
-      row('Mostrar FPS', toggle('showFps')),
-      h('div', { class: 'set-group' }, 'Juego'),
-      row('Volumen', range('volume', 0, 100, 1, (v) => `${Math.round(v * 100)} %`, 100)),
-      row('Consejos', sw(this.tipsOn(), (v) => this.setTips(v)), 'Consejos breves que no interrumpen'),
-      h(
-        'div',
-        { class: 'menu-row' },
-        this.back(),
-        btn('Valores por defecto', () => this.resetSettings(), { small: true }),
+      { class: 'gm-tabs', role: 'tablist' },
+      h('span', { class: 'gm-tab-key' }, kbd('Q')),
+      TABS.map((t) =>
+        h(
+          'button',
+          {
+            key: t.id,
+            type: 'button',
+            role: 'tab',
+            'aria-selected': t.id === tab ? 'true' : 'false',
+            class: cx('gm-tab', t.id === tab && 'on'),
+            onclick: () => this.setTab(t.id),
+          },
+          gl(t.glyph, 'gl'),
+          h('span', null, t.label),
+        ),
       ),
+      h('span', { class: 'gm-tab-key' }, kbd('E')),
     );
+    const body = tab === 'controles' ? this.controlsSheet() : h('div', { key: `sheet-${tab}`, class: 'gm-sheet gm-set-sheet' }, this.rows(`set-${tab}`, this.settingRows(tab)));
+    return this.board(
+      'settings',
+      'gear',
+      'Ajustes',
+      [tabs, body],
+      tab === 'controles' ? this.hints(['Q', ''], ['E', 'Lengüetas']) : this.hints(['↑↓', 'Elegir'], ['←→', 'Cambiar'], ['Q', ''], ['E', 'Lengüetas']),
+      cx('gm-settings', `tab-${tab}`),
+    );
+  }
+
+  private settingRows(tab: SettingsTab): { opt: MenuOpt; body: VInput; cls?: string }[] {
+    const s = this.ctx.settings;
+    const slider = (k: keyof typeof RANGES, label: string, glyphName: string): { opt: MenuOpt; body: VInput } => {
+      const r = RANGES[k];
+      return {
+        opt: { key: k, label, left: () => this.nudge(k, -1), right: () => this.nudge(k, 1) },
+        body: [
+          h('span', { class: 'gm-set-label' }, gl(glyphName, 'gl'), label),
+          h(
+            'div',
+            { class: 'gm-set-val gm-slider' },
+            h('button', { type: 'button', class: 'gm-chev', 'aria-label': `${label}: menos`, onclick: () => this.nudge(k, -1) }, '‹'),
+            h('input', {
+              type: 'range',
+              min: r.min * r.scale,
+              max: r.max * r.scale,
+              step: r.step * r.scale,
+              value: String(s[k] * r.scale),
+              'aria-label': label,
+              oninput: (e: Event) => {
+                const v = Number((e.target as HTMLInputElement).value) / r.scale;
+                this.ctx.settings[k] = v;
+                this.ctx.saveSettings();
+                const out = (e.target as HTMLElement).parentElement?.querySelector('output');
+                if (out) out.textContent = r.fmt(v);
+              },
+              onchange: () => {
+                this.sfx('ui_mover');
+                this.refresh();
+              },
+            }),
+            h('output', null, r.fmt(s[k])),
+            h('button', { type: 'button', class: 'gm-chev', 'aria-label': `${label}: más`, onclick: () => this.nudge(k, 1) }, '›'),
+          ),
+        ],
+      };
+    };
+    const toggle = (label: string, glyphName: string, on: boolean, setv: (v: boolean) => void): { opt: MenuOpt; body: VInput } => {
+      const flip = () => {
+        this.sfx('ui_pop');
+        setv(!on);
+      };
+      return {
+        opt: { key: label, label, act: flip, left: () => on && flip(), right: () => !on && flip() },
+        body: [
+          h('span', { class: 'gm-set-label' }, gl(glyphName, 'gl'), label),
+          h(
+            'div',
+            { class: 'gm-set-val' },
+            h('button', { type: 'button', class: cx('switch gm-switch', on && 'on'), role: 'switch', 'aria-checked': on ? 'true' : 'false', 'aria-label': label, onclick: flip }, h('i')),
+            h('span', { class: cx('gm-switch-t', on && 'on') }, on ? 'Sí' : 'No'),
+          ),
+        ],
+      };
+    };
+    const choice = <T extends string>(label: string, glyphName: string, options: [T, string][], cur: T, setv: (v: T) => void, extra?: VInput): { opt: MenuOpt; body: VInput } => {
+      const i = Math.max(0, options.findIndex(([v]) => v === cur));
+      const go = (d: 1 | -1) => {
+        const j = i + d;
+        if (j < 0 || j >= options.length) {
+          this.sfx('ui_error');
+          return;
+        }
+        this.sfx('ui_pop');
+        setv(options[j]![0]);
+      };
+      return {
+        opt: { key: label, label, left: () => go(-1), right: () => go(1), act: () => (i + 1 < options.length ? go(1) : (this.sfx('ui_pop'), setv(options[0]![0]))) },
+        body: [
+          h('span', { class: 'gm-set-label' }, gl(glyphName, 'gl'), label),
+          h(
+            'div',
+            { class: 'gm-set-val gm-choice' },
+            extra ?? null,
+            h('button', { type: 'button', class: 'gm-chev', disabled: i === 0, 'aria-label': `${label}: anterior`, onclick: () => go(-1) }, '‹'),
+            h('b', { class: 'gm-choice-v' }, options[i]![1]),
+            h('span', { class: 'gm-dots' }, options.map(([v]) => h('i', { key: v, class: v === cur ? 'on' : '' }))),
+            h('button', { type: 'button', class: 'gm-chev', disabled: i === options.length - 1, 'aria-label': `${label}: siguiente`, onclick: () => go(1) }, '›'),
+          ),
+        ],
+      };
+    };
+    const reset = {
+      opt: { key: 'reset', label: 'Valores por defecto', act: () => this.resetSettings() },
+      cls: 'gm-row-action',
+      body: [h('span', { class: 'gm-set-label' }, gl('swap', 'gl'), 'Valores por defecto')],
+    };
+    if (tab === 'imagen') {
+      const reload = this.qualityNeedsReload();
+      return [
+        choice<Quality>('Calidad', 'star', [['baja', 'Baja'], ['media', 'Media'], ['alta', 'Alta']], s.quality, (v) => this.set('quality', v),
+          reload
+            ? h('button', { type: 'button', class: 'gm-reload', title: this.root === 'pause' ? 'Guarda y recarga para el suavizado de bordes' : 'Recarga para el suavizado de bordes', onclick: () => this.reloadForQuality() }, gl('swap', 'gl'), 'Recargar')
+            : null),
+        slider('fov', 'Campo de visión', 'eye'),
+        toggle('Mostrar FPS', 'speed', s.showFps, (v) => this.set('showFps', v)),
+        reset,
+      ];
+    }
+    if (tab === 'sonido') {
+      return [slider('volume', 'Volumen', 'radio'), slider('musicVolume', 'Música', 'star'), reset];
+    }
+    return [
+      toggle('Consejos', 'info', this.tipsOn(), (v) => this.setTips(v)),
+      choice<'first' | 'third'>('Cámara', 'eye', [['first', '1.ª persona'], ['third', '3.ª persona']], s.perspective, (v) => this.set('perspective', v)),
+      slider('sensitivity', 'Sensibilidad', 'hand'),
+      toggle('Invertir eje Y', 'swap', s.invertY, (v) => this.set('invertY', v)),
+      slider('cameraMotion', 'Balanceo de cámara', 'waves'),
+      reset,
+    ];
   }
 
   /* ---------------- Controles ---------------- */
 
-  private controlsCard(): VNode {
-    const group = (title: string, rows: [VInput, string][]): VNode =>
-      h('div', { class: 'ctl-group' }, h('h4', null, title), h('dl', null, rows.map(([k, v], i) => [h('dt', { key: `k${i}` }, k), h('dd', { key: `v${i}` }, v)])));
+  /** Tabla ilustrada de teclas (lengüeta Controles). */
+  private controlsSheet(): VNode {
+    const keycap = (k: string, wide = false): VNode => h('span', { class: cx('gm-key', wide && 'wide') }, k);
+    const row = (keys: VInput, glyphName: string, text: string): VNode => h('div', { class: 'gm-ctl' }, h('span', { class: 'gm-ctl-keys' }, keys), gl(glyphName, 'gl gm-ctl-ico'), h('span', { class: 'gm-ctl-t' }, text));
+    const group = (title: string, glyphName: string, rows: VNode[]): VNode => h('div', { class: 'gm-ctl-group' }, h('h3', null, gl(glyphName, 'gl'), title), rows);
     return h(
       'div',
-      { class: 'menu-card wide controls' },
-      h('h2', null, gl('keyboard'), 'Controles'),
-      h(
-        'div',
-        { class: 'ctl-grid' },
-        group('Movimiento', [
-          [[kbd('W'), kbd('A'), kbd('S'), kbd('D')], 'Moverse'],
-          [kbd('Mayús'), 'Correr'],
-          [kbd('Espacio'), 'Saltar'],
-          ['Ratón', 'Mirar alrededor'],
-          [kbd('V'), 'Primera / tercera persona'],
-        ]),
-        group('Acciones', [
-          [kbd('E'), 'Interactuar: beber del depósito, coger una caja, cosechar, abrir, dormir, hablar'],
-          [[kbd('Mantén'), kbd('E')], 'Abrir el panel (depósito, caja, bancal) o ayudar en una obra (con martillo)'],
-          [kbd('Clic'), 'Usar la herramienta en la mano'],
-          [[kbd('Clic der.'), ' / ', kbd('F')], 'Comer, beber o usar lo seleccionado'],
-          [kbd('R'), 'Reparar lo que miras (en el depósito: llenar una botella)'],
-          [[kbd('1'), '–', kbd('8'), ' / rueda'], 'Barra rápida'],
-        ]),
-        group('Paneles', [
-          [[kbd('Tab'), ' / ', kbd('I')], 'Inventario'],
-          [kbd('C'), 'Fabricar a mano'],
-          [kbd('J'), 'Diario de a bordo'],
-          [kbd('B'), 'Modo construcción'],
-          [kbd('Esc'), 'Pausa / cerrar'],
-          [kbd('F1'), 'Ocultar o mostrar consejos'],
-        ]),
-        group('Inventario', [
-          ['Arrastrar', 'Mover entre ranuras e inventarios'],
-          [[kbd('Clic der.'), ' / doble clic'], 'Usar o empuñar el objeto (inventario)'],
-          [kbd('Clic'), 'Almacenes y cajas: pasar la pila'],
-          [kbd('Clic der.'), 'Almacenes y cajas: pasar la mitad'],
-          [[kbd('Ctrl'), '+', kbd('Clic')], 'Almacenes y cajas: pasar una'],
-          [[kbd('Mayús'), '+', kbd('Clic')], 'Pasar todo lo de ese tipo'],
-          [[kbd('1'), '–', kbd('8'), ' encima'], 'Llevar a la barra rápida'],
-        ]),
-      ),
-      h('div', { class: 'menu-row' }, this.back()),
+      { key: 'sheet-controles', class: 'gm-sheet gm-ctl-sheet' },
+      group('Moverse', 'person', [
+        row([keycap('W'), keycap('A'), keycap('S'), keycap('D')], 'person', 'Andar'),
+        row(keycap('Mayús', true), 'speed', 'Correr'),
+        row(keycap('Espacio', true), 'arrow', 'Saltar'),
+        row(keycap('Ratón', true), 'eye', 'Mirar'),
+        row(keycap('V'), 'swap', 'Cámara'),
+      ]),
+      group('Hacer', 'hand', [
+        row(keycap('E'), 'hand', 'Usar · hablar'),
+        row(keycap('Clic', true), 'hammer', 'Herramienta'),
+        row([keycap('F'), keycap('Clic der.', true)], 'food', 'Comer · beber'),
+        row(keycap('R'), 'wrench', 'Reparar'),
+        row([keycap('1'), keycap('8')], 'bag', 'Barra rápida'),
+      ]),
+      group('Paneles', 'book', [
+        row([keycap('Tab'), keycap('I')], 'bag', 'Mochila'),
+        row(keycap('C'), 'hammer', 'Fabricar'),
+        row(keycap('J'), 'book', 'Diario'),
+        row(keycap('B'), 'hull', 'Construir'),
+        row(keycap('Esc'), 'anchor', 'Pausa'),
+      ]),
+      group('Mochila', 'box', [
+        row(keycap('Arrastrar', true), 'swap', 'Mover'),
+        row(keycap('Clic der.', true), 'hand', 'Usar'),
+        row([keycap('Mayús', true), keycap('Clic', true)], 'box', 'Pasar todo'),
+        row(keycap('F1'), 'info', 'Consejos'),
+      ]),
     );
   }
 }
 
-function stat(label: string, v: string | number): VNode {
-  return h('div', { class: 'stat' }, h('b', null, String(v)), h('span', null, label));
+/** Letras sueltas (caen con rebote, escalonadas). */
+function letters(text: string, base = 0): VNode[] {
+  return Array.from(text).map((ch, i) => (ch === ' ' ? h('span', { key: `s${i}`, class: 'lg-sp' }, ' ') : h('span', { key: `c${i}`, class: 'lg-ch', style: { '--i': String(i + base) } }, ch)));
 }
 
-/** Marca del título: velero low-poly sobre olas. */
+/** Logotipo: barquito que se mece, «Ciudad Flotante» con letras que caen y olas que corren. */
+function logo(): VNode {
+  return h(
+    'div',
+    { key: 'logo', class: 'gm-logo', role: 'img', 'aria-label': 'Ciudad Flotante' },
+    h('div', { class: 'gm-logo-boat', html: LOGO_SVG }),
+    h('h1', { class: 'gm-logo-t' }, h('span', { class: 'gm-l1' }, letters('Ciudad')), h('span', { class: 'gm-l2' }, letters('Flotante', 6))),
+    h('div', { class: 'gm-logo-waves', html: WAVES_SVG }),
+  );
+}
+
+/** Zarpa de gatito que señala la opción elegida (atigrada, con almohadillas rosas y puño de marinero). */
+export const PAW_SVG =
+  '<svg viewBox="0 0 56 40" xmlns="http://www.w3.org/2000/svg" aria-hidden="true">' +
+  '<path d="M2 12 H17 V30 H2 Z" fill="#f6efe0" stroke="#12233a" stroke-width="2.6" stroke-linejoin="round"/>' +
+  '<path d="M2 17 H17 M2 23 H17" stroke="#2f6fae" stroke-width="3"/>' +
+  '<path d="M16 9 C24 4 38 5 44 11 C47 9 52 11 52 15 C55 17 55 23 52 25 C53 29 49 32 45 30 C39 36 24 36 16 31 Z" fill="#f6a04d" stroke="#12233a" stroke-width="2.6" stroke-linejoin="round"/>' +
+  '<path d="M22 13 L27 15 M21 27 L26 25 M30 10 L32 14" stroke="#c96a22" stroke-width="2.4" stroke-linecap="round"/>' +
+  '<ellipse cx="35" cy="20.5" rx="5.2" ry="6" fill="#ff9fb4"/>' +
+  '<circle cx="45.5" cy="13.6" r="2.4" fill="#ff9fb4"/><circle cx="48.6" cy="20" r="2.4" fill="#ff9fb4"/><circle cx="46" cy="26.6" r="2.4" fill="#ff9fb4"/>' +
+  '</svg>';
+
+/** Marca del título: velero low-poly. */
 const LOGO_SVG =
-  '<svg viewBox="0 0 120 90" xmlns="http://www.w3.org/2000/svg" aria-hidden="true">' +
-  '<path d="M58 8 L58 58 L22 58 Z" fill="#f3ead6" stroke="#1b2227" stroke-width="2.5" stroke-linejoin="round"/>' +
-  '<path d="M63 14 L63 58 L96 58 Z" fill="#e0a458" stroke="#1b2227" stroke-width="2.5" stroke-linejoin="round"/>' +
-  '<path d="M60 6 L60 60" stroke="#1b2227" stroke-width="3"/>' +
-  '<path d="M60 6 L72 10 L60 13 Z" fill="#c8553d" stroke="#1b2227" stroke-width="1.5" stroke-linejoin="round"/>' +
-  '<path d="M14 60 L106 60 L96 74 L24 74 Z" fill="#2f4858" stroke="#1b2227" stroke-width="2.5" stroke-linejoin="round"/>' +
-  '<path d="M20 66 L100 66" stroke="#c8553d" stroke-width="3"/>' +
-  '<path d="M4 80 C14 74 22 74 32 80 C42 86 50 86 60 80 C70 74 78 74 88 80 C98 86 106 86 116 80" fill="none" stroke="#7cc4e8" stroke-width="3.5" stroke-linecap="round"/>' +
+  '<svg viewBox="0 0 120 80" xmlns="http://www.w3.org/2000/svg" aria-hidden="true">' +
+  '<path d="M58 8 L58 58 L22 58 Z" fill="#fff6e2" stroke="#12233a" stroke-width="3" stroke-linejoin="round"/>' +
+  '<path d="M63 14 L63 58 L96 58 Z" fill="#ffc83d" stroke="#12233a" stroke-width="3" stroke-linejoin="round"/>' +
+  '<path d="M60 4 L60 60" stroke="#12233a" stroke-width="3.5"/>' +
+  '<path d="M60 4 L74 8.5 L60 13 Z" fill="#ff6a55" stroke="#12233a" stroke-width="2" stroke-linejoin="round"/>' +
+  '<path d="M12 60 L108 60 L97 76 L23 76 Z" fill="#2f6fae" stroke="#12233a" stroke-width="3" stroke-linejoin="round"/>' +
+  '<path d="M19 67 L101 67" stroke="#ff6a55" stroke-width="3.5"/>' +
+  '<circle cx="40" cy="70.5" r="2.2" fill="#fff6e2"/><circle cx="60" cy="70.5" r="2.2" fill="#fff6e2"/><circle cx="80" cy="70.5" r="2.2" fill="#fff6e2"/>' +
+  '</svg>';
+
+/** Olas del logotipo (dos franjas que corren en sentidos opuestos). */
+const WAVES_SVG =
+  '<svg viewBox="0 0 240 28" preserveAspectRatio="none" xmlns="http://www.w3.org/2000/svg" aria-hidden="true">' +
+  '<g class="wv wv1"><path d="M0 12 C10 4 20 4 30 12 C40 20 50 20 60 12 C70 4 80 4 90 12 C100 20 110 20 120 12 C130 4 140 4 150 12 C160 20 170 20 180 12 C190 4 200 4 210 12 C220 20 230 20 240 12 C250 4 260 4 270 12 C280 20 290 20 300 12" fill="none" stroke="#7fd4ff" stroke-width="5" stroke-linecap="round"/></g>' +
+  '<g class="wv wv2"><path d="M-30 22 C-20 15 -10 15 0 22 C10 29 20 29 30 22 C40 15 50 15 60 22 C70 29 80 29 90 22 C100 15 110 15 120 22 C130 29 140 29 150 22 C160 15 170 15 180 22 C190 29 200 29 210 22 C220 15 230 15 240 22 C250 29 260 29 270 22" fill="none" stroke="#fff6e2" stroke-width="3.5" stroke-linecap="round" opacity="0.85"/></g>' +
   '</svg>';
 
 const SKULL_SVG =
   '<svg viewBox="0 0 64 64" xmlns="http://www.w3.org/2000/svg" aria-hidden="true">' +
-  '<path d="M32 6 C18 6 10 16 10 28 C10 36 14 41 19 44 L19 54 L45 54 L45 44 C50 41 54 36 54 28 C54 16 46 6 32 6 Z" fill="#f3ead6" stroke="#1b2227" stroke-width="3" stroke-linejoin="round"/>' +
-  '<path d="M20 30 L28 28 L28 36 L21 37 Z M44 30 L36 28 L36 36 L43 37 Z" fill="#1b2227"/>' +
-  '<path d="M32 38 L29 44 L35 44 Z" fill="#1b2227"/>' +
-  '<path d="M25 54 L25 48 M32 54 L32 48 M39 54 L39 48" stroke="#1b2227" stroke-width="2.5"/>' +
+  '<path d="M32 6 C18 6 10 16 10 28 C10 36 14 41 19 44 L19 54 L45 54 L45 44 C50 41 54 36 54 28 C54 16 46 6 32 6 Z" fill="#fff6e2" stroke="#12233a" stroke-width="3.5" stroke-linejoin="round"/>' +
+  '<path d="M20 30 L28 28 L28 36 L21 37 Z M44 30 L36 28 L36 36 L43 37 Z" fill="#12233a"/>' +
+  '<path d="M32 38 L29 44 L35 44 Z" fill="#12233a"/>' +
+  '<path d="M25 54 L25 48 M32 54 L32 48 M39 54 L39 48" stroke="#12233a" stroke-width="3"/>' +
   '</svg>';

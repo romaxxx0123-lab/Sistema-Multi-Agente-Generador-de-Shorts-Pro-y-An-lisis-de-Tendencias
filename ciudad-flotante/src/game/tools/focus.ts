@@ -1,0 +1,305 @@
+/**
+ * [AGENTE foco] FOCO DE CÁMARA (cálculo puro, sin three.js).
+ *
+ * Al abrir un panel ligado al mundo, la cámara se desliza (`FOCUS_TIME`, ease-in-out) a un encuadre
+ * que deja el objeto en el 40 % izquierdo de la pantalla (el panel ocupa la derecha), algo más
+ * cerca y con el FOV algo más cerrado; al cerrarlo vuelve suave a la vista del jugador.
+ *  - Estación / almacén: el mueble de la estación (el prop con `interact` más cercano).
+ *  - Timón: entre la rueda y la mesa de cartas.
+ *  - Caja suelta: la caja.
+ *  - Habitante: primer plano de cabeza y torso a su altura (chibi de ~1,27 m), en tres cuartos para
+ *    que el gatito mire hacia el panel.
+ *  - Comercio: desde los ojos del jugador hacia el barco mercante.
+ *  - Inventario: de frente a TU gatito (el avatar de tercera persona) a la izquierda; si no hay sitio
+ *    (paredes), el mundo se queda como está.
+ * Nada atraviesa paredes ni techos: si el encuadre ideal choca, la cámara se acerca, prueba otros
+ * ángulos o se queda en el ángulo del jugador. Con `cameraMotion` = 0 no hay deslizamiento (corte).
+ *
+ * Coordenadas: metros locales del barco (la cámara es hija de `shipRoot`). `yaw` como el jugador:
+ * adelante = (−sin yaw, 0, −cos yaw); `pitch` positivo mira hacia arriba.
+ */
+import type { PanelRequest } from '../types';
+import type { GameState } from '../../sim/types';
+import type { AABB, ShipLayout } from '../../sim/ship';
+import { lookDir, type V3 } from './aim';
+import { CAMERA_RADIUS, sweep, verticalLimits } from './cameraRig';
+import { cameraBoxes } from './targets';
+
+/** Duración del deslizamiento de ida o de vuelta (s). */
+export const FOCUS_TIME = 0.45;
+/** Posición horizontal del objeto en pantalla (0 izquierda, 1 derecha): centro del 40 % izquierdo. */
+export const FOCUS_SCREEN_X = 0.2;
+/** Con la ventana más estrecha que esto (px), los paneles van centrados: el objeto también. */
+export const FOCUS_NARROW_PX = 1000;
+/** Distancia mínima aceptable entre la cámara y lo encuadrado (m). */
+export const FOCUS_MIN_DIST = 0.75;
+
+/** Pose de cámara: posición, orientación y FOV vertical (grados). */
+export interface CamPose {
+  x: number;
+  y: number;
+  z: number;
+  yaw: number;
+  pitch: number;
+  fov: number;
+}
+
+/** Encuadre de un panel. */
+export interface FocusShot {
+  kind: PanelRequest['kind'];
+  /** Punto encuadrado (coordenadas del barco). */
+  target: V3;
+  pose: CamPose;
+  /** El avatar del jugador debe verse (inventario). */
+  avatar: boolean;
+  /** Habitante con el que se habla (mira al jugador y gesticula). */
+  npcId: string | null;
+  /** El encuadre ideal chocaba y se usa el ángulo del jugador. */
+  fallback: boolean;
+}
+
+export interface FocusInput {
+  req: PanelRequest | null;
+  state: GameState;
+  layout: ShipLayout;
+  /** Pose actual de la cámara de juego (ojos del jugador o brazo de tercera persona). */
+  eye: CamPose;
+  /** FOV del ajuste (grados). */
+  fov: number;
+  /** Relación de aspecto de la cámara. */
+  aspect: number;
+  /** Ancho de la ventana (px). */
+  viewWidth: number;
+  /** Obstáculos móviles (habitantes) además de paredes y muebles. */
+  obstacles?: readonly AABB[];
+}
+
+/** Parámetros de encuadre de un tipo de panel. */
+interface Framing {
+  point: V3;
+  /** Distancia deseada de la cámara al punto (m). */
+  dist: number;
+  /** Cabeceo con el que se mira (rad, negativo = desde arriba). */
+  pitch: number;
+  /** Dirección (yaw) desde la que se quiere mirar (la cámara mira hacia el punto con este yaw). */
+  yaw: number;
+  /** Ángulos alternativos que se prueban si el ideal choca (desplazamientos de `yaw`). */
+  tries: number[];
+  /** Factor del FOV (más cerrado = más cerca). */
+  fovK: number;
+  avatar: boolean;
+  npcId: string | null;
+  /** Sin brazo: la cámara se queda en los ojos del jugador y solo gira (comercio). */
+  fromEye: boolean;
+  /** Si el encuadre no cabe, no hay foco (inventario: el mundo se queda como está). */
+  strict: boolean;
+}
+
+const wrap = (a: number): number => {
+  let x = a;
+  while (x > Math.PI) x -= Math.PI * 2;
+  while (x < -Math.PI) x += Math.PI * 2;
+  return x;
+};
+
+/** Yaw que mira de `from` hacia `to` (en planta). */
+export function yawTo(from: V3, to: V3): number {
+  return Math.atan2(-(to.x - from.x), -(to.z - from.z));
+}
+
+/**
+ * Giro (rad, positivo) que hay que apartar la mirada a la derecha para que un punto que está justo
+ * delante aparezca en la posición horizontal `sx` (0..1) de la pantalla.
+ */
+export function screenOffsetYaw(fovDeg: number, aspect: number, sx = FOCUS_SCREEN_X): number {
+  const vf = (Math.max(10, Math.min(120, fovDeg)) * Math.PI) / 180;
+  const halfH = Math.atan(Math.tan(vf / 2) * Math.max(0.3, aspect));
+  const ndc = Math.max(-0.95, Math.min(0.95, 1 - 2 * sx));
+  return Math.atan(ndc * Math.tan(halfH));
+}
+
+/** Qué se encuadra con cada panel (null: el panel no tiene foco o su objeto ya no existe). */
+function framingFor(inp: FocusInput): Framing | null {
+  const { req, state, layout } = inp;
+  if (!req) return null;
+  const pl = state.player.pos;
+  const eye: V3 = { x: inp.eye.x, y: inp.eye.y, z: inp.eye.z };
+  const base = { avatar: false, npcId: null as string | null, fromEye: false, strict: false };
+  switch (req.kind) {
+    case 'npc': {
+      const n = state.npcs.find((o) => o.id === req.npcId);
+      if (!n || n.activity === 'away') return null;
+      const hgt = Number.isFinite(n.appearance.height) ? n.appearance.height : 1;
+      const lying = n.activity === 'sleeping';
+      const point: V3 = { x: n.pos.x, y: n.pos.y + (lying ? 0.55 : 0.8 * hgt), z: n.pos.z };
+      // Tres cuartos: la cámara se aparta a la izquierda del gatito, que mira al jugador (hacia el panel).
+      const yaw = yawTo(eye, point) - 0.38;
+      return { ...base, point, dist: 1.55, pitch: -0.07, yaw, tries: [0, 0.38, -0.4, 0.8, -0.8], fovK: 0.78, npcId: n.id };
+    }
+    case 'station':
+    case 'helm': {
+      const props = layout.props.filter((p) => p.interact && (req.kind === 'helm' ? p.interact === 'timon' : p.moduleId === req.moduleId));
+      if (!props.length) return null;
+      let point: V3;
+      let size = 0.6;
+      if (req.kind === 'helm' && props.length > 1) {
+        // Entre la rueda y la mesa de cartas (las dos del mismo puente, la más cercana al jugador).
+        const near = props.reduce((a, b) => (Math.hypot(a.x - pl.x, a.z - pl.z) <= Math.hypot(b.x - pl.x, b.z - pl.z) ? a : b));
+        const same = props.filter((p) => p.moduleId === near.moduleId);
+        const cx = same.reduce((s, p) => s + p.x, 0) / same.length;
+        const cz = same.reduce((s, p) => s + p.z, 0) / same.length;
+        point = { x: cx, y: near.y + 0.95, z: cz };
+        size = Math.max(...same.map((p) => Math.hypot(p.x - cx, p.z - cz))) + 0.6;
+      } else {
+        const p = props.reduce((a, b) => (Math.hypot(a.x - pl.x, a.z - pl.z) <= Math.hypot(b.x - pl.x, b.z - pl.z) ? a : b));
+        point = { x: p.x, y: p.y + Math.max(0.35, Math.min(1.25, p.height * 0.55)), z: p.z };
+        size = Math.max(p.hx, p.hz);
+      }
+      const dist = Math.max(1.5, Math.min(3.4, 1.15 + size * 1.7));
+      return { ...base, point, dist, pitch: -0.34, yaw: yawTo(eye, point) - 0.22, tries: [0, 0.22, -0.45, 0.6, -0.8], fovK: 0.85 };
+    }
+    case 'crate': {
+      const c = state.crates.find((o) => o.id === req.crateId);
+      if (!c) return null;
+      const point: V3 = { x: c.pos.x, y: c.pos.y + 0.35, z: c.pos.z };
+      return { ...base, point, dist: 1.5, pitch: -0.5, yaw: yawTo(eye, point), tries: [0, 0.4, -0.4, 0.8, -0.8], fovK: 0.85 };
+    }
+    case 'trade': {
+      const s = state.voyage.sightings.find((o) => o.eventId === req.eventId) ?? state.voyage.sightings.find((o) => o.kind === 'mercante');
+      if (!s) return null;
+      const point: V3 = { x: s.x, y: pl.y + 1.2, z: s.side * Math.max(8, s.distance) };
+      return { ...base, point, dist: 0, pitch: -0.05, yaw: yawTo(eye, point), tries: [0], fovK: 0.9, fromEye: true };
+    }
+    case 'inventory': {
+      // De frente al gatito del jugador (mira hacia su yaw), en tres cuartos hacia el panel.
+      const point: V3 = { x: pl.x, y: pl.y + 0.78, z: pl.z };
+      const yaw = state.player.yaw + Math.PI + 0.32;
+      return { ...base, point, dist: 2.0, pitch: -0.1, yaw, tries: [0, -0.64, 0.5, -1.1, 1.0, -1.6, 1.6], fovK: 0.8, avatar: true, strict: true };
+    }
+    default:
+      return null;
+  }
+}
+
+/**
+ * Encuadre de un panel: pose de cámara que deja el objeto en el 40 % izquierdo de la pantalla sin
+ * atravesar paredes ni techos. Null si el panel no tiene foco (o, en el inventario, si no cabe).
+ */
+export function focusShot(inp: FocusInput): FocusShot | null {
+  const f = framingFor(inp);
+  if (!f) return null;
+  const fov = Math.max(36, Math.min(inp.fov, inp.fov * f.fovK));
+  const sx = inp.viewWidth > 0 && inp.viewWidth < FOCUS_NARROW_PX ? 0.5 : FOCUS_SCREEN_X;
+  const off = screenOffsetYaw(fov, inp.aspect, sx);
+  const P = f.point;
+  const lookFrom = (c: V3): CamPose => {
+    const yaw = yawTo(c, P);
+    const hd = Math.hypot(P.x - c.x, P.z - c.z);
+    const pitch = Math.atan2(P.y - c.y, Math.max(1e-3, hd));
+    return { x: c.x, y: c.y, z: c.z, yaw: wrap(yaw - off), pitch, fov };
+  };
+  const shot = (pose: CamPose, fallback: boolean): FocusShot => ({ kind: inp.req!.kind, target: { ...P }, pose, avatar: f.avatar, npcId: f.npcId, fallback });
+  const eyePt: V3 = { x: inp.eye.x, y: inp.eye.y, z: inp.eye.z };
+  if (f.fromEye) return shot(lookFrom(eyePt), false);
+  const boxes = inp.obstacles && inp.obstacles.length ? [...cameraBoxes(inp.layout), ...inp.obstacles] : cameraBoxes(inp.layout);
+  const feetY = inp.state.player.pos.y;
+  let best: { c: V3; d: number } | null = null;
+  for (const dy of f.tries) {
+    const dir = lookDir(f.yaw + dy, f.pitch);
+    const want: V3 = { x: P.x - dir.x * f.dist, y: P.y - dir.y * f.dist, z: P.z - dir.z * f.dist };
+    const t = sweep(P, want, boxes, CAMERA_RADIUS);
+    let d = f.dist * t;
+    if (t < 1) d = Math.max(0, d - 0.06);
+    const c: V3 = { x: P.x - dir.x * d, y: P.y - dir.y * d, z: P.z - dir.z * d };
+    // Techo de la habitación o bodega y suelo del nivel.
+    const lim = verticalLimits(inp.layout, { x: c.x, y: feetY, z: c.z });
+    if (c.y > lim.ceil - 0.05) c.y = lim.ceil - 0.05;
+    if (c.y < lim.floor) c.y = lim.floor;
+    if (!best || d > best.d + 0.05) best = { c, d };
+    if (d >= f.dist * 0.92) break;
+  }
+  if (best && best.d >= Math.max(FOCUS_MIN_DIST, f.strict ? 1.2 : 0)) return shot(lookFrom(best.c), false);
+  if (f.strict) return null;
+  // Sin sitio para el encuadre: el ángulo del jugador, girado para dejar el objeto a la izquierda.
+  return shot(lookFrom(eyePt), true);
+}
+
+/** Curva suave de ida y vuelta (ease-in-out). */
+export function easeInOut(t: number): number {
+  const x = Math.max(0, Math.min(1, t));
+  return x < 0.5 ? 4 * x * x * x : 1 - Math.pow(-2 * x + 2, 3) / 2;
+}
+
+/** Mezcla dos poses (yaw por el camino corto). */
+export function mixPose(a: CamPose, b: CamPose, k: number): CamPose {
+  const t = Math.max(0, Math.min(1, k));
+  return {
+    x: a.x + (b.x - a.x) * t,
+    y: a.y + (b.y - a.y) * t,
+    z: a.z + (b.z - a.z) * t,
+    yaw: a.yaw + wrap(b.yaw - a.yaw) * t,
+    pitch: a.pitch + (b.pitch - a.pitch) * t,
+    fov: a.fov + (b.fov - a.fov) * t,
+  };
+}
+
+/**
+ * Conductor del foco: lleva la mezcla 0..1 (ida al abrir, vuelta al cerrar) con el tiempo que se le
+ * da (reloj inyectado: `update(dt, …)`) y recuerda el último encuadre para volver desde él.
+ */
+export class FocusDriver {
+  /** Progreso lineal 0..1 (0 = vista del jugador, 1 = encuadre). */
+  t = 0;
+  /** Último encuadre (se conserva durante la vuelta). */
+  shot: FocusShot | null = null;
+  /** Segundos con el encuadre actual (gestos: saludar al abrir). */
+  age = 0;
+  private lastKey = '';
+
+  /** Mezcla con curva (0..1). */
+  get blend(): number {
+    return easeInOut(this.t);
+  }
+
+  /** ¿Se está mostrando (o volviendo de) un encuadre? */
+  get active(): boolean {
+    return this.t > 0 && this.shot !== null;
+  }
+
+  /**
+   * Avanza `dt` segundos hacia el encuadre (`shot`) o, sin él, de vuelta a la vista del jugador.
+   * `motion` = ajuste `cameraMotion` (0 = corte sin deslizamiento).
+   */
+  update(dt: number, shot: FocusShot | null, motion = 1): void {
+    const step = Number.isFinite(dt) ? Math.max(0, dt) : 0;
+    const key = shot ? `${shot.kind}:${shot.npcId ?? ''}` : '';
+    if (shot) {
+      if (key !== this.lastKey) this.age = 0;
+      this.age += step;
+      this.shot = shot;
+    }
+    this.lastKey = key;
+    const cut = !(motion > 0.001);
+    const goal = shot ? 1 : 0;
+    if (cut) this.t = goal;
+    else if (this.t < goal) this.t = Math.min(goal, this.t + step / FOCUS_TIME);
+    else if (this.t > goal) this.t = Math.max(goal, this.t - step / FOCUS_TIME);
+    if (this.t <= 0) {
+      this.shot = null;
+      this.age = 0;
+    }
+  }
+
+  /** Pose de cámara de este frame a partir de la del jugador. */
+  pose(player: CamPose): CamPose {
+    if (!this.shot || this.t <= 0) return player;
+    return mixPose(player, this.shot.pose, this.blend);
+  }
+
+  reset(): void {
+    this.t = 0;
+    this.shot = null;
+    this.age = 0;
+    this.lastKey = '';
+  }
+}

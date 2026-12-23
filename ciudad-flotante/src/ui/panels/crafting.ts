@@ -8,7 +8,7 @@ import type { UiEnv } from '../env';
 import { duration, itemName } from '../fmt';
 import { ingredientRows } from '../model';
 import { cx, h, type VInput, type VNode } from '../vdom';
-import { chip, gl, icon } from '../widgets';
+import { chip, flyIcon, gl, icon } from '../widgets';
 
 export const STATION_LABEL: Record<StationKind, string> = {
   mano: 'A mano',
@@ -52,14 +52,16 @@ export function recipeDetail(env: UiEnv, r: RecipeDef, reason: string | null, ac
   const out = mainOutput(r);
   const def = ITEMS[out];
   const rows = ingredientRows(env.ctx.sim, r.inputs);
+  const outQty = r.outputs[out] ?? 1;
+  const extra = Object.entries(r.outputs).filter(([id]) => id !== out);
   return h(
     'div',
     { class: 'rc-detail', key: `rd-${r.id}` },
     h(
       'div',
-      // La descripción, al pasar el ratón: la ficha muestra icono, cifras y acción.
+      // La descripción, al pasar el ratón: la ficha muestra el dibujo, cifras con icono y la acción.
       { class: 'rd-head', title: r.desc ?? def?.desc ?? false },
-      icon(out, 'ico rd-ico'),
+      h('div', { class: 'rd-hero' }, h('i', { class: 'rd-shadow' }), icon(out, 'ico rd-ico'), outQty > 1 ? h('b', { class: 'rd-mult' }, `×${outQty}`) : null),
       h(
         'div',
         { class: 'rd-titles' },
@@ -67,24 +69,24 @@ export function recipeDetail(env: UiEnv, r: RecipeDef, reason: string | null, ac
         h(
           'div',
           { class: 'rd-outs' },
-          Object.entries(r.outputs).map(([id, n]) => h('span', { class: 'rd-out' }, icon(id, 'ico ico-sm'), `${n}× ${itemName(id)}`)),
+          chip(r.time > 0 ? duration(r.time) : 'Al momento', 'dim', 'clock'),
+          extra.map(([id, n]) => h('span', { key: id, class: 'rd-out', title: `${n}× ${itemName(id)}` }, icon(id, 'ico ico-sm'), `+${n}`)),
         ),
       ),
     ),
-    h('div', { class: 'rd-meta' }, r.time > 0 ? chip(duration(r.time), 'dim', 'clock') : chip('Al momento', 'dim', 'clock')),
-    h('div', { class: 'rd-sub', title: 'Tienes / necesitas (cuenta lo de los almacenes)' }, 'Ingredientes'),
+    // Ingredientes: dibujo con contador redondo (verde si alcanza, rojo si falta); el nombre, pequeño.
     h(
       'div',
-      { class: 'rd-ings' },
+      { class: 'rd-ings', title: 'Tienes / necesitas (cuenta lo de los almacenes)' },
       rows.map((row) => {
         const ok = row.have >= row.need;
         const stored = row.have - row.carried;
         return h(
           'div',
-          { key: row.id, class: cx('ing', ok ? 'ok' : 'short') },
-          icon(row.id, 'ico ico-md'),
-          h('span', { class: 'ing-name' }, itemName(row.id), stored > 0 ? h('small', { class: 'faint', title: `${stored} en almacenes` }, ` (+${stored})`) : null),
-          h('span', { class: 'ing-count' }, h('b', null, String(row.have)), ` / ${row.need}`),
+          { key: row.id, class: cx('ing', ok ? 'ok' : 'short'), title: `${itemName(row.id)}: tienes ${row.have} de ${row.need}${stored > 0 ? ` (${stored} en almacenes)` : ''}` },
+          icon(row.id, 'ico ing-ico'),
+          h('span', { key: `c${row.have}`, class: 'ing-count' }, h('b', null, String(row.have)), `/${row.need}`),
+          h('span', { class: 'ing-name' }, itemName(row.id)),
         );
       }),
     ),
@@ -92,4 +94,17 @@ export function recipeDetail(env: UiEnv, r: RecipeDef, reason: string | null, ac
     note ? h('div', { class: 'rd-note' }, note) : null,
     actions ? h('div', { class: 'rd-actions' }, actions) : null,
   );
+}
+
+/**
+ * Respuesta de una acción de fabricar que salió bien: sonido de aceptar y el dibujo del resultado
+ * salta desde el botón y vuela a donde va (la mochila o la cola de la estación).
+ */
+export function craftFeedback(env: UiEnv, e: MouseEvent | null | undefined, itemId: string, ok: boolean, toSel: string): void {
+  if (!ok) return;
+  env.ctx.bus.emit('sfx', { name: 'ui_ok' });
+  if (typeof document === 'undefined') return;
+  const from = (e?.currentTarget as Element | null) ?? document.querySelector('.ui-panels .rd-actions .btn.primary');
+  const to = document.querySelector(toSel);
+  flyIcon(itemId, from, to);
 }

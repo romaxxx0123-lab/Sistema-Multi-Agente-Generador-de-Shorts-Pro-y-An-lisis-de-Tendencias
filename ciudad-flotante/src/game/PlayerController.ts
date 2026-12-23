@@ -32,6 +32,7 @@ import type { GameContext } from './context';
 import { boxAt, damp, lookDir, wrapAngle, type V3 } from './tools/aim';
 import { approachVelocity, NPC_RADIUS, NpcCollider, steerAround, stepAssist, type Obstacle } from './tools/locomotion';
 import { ARM_LENGTH, computeArm, THIRD_PITCH_MAX, THIRD_PITCH_MIN, verticalLimits } from './tools/cameraRig';
+import { FocusDriver, focusShot, type CamPose, type FocusShot } from './tools/focus';
 
 /** Velocidades (m/s). */
 export const WALK_SPEED = 3.4;
@@ -165,6 +166,11 @@ export class PlayerController {
   private readonly obstacles: Obstacle[] = [];
   /** Choque con los habitantes (con salida de emergencia si uno tapa un paso estrecho). */
   private readonly npcCollider = new NpcCollider();
+  /**
+   * Foco de cámara de los paneles ligados al mundo (estación, timón, habitante, comercio, caja e
+   * inventario): ver tools/focus.ts. Se aplica después de colocar la cámara del jugador.
+   */
+  readonly focus = new FocusDriver();
 
   /** Fase de los pasos (π por pisada) para el cabeceo y el modelo en mano. */
   bobPhase = 0;
@@ -240,7 +246,8 @@ export class PlayerController {
 
   /** ¿Se ve el mundo en primera persona ahora mismo (modelo en mano visible)? */
   get firstPersonView(): boolean {
-    return this.arm < 0.35;
+    // Con el foco de un panel la cámara sale de los ojos: sin la zarpa ni la herramienta delante.
+    return this.arm < 0.35 && this.focus.t < 0.02;
   }
 
   /** Ojo del personaje (coordenadas del barco, sin cabeceo). */
@@ -292,6 +299,8 @@ export class PlayerController {
     if (ctx.mode !== 'play') ctx.interaction?.hideViewModel();
 
     if (st.sleeping) {
+      this.focus.reset();
+      ctx.npcView?.setTalking?.(null);
       this.freeLookTurn(false);
       this.updateSleeping(dt, canControl);
       return;
@@ -428,7 +437,47 @@ export class PlayerController {
     this.written = { ...st.pos };
 
     this.updateCamera(dt);
+    this.applyFocus(dt);
     this.updateAvatar(dt, ilen > 0);
+  }
+
+  /**
+   * Foco de cámara: con un panel ligado al mundo abierto, la cámara se desliza al encuadre del
+   * objeto (a la izquierda; el panel va a la derecha) y al cerrarlo vuelve a la del jugador.
+   * El habitante con el que se habla mira al jugador y gesticula (NpcView.setTalking).
+   */
+  private applyFocus(dt: number): void {
+    const ctx = this.ctx;
+    const cam = this.camera;
+    const st = ctx.sim.state.player;
+    const req = ctx.mode === 'play' && st.alive && !st.sleeping ? (ctx.ui?.currentPanel ?? null) : null;
+    const eye: CamPose = { x: cam.position.x, y: cam.position.y, z: cam.position.z, yaw: cam.rotation.y, pitch: cam.rotation.x, fov: cam.fov };
+    let shot: FocusShot | null = null;
+    if (req) {
+      try {
+        const viewWidth = typeof window !== 'undefined' && Number.isFinite(window.innerWidth) ? window.innerWidth : 1280;
+        shot = focusShot({ req, state: ctx.sim.state, layout: ctx.sim.layout, eye, fov: ctx.settings.fov, aspect: cam.aspect || 16 / 9, viewWidth, obstacles: this.npcCameraBoxes() });
+      } catch {
+        shot = null;
+      }
+    }
+    this.focus.update(dt, shot, ctx.settings.cameraMotion ?? 1);
+    const talking = req?.kind === 'npc' && this.focus.shot?.npcId ? this.focus.shot.npcId : null;
+    ctx.npcView?.setTalking?.(talking, st.pos, this.focus.age);
+    if (!this.focus.active) return;
+    const p = this.focus.pose(eye);
+    cam.position.set(p.x, p.y, p.z);
+    // Lo que quede de la sacudida se apaga con el foco (encuadre quieto).
+    cam.rotation.set(p.pitch, p.yaw, cam.rotation.z * (1 - this.focus.blend), 'YXZ');
+    if (Math.abs(cam.fov - p.fov) > 0.01) {
+      cam.fov = p.fov;
+      cam.updateProjectionMatrix();
+    }
+  }
+
+  /** ¿Debe verse el avatar del jugador por el foco (inventario: de frente a tu gatito)? */
+  get focusShowsAvatar(): boolean {
+    return this.focus.active && !!this.focus.shot?.avatar && this.focus.t > 0.15;
   }
 
   /* ------------------------------------------------------------------ */
@@ -688,7 +737,8 @@ export class PlayerController {
     let want = st.yaw;
     if (moving && this.speed > 0.5 && action === 'idle') want = Math.atan2(-this.vel.x, -this.vel.z);
     this.avatarYaw += wrapAngle(want - this.avatarYaw) * damp(12, dt);
-    const shown = ctx.mode === 'build' || this.arm > 0.6;
+    const focusAvatar = this.focusShowsAvatar;
+    const shown = ctx.mode === 'build' || this.arm > 0.6 || focusAvatar;
     const override = ctx.interaction?.avatarTool;
     this.avatar.update(
       {
@@ -700,7 +750,8 @@ export class PlayerController {
         onGround: this.onGround,
         sleeping: false,
         tool: override !== undefined ? override : this.heldTool(),
-        action,
+        // De frente en el foco del inventario: saluda al abrirlo.
+        action: focusAvatar && action === 'idle' && this.focus.age < 1.3 ? 'wave' : action,
         clothing: st.clothing,
         bed: null,
       },

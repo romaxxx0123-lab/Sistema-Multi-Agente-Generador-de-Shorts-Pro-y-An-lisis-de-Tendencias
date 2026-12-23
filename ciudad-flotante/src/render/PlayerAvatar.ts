@@ -65,6 +65,11 @@ const ACTION_POSE: Record<string, RigPose> = {
   eat: 'drink',
   work: 'work',
   cook: 'stir',
+  // Foco del inventario (de frente a tu gatito) y conversaciones.
+  wave: 'wave',
+  saludar: 'wave',
+  talk: 'talk',
+  hablar: 'talk',
 };
 
 export class PlayerAvatar {

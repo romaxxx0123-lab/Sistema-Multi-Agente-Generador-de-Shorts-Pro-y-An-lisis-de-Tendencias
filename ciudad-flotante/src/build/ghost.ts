@@ -11,6 +11,10 @@
  *  - `ReachArc`: arco discontinuo sobre el agua con el alcance de la grúa por su costado.
  *  - `BoxMarker`: caja translúcida (demolición, ampliación del casco).
  *  - `Pulse`: destello al colocar una obra.
+ *  - `Burst`: serrín y polvo al colocar; tablas y polvo al desmontar (partículas instanciadas).
+ *
+ * El fantasma «cae» en cada celda nueva con un pequeño rebote (aplastar y estirar), como al
+ * colocar muebles en un juego de construir.
  */
 import * as THREE from 'three';
 import { mergeGeometries } from 'three/examples/jsm/utils/BufferGeometryUtils.js';
@@ -262,9 +266,13 @@ export class GhostView {
   private readonly edges = new THREE.LineSegments(new THREE.BufferGeometry(), this.edgeMat);
   private readonly markers = new THREE.Mesh(new THREE.BufferGeometry(), this.markerMat);
   private readonly outline = new THREE.LineSegments(new THREE.BufferGeometry(), this.outlineMat);
+  /** Volúmenes que rebotan (el contorno del suelo se queda quieto). Pivote: centro del footprint. */
+  private readonly body = new THREE.Group();
   private key = '';
   private t = 0;
   private valid = true;
+  /** Segundos desde el último rebote (grande = en reposo). */
+  private bt = 10;
 
   constructor() {
     this.group.name = 'construccion-fantasma';
@@ -272,9 +280,30 @@ export class GhostView {
     this.edges.renderOrder = 21;
     this.markers.renderOrder = 22;
     this.outline.renderOrder = 23;
-    this.group.add(this.fill, this.edges, this.markers, this.outline);
+    this.body.add(this.fill, this.edges, this.markers);
+    this.group.add(this.body, this.outline);
     this.group.visible = false;
     this.setState('ok');
+  }
+
+  /** La pieza cae en una celda nueva: rebote corto. */
+  bounce(): void {
+    this.bt = 0;
+  }
+
+  /**
+   * Escala y altura del rebote `t` segundos después de empezar: baja desde un poco más arriba
+   * (0,07 s), se aplasta al tocar el suelo y se estira, amortiguado. En reposo, (1, 1, 0).
+   */
+  static bounceAt(t: number): { sxz: number; sy: number; y: number } {
+    const fall = 0.07;
+    if (t < fall) {
+      const k = 1 - t / fall;
+      return { sxz: 1, sy: 1.06, y: 0.45 * k * k };
+    }
+    const tb = t - fall;
+    const k = Math.exp(-8 * tb) * Math.cos(26 * tb);
+    return { sxz: 1 + 0.09 * k, sy: 1 - 0.18 * k, y: 0 };
   }
 
   /** Prepara la geometría (solo se regenera si cambia el tipo, la rotación o la manga). */
@@ -291,6 +320,13 @@ export class GhostView {
     this.edges.geometry = g.edges;
     this.markers.geometry = g.markers;
     this.outline.geometry = g.outline;
+    // Pivote del rebote en el centro del footprint, a ras de suelo.
+    g.outline.computeBoundingBox();
+    const bb = g.outline.boundingBox;
+    const cx = bb ? (bb.min.x + bb.max.x) / 2 : 0;
+    const cz = bb ? (bb.min.z + bb.max.z) / 2 : 0;
+    this.body.position.set(cx, 0, cz);
+    for (const o of [this.fill, this.edges, this.markers]) o.position.set(-cx, 0, -cz);
   }
 
   /** Coloca el fantasma en la celda mínima (x, z) del nivel. */
@@ -304,15 +340,20 @@ export class GhostView {
     const c = state === 'ok' ? GHOST_COLORS.ok : state === 'cost' ? GHOST_COLORS.blocked : GHOST_COLORS.bad;
     this.fillMat.color.copy(c);
     this.fillMat.emissive.copy(c).multiplyScalar(0.55);
-    this.edgeMat.color.copy(c).lerp(WHITE, 0.35);
-    this.outlineMat.color.copy(c);
+    // Contorno claro: aristas casi blancas con el tinte del estado.
+    this.edgeMat.color.copy(c).lerp(WHITE, 0.6);
+    this.outlineMat.color.copy(c).lerp(WHITE, 0.25);
   }
 
   update(dt: number): void {
     this.t += dt;
+    this.bt += dt;
     const pulse = 0.5 + 0.5 * Math.sin(this.t * 5);
     this.fillMat.opacity = this.valid ? 0.3 + 0.1 * pulse : 0.34 + 0.14 * pulse;
     this.markerMat.opacity = 0.75 + 0.25 * pulse;
+    const b = GhostView.bounceAt(this.bt);
+    this.body.scale.set(b.sxz, b.sy, b.sxz);
+    this.body.position.y = b.y;
   }
 
   dispose(): void {
@@ -667,5 +708,238 @@ export class Pulse {
   dispose(): void {
     this.lines.geometry.dispose();
     this.mat.dispose();
+  }
+}
+
+/* ------------------------------------------------------------------ */
+/* Partículas al colocar y al desmontar                                */
+/* ------------------------------------------------------------------ */
+
+interface Bit {
+  x: number;
+  y: number;
+  z: number;
+  vx: number;
+  vy: number;
+  vz: number;
+  rx: number;
+  ry: number;
+  wx: number;
+  wy: number;
+  /** Medidas (astilla alargada o bola de polvo). */
+  sx: number;
+  sy: number;
+  sz: number;
+  life: number;
+  max: number;
+  /** Suelo en el que rebota. */
+  floor: number;
+  puff: boolean;
+  color: THREE.Color;
+}
+
+const BITS_MAX = 48;
+const PUFFS_MAX = 18;
+const SAWDUST = ['#f6dcaa', '#e8b878', '#cf9358', '#fff3d6'].map((c) => new THREE.Color(c));
+const SPLINTERS = ['#9c6b43', '#6e4a2e', '#b5835a', '#8a9399', '#c9a27a'].map((c) => new THREE.Color(c));
+const _m4 = new THREE.Matrix4();
+const _qb = new THREE.Quaternion();
+const _eb = new THREE.Euler();
+const _pb = new THREE.Vector3();
+const _sb = new THREE.Vector3();
+
+/**
+ * Serrín y polvo al colocar una obra («pop»), tablas y polvo al desmontar. Dos mallas instanciadas
+ * (astillas y bolas de polvo), sin transparencias por partícula: al final de su vida encogen.
+ * Aleatoriedad propia con semilla (no toca la simulación).
+ */
+export class Burst {
+  readonly group = new THREE.Group();
+  private readonly bitGeo = new THREE.BoxGeometry(1, 1, 1);
+  private readonly bitMat = new THREE.MeshLambertMaterial({ color: '#ffffff' });
+  private readonly bits = new THREE.InstancedMesh(this.bitGeo, this.bitMat, BITS_MAX);
+  private readonly puffGeo = new THREE.IcosahedronGeometry(1, 0);
+  private readonly puffMat = new THREE.MeshLambertMaterial({ color: '#ffffff', transparent: true, opacity: 0.85, depthWrite: false });
+  private readonly puffs = new THREE.InstancedMesh(this.puffGeo, this.puffMat, PUFFS_MAX);
+  private list: Bit[] = [];
+  private seed = 0x2f6e2b1;
+
+  constructor() {
+    this.group.name = 'construccion-particulas';
+    for (const m of [this.bits, this.puffs]) {
+      m.frustumCulled = false;
+      m.count = 0;
+      m.renderOrder = 26;
+      m.instanceMatrix.setUsage(THREE.DynamicDrawUsage);
+    }
+    this.group.add(this.bits, this.puffs);
+    this.group.visible = false;
+  }
+
+  /** Partículas vivas (pruebas). */
+  get alive(): number {
+    return this.list.length;
+  }
+
+  private rnd(): number {
+    this.seed = (Math.imul(this.seed, 1664525) + 1013904223) >>> 0;
+    return this.seed / 4294967296;
+  }
+
+  private range(a: number, b: number): number {
+    return a + (b - a) * this.rnd();
+  }
+
+  /**
+   * Lanza la explosión sobre el rectángulo (metros locales del barco) a la altura `y` del suelo.
+   * `build`: serrín que salta desde el borde y polvo claro; `demolish`: tablas y chatarra que
+   * saltan desde todo el volumen (`h` de alto) y rebotan en el suelo, con polvo pardo.
+   */
+  fire(kind: 'build' | 'demolish', minX: number, minZ: number, maxX: number, maxZ: number, y: number, h = 2): void {
+    const cx = (minX + maxX) / 2;
+    const cz = (minZ + maxZ) / 2;
+    const build = kind === 'build';
+    const nBits = build ? 28 : 40;
+    const nPuffs = build ? 12 : 16;
+    const perimeter = (): { x: number; z: number } => {
+      const side = Math.floor(this.rnd() * 4);
+      const t = this.rnd();
+      if (side === 0) return { x: minX + (maxX - minX) * t, z: minZ };
+      if (side === 1) return { x: minX + (maxX - minX) * t, z: maxZ };
+      if (side === 2) return { x: minX, z: minZ + (maxZ - minZ) * t };
+      return { x: maxX, z: minZ + (maxZ - minZ) * t };
+    };
+    for (let i = 0; i < nBits && this.list.length < BITS_MAX + PUFFS_MAX; i++) {
+      const p = build ? perimeter() : { x: this.range(minX, maxX), z: this.range(minZ, maxZ) };
+      const dx = p.x - cx;
+      const dz = p.z - cz;
+      const dl = Math.max(0.3, Math.hypot(dx, dz));
+      const out = build ? this.range(1.2, 2.8) : this.range(1.5, 4);
+      const len = build ? this.range(0.08, 0.2) : this.range(0.2, 0.5);
+      this.list.push({
+        x: p.x,
+        y: y + (build ? 0.15 : this.range(0.2, Math.max(0.4, h * 0.8))),
+        z: p.z,
+        vx: (dx / dl) * out + this.range(-0.6, 0.6),
+        vy: build ? this.range(3, 5.5) : this.range(2.5, 6),
+        vz: (dz / dl) * out + this.range(-0.6, 0.6),
+        rx: this.range(0, 6.28),
+        ry: this.range(0, 6.28),
+        wx: this.range(-12, 12),
+        wy: this.range(-10, 10),
+        sx: len,
+        sy: build ? len * 0.35 : len * 0.22,
+        sz: build ? len * 0.6 : len * 0.4,
+        life: 0,
+        max: build ? this.range(0.8, 1.25) : this.range(1.1, 1.7),
+        floor: y + 0.05,
+        puff: false,
+        color: (build ? SAWDUST : SPLINTERS)[Math.floor(this.rnd() * (build ? SAWDUST.length : SPLINTERS.length))]!,
+      });
+    }
+    const puffColor = new THREE.Color(build ? '#fff4dc' : '#c2ab8c');
+    for (let i = 0; i < nPuffs; i++) {
+      const p = perimeter();
+      const dx = p.x - cx;
+      const dz = p.z - cz;
+      const dl = Math.max(0.3, Math.hypot(dx, dz));
+      const r = build ? this.range(0.25, 0.45) : this.range(0.35, 0.7);
+      this.list.push({
+        x: p.x,
+        y: y + 0.2,
+        z: p.z,
+        vx: (dx / dl) * this.range(0.5, 1.2),
+        vy: this.range(0.5, 1.3),
+        vz: (dz / dl) * this.range(0.5, 1.2),
+        rx: this.range(0, 6.28),
+        ry: this.range(0, 6.28),
+        wx: this.range(-1, 1),
+        wy: this.range(-1, 1),
+        sx: r,
+        sy: r,
+        sz: r,
+        life: 0,
+        max: build ? this.range(0.6, 0.9) : this.range(0.9, 1.3),
+        floor: y,
+        puff: true,
+        color: puffColor,
+      });
+    }
+    this.group.visible = true;
+  }
+
+  update(dt: number): void {
+    if (!this.list.length) return;
+    const g = 13;
+    let nb = 0;
+    let np = 0;
+    const keep: Bit[] = [];
+    for (const b of this.list) {
+      b.life += dt;
+      if (b.life >= b.max) continue;
+      keep.push(b);
+      const k = b.life / b.max;
+      if (b.puff) {
+        // El polvo sube despacio, crece y luego se deshace encogiendo.
+        b.x += b.vx * dt;
+        b.y += b.vy * dt;
+        b.z += b.vz * dt;
+        b.vx *= 1 - 2.5 * dt;
+        b.vz *= 1 - 2.5 * dt;
+        const s = b.sx * (0.5 + 1.1 * Math.min(1, k * 2.5)) * (k > 0.6 ? 1 - (k - 0.6) / 0.4 : 1);
+        _pb.set(b.x, b.y, b.z);
+        _qb.setFromEuler(_eb.set(b.rx, b.ry + b.life * b.wy, 0));
+        _sb.set(s, s * 0.8, s);
+        _m4.compose(_pb, _qb, _sb);
+        if (np < PUFFS_MAX) {
+          this.puffs.setMatrixAt(np, _m4);
+          this.puffs.setColorAt(np, b.color);
+          np++;
+        }
+        continue;
+      }
+      b.vy -= g * dt;
+      b.x += b.vx * dt;
+      b.y += b.vy * dt;
+      b.z += b.vz * dt;
+      if (b.y < b.floor) {
+        // Rebote seco en la cubierta: pierde casi toda la velocidad.
+        b.y = b.floor;
+        b.vy = Math.abs(b.vy) * 0.32;
+        b.vx *= 0.55;
+        b.vz *= 0.55;
+        b.wx *= 0.5;
+        b.wy *= 0.5;
+      }
+      b.rx += b.wx * dt;
+      b.ry += b.wy * dt;
+      const shrink = k > 0.65 ? 1 - (k - 0.65) / 0.35 : 1;
+      _pb.set(b.x, b.y, b.z);
+      _qb.setFromEuler(_eb.set(b.rx, b.ry, 0));
+      _sb.set(b.sx * shrink, b.sy * shrink, b.sz * shrink);
+      _m4.compose(_pb, _qb, _sb);
+      if (nb < BITS_MAX) {
+        this.bits.setMatrixAt(nb, _m4);
+        this.bits.setColorAt(nb, b.color);
+        nb++;
+      }
+    }
+    this.list = keep;
+    this.bits.count = nb;
+    this.puffs.count = np;
+    this.bits.instanceMatrix.needsUpdate = true;
+    this.puffs.instanceMatrix.needsUpdate = true;
+    if (this.bits.instanceColor) this.bits.instanceColor.needsUpdate = true;
+    if (this.puffs.instanceColor) this.puffs.instanceColor.needsUpdate = true;
+    if (!keep.length) this.group.visible = false;
+  }
+
+  dispose(): void {
+    this.bitGeo.dispose();
+    this.bitMat.dispose();
+    this.puffGeo.dispose();
+    this.puffMat.dispose();
+    this.bits.dispose();
+    this.puffs.dispose();
   }
 }

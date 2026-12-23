@@ -38,10 +38,11 @@ import { daylight } from '../sim/time';
 import type { ModuleInstance, Rotation } from '../sim/types';
 import { explainPlacement, levelReason, placeHintSteps, type PlaceSpot } from './advice';
 import { CATEGORIES, cardInfo, demolishPreview, expansionInfo, fmtNum, moduleInfo, paletteModules, shipSummary, stock, upgradeList, upgradePreview, type DemolishPreview, type UpgradePreview } from './catalog';
-import { BoxMarker, GHOST_COLORS, GhostView, GridView, Pulse, ReachArc } from './ghost';
+import { BoxMarker, Burst, GHOST_COLORS, GhostView, GridView, Pulse, ReachArc } from './ghost';
 import { cancelUpgradeConfirmModel, demolishConfirmModel, expandConfirmModel, refreshConfirm, upgradeConfirmModel, type ConfirmTarget } from './confirm';
 import { BuildHud, esc, type ConfirmModel, type HudActions, type TipModel } from './hud';
 import { DEFAULT_PITCH, DEFAULT_YAW, fitDistance, OrbitRig, rescaleDistance } from './orbit';
+import { ThumbCache } from './thumbs';
 import { anchorFor, continuousCell, intersectLevel, moduleBox, pickModule, toShipLocalRay } from './picking';
 
 /** Duración de la transición de cámara al entrar (s). */
@@ -165,10 +166,17 @@ export class BuildMode {
   private upgradeBox: BoxMarker | null = null;
   private expansionBox: BoxMarker | null = null;
   private pulse: Pulse | null = null;
+  /** Serrín al colocar, tablas al desmontar. */
+  private burst: Burst | null = null;
+  /** Celda (y giro) donde estaba el fantasma: al cambiar, rebota y suena un «tic». */
+  private ghostCellKey = '';
+  private lastMoveSfx = 0;
   /** Alcance de la grúa (actual) y el de su mejora siguiente. */
   private reach: ReachArc | null = null;
   private reachNext: ReachArc | null = null;
   private hud: BuildHud | null = null;
+  /** Miniaturas 3D de los módulos para la barra (se hacen poco a poco; sin WebGL, iconos). */
+  private thumbs: ThumbCache | null = null;
   private hudTimer = 0;
   private hudDirty = true;
   private simRef: Simulation | null = null;
@@ -251,6 +259,9 @@ export class BuildMode {
     for (const o of this.objects()) root.add(o);
     this.hud!.show();
     this.refreshHud();
+    // Miniaturas: primero las de la categoría abierta, luego las demás (una por frame).
+    this.thumbs?.request(paletteModules(this.category).map((d) => d.id));
+    this.thumbs?.request(Object.values(MODULES).filter((d) => d.buildable).map((d) => d.id));
     // Tras mostrar la paleta: el encuadre ya cuenta con su altura desde el primer frame.
     this.applyCamera(0);
   }
@@ -295,7 +306,7 @@ export class BuildMode {
   }
 
   private objects(): THREE.Object3D[] {
-    return [this.grid, this.ghost, this.demolishBox, this.upgradeBox, this.expansionBox, this.pulse, this.reach, this.reachNext].filter((x): x is NonNullable<typeof x> => !!x).map((x) => x.group);
+    return [this.grid, this.ghost, this.demolishBox, this.upgradeBox, this.expansionBox, this.pulse, this.burst, this.reach, this.reachNext].filter((x): x is NonNullable<typeof x> => !!x).map((x) => x.group);
   }
 
   /** Crea la interfaz y los objetos 3D la primera vez (la UI general ya existe). */
@@ -305,6 +316,8 @@ export class BuildMode {
       // (no debería: `enter` llega después de construir todo), directamente en el contenedor.
       const ui = this.ctx.ui as GameContext['ui'] | undefined;
       this.hud = new BuildHud(ui?.root ?? this.ctx.renderer.container, this.hudActions());
+      this.thumbs ??= new ThumbCache();
+      this.hud.setThumbSource((t) => this.thumbs?.get(t) ?? null);
     }
     this.ghost ??= new GhostView();
     this.grid ??= new GridView();
@@ -312,6 +325,7 @@ export class BuildMode {
     this.upgradeBox ??= new BoxMarker('construccion-mejora');
     this.expansionBox ??= new BoxMarker('construccion-ampliacion');
     this.pulse ??= new Pulse();
+    this.burst ??= new Burst();
     this.reach ??= new ReachArc('construccion-alcance-grua', '#ffd166');
     this.reachNext ??= new ReachArc('construccion-alcance-grua-mejora', '#7ee08a');
   }
@@ -351,6 +365,7 @@ export class BuildMode {
     if (this.hudDirty || this.hudTimer >= HUD_REFRESH) this.refreshHud();
     const ex = this.ctx.sim.state.ship.expansion;
     if (ex) this.hud.setExpansionProgress(ex.progress);
+    if (this.thumbs && this.thumbs.pump(1) > 0) this.hud.refreshThumbs();
   }
 
   /* ---------------- Teclado ---------------- */
@@ -753,11 +768,23 @@ export class BuildMode {
     if (this.selected && this.ghostAt) {
       ghost.setShape(this.selected, this.rot, ship.width);
       ghost.place(this.ghostAt.level, this.ghostAt.x, this.ghostAt.z);
+      // Celda nueva: la pieza cae con un rebote y suena un «tic» (como mucho uno cada 70 ms).
+      const cellKey = `${this.selected}|${this.ghostAt.level}|${this.ghostAt.x}|${this.ghostAt.z}|${this.rot}`;
+      if (cellKey !== this.ghostCellKey) {
+        if (!ghost.group.visible || this.ghostCellKey) ghost.bounce();
+        this.ghostCellKey = cellKey;
+        const now = performance.now();
+        if (now - this.lastMoveSfx > 70) {
+          this.lastMoveSfx = now;
+          this.ctx.bus.emit('sfx', { name: 'ui_mover' });
+        }
+      }
       ghost.setState(this.place.ok || this.placedFlash > 0 ? 'ok' : this.place.costOnly ? 'cost' : 'bad');
       ghost.group.visible = true;
       ghost.update(dt);
     } else {
       ghost.group.visible = false;
+      this.ghostCellKey = '';
     }
 
     // Caja roja sobre lo que se va a desmontar.
@@ -807,6 +834,7 @@ export class BuildMode {
 
     this.updateReach(dt);
     this.pulse!.update(dt);
+    this.burst!.update(dt);
   }
 
   /**
@@ -863,7 +891,7 @@ export class BuildMode {
     this.rig.set({ ty: this.levelTargetY() });
     this.place.key = '';
     this.hudDirty = true;
-    this.ctx.bus.emit('sfx', { name: 'ui_click' });
+    this.ctx.bus.emit('sfx', { name: 'ui_mover' });
   }
 
   selectCategory(cat: ModuleCategory): void {
@@ -872,6 +900,7 @@ export class BuildMode {
     if (this.demolishing) this.setDemolish(false);
     if (this.upgrading) this.setUpgrade(false);
     this.hudDirty = true;
+    this.ctx.bus.emit('sfx', { name: 'ui_tab' });
   }
 
   /** Elige una pieza (null = ninguna). `fromKey`: atajo numérico (no alterna la selección). */
@@ -902,7 +931,7 @@ export class BuildMode {
         this.setLevel(best);
         sim.notify(levelReason(def), 'info');
       }
-      this.ctx.bus.emit('sfx', { name: 'ui_click' });
+      this.ctx.bus.emit('sfx', { name: 'ui_ok' });
     }
     this.hudDirty = true;
   }
@@ -954,6 +983,10 @@ export class BuildMode {
       const [fw, fd] = footprintSize(def, this.rot);
       const o = cellMin(at.x, at.z, sim.state.ship.width);
       this.pulse!.fire(o.x, o.z, o.x + fw * CELL, o.z + fd * CELL, levelY(at.level));
+      // «Pop»: serrín y polvo desde el borde de la obra, y el fantasma rebota.
+      this.burst!.fire('build', o.x, o.z, o.x + fw * CELL, o.z + fd * CELL, levelY(at.level));
+      this.ghost?.bounce();
+      this.ctx.bus.emit('sfx', { name: 'ui_pop' });
       this.placedFlash = 1.1;
       this.placedMsg = 'Obra iniciada';
       this.hudDirty = true;
@@ -1062,8 +1095,15 @@ export class BuildMode {
       return;
     }
     if (c.kind === 'demolish') {
+      // Caja del módulo antes de quitarlo (para las tablas que saltan).
+      const dm = sim.state.ship.modules.find((mm) => mm.id === c.moduleId);
+      if (dm) moduleBox(dm, sim.state.ship.width, _box);
       const res = sim.demolish(c.moduleId);
       sim.notify(res.msg ?? (res.ok ? 'Desmontado' : 'No se puede desmontar'), res.ok ? 'good' : 'warn');
+      if (res.ok && dm) {
+        this.burst!.fire('demolish', _box.min.x, _box.min.z, _box.max.x, _box.max.z, levelY(dm.level), Math.max(0.5, _box.max.y - _box.min.y));
+        this.ctx.bus.emit('sfx', { name: 'crujido' });
+      }
     } else if (c.kind === 'upgrade') {
       const res = sim.startUpgrade(c.moduleId);
       sim.notify(res.msg ?? (res.ok ? 'Mejora iniciada' : 'No se puede mejorar'), res.ok ? 'good' : 'warn');
@@ -1132,6 +1172,7 @@ export class BuildMode {
       hoverUpgrade: (id) => {
         this.upgradeCardHover = id;
       },
+      sfx: (name) => this.ctx.bus.emit('sfx', { name }),
     };
   }
 
@@ -1190,6 +1231,7 @@ export class BuildMode {
       señalado: this.hoverId,
       camara: { yaw: +c.yaw.toFixed(3), pitch: +c.pitch.toFixed(3), dist: +c.dist.toFixed(2), tx: +c.tx.toFixed(2), ty: +c.ty.toFixed(2), tz: +c.tz.toFixed(2) },
       transicion: +this.trans.toFixed(2),
+      miniaturas: this.thumbs ? { pendientes: this.thumbs.pending, sinWebGL: this.thumbs.unavailable } : null,
       sobreLienzo: this.overCanvas,
     };
   }

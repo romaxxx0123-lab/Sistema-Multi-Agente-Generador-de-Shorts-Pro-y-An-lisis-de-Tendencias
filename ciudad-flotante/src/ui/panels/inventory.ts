@@ -28,7 +28,7 @@ import { storyStatus } from '../../sim/actions';
 import { notebookView } from '../story';
 import { bar, btn, chip, empty, gl, grid, icon, kbd, meter, section, type SlotOpts } from '../widgets';
 import type { PanelView } from './index';
-import { STATION_GLYPH, STATION_LABEL, recipeDetail, recipeRow } from './crafting';
+import { craftFeedback, mainOutput, STATION_GLYPH, STATION_LABEL, recipeDetail, recipeRow } from './crafting';
 
 const TABS: { id: string; label: string; glyph: string; key: string }[] = [
   { id: 'objetos', label: 'Objetos', glyph: 'bag', key: 'Tab' },
@@ -86,7 +86,8 @@ export function renderInventory(env: UiEnv): PanelView {
     glyph: 'bag',
     tabs,
     body,
-    cls: 'pn-wide',
+    // Material de cada pestaña (lona de la mochila, libro de recetas, cuaderno, plano del barco).
+    cls: `pn-wide inv-tab-${tab}`,
   };
 }
 
@@ -140,7 +141,9 @@ function itemsTab(env: UiEnv): VNode {
       ),
       grid(env, player, 8, (i) => slotOpts(i), HOTBAR_SLOTS),
     ),
-    h('div', { class: 'inv-right scroll' }, detailSection(env, sel, selStack), equipSection(env), statusSection(env)),
+    h('div', { class: 'inv-right scroll' }, detailSection(env, sel, selStack)),
+    // Abajo, a lo ancho: la prenda puesta y tu estado en fichas con icono.
+    h('div', { class: 'inv-bottom' }, equipSection(env), statusSection(env)),
   );
 }
 
@@ -220,10 +223,10 @@ function hotbarTarget(env: UiEnv): number {
 function detailSection(env: UiEnv, sel: number | null, stack: { id: string; qty: number } | null | undefined): VNode {
   const sim = env.ctx.sim;
   if (sel === null || !stack) {
-    return section('Objeto', empty('Elige un objeto', 'hand'));
+    return h('div', { class: 'it-detail it-none' }, h('div', { class: 'it-hero' }, gl('bag', 'gl it-ph')), h('div', { class: 'it-pick' }, gl('hand'), 'Elige un objeto'));
   }
   const def = ITEMS[stack.id];
-  if (!def) return section('Objeto', empty('Objeto desconocido'));
+  if (!def) return h('div', { class: 'it-detail it-none' }, empty('Objeto desconocido'));
   const verb = useVerb(def, sel);
   const effects = itemEffects(def, sim.state.unlocks);
   const use = toolUse(def);
@@ -254,17 +257,16 @@ function detailSection(env: UiEnv, sel: number | null, stack: { id: string; qty:
       if (env.act(sim.dropItem(sel), 'info')) env.ps.sel = null;
     }, { glyph: 'box', title: 'Deja la pila en una caja a tus pies (no se pierde)' }),
   );
-  return section(
-    null,
-    h(
-      'div',
-      { class: 'it-detail' },
-      h('div', { class: 'it-head' }, icon(def.id, 'ico it-ico'), h('div', null, h('div', { class: 'it-name' }, def.name, stack.qty > 1 ? h('span', { class: 'it-qty' }, ` ×${stack.qty}`) : null), h('div', { class: `it-cat cat-${def.category}` }, CATEGORY_NAMES[def.category]))),
-      h('p', { class: 'it-desc' }, def.desc),
-      effects.length ? h('div', { class: 'tip-fx' }, effects.map((e) => h('div', { class: `fx fx-${e.tone}` }, h('span', null, e.label), e.value ? h('b', { style: e.need ? `color: var(--${e.need})` : '' }, e.value) : null))) : null,
-      use ? h('p', { class: 'tip-use' }, use) : null,
-      h('div', { class: 'it-actions' }, actions),
-    ),
+  // Ficha de juego: el dibujo grande flotando, el nombre grande, la categoría y los efectos con
+  // icono; la descripción y el uso, al pasar el ratón por el dibujo.
+  return h(
+    'div',
+    { class: 'it-detail', key: `it-${def.id}` },
+    h('div', { class: 'it-hero', title: [def.desc, use].filter(Boolean).join(' ') || false }, h('i', { class: 'it-shadow' }), icon(def.id, 'ico it-ico')),
+    h('div', { class: 'it-name' }, def.name, stack.qty > 1 ? h('span', { class: 'it-qty' }, ` ×${stack.qty}`) : null),
+    h('div', { class: `it-cat cat-${def.category}` }, CATEGORY_NAMES[def.category]),
+    effects.length ? h('div', { class: 'tip-fx it-fx' }, effects.map((e) => h('div', { class: `fx fx-${e.tone}` }, h('span', null, e.label), e.value ? h('b', { style: e.need ? `color: var(--${e.need})` : '' }, e.value) : null))) : null,
+    h('div', { class: 'it-actions' }, actions),
   );
 }
 
@@ -273,17 +275,17 @@ function equipSection(env: UiEnv): VNode {
   const p = sim.state.player;
   const c = p.clothing;
   const def = c ? ITEMS[c] : undefined;
-  return section(
-    'Ropa',
+  return h(
+    'div',
+    { class: 'inv-equip' },
     h(
       'div',
-      { class: 'equip-row' },
+      { class: 'equip-row', title: def ? `${def.name} · protección contra el frío ${Math.round((def.warmthProtection ?? 0) * 100)} %` : 'Ropa: sin abrigo' },
       h('div', { class: cx('slot', 'equip-slot', !c && 'empty'), title: def?.name ?? 'Sin abrigo' }, c ? icon(c) : gl('shirt', 'gl ph')),
       h(
         'div',
         { class: 'equip-info' },
-        def ? h('b', null, def.name) : h('span', { class: 'muted' }, 'Sin abrigo'),
-        def ? h('div', { class: 'faint small', title: 'Protección contra el frío en cubierta' }, gl('thermo'), ` ${Math.round((def.warmthProtection ?? 0) * 100)} %`) : null,
+        def ? h('div', { class: 'equip-pct' }, gl('thermo'), ` ${Math.round((def.warmthProtection ?? 0) * 100)} %`) : h('span', { class: 'muted' }, 'Sin abrigo'),
       ),
       c ? btn('Quitar', () => env.act(sim.unequipClothing(), 'info'), { small: true }) : null,
     ),
@@ -312,8 +314,9 @@ function statusSection(env: UiEnv): VNode {
   } catch {
     /* estado incompleto */
   }
-  return section(
-    'Tu estado',
+  return h(
+    'div',
+    { class: 'inv-status' },
     h(
       'div',
       { class: 'need-table' },
@@ -324,12 +327,10 @@ function statusSection(env: UiEnv): VNode {
         if (d.k === 'warmth' && Math.abs(target - v) > 2) extra = `tiende a ${Math.round(target)}`;
         return h(
           'div',
-          { key: d.k, class: cx('nt-row', `n-${d.k}`, v < 30 && 'low') },
+          { key: d.k, class: cx('nt-row', `n-${d.k}`, v < 30 && 'low'), title: `${d.label}${extra ? ` · ${extra}` : ''}`, 'aria-label': `${d.label}: ${Math.round(v)}` },
           gl(d.glyph, 'gl need-ico'),
-          h('span', { class: 'nt-label' }, d.label),
-          bar(v / 100, `var(--${d.k})`),
           h('span', { class: 'nt-val' }, String(Math.round(v))),
-          h('span', { class: 'nt-extra faint' }, extra ?? ''),
+          bar(v / 100, `var(--${d.k})`),
         );
       }),
     ),
@@ -377,6 +378,9 @@ function craftTab(env: UiEnv): VNode {
           key: s,
           type: 'button',
           class: cx('seg-btn', station === s && 'active'),
+          // Marcapáginas con su icono; el nombre, solo en el elegido (y al pasar el ratón).
+          title: STATION_LABEL[s],
+          'aria-label': STATION_LABEL[s],
           onclick: () => {
             env.ps.station = s;
             env.ps.recipe = null;
@@ -384,7 +388,7 @@ function craftTab(env: UiEnv): VNode {
           },
         },
         gl(STATION_GLYPH[s]),
-        STATION_LABEL[s],
+        station === s ? STATION_LABEL[s] : null,
         n ? h('span', { class: 'seg-n' }, String(n)) : null,
       );
     }),
@@ -397,7 +401,7 @@ function craftTab(env: UiEnv): VNode {
     if (station === 'mano') {
       const av = hand.find((a) => a.recipe.id === r.id);
       const reason = av?.reason ?? null;
-      detail = recipeDetail(env, r, reason, btn('Fabricar', () => env.act(sim.craftByHand(r.id), 'good'), { primary: true, disabled: !av?.canCraft, glyph: 'hand' }), null);
+      detail = recipeDetail(env, r, reason, btn('Fabricar', (e) => craftFeedback(env, e, mainOutput(r), env.act(sim.craftByHand(r.id), 'good'), '.ui-panels .pn-tabs .tab'), { primary: true, disabled: !av?.canCraft, glyph: 'hand' }), null);
     } else {
       const w = STATION_WHERE[station] ?? STATION_WHERE['banco']!;
       const has = sim.state.ship.modules.some((m) => m.status !== 'construction' && m.type === w.type);
@@ -601,7 +605,8 @@ function kv(k: string, v: VInput): VNode {
 }
 
 function stat(glyphName: string, label: string, v: number): VNode {
-  return h('div', { class: 'stat' }, gl(glyphName), h('span', null, label), h('b', null, String(v)));
+  // Ficha con icono y cifra grandes; el nombre, pequeño debajo (y entero al pasar el ratón).
+  return h('div', { class: 'stat', title: label }, gl(glyphName), h('b', null, String(v)), h('span', null, label));
 }
 
 /* ================================================================== */
