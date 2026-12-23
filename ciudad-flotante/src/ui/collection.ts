@@ -433,10 +433,11 @@ export function treasureSvg(id: string): string {
 type CardData = { kind: 'pez'; c: FishCatch; bonus: boolean } | { kind: 'tesoro'; e: CollectionEvent };
 
 const queue: CardData[] = [];
-let showing = false;
+/** Tarjeta en pantalla: su nodo, segundos vistos (tiempo de juego), duración y salida en curso. */
+let cur: { el: HTMLElement; data: CardData; age: number; dur: number; out: number | null; swoosh: boolean } | null = null;
+/** Hay un panel, un menú o la pausa: la tarjeta espera (no sale ni corre su tiempo). Lo fija la interfaz. */
+let cardsPaused = false;
 let cardSeq = 0;
-/** Turno de la tarjeta en pantalla: los temporizadores de una tarjeta ya quitada no tocan la cola. */
-let cardTurn = 0;
 let cardBus: EventBus | null = null;
 /** Tarjetas mostradas (pruebas y escenas). */
 export const cardLog: { name: string; stamp: string | null }[] = [];
@@ -444,8 +445,11 @@ export const cardLog: { name: string; stamp: string | null }[] = [];
 /** Nombres largos («¡Caballito de mar!»): letra algo menor para que quepan en la tarjeta. */
 const nameClass = (name: string): string => (name.length > 16 ? ' long' : '');
 
+/** Estrella de rareza (SVG propio, rellena: no depende de la fuente del sistema). */
+const STAR_SVG = `<svg viewBox="0 0 24 24" xmlns="http://www.w3.org/2000/svg" aria-hidden="true" focusable="false"><path d="m12 2.4 2.9 6 6.6.9-4.8 4.6 1.2 6.5L12 17.3l-5.9 3.1 1.2-6.5-4.8-4.6 6.6-.9z" fill="currentColor" stroke-width="2" stroke-linejoin="round"/></svg>`;
+
 function stars(n: number): string {
-  return Array.from({ length: 4 }, (_, i) => `<i class="${i < n ? 'on' : ''}">★</i>`).join('');
+  return Array.from({ length: 4 }, (_, i) => `<i class="${i < n ? 'on' : ''}">${STAR_SVG}</i>`).join('');
 }
 
 /** Duración de la tarjeta (s): más larga si es nueva, récord o legendaria. */
@@ -518,14 +522,12 @@ export function setCardToastHold(fn: ((seconds: number) => void) | null): void {
 }
 
 function nextCard(): void {
+  if (cardsPaused) return;
   const d = queue.shift();
   if (!d) {
-    showing = false;
     cardHold?.(0);
     return;
   }
-  showing = true;
-  const turn = ++cardTurn;
   const { html, cls, label, dur, sfx } = cardHtml(d);
   cardLog.push({ name: d.kind === 'pez' ? d.c.name : d.e.name, stamp: d.kind === 'pez' ? cardStamp(d.c) : d.e.isNew ? '¡Nuevo!' : null });
   if (cardLog.length > 20) cardLog.shift();
@@ -537,16 +539,77 @@ function nextCard(): void {
   el.innerHTML = html;
   document.body.appendChild(el);
   if (d.kind === 'pez' && d.c.isNew && typeof performance !== 'undefined') newSpeciesShownAt = performance.now();
+  cur = { el, data: d, age: 0, dur, out: null, swoosh: !!el.querySelector('.cf-stamp') };
   cardHold?.(dur + 0.4);
   cardBus?.emit('sfx', { name: sfx });
-  if (el.querySelector('.cf-stamp')) window.setTimeout(() => cardBus?.emit('sfx', { name: 'ui_swoosh', pitch: 1.2 }), 420);
-  window.setTimeout(() => {
-    el.classList.add('out');
-    window.setTimeout(() => {
-      el.remove();
-      if (turn === cardTurn) nextCard();
-    }, 260);
-  }, dur * 1000);
+}
+
+/** Quita del todo la tarjeta en pantalla (sin animación). */
+function dropCurrent(): CardData | null {
+  if (!cur) return null;
+  const c = cur;
+  cur = null;
+  c.el.remove();
+  return c.age < CARD_UNSEEN ? c.data : null;
+}
+
+/** Una tarjeta retirada antes de este tiempo (s) apenas se ha visto: vuelve a la cola. */
+const CARD_UNSEEN = 0.6;
+
+/**
+ * Cada frame (lo llama la interfaz con el `dt` del juego): la tarjeta cuenta su tiempo aquí, no con
+ * `window.setTimeout`, así que con la pausa, un menú o pocos fps no se va antes de verse.
+ * `paused`: hay un panel, un menú o la pausa; la tarjeta en pantalla se esconde y espera, y las de
+ * la cola no salen hasta que se cierre.
+ */
+export function updateCatchCards(dt: number, o: { paused: boolean } = { paused: false }): void {
+  const step = Number.isFinite(dt) ? Math.max(0, Math.min(0.25, dt)) : 0;
+  cardsPaused = !!o.paused;
+  const c = cur;
+  if (!c) {
+    if (!cardsPaused && queue.length) nextCard();
+    return;
+  }
+  if (c.el.classList.contains('held') !== cardsPaused) c.el.classList.toggle('held', cardsPaused);
+  if (cardsPaused) {
+    // Los avisos siguen esperando mientras la tarjeta espera.
+    cardHold?.(0.5);
+    return;
+  }
+  const prev = c.age;
+  c.age += step;
+  if (c.swoosh && prev < 0.42 && c.age >= 0.42) cardBus?.emit('sfx', { name: 'ui_swoosh', pitch: 1.2 });
+  if (c.out === null) {
+    if (c.age >= c.dur) {
+      c.el.classList.add('out');
+      c.out = 0.26;
+    }
+    return;
+  }
+  c.out -= step;
+  if (c.out <= 0) {
+    dropCurrent();
+    nextCard();
+  }
+}
+
+/**
+ * Retira la tarjeta del pez o del tesoro al abrir un panel (lo llama `UI.openPanel`): no queda
+ * encima del panel. Si acababa de salir (apenas vista) vuelve a la cola; las de la cola esperan a
+ * que se cierre el panel (`updateCatchCards` con `paused: false`).
+ */
+export function dismissCatchCards(): void {
+  cardsPaused = true;
+  if (!cur) return;
+  const back = dropCurrent();
+  if (back) queue.unshift(back);
+  // Solo suelta los avisos que retenía esta tarjeta (no los de otro «momento»).
+  cardHold?.(0);
+}
+
+/** ¿Se ve ahora la tarjeta de una captura o de un tesoro? (el sello de logro espera a que se vaya). */
+export function catchCardShowing(): boolean {
+  return cur !== null && !cardsPaused;
 }
 
 function push(d: CardData, bus?: EventBus | null): void {
@@ -554,7 +617,7 @@ function push(d: CardData, bus?: EventBus | null): void {
   if (bus) cardBus = bus;
   queue.push(d);
   if (queue.length > 4) queue.splice(0, queue.length - 4);
-  if (!showing) nextCard();
+  if (!cur) nextCard();
 }
 
 /** HTML de la tarjeta de una captura (para los tests). */
@@ -768,8 +831,7 @@ const dbg = (): DebugGame => ((typeof window !== 'undefined' ? (window as unknow
 /** Quita las tarjetas en pantalla y en cola (escenas). */
 export function clearCards(): void {
   queue.length = 0;
-  showing = false;
-  cardTurn++;
+  cur = null;
   if (typeof document !== 'undefined') document.querySelectorAll('.cf-catch').forEach((el) => el.remove());
 }
 

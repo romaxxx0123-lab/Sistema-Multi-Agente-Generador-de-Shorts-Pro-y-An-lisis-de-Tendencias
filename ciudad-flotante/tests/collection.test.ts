@@ -13,7 +13,7 @@ import { FishingTool, fishSizeScale } from '../src/game/tools/fishing';
 import { fightLabel, REEL_TIME, ReelGame } from '../src/game/tools/minigame';
 import type { RailInfo } from '../src/game/tools/targets';
 import type { ViewModel } from '../src/game/tools/viewmodel';
-import { cardDuration, cardStamp, catchCardHtml, collectionPage, fishHint, fishSvg, showCatchCard, treasureSvg } from '../src/ui/collection';
+import { cardDuration, cardStamp, catchCardHtml, catchCardShowing, clearCards, collectionPage, dismissCatchCards, fishHint, fishSvg, showCatchCard, treasureSvg, updateCatchCards } from '../src/ui/collection';
 import type { UiEnv } from '../src/ui/env';
 import { renderInventory } from '../src/ui/panels/inventory';
 import type { VNode } from '../src/ui/vdom';
@@ -743,5 +743,104 @@ describe('[pecera] página del Diario', () => {
     all = nodes(renderInventory(env).body);
     expect(all.filter((n) => /(^|\s)pz-cell(\s|$)/.test(String(n.props['class'] ?? ''))).length).toBe(FISH_SPECIES.length);
     expect(all.some((n) => String(n.props['class'] ?? '').includes('seg-btn active') && txt(n).includes('Pecera'))).toBe(true);
+  });
+});
+
+describe('tarjeta de captura en pantalla: tiempo de juego y paneles', () => {
+  /** Documento mínimo: la tarjeta solo crea un nodo, lo cuelga del cuerpo y le cambia clases. */
+  function fakeDom() {
+    const body: FakeCard[] = [];
+    class FakeCard {
+      className = '';
+      innerHTML = '';
+      attrs = new Map<string, string>();
+      classes = new Set<string>();
+      classList = {
+        add: (c: string) => void this.classes.add(c),
+        contains: (c: string) => this.classes.has(c),
+        toggle: (c: string, on?: boolean) => {
+          const want = on ?? !this.classes.has(c);
+          if (want) this.classes.add(c);
+          else this.classes.delete(c);
+          return want;
+        },
+      };
+      setAttribute(k: string, v: string): void {
+        this.attrs.set(k, v);
+      }
+      querySelector(sel: string): object | null {
+        return this.innerHTML.includes(sel.replace('.', '')) ? {} : null;
+      }
+      remove(): void {
+        const i = body.indexOf(this);
+        if (i >= 0) body.splice(i, 1);
+      }
+    }
+    const doc = { body: { appendChild: (e: FakeCard) => void body.push(e) }, createElement: () => new FakeCard(), querySelectorAll: () => [...body] };
+    return { doc, body };
+  }
+
+  it('cuenta su duración con el reloj del juego, se retira al abrir un panel y la cola espera a cerrarlo', () => {
+    const g = globalThis as unknown as { document?: unknown };
+    const saved = g.document;
+    const { doc, body } = fakeDom();
+    g.document = doc;
+    const run = (secs: number, paused = false) => {
+      for (let t = 0; t < secs; t += 0.1) updateCatchCards(0.1, { paused });
+    };
+    try {
+      clearCards();
+      updateCatchCards(0, { paused: false });
+      const fish = { id: 'caballa', name: 'Caballa', rarity: 'comun' as const, cm: 30, qty: 1, isNew: false, isRecord: false, prevBest: 30, count: 2, caught: 3, total: 20 };
+      showCatchCard(fish);
+      expect(body.length).toBe(1);
+      expect(catchCardShowing()).toBe(true);
+      // Sin frames de juego no pasa el tiempo: sigue en pantalla.
+      expect(body.length).toBe(1);
+      // Con la pausa (o un menú) espera escondida y no gasta su tiempo.
+      run(cardDuration(fish) + 2, true);
+      expect(body.length).toBe(1);
+      expect(body[0]!.classes.has('held')).toBe(true);
+      expect(catchCardShowing()).toBe(false);
+      run(0.2);
+      expect(body[0]!.classes.has('held')).toBe(false);
+      // Se va sola al cumplir su tiempo de juego.
+      run(cardDuration(fish) + 0.6);
+      expect(body.length).toBe(0);
+      expect(catchCardShowing()).toBe(false);
+
+      // Abrir un panel la retira (ya vista) y lo que llegue espera a que se cierre.
+      showCatchCard(fish);
+      run(1);
+      expect(body.length).toBe(1);
+      dismissCatchCards();
+      expect(body.length).toBe(0);
+      showCatchCard({ ...fish, name: 'Sardina', id: 'sardina' });
+      expect(body.length).toBe(0);
+      run(3, true);
+      expect(body.length).toBe(0);
+      run(0.1);
+      expect(body.length).toBe(1);
+      expect(body[0]!.attrs.get('aria-label')).toContain('Sardina');
+
+      // Una recién salida (apenas vista) vuelve a la cola y sale al cerrar el panel.
+      clearCards();
+      showCatchCard(fish);
+      dismissCatchCards();
+      expect(body.length).toBe(0);
+      run(0.1);
+      expect(body.length).toBe(1);
+      expect(body[0]!.attrs.get('aria-label')).toContain('Caballa');
+    } finally {
+      clearCards();
+      updateCatchCards(0, { paused: false });
+      g.document = saved;
+    }
+  });
+
+  it('las estrellas de rareza son SVG, no el símbolo de texto', () => {
+    const html = catchCardHtml({ id: 'caballa', name: 'Caballa', rarity: 'rara', cm: 30, qty: 1, isNew: true, isRecord: false, prevBest: 0, count: 1, caught: 1, total: 20 });
+    expect(html).not.toContain('★');
+    expect(html).toMatch(/class="cf-stars"><i class="on"><svg/);
   });
 });

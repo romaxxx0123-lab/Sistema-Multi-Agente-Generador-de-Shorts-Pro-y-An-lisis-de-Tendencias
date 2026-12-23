@@ -12,6 +12,30 @@
   font-family: var(--font-game);
 }
 
+/* Insignia de rango o tarjeta del día en pantalla: viñeta oscura detrás (el juego se ve, pero no
+   compite con la recompensa). La pone y la quita progress.ts (clase `pg-dim`). */
+.ui-root .pg-layer::before {
+  position: absolute;
+  inset: 0;
+  background:
+    radial-gradient(ellipse 46% 58% at 50% 40%, rgba(7, 18, 34, 0.6), rgba(7, 18, 34, 0.34) 70%, rgba(7, 18, 34, 0) 100%),
+    radial-gradient(ellipse 85% 85% at 50% 45%, rgba(7, 18, 34, 0) 55%, rgba(7, 18, 34, 0.55) 100%);
+  opacity: 0;
+  transition: opacity 0.35s ease;
+  content: '';
+  pointer-events: none;
+}
+
+.ui-root .pg-layer.pg-dim::before {
+  opacity: 1;
+}
+
+/* Mientras tanto, la píldora de la guía se esconde (vuelve sola al cerrarla). */
+.ui-root .pg-hush .hud-tut {
+  visibility: hidden !important;
+  opacity: 0 !important;
+}
+
 .ui-root .pg-confetti {
   position: absolute;
   inset: 0;
@@ -409,7 +433,6 @@
   display: flex;
   align-items: center;
   justify-content: center;
-  background: radial-gradient(ellipse at 50% 50%, rgba(7, 18, 34, 0.35), rgba(7, 18, 34, 0) 70%);
   animation: fade-in 0.4s ease-out;
 }
 
@@ -485,10 +508,22 @@
   font-size: 28px;
 }
 
+/* Fichas en filas de tres (o dos, si son cuatro) y la última fila centrada: nunca queda un hueco. */
 .ui-root .pg-day-grid {
-  display: grid;
-  grid-template-columns: repeat(3, 1fr);
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: center;
   gap: 10px;
+}
+
+.ui-root .pg-day-grid > .pg-tile {
+  flex: 0 0 calc((100% - 20px) / 3);
+  box-sizing: border-box;
+  min-width: 0;
+}
+
+.ui-root .pg-day-grid.n4 > .pg-tile {
+  flex-basis: calc((100% - 10px) / 2);
 }
 
 .ui-root .pg-tile {

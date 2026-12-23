@@ -157,6 +157,31 @@
   text-shadow: var(--stroke-2);
 }
 
+/* Estrellas de rareza: SVG propio (no el «★» de la fuente del sistema). */
+.cf-stars i svg,
+.pz-det-stars i svg {
+  display: inline-block;
+  width: 1.05em;
+  height: 1.05em;
+  vertical-align: -0.14em;
+}
+
+.cf-stars i svg path,
+.pz-det-stars i svg path {
+  stroke: transparent;
+}
+
+.cf-stars i.on svg path,
+.pz-det-stars i.on svg path {
+  stroke: var(--line, #12233a);
+  paint-order: stroke;
+}
+
+/* Con un panel, un menú o la pausa, la tarjeta espera escondida (su tiempo no corre). */
+.cf-catch.held {
+  visibility: hidden;
+}
+
 .cf-bonus {
   padding: 0 6px;
   border-radius: 8px;

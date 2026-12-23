@@ -52,7 +52,7 @@ import '../build/build-game.css';
 // HUD de juego (ola 2): medidores que se esconden, carril de avisos y aviso de acción apuntada.
 import './hud-game.css';
 import './station-game.css';
-import { recentNewSpecies, setCardToastHold } from './collection';
+import { dismissCatchCards, recentNewSpecies, setCardToastHold, updateCatchCards } from './collection';
 
 /**
  * Segundos de celebración que se ven (despierto, sin pausa y al aire libre o en el puente) antes de
@@ -546,6 +546,8 @@ export class UI {
       this.leaveLayer.textContent = '';
     }
     if (!same) this.setNav(null);
+    // La tarjeta del pez o del tesoro no queda encima del panel (las de la cola esperan a cerrarlo).
+    dismissCatchCards();
     this.panel = p;
     this.skipE = true;
     this.env.hover = null;
@@ -735,7 +737,10 @@ export class UI {
     welcomeTick(this, ctx, dtReal);
     // Rango, logros y resumen del día: esperan a que no haya menú, transición ni modo construcción.
     const pl = ctx.sim.state.player;
-    this.progress.update(dtReal, { blocked: this.menuOpen || this.fx.active || ctx.paused || ctx.mode !== 'play' || !pl.alive, sleeping: !!pl.sleeping, panelOpen: this.panelOpen });
+    // Tarjeta del pez o del tesoro: cuenta en tiempo de juego y espera con un panel, un menú o la pausa.
+    updateCatchCards(dtReal, { paused: this.panelOpen || this.menuOpen || ctx.paused });
+    // `busy`: el revelado grande de lo fabricado está en pantalla (el sello espera a que se vaya).
+    this.progress.update(dtReal, { blocked: this.menuOpen || this.fx.active || ctx.paused || ctx.mode !== 'play' || !pl.alive, sleeping: !!pl.sleeping, panelOpen: this.panelOpen, busy: !!this.hud.revealing });
     // La pantalla de llegada se ve sola, sobre la celebración: sin HUD ni avisos encima.
     this.hud.update(dtReal, { panelOpen: this.panelOpen, menuOpen: this.menuOpen, quiet: this.menus.screen === 'arrival' || this.intro.playing });
     this.reader.update(dtReal, { hidden: this.menuOpen || this.panelOpen || ctx.mode !== 'play' || !ctx.sim.state.player.alive });

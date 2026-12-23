@@ -36,7 +36,7 @@ import { instantiateModule } from '../src/sim/ship';
 import { Simulation } from '../src/sim/Simulation';
 import { dayOf } from '../src/sim/time';
 import type { GameState, Rotation } from '../src/sim/types';
-import { dayTiles, nearGoal, rankBadgeSvg, rewardLabel } from '../src/ui/progress';
+import { countLabel, DAY_CARD_CALM, DAY_TILES, dayTiles, nearGoal, rankBadgeSvg, rewardLabel } from '../src/ui/progress';
 import { achievementCount, achievementsView, rankCard, rankPostal } from '../src/ui/panels/achievements';
 import type { UiEnv } from '../src/ui/env';
 import type { VNode } from '../src/ui/vdom';
@@ -395,6 +395,22 @@ describe('progresión: resumen del día', () => {
     st.time = 2 * DAY + 1;
     tickProgress(sim);
     expect(sim.daySummary()).toMatchObject({ day: 2, fish: 1, debris: 0, newcomers: [], achievements: [], rank: null });
+  });
+
+  it('fichas de la tarjeta: concordancia de número («1 Encargo», «2 Encargos»)', () => {
+    const base = { day: 3, fish: 0, debris: 0, crafted: 0, quests: 0, miles: 0, built: 0, repairs: 0, fires: 0, newcomers: [], achievements: [], rank: null };
+    const one = dayTiles({ ...base, miles: 1, fish: 1, debris: 1, quests: 1, crafted: 1 });
+    expect(Object.fromEntries(one.map((t) => [t.key, t.label]))).toMatchObject({ miles: 'Milla', fish: 'Pez', debris: 'Resto', quests: 'Encargo', crafted: 'Fabricado' });
+    const many = dayTiles({ ...base, miles: 24, fish: 2, quests: 3, built: 2, repairs: 1, fires: 1, newcomers: ['Luna', 'Sol'] });
+    expect(Object.fromEntries(many.map((t) => [t.key, t.label]))).toMatchObject({ miles: 'Millas', fish: 'Peces', quests: 'Encargos', crew: 'Gatitos nuevos', built: 'Obras', repairs: 'Arreglo' });
+    // Cero millas, en plural.
+    expect(dayTiles(base)[0]).toMatchObject({ key: 'miles', value: 0, label: 'Millas' });
+    // Todas las fichas tienen su singular.
+    for (const t of DAY_TILES) {
+      expect(countLabel(1, t.one, t.label)).toBe(t.one);
+      expect(countLabel(2, t.one, t.label)).toBe(t.label);
+      expect(t.one).not.toBe(t.label);
+    }
   });
 
   it('fichas de la tarjeta: millas siempre, ceros fuera, gatitos nuevos y como mucho 6', () => {
@@ -791,10 +807,10 @@ describe('progresión: cola de celebraciones en pantalla', () => {
     ui.enabled = true;
     const layer = parent.childNodes[0] as MEl;
     const shown = (): string => (layer.firstElementChild ? layer.firstElementChild.className : '');
-    const run = (secs: number, o: Partial<{ blocked: boolean; sleeping: boolean; panelOpen: boolean }> = {}) => {
+    const run = (secs: number, o: Partial<{ blocked: boolean; sleeping: boolean; panelOpen: boolean; busy: boolean }> = {}) => {
       for (let t = 0; t < secs; t += 0.1) ui.update(0.1, { blocked: false, sleeping: false, panelOpen: false, ...o });
     };
-    return { sim, ui, shown, run, sounds, pressed, restore: () => (g.document = saved) };
+    return { sim, ui, shown, run, sounds, pressed, parent, layer, restore: () => (g.document = saved) };
   }
 
   it('un logro sale como sello con su sonido y se va solo; un rango, con fanfarria', async () => {
@@ -874,7 +890,28 @@ describe('progresión: cola de celebraciones en pantalla', () => {
     }
   });
 
-  it('despertar de golpe (fuego, tormenta) no saca la tarjeta: espera al siguiente despertar', async () => {
+  it('despertar por un aviso (sed, tormenta) no pierde la tarjeta: sale en ese despertar en cuanto hay calma', async () => {
+    const t = await setup();
+    try {
+      const st = t.sim.state;
+      st.player.stats.fishCaught = 2;
+      st.time = DAY + 4 * 60 + 42; // las 04:42 del día 2
+      tickProgress(t.sim);
+      t.run(2);
+      t.sim.bus.emit('notify', { text: 'Te despierta la sed: necesitas beber', kind: 'warn' });
+      t.ui.onWake();
+      t.run(1);
+      // Aún con el aviso a la vista: espera.
+      expect(t.shown()).not.toContain('pg-day');
+      // Unos segundos de calma y sale, sin tener que volver a dormir.
+      t.run(DAY_CARD_CALM);
+      expect(t.shown()).toContain('pg-day');
+    } finally {
+      t.restore();
+    }
+  });
+
+  it('despertar por fuego: la tarjeta del día espera a que se apague y entonces sale', async () => {
     const t = await setup();
     try {
       const st = t.sim.state;
@@ -882,16 +919,52 @@ describe('progresión: cola de celebraciones en pantalla', () => {
       st.time = DAY + 3 * 60; // las 3 de la madrugada del día 2
       tickProgress(t.sim);
       t.run(2);
+      const m = st.ship.modules[0]!;
+      m.fire = 40;
       t.sim.bus.emit('notify', { text: '¡Fuego a bordo! Te despiertas sobresaltado', kind: 'danger' });
       t.ui.onWake();
-      t.run(1);
+      t.run(DAY_CARD_CALM + 2);
       expect(t.shown()).not.toContain('pg-day');
-      // Vuelve a la cama y despierta por la mañana: ahora sí.
-      st.time = DAY + 7 * 60;
-      t.run(3);
-      t.ui.onWake();
+      m.fire = 0;
       t.run(0.3);
       expect(t.shown()).toContain('pg-day');
+    } finally {
+      t.restore();
+    }
+  });
+
+  it('el sello espera mientras se ve la tarjeta del pez o el revelado de lo fabricado', async () => {
+    const t = await setup();
+    try {
+      t.sim.state.player.stats.fishCaught = 1;
+      tickProgress(t.sim);
+      t.run(2, { busy: true });
+      expect(t.shown()).toBe('');
+      t.run(0.2);
+      expect(t.shown()).toContain('pg-stamp');
+    } finally {
+      t.restore();
+    }
+  });
+
+  it('la insignia de rango oscurece el fondo y esconde la guía; al cerrarla todo vuelve', async () => {
+    const t = await setup();
+    try {
+      addModule(t.sim, 'huerto');
+      t.sim.state.player.stats.debrisCollected = 5;
+      t.sim.state.player.stats.fishCaught = 1;
+      tickProgress(t.sim);
+      // Primero los sellos (sin viñeta ni guía escondida).
+      t.run(0.2);
+      expect(t.shown()).toContain('pg-stamp');
+      expect(t.parent.classList.contains('pg-hush')).toBe(false);
+      t.run(7);
+      expect(t.shown()).toContain('pg-rank');
+      expect(t.layer.classList.contains('pg-dim')).toBe(true);
+      expect(t.parent.classList.contains('pg-hush')).toBe(true);
+      t.ui.dismiss();
+      expect(t.layer.classList.contains('pg-dim')).toBe(false);
+      expect(t.parent.classList.contains('pg-hush')).toBe(false);
     } finally {
       t.restore();
     }

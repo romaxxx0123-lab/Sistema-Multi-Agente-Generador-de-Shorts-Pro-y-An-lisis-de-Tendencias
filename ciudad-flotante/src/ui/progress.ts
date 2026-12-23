@@ -8,8 +8,10 @@
  *  - Resumen del día: al despertar tras pasar un día, una postal con lo hecho ese día (contadores
  *    que suben con un «pop», sellos de los logros) y la meta cercana. E, Intro o clic la cierran; se
  *    va sola a los 14 s. No pausa ni captura el ratón.
- * Nada de esto sale con un menú, una transición, el modo construcción o mientras se duerme: espera
- * en cola. En sesiones automáticas (`navigator.webdriver`: escenas y pruebas) no sale solo, para no
+ * Nada de esto sale con un menú, una transición, el modo construcción o mientras se duerme, ni
+ * encima de la tarjeta del pez o del revelado grande de lo fabricado: espera en cola. La insignia y
+ * la tarjeta del día oscurecen el fondo y esconden la píldora de la guía y los avisos mientras se ven.
+ * En sesiones automáticas (`navigator.webdriver`: escenas y pruebas) no sale solo, para no
  * tapar capturas ajenas; `cmd.progresoCelebrar(true)` lo activa y las órdenes `progresoRango`,
  * `progresoLogro` y `progresoResumen` lo muestran a demanda.
  */
@@ -18,8 +20,10 @@ import { RANKS, SHIP_DECOR_DRAWN } from '../data/ranks';
 import { ITEMS } from '../data/items';
 import { registerDebug } from '../game/debug';
 import type { GameContext } from '../game/context';
+import { fireAboard } from '../sim/needs';
 import { onProgressEvent, type DaySummary, type ProgressEvent, type RankView } from '../sim/progress';
 import { dayOf } from '../sim/time';
+import { catchCardShowing } from './collection';
 import { itemName } from './fmt';
 import { glyph, itemIcon } from './icons';
 import { h, patch, type VNode } from './vdom';
@@ -103,24 +107,35 @@ type Item = { kind: 'rango'; rank: number; reward: { id: string; qty: number }[]
 /** Cuánto dura cada cosa en pantalla (s). */
 export const PROGRESS_TIMING = { rank: 6, stamp: 3.2, stampFast: 2.2, day: 14 };
 
-/** Contadores de la tarjeta del día (orden y glifo). */
-export const DAY_TILES: { key: keyof Pick<DaySummary, 'miles' | 'fish' | 'debris' | 'crafted' | 'quests' | 'built' | 'repairs' | 'fires'>; glyph: string; label: string }[] = [
-  { key: 'miles', glyph: 'waves', label: 'Millas' },
-  { key: 'fish', glyph: 'fish', label: 'Peces' },
-  { key: 'debris', glyph: 'lifebuoy', label: 'Restos' },
-  { key: 'crafted', glyph: 'hammer', label: 'Fabricado' },
-  { key: 'quests', glyph: 'check', label: 'Encargos' },
-  { key: 'built', glyph: 'ship', label: 'Obras' },
-  { key: 'repairs', glyph: 'wrench', label: 'Arreglos' },
-  { key: 'fires', glyph: 'fire', label: 'Fuegos' },
+/**
+ * Tras un aviso serio (fuego, tormenta, sed…), segundos de calma antes de sacar la tarjeta del día
+ * de un despertar: sale en cuanto no hay peligro a la vista, no en el siguiente despertar.
+ */
+export const DAY_CARD_CALM = 4;
+
+/** Contadores de la tarjeta del día (orden, glifo y nombre en plural y en singular). */
+export const DAY_TILES: { key: keyof Pick<DaySummary, 'miles' | 'fish' | 'debris' | 'crafted' | 'quests' | 'built' | 'repairs' | 'fires'>; glyph: string; label: string; one: string }[] = [
+  { key: 'miles', glyph: 'waves', label: 'Millas', one: 'Milla' },
+  { key: 'fish', glyph: 'fish', label: 'Peces', one: 'Pez' },
+  { key: 'debris', glyph: 'lifebuoy', label: 'Restos', one: 'Resto' },
+  { key: 'crafted', glyph: 'hammer', label: 'Fabricados', one: 'Fabricado' },
+  { key: 'quests', glyph: 'check', label: 'Encargos', one: 'Encargo' },
+  { key: 'built', glyph: 'ship', label: 'Obras', one: 'Obra' },
+  { key: 'repairs', glyph: 'wrench', label: 'Arreglos', one: 'Arreglo' },
+  { key: 'fires', glyph: 'fire', label: 'Fuegos', one: 'Fuego' },
 ];
+
+/** Concordancia de número: «1 Encargo», «2 Encargos» (el cero va en plural: «0 Millas»). */
+export function countLabel(n: number, one: string, many: string): string {
+  return n === 1 ? one : many;
+}
 
 /** Fichas que enseña la tarjeta del día: las que no son cero (millas siempre), como mucho 6. */
 export function dayTiles(s: DaySummary): { key: string; glyph: string; label: string; value: number }[] {
-  const out = DAY_TILES.filter((t) => t.key === 'miles' || s[t.key] > 0).map((t) => ({ key: t.key as string, glyph: t.glyph, label: t.label, value: s[t.key] }));
-  if (s.newcomers.length) out.splice(1, 0, { key: 'crew', glyph: 'people', label: s.newcomers.length === 1 ? 'Gatito nuevo' : 'Gatitos nuevos', value: s.newcomers.length });
+  const out = DAY_TILES.filter((t) => t.key === 'miles' || s[t.key] > 0).map((t) => ({ key: t.key as string, glyph: t.glyph, label: countLabel(s[t.key], t.one, t.label), value: s[t.key] }));
+  if (s.newcomers.length) out.splice(1, 0, { key: 'crew', glyph: 'people', label: countLabel(s.newcomers.length, 'Gatito nuevo', 'Gatitos nuevos'), value: s.newcomers.length });
   const sp = s.species ?? 0;
-  if (sp > 0) out.splice(s.newcomers.length ? 2 : 1, 0, { key: 'species', glyph: 'fish', label: sp === 1 ? 'Especie nueva' : 'Especies nuevas', value: sp });
+  if (sp > 0) out.splice(s.newcomers.length ? 2 : 1, 0, { key: 'species', glyph: 'fish', label: countLabel(sp, 'Especie nueva', 'Especies nuevas'), value: sp });
   return out.slice(0, 6);
 }
 
@@ -152,16 +167,18 @@ export class ProgressUi {
   private popped = 0;
   /** Segundos de la salida en curso (null si aún no sale). */
   private leave: number | null = null;
-  /** Reloj propio (s) y último aviso serio (fuego, tormenta…): un despertar de golpe no saca la tarjeta. */
+  /** Reloj propio (s) y último aviso serio (fuego, tormenta, sed…): la tarjeta del día espera a la calma. */
   private clock = 0;
   private alarmAt = -99;
-  private wokeAlarmed = false;
+  /** Capa común con el HUD: con la clase `pg-hush` se esconde la píldora de la guía. */
+  private readonly host: HTMLElement;
 
   constructor(
     parent: HTMLElement,
     private readonly ctx: GameContext,
     private readonly sfx: (name: string, pitch?: number) => void,
   ) {
+    this.host = parent;
     this.el = document.createElement('div');
     this.el.className = 'pg-layer';
     parent.appendChild(this.el);
@@ -209,15 +226,37 @@ export class ProgressUi {
     this.seenDay = this.ctx.sim.daySummary()?.day ?? 0;
     patch(this.el, null);
     this.fxEl.textContent = '';
+    this.hush(false);
   }
 
   /**
-   * El jugador se ha despertado (el resumen del día, si lo hay, sale tras el amanecer). Si le ha
-   * despertado un aviso (fuego, tormenta, sed…), la tarjeta espera a que vuelva a dormir y despierte.
+   * El jugador se ha despertado (el resumen del día, si lo hay, sale tras el amanecer). Da igual el
+   * motivo: si le ha despertado un aviso (fuego, tormenta, sed…), la tarjeta sale en cuanto pasan
+   * unos segundos sin avisos serios y no arde nada a bordo (ver `calm`).
    */
   onWake(): void {
     this.woke = true;
-    this.wokeAlarmed = this.clock - this.alarmAt < 1.5;
+  }
+
+  /** ¿Sin peligro a la vista? Unos segundos sin avisos serios y sin fuego a bordo. */
+  private calm(): boolean {
+    if (this.clock - this.alarmAt < DAY_CARD_CALM) return false;
+    try {
+      return !fireAboard(this.ctx.sim);
+    } catch {
+      return true;
+    }
+  }
+
+  /**
+   * Insignia o tarjeta del día en pantalla: fondo oscurecido, píldora de la guía escondida y avisos
+   * congelados (salvo el peligro, que el HUD siempre enseña); con `false` todo vuelve.
+   */
+  private hush(on: boolean, seconds = 0): void {
+    this.el.classList.toggle('pg-dim', on);
+    this.host.classList?.toggle('pg-hush', on);
+    const ui = (this.ctx as { ui?: { holdToasts?: (s: number) => void } }).ui;
+    ui?.holdToasts?.(on ? seconds : 0);
   }
 
   /** Hay algo en pantalla (tarjeta, insignia o sello). */
@@ -245,17 +284,19 @@ export class ProgressUi {
   /** Cierra lo que haya en pantalla. */
   dismiss(): void {
     if (!this.cur) return;
+    const big = this.cur.kind !== 'logro';
     this.cur = null;
     this.leave = null;
     patch(this.el, null);
     this.fxEl.textContent = '';
+    if (big) this.hush(false);
   }
 
   /**
    * Cada frame. `blocked`: hay un menú, una transición, un panel o el modo construcción (nada sale);
    * `sleeping`: el jugador duerme (lo que llegue espera a que despierte).
    */
-  update(dt: number, o: { blocked: boolean; sleeping: boolean; panelOpen: boolean }): void {
+  update(dt: number, o: { blocked: boolean; sleeping: boolean; panelOpen: boolean; busy?: boolean }): void {
     const step = Number.isFinite(dt) ? Math.max(0, Math.min(0.25, dt)) : 0;
     this.clock += step;
     // Con un panel abierto (a la derecha) los sellos salen a la izquierda.
@@ -297,11 +338,12 @@ export class ProgressUi {
     }
     if (!this.enabled || o.blocked || o.sleeping) return;
     // Al despertar tras pasar un día: la tarjeta del día va primero (sus logros no se sellan aparte).
-    if (this.woke) {
+    // Si un aviso le ha despertado, espera a la calma (sin perderse: sale en este mismo despertar).
+    if (this.woke && this.calm()) {
       this.woke = false;
       const sum = this.ctx.sim.daySummary();
       // Solo el día que acaba de terminar (una siesta días después no saca una tarjeta vieja).
-      if (!this.wokeAlarmed && sum && sum.day > this.seenDay && sum.day >= dayOf(this.ctx.sim.state.time) - 1) {
+      if (sum && sum.day > this.seenDay && sum.day >= dayOf(this.ctx.sim.state.time) - 1) {
         this.seenDay = sum.day;
         const inCard = new Set(sum.achievements);
         this.queue = this.queue.filter((q) => !(q.kind === 'logro' && inCard.has(q.id)));
@@ -310,6 +352,8 @@ export class ProgressUi {
     }
     // Con un panel abierto solo salen los sellos (pequeños, arriba a la izquierda).
     if (o.panelOpen && this.queue[0]?.kind !== 'logro') return;
+    // La tarjeta del pez o el revelado grande de lo fabricado en pantalla: nada los tapa.
+    if (o.busy || catchCardShowing()) return;
     this.next();
   }
 
@@ -322,6 +366,9 @@ export class ProgressUi {
     this.leave = null;
     // Nodo nuevo cada vez (las animaciones de entrada vuelven a empezar).
     patch(this.el, null);
+    // Lo grande (insignia y tarjeta del día) oscurece el fondo y calla la guía y los avisos.
+    if (it.kind === 'logro') this.hush(false);
+    else this.hush(true, (it.kind === 'rango' ? PROGRESS_TIMING.rank : PROGRESS_TIMING.day) + 0.5);
     if (it.kind === 'rango') {
       patch(this.el, this.rankNode(it.rank, it.reward, it.decor));
       this.confetti(RANKS[it.rank]?.color ?? '#ffd23f');
@@ -415,7 +462,7 @@ export class ProgressUi {
         h('div', { class: 'pg-day-head' }, h('b', null, `Día ${s.day}`), h('span', null, 'completado')),
         h(
           'div',
-          { class: 'pg-day-grid' },
+          { class: `pg-day-grid n${tiles.length}` },
           tiles.map((t, i) => h('div', { key: t.key, class: 'pg-tile', style: { '--d': `${0.35 + i * 0.22}s` }, 'aria-label': `${t.label}: ${t.value}` }, gl(t.glyph), h('b', { 'data-to': String(t.value) }, '0'), h('span', null, t.label))),
         ),
         s.rank !== null ? h('div', { class: 'pg-day-rank', style: { '--d': `${0.35 + tiles.length * 0.22}s` } }, rankBadge(s.rank, 'pg-mini-badge'), h('span', null, h('small', null, 'Nuevo rango'), h('b', null, RANKS[s.rank]?.name ?? ''))) : null,
