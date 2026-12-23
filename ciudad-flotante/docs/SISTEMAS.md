@@ -641,3 +641,21 @@ Implementado en la simulación y probado. Las áreas de presentación deben cone
   - Las opciones de los menús son solo texto, con un puntero de latón dibujado.
   - Los avisos y las colas usan iconos SVG o texto.
   - Los símbolos de texto (estrellas, marcas, flechas) pasan a glifos dibujados.
+
+## 24. Tercera ronda: vida a bordo y claridad
+
+- **Los gatitos se apartan** (`tickStepAside` en `npc.ts`):
+  - Un gatito parado y de pie en plena tarea da un pasito de 0,45–0,8 m a un nodo libre de la rejilla. Lo hace si tiene al jugador a menos de 0,8 m mirándole, o si lleva 0,4 s rozándole.
+  - El pasito va a un nodo alcanzable, a la vista, más lejos del jugador y fuera de su línea de avance. Después espera 1,5 s antes de volver a apartarse, para no oscilar.
+  - Los sentados, tumbados, dormidos, heridos o en charla no se mueven.
+  - El cocinero deja libre el punto de uso del fogón cuando no cocina y se aparta si llegas a 1,2 m.
+  - Sin azar ni estado guardado.
+- **Vida en cubierta** (`render/ship/deckLife.ts`):
+  - 5 gaviotas posadas (cofa, techos, barandillas). Se espantan con el jugador a menos de 4 m o con un chapoteo cerca y vuelven a otra percha a los 6–13 s.
+  - Rollos de cuerda planos (4 cm), redes colgadas del casco, macetas en el techo, y un salvavidas y un cubo colgados por encima de 1,45 m.
+  - Nada que estorbe el paso ni la borda.
+- **Claridad:**
+  - La carta marca el peligro con un sello de 1 a 3 olas de color y una palabra («Tranquilo», «Movido», «Peligroso»).
+  - Los pececitos de especies por pescar salen solo con 5 especies o más, y solo en las regiones donde pican especies que aquí no.
+  - La Pecera da pistas sin abreviaturas («Aquí», nombre de la región, «Todo el mar») y su contador es una placa de latón.
+  - Las lengüetas llevan aros de progreso y sellos en vez de fracciones.

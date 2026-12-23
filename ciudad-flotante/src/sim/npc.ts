@@ -1170,12 +1170,12 @@ function groundY(sim: Simulation, x: number, z: number, hint: number, from?: num
   return best;
 }
 
-/** Avanza por la ruta. Devuelve true si ha llegado al final. */
-function walk(sim: Simulation, npc: NpcState, dt: number, speed: number): boolean {
+/** Avanza por la ruta (la suya o `path`, p. ej. un pasito a un lado). Devuelve true si ha llegado al final. */
+function walk(sim: Simulation, npc: NpcState, dt: number, speed: number, path: Vec3[] = npc.path): boolean {
   let budget = speed * dt;
   const pos = npc.pos;
-  while (budget > 1e-9 && npc.path.length) {
-    const wp = npc.path[0]!;
+  while (budget > 1e-9 && path.length) {
+    const wp = path[0]!;
     const dx = wp.x - pos.x;
     const dz = wp.z - pos.z;
     const d = Math.hypot(dx, dz);
@@ -1186,7 +1186,7 @@ function walk(sim: Simulation, npc: NpcState, dt: number, speed: number): boolea
       pos.z = wp.z;
       pos.y = groundY(sim, wp.x, wp.z, wp.y, fromY, d);
       budget -= d;
-      npc.path.shift();
+      path.shift();
     } else {
       const t = budget / d;
       const fromY = pos.y;
@@ -1196,7 +1196,7 @@ function walk(sim: Simulation, npc: NpcState, dt: number, speed: number): boolea
       budget = 0;
     }
   }
-  return npc.path.length === 0;
+  return path.length === 0;
 }
 
 /** Recoloca al habitante en la rejilla si su posición dejó de ser transitable (obra nueva, carga). */
@@ -2473,6 +2473,8 @@ function stoveSpot(sim: Simulation, k: ModuleInstance, avoid?: Vec3): { pos: Vec
     if (Math.abs(w.y - sp.y) > 0.4 || Math.hypot(w.x - sp.x, w.z - sp.z) < 0.6) continue;
     if (Math.hypot(w.x - prop.x, w.z - prop.z) > 2.4) continue;
     if (avoid && Math.hypot(w.x - avoid.x, w.z - avoid.z) < 1) continue;
+    // Con el jugador cerca, tampoco entre el punto de uso y el fogón: se lo taparía.
+    if (avoid && inStoveAccess(sim, w)) continue;
     return { pos: w, faceYaw: yawTo(w, prop) };
   }
   return { pos: sp, faceYaw: yawTo(sp, prop) };
@@ -2487,16 +2489,258 @@ function stepAsideFromStove(sim: Simulation, npc: NpcState): void {
   const d = td(npc);
   if (!t || d.anim !== 'cocinar') return;
   const p = sim.state.player;
-  if (!p.alive || p.sleeping || Math.abs(p.pos.y - npc.pos.y) > 1.2 || dist2(p.pos, npc.pos) > 1.8) return;
+  if (!p.alive || p.sleeping || Math.abs(p.pos.y - npc.pos.y) > 1.2) return;
   const k = findModule(sim, t.targetModuleId ?? -1);
   const prop = k?.type === 'cocina' ? stoveProp(sim, k) : null;
   const sp = prop ? propSpot(sim, prop) : null;
   if (!k || !sp || dist2(npc.pos, sp) > 0.5) return;
+  // El jugador quiere usar el fogón: está a menos de STOVE_CLEAR_RANGE de su punto de uso.
+  if (Math.hypot(p.pos.x - sp.x, p.pos.z - sp.z) > STOVE_CLEAR_RANGE) return;
   const alt = stoveSpot(sim, k, p.pos);
   if (!alt || dist2(alt.pos, npc.pos) < 0.5) return;
   npc.path = [{ ...alt.pos }];
   t.targetPos = { ...alt.pos };
   if (alt.faceYaw !== undefined) d.faceYaw = alt.faceYaw;
+}
+
+/* ---- Dejar paso al jugador ---- */
+
+/**
+ * Los gatitos parados (de pie trabajando o esperando) no se plantan en medio: si el jugador viene
+ * hacia uno (a menos de YIELD_NEAR y mirándole) o lleva YIELD_BRUSH_TIME rozándole, da un pasito
+ * (YIELD_STEP) hacia un lado libre y sigue con lo suyo. El lado se elige por geometría, sin azar:
+ * el nodo vecino de la rejilla de navegación (la misma que usan sus rutas: paredes y muebles
+ * inflados con su radio), alcanzable, en el mismo piso y a la vista, que más le aparta de la línea
+ * por la que avanza el jugador. Sentados, tumbados, en una charla o hablando contigo (`holdNpc`)
+ * no se mueven. El estado del pasito vive en memoria y no se guarda con la partida.
+ */
+/** Distancia (m, de centro a centro) a la que el jugador que viene de frente le hace apartarse. */
+export const YIELD_NEAR = 0.8;
+/** Distancia (m) de roce: radios del habitante (0,3) y del jugador (0,32) más holgura. */
+export const YIELD_TOUCH = 0.75;
+/** Tiempo (min de juego, = s reales) rozando al jugador tras el cual se aparta aunque no le mire. */
+export const YIELD_BRUSH_TIME = 0.4;
+/** Pausa (min) tras un pasito antes de poder dar otro (para que no oscile). */
+export const YIELD_COOLDOWN = 1.5;
+/** Largo del pasito (m): de un nodo de la rejilla a un vecino. */
+export const YIELD_STEP: readonly [number, number] = [0.45, 0.8];
+/** El jugador «quiere usar» el fogón si está a menos de esto (m) de su punto de uso. */
+export const STOVE_CLEAR_RANGE = 1.2;
+
+interface YieldMemo {
+  /** Minutos que lleva rozando al jugador. */
+  brush: number;
+  /** Pasito en curso: puntos por recorrer, tarea durante la que se dio y actividad que tenía. */
+  path: Vec3[];
+  task: NpcState['task'];
+  activity: NpcActivity;
+  /** De dónde se apartó la última vez (no vuelve allí en el siguiente) y hasta cuándo no repite. */
+  from: Vec3 | null;
+  until: number;
+  /** Sin hueco junto al fogón: no vuelve a buscarlo (una ruta) hasta este minuto. */
+  stoveAt: number;
+}
+
+const yieldMemos = new WeakMap<Simulation, Map<string, YieldMemo>>();
+
+function yieldMemo(sim: Simulation, npc: NpcState): YieldMemo {
+  let all = yieldMemos.get(sim);
+  if (!all) yieldMemos.set(sim, (all = new Map()));
+  let m = all.get(npc.id);
+  if (!m) all.set(npc.id, (m = { brush: 0, path: [], task: null, activity: 'idle', from: null, until: -Infinity, stoveAt: -Infinity }));
+  return m;
+}
+
+/** Punto de uso del fogón de una cocina (donde se pone el jugador para abrirla). */
+interface StoveUse {
+  pos: Vec3;
+  moduleId: number;
+  /** Centro del fogón. */
+  prop: { x: number; z: number };
+}
+
+/** Puntos de uso de los fogones (memorizados por revisión del barco y estado de la partida). */
+const stoveUsesMemo = new WeakMap<Simulation, { rev: number; state: unknown; uses: StoveUse[] }>();
+
+function stoveUses(sim: Simulation): StoveUse[] {
+  const rev = sim.state.ship.revision;
+  const c = stoveUsesMemo.get(sim);
+  if (c && c.rev === rev && c.state === sim.state) return c.uses;
+  const uses: StoveUse[] = [];
+  for (const m of sim.state.ship.modules) {
+    if (m.type !== 'cocina' || m.status === 'construction') continue;
+    const prop = stoveProp(sim, m);
+    const sp = prop ? propSpot(sim, prop) : null;
+    if (sp && prop) uses.push({ pos: sp, moduleId: m.id, prop: { x: prop.x, z: prop.z } });
+  }
+  stoveUsesMemo.set(sim, { rev, state: sim.state, uses });
+  return uses;
+}
+
+/** Punto de uso de un fogón a menos de `r` m de `p` (mismo piso), o null. */
+function stoveUseNear(sim: Simulation, p: Vec3, r = 0.45): StoveUse | null {
+  return stoveUses(sim).find((s) => Math.abs(s.pos.y - p.y) < 0.6 && Math.hypot(s.pos.x - p.x, s.pos.z - p.z) < r) ?? null;
+}
+
+/**
+ * ¿El punto está en el acceso a un fogón: su punto de uso o entre este y el mueble? Ahí un gatito
+ * tapa el fogón (el jugador le enfocaría a él en vez de a la cocina).
+ */
+function inStoveAccess(sim: Simulation, w: Vec3): boolean {
+  for (const u of stoveUses(sim)) {
+    if (Math.abs(u.pos.y - w.y) > 0.6) continue;
+    const ax = u.pos.x;
+    const az = u.pos.z;
+    const bx = u.prop.x - ax;
+    const bz = u.prop.z - az;
+    if (Math.hypot(w.x - ax, w.z - az) < 0.45) return true;
+    const len2 = bx * bx + bz * bz;
+    const t = len2 > 1e-9 ? clamp(((w.x - ax) * bx + (w.z - az) * bz) / len2, 0, 1) : 0;
+    if (t > 0 && Math.hypot(w.x - (ax + bx * t), w.z - (az + bz * t)) < 0.5) return true;
+  }
+  return false;
+}
+
+/** Distancia (m) al punto de uso de fogón más cercano del mismo piso (Infinity si no hay). */
+function stoveUseDist(sim: Simulation, p: Vec3): number {
+  let best = Infinity;
+  for (const u of stoveUses(sim)) {
+    if (Math.abs(u.pos.y - p.y) < 0.6) best = Math.min(best, Math.hypot(u.pos.x - p.x, u.pos.z - p.z));
+  }
+  return best;
+}
+
+/** ¿Está parado y de pie (trabajando o esperando), sin charla ni cama ni silla? */
+function canStepAside(npc: NpcState): boolean {
+  const t = npc.task;
+  if (!t || td(npc).phase !== 'act' || npc.path.length || isSeated(npc) || onBed(npc)) return false;
+  const a = npc.activity;
+  if (a === 'sleeping' || a === 'socializing' || a === 'injured' || a === 'away' || a === 'walking') return false;
+  const k = t.kind as TaskKind;
+  return k !== 'dormir' && k !== 'descansar' && k !== 'charlar' && k !== 'discutir' && k !== 'partir' && k !== 'expedicion';
+}
+
+/**
+ * Nodo vecino al que apartarse de la línea que pasa por `from` con dirección `dir` (unitaria): a
+ * YIELD_STEP de distancia, alcanzable, en el mismo piso, a la vista desde donde está, más lejos de
+ * `from` que ahora y al menos 0,2 m más apartado de esa línea. Sin pisar el punto de uso de un
+ * fogón, a otro habitante ni el sitio del que acaba de apartarse. null si no hay hueco.
+ */
+function sideStepSpot(sim: Simulation, npc: NpcState, from: { x: number; z: number }, dir: { x: number; z: number }, ym: YieldMemo): Vec3 | null {
+  const nav = sim.nav;
+  const here = nav.locate(npc.pos);
+  if (!here || !isReachableNode(sim, here)) return null;
+  const lateral = (p: { x: number; z: number }) => Math.abs((p.x - from.x) * dir.z - (p.z - from.z) * dir.x);
+  const lat0 = lateral(npc.pos);
+  const d0 = Math.hypot(npc.pos.x - from.x, npc.pos.z - from.z);
+  const use0 = stoveUseDist(sim, npc.pos);
+  let best: Vec3 | null = null;
+  let bestScore = -Infinity;
+  for (let di = -2; di <= 2; di++) {
+    for (let dj = -2; dj <= 2; dj++) {
+      if (!di && !dj) continue;
+      const q = { level: here.level, i: here.i + di, j: here.j + dj };
+      if (!nav.inside(q.i, q.j) || !isReachableNode(sim, q)) continue;
+      const w = nav.worldOf(q);
+      const step = Math.hypot(w.x - npc.pos.x, w.z - npc.pos.z);
+      if (step < YIELD_STEP[0] || step > YIELD_STEP[1] || Math.abs(w.y - npc.pos.y) > 0.3) continue;
+      if (Math.hypot(w.x - from.x, w.z - from.z) <= d0) continue;
+      const lat = lateral(w);
+      if (lat < lat0 + 0.2) continue;
+      if (ym.from && Math.hypot(w.x - ym.from.x, w.z - ym.from.z) < 0.3) continue;
+      if (inStoveAccess(sim, w)) continue;
+      // Cerca de un fogón, nunca hacia su punto de uso (p. ej. al fondo de un rincón con el fogón).
+      const use = stoveUseDist(sim, w);
+      if (use < 1 && use < use0 - 1e-6) continue;
+      const pl = sim.state.player;
+      if (pl.alive && Math.abs(pl.pos.y - w.y) < 1.2 && Math.hypot(pl.pos.x - w.x, pl.pos.z - w.z) < 0.65) continue;
+      if (sim.state.npcs.some((o) => o !== npc && isPresent(o) && Math.abs(o.pos.y - w.y) < 1 && Math.hypot(o.pos.x - w.x, o.pos.z - w.z) < 0.5)) continue;
+      if (!nav.lineOfSight(here, q)) continue;
+      // Lo más apartado posible con el paso más corto; empates: el primero (orden fijo).
+      const score = lat - 0.5 * step;
+      if (score > bestScore + 1e-9) {
+        bestScore = score;
+        best = w;
+      }
+    }
+  }
+  return best;
+}
+
+function startStepAside(npc: NpcState, ym: YieldMemo, path: Vec3[]): void {
+  ym.path = path.map((p) => ({ x: p.x, y: p.y, z: p.z }));
+  ym.task = npc.task;
+  ym.activity = npc.activity;
+  ym.from = { x: npc.pos.x, y: npc.pos.y, z: npc.pos.z };
+}
+
+/**
+ * Cada paso, tras su tarea: sigue el pasito en curso o decide si debe apartarse (del punto de uso
+ * del fogón si no está cocinando, o del camino del jugador). No usa `sim.rng`.
+ */
+function tickStepAside(sim: Simulation, npc: NpcState, dt: number): void {
+  const ym = yieldMemo(sim, npc);
+  const now = sim.state.time;
+  if (ym.path.length) {
+    // Si cambió de tarea (o echó a andar por su ruta), deja el pasito.
+    if (npc.task !== ym.task || td(npc).phase !== 'act' || npc.path.length) {
+      ym.path = [];
+      return;
+    }
+    npc.activity = 'walking';
+    if (walk(sim, npc, dt, walkSpeed(npc), ym.path)) {
+      npc.activity = ym.activity;
+      const fy = td(npc).faceYaw;
+      if (fy !== undefined) npc.yaw = fy;
+      // Su sitio pasa a ser este (como en `stepAsideFromStove`): nada le devuelve al de antes.
+      if (npc.task?.targetPos) npc.task.targetPos = { x: npc.pos.x, y: npc.pos.y, z: npc.pos.z };
+      ym.until = now + YIELD_COOLDOWN;
+      ym.brush = 0;
+    }
+    return;
+  }
+  const p = sim.state.player;
+  const playerHere = p.alive && !p.sleeping && Math.abs(p.pos.y - npc.pos.y) < 1.2;
+  const dx = npc.pos.x - p.pos.x;
+  const dz = npc.pos.z - p.pos.z;
+  const d = Math.hypot(dx, dz);
+  ym.brush = playerHere && d < YIELD_TOUCH ? ym.brush + dt : 0;
+  if (now < ym.until || !canStepAside(npc)) return;
+  // El punto de uso del fogón queda libre: quien no cocina espera a un lado (y quien cocina se
+  // aparta cuando el jugador va a usarlo: `stepAsideFromStove`).
+  const use = stoveUseNear(sim, npc.pos);
+  const k = use ? findModule(sim, use.moduleId) : null;
+  const prop = k ? stoveProp(sim, k) : null;
+  if (k && prop && td(npc).anim !== 'cocinar' && now >= ym.stoveAt) {
+    const alt = stoveSpot(sim, k, playerHere ? p.pos : undefined);
+    const path = alt && !inStoveAccess(sim, alt.pos) ? sim.nav.findPath(npc.pos, alt.pos) : null;
+    if (alt && path && path.length) {
+      startStepAside(npc, ym, path);
+      if (alt.faceYaw !== undefined) td(npc).faceYaw = alt.faceYaw;
+      return;
+    }
+    // Sin hueco a los lados del fogón: un pasito fuera de la línea entre su punto de uso y el
+    // fogón (por donde lo mira el jugador).
+    const ax = prop.x - use!.pos.x;
+    const az = prop.z - use!.pos.z;
+    const al = Math.hypot(ax, az);
+    const s = al > 1e-6 ? sideStepSpot(sim, npc, use!.pos, { x: ax / al, z: az / al }, ym) : null;
+    if (s) {
+      startStepAside(npc, ym, [s]);
+      return;
+    }
+    ym.stoveAt = now + YIELD_COOLDOWN;
+  }
+  if (!playerHere || d > YIELD_NEAR) return;
+  // ¿Le estorba? El jugador viene hacia él (le tiene delante) o lleva un rato rozándole.
+  const fx = -Math.sin(p.yaw);
+  const fz = -Math.cos(p.yaw);
+  const ahead = d > 1e-6 ? (fx * dx + fz * dz) / d : 1;
+  const inPath = ahead > 0.5;
+  if (!inPath && ym.brush < YIELD_BRUSH_TIME) return;
+  const dir = inPath || d < 1e-6 ? { x: fx, z: fz } : { x: dx / d, z: dz / d };
+  const s = sideStepSpot(sim, npc, p.pos, dir, ym);
+  if (s) startStepAside(npc, ym, [s]);
 }
 
 /* ---- Agua de emergencia: destilar agua de mar ---- */
@@ -4420,6 +4664,8 @@ export function tickNpcs(sim: Simulation, dt: number): void {
         startPlan(sim, npc, { kind: 'ocio', prio: PRIO.ocio, target: null, data: { job: 'quieto' }, duration: 5 });
       }
     }
+    // Si estorba al jugador (o está en el punto de uso del fogón sin cocinar), un pasito a un lado.
+    tickStepAside(sim, npc, dt);
     greet(sim, npc);
   }
   // Las relaciones se enfrían sin trato (también las de quien está de expedición: siguen simétricas).
