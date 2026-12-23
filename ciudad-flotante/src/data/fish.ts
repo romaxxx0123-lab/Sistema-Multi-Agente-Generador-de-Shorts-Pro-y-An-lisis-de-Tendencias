@@ -90,7 +90,7 @@ export const FISH_IDS: readonly string[] = FISH_SPECIES.map((f) => f.id);
 export const REGION_SHORT: Record<string, string> = {
   templadas: 'Templadas',
   sargazos: 'Sargazos',
-  archipielago: 'Archipiélago',
+  archipielago: 'Islas', // Archipiélago Esmeralda (el nombre largo no cabe en la casilla)
   cementerio: 'Cementerio',
   boreal: 'Boreal',
   tormentas: 'Tormentas',
