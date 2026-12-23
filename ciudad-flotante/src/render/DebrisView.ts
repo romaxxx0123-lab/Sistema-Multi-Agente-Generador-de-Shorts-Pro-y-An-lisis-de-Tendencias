@@ -10,6 +10,7 @@ import * as THREE from 'three';
 import { registerDebug } from '../game/debug';
 import type { DebrisKind, GameState } from '../sim/types';
 import { ensureOutlineNormals, outlineMaterial, outlinesOn } from './outline';
+import { overWaves } from './overWaves';
 import { CharacterRig, lookFromAppearance } from './ship/character';
 import { DEBRIS_RADIUS, debrisGeometry, setBlenderDebrisModels } from './ship/debrisModels';
 import { hash01 } from './ship/geo';
@@ -49,17 +50,19 @@ export class DebrisView {
   private t = 0;
   /**
    * Cuánto se ve (0..1) un aro de radio `r` en el agua en (x, y, z) desde la cámara del jugador (lo
-   * pone el juego: Interaction.waterVisibility). El aro va sin prueba de profundidad (las crestas no
-   * lo tapan): con el barco delante no se dibuja y, si asoma a medias, se atenúa.
+   * pone el juego: Interaction.waterVisibility). Con el barco delante el aro no se dibuja; si asoma a
+   * medias, lo tapa la prueba de profundidad (las crestas no: ver render/overWaves.ts).
    */
   occlusion: ((x: number, y: number, z: number, r: number) => number) | null = null;
+  /** La diana del garfio ya marca el resto apuntado: ni aro ni flecha encima (lo pone Interaction). */
+  aimed = false;
 
   constructor(readonly worldRoot: THREE.Group) {
-    const rg = new THREE.RingGeometry(0.6, 1, 32);
+    const rg = new THREE.RingGeometry(0.78, 1, 48);
     rg.rotateX(-Math.PI / 2);
-    // Sin prueba de profundidad: las crestas de las olas no lo tapan (en calidad baja, sin contorno
-    // de tinta, es lo que marca el resto apuntado).
-    this.ring = new THREE.Mesh(rg, new THREE.MeshBasicMaterial({ color: '#ffd27d', transparent: true, opacity: 0.7, depthWrite: false, depthTest: false, side: THREE.DoubleSide }));
+    // Las crestas de las olas no lo tapan (en calidad baja, sin contorno de tinta, es lo que marca el
+    // resto apuntado).
+    this.ring = new THREE.Mesh(rg, overWaves(new THREE.MeshBasicMaterial({ color: '#ffd27d', transparent: true, opacity: 0.7, depthWrite: false, side: THREE.DoubleSide })));
     this.ring.visible = false;
     this.ring.renderOrder = 6;
     this.ring.name = 'aro-resaltado';
@@ -159,11 +162,11 @@ export class DebrisView {
       const gp = target.group.position;
       const seen = this.occlusion ? this.occlusion(gp.x, gp.y, gp.z, r * k) : 1;
       const vis = Number.isFinite(seen) ? Math.max(0, Math.min(1, seen)) : 1;
-      this.ring.visible = vis > 0.05;
+      this.ring.visible = vis > 0.05 && !this.aimed;
       this.ring.position.set(gp.x, gp.y + 0.06, gp.z);
       this.ring.scale.set(r * k, 1, r * k);
-      (this.ring.material as THREE.MeshBasicMaterial).opacity = (0.55 + 0.3 * Math.sin(this.t * 5)) * vis * vis;
-      this.marker.visible = true;
+      (this.ring.material as THREE.MeshBasicMaterial).opacity = 0.6 + 0.3 * Math.sin(this.t * 5);
+      this.marker.visible = !this.aimed;
       this.marker.position.set(target.group.position.x, target.group.position.y + 1.3 + DEBRIS_RADIUS[target.kind] * 0.4 + Math.abs(Math.sin(this.t * 3)) * 0.25, target.group.position.z);
       this.marker.rotation.y = this.t * 2;
     } else {

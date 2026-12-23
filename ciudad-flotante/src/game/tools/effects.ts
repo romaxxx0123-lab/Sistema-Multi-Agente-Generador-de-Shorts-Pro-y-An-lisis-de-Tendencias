@@ -448,8 +448,7 @@ export class ToolEffects {
 
   /**
    * Coloca la diana del garfio (null = oculta). `ok`: el garfio engancharía el resto. `vis` (0..1):
-   * cuánto se ve desde la cámara (Interaction.waterVisibility): sin prueba de profundidad, si el
-   * barco la tapa no se dibuja y si asoma a medias se atenúa (nunca se ve a través del casco).
+   * cuánto se ve desde la cámara (Interaction.waterVisibility): 0 si el barco la tapa entera.
    */
   setMarker(at: { x: number; y: number; z: number } | null, ok: boolean, size = 1, vis = 1): void {
     this.target.set(at, ok, size, vis);

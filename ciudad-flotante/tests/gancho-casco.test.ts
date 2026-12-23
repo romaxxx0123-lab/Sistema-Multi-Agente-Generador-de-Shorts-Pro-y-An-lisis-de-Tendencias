@@ -4,8 +4,8 @@
  * - No se apunta a restos del otro costado a través del barco (ni diana ni aro): por tu costado, por
  *   delante de la proa y por detrás de la popa, sí; cerca de crujía, los dos costados.
  * - La diana nunca cae dentro de la huella del casco.
- * - La diana y el aro del resto apuntado (sin prueba de profundidad: las olas no los tapan) se
- *   apagan si el casco queda entre la cámara y ellos, y se atenúan si asoman a medias.
+ * - La diana y el aro del resto apuntado no se dibujan si el casco los tapa enteros; si asoman a
+ *   medias, los tapan la regala y el casco (prueba de profundidad), pero no las olas.
  * - La guía de «Rescata restos» señala un resto de tu costado; si el más cercano está al otro lado,
  *   lleva a la borda de ese costado.
  */
@@ -18,6 +18,7 @@ import { ToolEffects } from '../src/game/tools/effects';
 import { BULWARK_TOP, CENTER_BAND, deckHalfWidth, hookLineClear, hullHides, insideHullPlan, MARKER_HULL_GAP, outOfHull, visibleFraction } from '../src/game/tools/hullView';
 import { scanDebris, type DebrisTarget } from '../src/game/tools/targets';
 import { DebrisView } from '../src/render/DebrisView';
+import { OVER_WAVES } from '../src/render/overWaves';
 import { deckHalfWidthAt, insideHull } from '../src/render/ship/hull';
 import { HOOK_RANGE, LEVEL_H } from '../src/sim/constants';
 import { hullBounds, spawnDebris } from '../src/sim/debris';
@@ -188,18 +189,42 @@ describe('la diana y el aro no se ven a través del barco', () => {
     expect(half).toBeLessThan(1);
   });
 
-  it('la diana se oculta con vis 0 y se atenúa con vis parcial (sin prueba de profundidad)', () => {
+  it('la diana se oculta con vis 0; a medias la tapa el barco (prueba de profundidad), sin apagarse', () => {
     const fx = new ToolEffects(new THREE.Group());
     fx.setMarker({ x: 1, y: 1, z: 12 }, true, 1, 1);
     expect(fx.marker.visible).toBe(true);
     const full = fx.marker.material.opacity;
     fx.setMarker({ x: 1, y: 1, z: 12 }, true, 1, 0.5);
     expect(fx.marker.visible).toBe(true);
-    expect(fx.marker.material.opacity).toBeLessThan(full);
+    expect(fx.marker.material.opacity).toBe(full);
     fx.setMarker({ x: 1, y: 1, z: 12 }, true, 1, 0);
     expect(fx.marker.visible).toBe(false);
-    expect(fx.marker.material.depthTest).toBe(false);
+    // Todas sus piezas pasan la prueba de profundidad adelantadas un trecho: ni a través del casco ni
+    // cortadas por las crestas.
+    let n = 0;
+    fx.marker.traverse((o) => {
+      const m = (o as THREE.Mesh).material as THREE.MeshBasicMaterial | undefined;
+      if (!m) return;
+      n++;
+      expect(m.depthTest).toBe(true);
+      const sh = { vertexShader: THREE.ShaderLib.basic.vertexShader, fragmentShader: '', uniforms: {} };
+      m.onBeforeCompile(sh as never, null as never);
+      expect(sh.vertexShader).toContain(`mvPosition.z + ${OVER_WAVES.toFixed(2)}`);
+    });
+    expect(n).toBeGreaterThanOrEqual(6);
     fx.dispose();
+  });
+
+  it('adelantar la marca para las olas no la destapa por delante del barco', () => {
+    // Lo más bajo que puede taparla es el canto de la cubierta. Con una cresta de medio metro y
+    // mirando casi a plomo, ese canto sigue a más de OVER_WAVES del agua que esconde (a lo largo de
+    // la mirada); con la regala, bastante más.
+    const water = 1.1 + 0.5;
+    for (const pitch of [20, 40, 60, 80]) {
+      const sin = Math.sin((pitch * Math.PI) / 180);
+      expect((LEVEL_H - water) / sin).toBeGreaterThan(OVER_WAVES);
+      expect((BULWARK_TOP - water) / sin).toBeGreaterThan(OVER_WAVES * 1.3);
+    }
   });
 
   it('la diana lleva contorno de tinta y se cierra sobre el resto cuando el garfio engancharía', () => {
@@ -212,26 +237,26 @@ describe('la diana y el aro no se ven a través del barco', () => {
       }
       return fx.marker.scale.x;
     };
+    const piece = (n: string): THREE.Mesh => fx.marker.getObjectByName(n) as THREE.Mesh;
+    // La tinta asoma alrededor de los arcos, del punto y de la flecha.
+    const size = (m: THREE.Mesh): THREE.Vector3 => {
+      m.geometry.computeBoundingBox();
+      return m.geometry.boundingBox!.getSize(new THREE.Vector3());
+    };
+    expect(size(piece('diana-tinta')).x).toBeGreaterThan(size(fx.marker).x);
+    expect(size(piece('diana-punto-tinta')).x).toBeGreaterThan(size(piece('diana-punto')).x);
+    expect(piece('diana-flecha-tinta').scale.x).toBeGreaterThan(1.2);
+    // No llega: abierta, con el punto y la flecha donde caería.
     const open = run(false);
     const color = fx.marker.material.color.getHex();
+    expect(piece('diana-punto').parent!.visible).toBe(true);
+    expect(piece('diana-flecha').parent!.visible).toBe(true);
+    // Llega: se cierra alrededor del resto y no lo tapa con nada.
     const closed = run(true);
     expect(closed).toBeLessThan(open * 0.9);
     expect(fx.marker.material.color.getHex()).not.toBe(color);
-    // La tinta asoma alrededor de los arcos, del punto y de la flecha, y se atenúa con ellos.
-    const size = (n: string): THREE.Vector3 => {
-      const m = fx.marker.getObjectByName(n) as THREE.Mesh;
-      m.geometry.computeBoundingBox();
-      return m.geometry.boundingBox!.getSize(new THREE.Vector3()).multiply(m.scale);
-    };
-    fx.marker.geometry.computeBoundingBox();
-    expect(size('diana-tinta').x).toBeGreaterThan(fx.marker.geometry.boundingBox!.getSize(new THREE.Vector3()).x);
-    expect(size('diana-punto-tinta').x).toBeGreaterThan(size('diana-punto').x);
-    expect(size('diana-flecha-tinta').x).toBeGreaterThan(size('diana-flecha').x);
-    fx.setMarker(at, true, 1, 0.5);
-    fx.marker.traverse((o) => {
-      const m = (o as THREE.Mesh).material as THREE.MeshBasicMaterial | undefined;
-      if (m) expect([m.opacity, m.depthTest]).toEqual([fx.marker.material.opacity, false]);
-    });
+    expect(piece('diana-punto').parent!.visible).toBe(false);
+    expect(piece('diana-flecha').parent!.visible).toBe(false);
     fx.dispose();
   });
 
@@ -251,6 +276,11 @@ describe('la diana y el aro no se ven a través del barco', () => {
     st.debris[0]!.pos.z = -16;
     v.sync(st, 1 / 30, () => 1);
     expect(ring.visible).toBe(true);
+    // Con la diana del garfio encima sobran el aro y su flecha: el resto se ve.
+    v.aimed = true;
+    v.sync(st, 1 / 30, () => 1);
+    expect(ring.visible).toBe(false);
+    expect(root.getObjectByName('marca-objetivo')!.visible).toBe(false);
   });
 });
 

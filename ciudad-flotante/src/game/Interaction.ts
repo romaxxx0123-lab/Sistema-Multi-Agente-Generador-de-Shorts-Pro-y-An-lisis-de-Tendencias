@@ -351,6 +351,7 @@ export class Interaction implements ToolEnv {
       this.debrisTarget = null;
       this.rail = null;
       this.fx.setMarker(null, false);
+      if (ctx.debrisView) ctx.debrisView.aimed = false;
       this.publish(p.alive && p.sleeping ? this.sleepPrompt() : null, null);
       this.updateViewModel(dt, heldId);
       return;
@@ -409,11 +410,13 @@ export class Interaction implements ToolEnv {
     const dt0 = this.debrisTarget;
     const showMark = enabled && tool === 'gancho' && !!dt0 && dt0.dist <= HOOK_RANGE && !this.hook.busy && !this.timed;
     const mark = showMark && dt0 ? this.hookAim(dt0) : null;
-    // Sin prueba de profundidad (las olas no la tapan): si el barco queda entre la cámara y la diana,
-    // se apaga (tapada del todo) o se atenúa (asoma por detrás de la regala), nunca se ve a través.
+    // Si el barco la tapa del todo desde la cámara, no se dibuja; a medias la tapan la regala y el
+    // casco (prueba de profundidad), nunca se ve a través.
     const markSize = mark ? mark.radius / 0.9 : 1;
     const markVis = mark ? this.waterVisibility(mark.at.x, mark.at.y, mark.at.z, 0.9 * Math.max(0.5, Math.min(3, markSize))) : 0;
     this.fx.setMarker(mark && markVis > 0 ? mark.at : null, !!mark?.ok, markSize, markVis);
+    // Con la diana puesta (o el garfio en marcha) sobra el aro amarillo del resto apuntado.
+    if (ctx.debrisView) ctx.debrisView.aimed = (!!mark && markVis > 0) || this.hook.busy;
 
     // --- Aviso y resaltado ---
     // Con el panel abierto y la cámara encuadrando el mueble, sin brillo de resaltado (lo lavaba).

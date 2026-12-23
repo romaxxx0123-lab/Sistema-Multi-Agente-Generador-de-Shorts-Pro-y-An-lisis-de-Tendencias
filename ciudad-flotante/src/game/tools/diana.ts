@@ -1,22 +1,23 @@
 /**
  * DIANA DEL GARFIO: la marca sobre el agua que dice dónde caerá, con el mismo contorno de tinta que
- * los iconos de la mochila. Cuatro arcos de puntas redondas giran alrededor de un punto; cuando el
- * garfio engancharía el resto se cierran de golpe sobre él (verde) y, si no llega, se abren (coral).
- * Encima bota una flecha que lo señala.
+ * los iconos de la mochila. Cuatro arcos de puntas redondas giran despacio; cuando el garfio
+ * engancharía el resto se cierran de golpe a su alrededor (verde) y lo dejan ver. Si no llega se
+ * abren (coral) y un punto y una flecha que bota señalan dónde caería.
  *
- * Es una marca de juego: se dibuja sin prueba de profundidad (las crestas no la cortan). Quien la
- * coloca decide cuánto se ve (`ToolFx.setMarker` recibe la visibilidad: nunca a través del casco).
+ * Las crestas no la cortan, pero la barandilla y el casco sí la tapan (`overWaves`): nunca se ve a
+ * través del barco.
  */
 import * as THREE from 'three';
+import { overWaves } from '../../render/overWaves';
 
 /** Tinta de los contornos (la de los iconos y la interfaz). */
 export const INK = 0x1b2227;
 const OK = 0x6fe04a;
 const NO = 0xff8a6e;
 /** Radios de los arcos (m, con tamaño 1) y grosor de la tinta alrededor. */
-const R0 = 0.6;
+const R0 = 0.67;
 const R1 = 0.84;
-const INK_W = 0.07;
+const INK_W = 0.05;
 const ARCS = 4;
 /** Lo que abarca cada arco (rad): el resto es el hueco entre arcos. */
 const ARC_SPAN = 1.12;
@@ -55,14 +56,15 @@ function pinGeometry(): THREE.BufferGeometry {
 }
 
 const flat = (color: number, extra: THREE.MeshBasicMaterialParameters = {}): THREE.MeshBasicMaterial =>
-  new THREE.MeshBasicMaterial({ color, transparent: true, depthWrite: false, depthTest: false, fog: false, toneMapped: false, ...extra });
+  overWaves(new THREE.MeshBasicMaterial({ color, transparent: true, depthWrite: false, fog: false, toneMapped: false, ...extra }));
 
 export class HookTarget {
-  /** Los arcos de color (con todo lo demás dentro): `material.opacity` es lo que se ve la diana. */
+  /** Los arcos de color (con todo lo demás dentro). */
   readonly mesh: THREE.Mesh<THREE.BufferGeometry, THREE.MeshBasicMaterial>;
   private readonly ink = flat(INK, { side: THREE.DoubleSide });
   private readonly pinMat = flat(OK, { vertexColors: true });
   private readonly pin = new THREE.Group();
+  private readonly dot = new THREE.Group();
   private t = 0;
   /** 0 abierta (no llega) … 1 cerrada sobre el resto. */
   private lock = 0;
@@ -81,18 +83,19 @@ export class HookTarget {
       return m;
     };
     add(this.mesh, 'diana-tinta', arcs(INK_W), this.ink, 6);
-    add(this.mesh, 'diana-punto-tinta', new THREE.CircleGeometry(0.15 + INK_W, 24).rotateX(-Math.PI / 2), this.ink, 6);
-    add(this.mesh, 'diana-punto', new THREE.CircleGeometry(0.15, 24).rotateX(-Math.PI / 2), this.mesh.material, 6.1);
+    add(this.dot, 'diana-punto-tinta', new THREE.CircleGeometry(0.13 + INK_W, 24).rotateX(-Math.PI / 2), this.ink, 6);
+    add(this.dot, 'diana-punto', new THREE.CircleGeometry(0.13, 24).rotateX(-Math.PI / 2), this.mesh.material, 6.1);
     const pin = pinGeometry();
     // La tinta de la flecha: el mismo cono algo mayor, dibujado antes.
     add(this.pin, 'diana-flecha-tinta', pin, this.ink, 6.2).scale.set(1.42, 1.36, 1.42);
     add(this.pin, 'diana-flecha', pin, this.pinMat, 6.3);
-    this.mesh.add(this.pin);
+    this.mesh.add(this.pin, this.dot);
   }
 
   /**
    * Coloca la diana en `at` (agua, coordenadas del océano; null = oculta). `ok`: el garfio engancharía
-   * el resto. `size`: tamaño del resto (0,5–3). `vis` (0..1): cuánto se ve desde la cámara.
+   * el resto. `size`: tamaño del resto (0,5–3). `vis`: cuánto se ve desde la cámara (0 = el barco la
+   * tapa entera y no se dibuja; a medias, la tapa la prueba de profundidad).
    */
   set(at: { x: number; y: number; z: number } | null, ok: boolean, size = 1, vis = 1): void {
     const m = this.mesh;
@@ -109,15 +112,15 @@ export class HookTarget {
     const s = Math.max(0.5, Math.min(3, Number.isFinite(size) ? size : 1)) * (1 + OPEN * (1 - this.lock)) * (1 + 0.05 * Math.sin(this.t * 7) * this.lock);
     m.scale.set(s, 1, s);
     m.rotation.y = this.t * 0.8;
+    // El punto y la flecha dicen dónde caería; con el resto ya fijado se encogen y lo dejan ver.
+    const p = Math.max(0, 1 - this.lock * 1.15);
+    this.pin.visible = this.dot.visible = p > 0.03;
+    this.dot.scale.setScalar(Math.max(0.03, p));
     // La flecha no se estira con los arcos; sube y baja un poco.
-    this.pin.scale.set(1 / s, 1, 1 / s);
-    this.pin.position.y = 1.1 + Math.sin(this.t * 4) * 0.12;
-    const o = (ok ? 1 : 0.85) * k * k;
+    this.pin.scale.set(p / s, Math.max(0.03, p), p / s);
+    this.pin.position.y = 0.9 + Math.sin(this.t * 4) * 0.12;
     m.material.color.set(ok ? OK : NO);
     this.pinMat.color.set(ok ? OK : NO);
-    m.material.opacity = o;
-    this.pinMat.opacity = o;
-    this.ink.opacity = o;
   }
 
   update(dt: number): void {
