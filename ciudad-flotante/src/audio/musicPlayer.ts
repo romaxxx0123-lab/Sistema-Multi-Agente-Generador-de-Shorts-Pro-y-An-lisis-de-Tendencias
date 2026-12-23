@@ -15,7 +15,7 @@
 import { clamp } from '../core/math';
 import { type RandFn } from './dsp';
 import { compose, dampExtra, pieceLength, secondsPerBeat, type MusicMood, type MusicSink, type Piece, type StingerName } from './music';
-import { INSTRUMENTS, MUSIC_SR, noteKey, renderNote, type InstName } from './musicSynth';
+import { INSTRUMENTS, instRate, noteKey, renderNote, type InstName } from './musicSynth';
 
 /** Cuánto se adelanta la programación de notas (s). */
 export const LOOKAHEAD = 0.35;
@@ -24,6 +24,10 @@ export const MUSIC_LEVEL = 2.1;
 /** Prerender de búferes por delante de la programación (s) y como mucho cuántos por frame. */
 const PREFETCH = 4;
 const PREFETCH_PER_FRAME = 3;
+/** Tiempo máximo (ms) de prerender por frame: el resto espera al siguiente. */
+const PREFETCH_MS = 3;
+
+const clockMs = (): number => (typeof performance !== 'undefined' && typeof performance.now === 'function' ? performance.now() : Date.now());
 /** Búferes de notas guardados (los más antiguos se descartan). */
 const CACHE_MAX = 150;
 /** Voces de música a la vez: por encima se saltan la percusión y luego todo. */
@@ -58,6 +62,9 @@ interface MusicVoice {
 export class MusicPlayer implements MusicSink {
   /** Bus de música: volumen de música × pausa (lo fija `update`). */
   readonly bus: GainNode;
+  /** Paso bajo del bus: en pausa la música suena apagada, como tras una puerta. */
+  private readonly tone: BiquadFilterNode;
+  private muffled = false;
   private readonly duckDry: GainNode;
   private readonly duckWet: GainNode;
   private readonly reverb: ConvolverNode | null = null;
@@ -73,6 +80,10 @@ export class MusicPlayer implements MusicSink {
   notes = 0;
   /** Último nivel de ducking aplicado (depuración y pruebas). */
   duckNow = 1;
+  /** Notas que fallaron al programarse; con demasiadas, la música se apaga sola (el resto del audio sigue). */
+  private failures = 0;
+  /** El navegador no acepta búferes a 11/22 kHz (WebKit antiguo): se renderiza a la frecuencia del contexto. */
+  private nativeRate = false;
 
   constructor(
     readonly ctx: BaseAudioContext,
@@ -81,7 +92,12 @@ export class MusicPlayer implements MusicSink {
   ) {
     this.bus = ctx.createGain();
     this.bus.gain.value = 0;
-    this.bus.connect(dest);
+    this.tone = ctx.createBiquadFilter();
+    this.tone.type = 'lowpass';
+    this.tone.frequency.value = 20000;
+    this.tone.Q.value = 0.5;
+    this.bus.connect(this.tone);
+    this.tone.connect(dest);
     this.duckDry = ctx.createGain();
     this.duckDry.connect(this.bus);
     this.duckWet = ctx.createGain();
@@ -185,6 +201,17 @@ export class MusicPlayer implements MusicSink {
     this.duckEnd = Math.max(this.duckEnd, now + Math.max(0.05, seconds));
   }
 
+  /** Música apagada (pausa): paso bajo suave; false la devuelve brillante. */
+  setMuffled(on: boolean): void {
+    if (on === this.muffled) return;
+    this.muffled = on;
+    this.tone.frequency.setTargetAtTime(on ? 1100 : 20000, this.ctx.currentTime, on ? 0.08 : 0.25);
+  }
+
+  get isMuffled(): boolean {
+    return this.muffled;
+  }
+
   /** Corta todo al instante (cambio de partida, cierre). */
   stopAll(): void {
     const now = this.ctx.currentTime;
@@ -208,6 +235,7 @@ export class MusicPlayer implements MusicSink {
   update(gain: number, horizon = LOOKAHEAD): void {
     const ctx = this.ctx;
     const now = ctx.currentTime;
+    if (this.failures > 24) gain = 0;
     // Con frames lentos (equipo modesto, un tirón) se programa más por delante para no perder notas.
     const frame = this.lastNow >= 0 ? now - this.lastNow : 0;
     this.lastNow = now;
@@ -242,17 +270,26 @@ export class MusicPlayer implements MusicSink {
         if (s.stopAt !== null && when >= s.stopAt) continue;
         // Una nota que llega tarde (un tirón) suena si es por poco; si no, se salta.
         if (when < now - 0.12) continue;
-        this.schedule(s, n, Math.max(now + 0.005, when));
+        try {
+          this.schedule(s, n, Math.max(now + 0.005, when));
+        } catch (err) {
+          if (++this.failures === 1) console.warn('[Música] no se pudo programar una nota', err);
+        }
       }
       if (s.stopAt !== null) continue;
-      // Prerender de las notas siguientes (pocas por frame).
+      // Prerender de las notas siguientes (pocas por frame y con tope de tiempo).
       let budget = PREFETCH_PER_FRAME;
+      const started = clockMs();
       if (s.pre < s.next) s.pre = s.next;
-      while (s.pre < notes.length && budget > 0) {
+      while (s.pre < notes.length && budget > 0 && clockMs() - started < PREFETCH_MS) {
         const n = notes[s.pre]!;
         if (s.t0 + n.t * s.spb > now + ahead + PREFETCH) break;
         if (!this.cache.has(noteKey(n.i, n.m, n.d * s.spb, n.ch))) {
-          this.buffer(n.i, n.m, n.d * s.spb, n.ch);
+          try {
+            this.buffer(n.i, n.m, n.d * s.spb, n.ch);
+          } catch {
+            this.failures++;
+          }
           budget--;
         }
         s.pre++;
@@ -345,8 +382,18 @@ export class MusicPlayer implements MusicSink {
       return hit;
     }
     const q = INSTRUMENTS[i].sustain ? Math.max(0.05, Math.round(durSec / 0.05) * 0.05) : durSec;
-    const data = renderNote(i, m, q, MUSIC_SR, ch);
-    const buf = this.ctx.createBuffer(1, data.length, MUSIC_SR);
+    let sr = this.nativeRate ? this.ctx.sampleRate : instRate(i);
+    let data = renderNote(i, m, q, sr, ch);
+    let buf: AudioBuffer;
+    try {
+      buf = this.ctx.createBuffer(1, data.length, sr);
+    } catch {
+      // Frecuencia no admitida: se renderiza a la del contexto (más caro, pero suena).
+      this.nativeRate = true;
+      sr = this.ctx.sampleRate;
+      data = renderNote(i, m, q, sr, ch);
+      buf = this.ctx.createBuffer(1, data.length, sr);
+    }
     buf.getChannelData(0).set(data);
     this.cache.set(key, buf);
     if (this.cache.size > CACHE_MAX) {
@@ -394,6 +441,7 @@ export class MusicPlayer implements MusicSink {
     for (const s of this.slots) this.disposeSlot(s);
     this.slots = [];
     this.bus.disconnect();
+    this.tone.disconnect();
     this.reverb?.disconnect();
     this.cache.clear();
   }

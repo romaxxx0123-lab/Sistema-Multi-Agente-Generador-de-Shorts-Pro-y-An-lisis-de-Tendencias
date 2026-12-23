@@ -276,11 +276,13 @@ function composeDia(rand: RandFn): Piece {
     if (bar >= 1) for (let k = 0; k < 8; k++) sc.add(t + k * 0.5, 0.1, 'shaker', 60, (k % 2 ? 0.55 : 0.3) * (bar >= secA3 ? 0.7 : 1));
     if ((bar >= secA2 && bar < secBreak) || bar >= secA3) sc.add(t, M, 'pad', root + 12, 0.3, voiceIn(ch, key, 53, 67, 3));
   });
+  // Variante (cada vez que suena puede cambiar quién canta primero, para no cansar).
+  const swap = rand() < 0.5;
   // La melodía va una octava por encima del rasgueo para que se oiga clara.
-  sc.melody(2 * M, A, 'marimba', key + 12, 0.8);
-  sc.melody(secA2 * M, A, 'silbido', key + 12, 0.7);
+  sc.melody(2 * M, A, swap ? 'silbido' : 'marimba', key + 12, swap ? 0.7 : 0.8);
+  sc.melody(secA2 * M, A, swap ? 'marimba' : 'silbido', key + 12, swap ? 0.8 : 0.7);
   sc.melody(secA2 * M, A, 'marimba', key, 0.28);
-  sc.melody(secB * M, B, 'marimba', key + 12, 0.8);
+  sc.melody(secB * M, B, swap ? 'uke' : 'marimba', key + 12, swap ? 0.75 : 0.8, swap ? { legato: 0.8 } : {});
   // Respiro: la celesta recuerda el gancho y el silbido le contesta.
   sc.melody(secBreak * M, [[67, 1], [76, 3]], 'celesta', key + 12, 0.5);
   sc.melody((secBreak + 2) * M, [[67, 1], [76, 3]], 'silbido', key + 12, 0.45);
@@ -307,8 +309,10 @@ function composeNoche(rand: RandFn): Piece {
     sc.add(t, last ? 6 : M, 'pad', root + 12, 0.3, voiceIn(ch, key, 50, 66, 3));
   });
   let t = 2 * M;
+  const whistle = rand() < 0.5;
   t = sc.melody(t, MOTIF_A, 'caja', key, 0.75);
-  t = sc.melody(t, MOTIF_B, 'celesta', key - 12, 0.7);
+  // Variante: el puente lo canta la celesta grave o un silbido suave en cubierta.
+  t = whistle ? sc.melody(t, MOTIF_B, 'silbido', key, 0.5) : sc.melody(t, MOTIF_B, 'celesta', key - 12, 0.7);
   t = sc.melody(t, MOTIF_A, 'caja', key, 0.66, { skip: (k) => k === 4 || k === 13 });
   sc.melody(t, [[69, 3], [72, 3]], 'caja', key, 0.55);
   return piece('noche', 66, M, prog.length * M, sc, 3.5, key);
@@ -371,7 +375,8 @@ function composeConstruccion(rand: RandFn): Piece {
     }
     sc.add(t + 2, 0.5, 'bajo', root + 7 > 52 ? root - 5 : root + 7, 0.62, undefined, true);
     const stab = voiceIn(ch, key, 64, 76, 3);
-    for (const off of [0.5, 1.5, 2.5, 3.5]) for (const m of stab) sc.add(t + off, 0.28, 'marimba', m, 0.26);
+    // «Pah» a contratiempo, suave: la melodía manda.
+    for (const off of [0.5, 1.5, 2.5, 3.5]) for (const m of stab) sc.add(t + off, 0.28, 'marimba', m, 0.15);
     sc.add(t + 1, 0.1, 'madera', 79, 0.55, undefined, true);
     sc.add(t + 3, 0.1, 'madera', 72, 0.48, undefined, true);
   });
@@ -512,7 +517,10 @@ export class MusicDirector {
   private blockedUntil = -Infinity;
   private lastStinger = -Infinity;
   private prevHour: number | null = null;
+  private prevSleeping = false;
   private enabled = false;
+  /** Tema forzado desde la depuración: se respeta hasta que acaba. */
+  private forcedUntil = -Infinity;
 
   constructor(
     private readonly sink: MusicSink,
@@ -547,10 +555,13 @@ export class MusicDirector {
     }
     this.enabled = true;
     const want = chooseMood(input);
-    // Amanecer: al salir el sol despierto (no al saltar el reloj ni durmiendo).
+    // Amanecer: al salir el sol despierto (no al saltar el reloj ni durmiendo), o al despertar por la mañana.
     const prev = this.prevHour;
+    const woke = this.prevSleeping && !input.sleeping && hour >= 5.5 && hour < 11;
     this.prevHour = hour;
-    if (prev !== null && prev < 6 && hour >= 6 && hour - prev < 1.5 && input.mode === 'play' && !input.sleeping && want === 'dia' && now >= this.blockedUntil) {
+    this.prevSleeping = input.sleeping;
+    const sunrise = prev !== null && prev < 6 && hour >= 6 && hour - prev < 1.5 && !input.sleeping;
+    if ((sunrise || woke) && input.mode === 'play' && want === 'dia' && now >= this.blockedUntil) {
       this.stinger('amanecer', now);
       if (this.current === 'noche') this.stop(3);
       if (!this.current) this.silenceUntil = now + 6.5;
@@ -559,6 +570,7 @@ export class MusicDirector {
       this.stop(1.5);
       return;
     }
+    if (this.current && now < this.forcedUntil) return;
     if (want === null) {
       this.stop(2.5);
       this.silenceUntil = Math.max(this.silenceUntil, now + 3);
@@ -608,9 +620,17 @@ export class MusicDirector {
     this.silenceUntil = this.blockedUntil + 12 + this.rand() * 15;
   }
 
+  /** Depuración: toca un tema ya (con fundido cruzado), como si lo pidiera el contexto. */
+  force(mood: MusicMood, now: number): void {
+    this.stop(1);
+    this.start(mood, now, 0.5);
+    this.forcedUntil = this.endsAt;
+  }
+
   /** Partida nueva o cargada: el reloj salta (sin amanecer falso). */
   reset(): void {
     this.prevHour = null;
+    this.prevSleeping = false;
   }
 }
 

@@ -24,6 +24,8 @@ export class DragManager {
   private pending: Pending | null = null;
   private ghost: HTMLElement | null = null;
   private target: Element | null = null;
+  /** Ranura de la que sale el objeto (se queda «vacía» mientras se arrastra). */
+  private source: Element | null = null;
   private suppressUntil = 0;
   scale = 1;
   /** Se llama al empezar un arrastre (para ocultar la descripción emergente). */
@@ -56,6 +58,8 @@ export class DragManager {
   cancel(): void {
     this.pending = null;
     this.clearTarget();
+    this.source?.classList.remove('drag-src');
+    this.source = null;
     if (this.ghost) {
       this.ghost.remove();
       this.ghost = null;
@@ -74,6 +78,8 @@ export class DragManager {
       this.layer.appendChild(g);
       this.ghost = g;
       document.body.classList.add('ui-dragging');
+      this.source = document.querySelector(`[data-inv="${refKey(p.ref)}"][data-slot="${p.slot}"]`);
+      this.source?.classList.add('drag-src');
       this.onStart();
     }
     const s = this.scale || 1;

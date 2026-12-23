@@ -244,6 +244,8 @@ export class UI {
   private readonly cursor: HTMLElement;
   /** Opción del panel bajo el cursor (teclado o ratón). */
   private navEl: Element | null = null;
+  /** Hasta cuándo esperar a que el contenido recién montado aterrice antes de mostrar el cursor. */
+  private cursorHold = 0;
   /** La opción se eligió con el teclado (muestra su descripción emergente). */
   private navByKey = false;
   private cursorKey = '';
@@ -954,6 +956,11 @@ export class UI {
       return;
     }
     if (!el.classList.contains('nav-on')) el.classList.add('nav-on');
+    if (performance.now() < this.cursorHold) {
+      // El panel aún entra con muelle: el aro aparece cuando las ranuras ya están en su sitio.
+      if (this.cursor.classList.contains('on')) this.cursor.classList.remove('on');
+      return;
+    }
     const r = el.getBoundingClientRect();
     if (r.width <= 0 || r.height <= 0) {
       this.cursor.classList.remove('on');
@@ -1047,6 +1054,8 @@ export class UI {
           view.tabs ? h('div', { class: 'pn-tabbar' }, h('span', { class: 'pn-tabkey', title: 'Pestaña anterior (Q)' }, kbd('Q')), view.tabs, h('span', { class: 'pn-tabkey', title: 'Pestaña siguiente (E)' }, kbd('E'))) : null,
           h('div', { class: 'pn-body' }, view.body),
           view.foot ? h('footer', { class: 'pn-foot' }, view.foot) : null,
+          // Botones de consola en el canto del marco: cómo se elige y se acepta, sin frases.
+          h('div', { class: 'pn-prompts', 'aria-hidden': 'true' }, h('span', { class: 'pp' }, kbd('WASD'), 'Elegir'), h('span', { class: 'pp' }, kbd('Intro'), 'Aceptar'), h('span', { class: 'pp' }, kbd('Esc'), 'Salir')),
         ),
       ),
     );
@@ -1064,6 +1073,8 @@ export class UI {
     const idx = tabs.findIndex((t) => t.classList.contains('active'));
     if (swapped && idx >= 0 && this.tabIdx >= 0 && idx !== this.tabIdx) pn.dataset['dir'] = idx > this.tabIdx ? 'next' : 'prev';
     this.tabIdx = idx;
+    // Recién abierto: espera a que el marco y las ranuras aterricen; al cambiar de pestaña, menos.
+    this.cursorHold = performance.now() + (swapped ? 220 : 420);
     this.navEl = null;
     this.setNav(this.preferredNav());
   }
@@ -1153,5 +1164,8 @@ export class UI {
  * Cambia al cambiar de pestaña (y entonces el panel se monta de nuevo); no cambia al repintar.
  */
 export function panelViewKey(req: PanelRequest, ps: PanelState): string {
-  return req.kind === 'inventory' ? `${req.kind}:${ps.tab ?? 'objetos'}:${ps.tab === 'diario' ? (ps.diary ?? 'log') : ''}` : req.kind;
+  if (req.kind === 'inventory') return `${req.kind}:${ps.tab ?? 'objetos'}:${ps.tab === 'diario' ? (ps.diary ?? 'log') : ''}`;
+  // Estaciones con lengüetas (la cocina: Cocinar / Despensa y fogón): cada una se monta y se desliza.
+  if (req.kind === 'station') return ps.tab && ps.tab !== 'fabricar' ? `station:${ps.tab}` : 'station';
+  return req.kind;
 }

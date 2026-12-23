@@ -220,8 +220,12 @@ export function decideNpcPose(n: NpcState, state: GameState, speed: number, seat
 
 /** Segundos que saluda al empezar una conversación antes del gesto de hablar. */
 export const TALK_WAVE = 1.2;
-/** Poses en las que el habitante se vuelve de cuerpo entero hacia el jugador al hablar. */
-const TALK_TURN = new Set(['stand', 'talk', 'cardsStand', 'shelter']);
+/**
+ * Poses (de pie) en las que el habitante se vuelve de cuerpo entero hacia el jugador al hablar: deja
+ * un momento lo que hace (cocinar, trabajar en el banco, martillear…). Sentado, tumbado o pescando
+ * sigue con lo suyo.
+ */
+const TALK_TURN = new Set(['stand', 'talk', 'cardsStand', 'shelter', 'work', 'stir', 'hammer', 'use']);
 
 /**
  * Pose de un habitante que habla con el jugador: de pie y quieto se vuelve hacia él, saluda al

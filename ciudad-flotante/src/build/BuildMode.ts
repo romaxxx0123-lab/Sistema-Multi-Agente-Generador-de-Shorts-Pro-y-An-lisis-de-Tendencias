@@ -171,6 +171,8 @@ export class BuildMode {
   /** Celda (y giro) donde estaba el fantasma: al cambiar, rebota y suena un «tic». */
   private ghostCellKey = '';
   private lastMoveSfx = 0;
+  /** Obras colocadas seguidas: el «pop» sube de tono como una escala. */
+  private popCount = 0;
   /** Alcance de la grúa (actual) y el de su mejora siguiente. */
   private reach: ReachArc | null = null;
   private reachNext: ReachArc | null = null;
@@ -638,12 +640,7 @@ export class BuildMode {
           tip = this.placeTip(def);
         } else {
           // Sin fantasma (lejos del casco o mirando al cielo): siempre un rótulo que diga por qué.
-          tip = {
-            tone: 'info',
-            title: def.name,
-            text: hit ? 'Fuera del casco' : 'Apunta al barco',
-            sub: hit ? 'Acerca la pieza al barco para colocarla' : 'Señala una celda del nivel para colocar la pieza',
-          };
+          tip = { tone: 'info', title: def.name, text: hit ? 'Fuera del casco' : 'Apunta al barco' };
         }
       } else {
         const m = pickModule(this.localRay, ship, this.level);
@@ -663,7 +660,7 @@ export class BuildMode {
             if (cx >= 0 && cz >= 0 && cx < ship.length && cz < ship.width) cursorCell = { x: cx, z: cz };
           }
           if (this.demolishing) tip = { tone: 'info', title: 'Demoler', text: 'Señala un módulo o una obra' };
-          else if (this.upgrading) tip = { tone: 'info', title: 'Mejorar', text: 'Señala un módulo del barco', sub: 'O elige uno en la lista de la paleta' };
+          else if (this.upgrading) tip = { tone: 'info', title: 'Mejorar', text: 'Señala un módulo' };
         }
       }
     }
@@ -739,16 +736,17 @@ export class BuildMode {
   }
 
   private placeTip(def: ModuleDef): TipModel {
-    if (this.placedFlash > 0) return { tone: 'ok', title: def.name, text: this.placedMsg, sub: 'Sigue colocando o suelta la pieza con clic derecho' };
+    if (this.placedFlash > 0) return { tone: 'ok', title: def.name, text: this.placedMsg };
     if (this.place.ok) {
-      const keys = `<span class="kbd">R</span> girar · <span class="kbd">Clic der.</span> soltar`;
-      let sub = this.place.warning ? esc(this.place.warning) : keys;
+      // Pocas palabras: las teclas como chapitas; el aviso (si lo hay) es lo único que se lee.
+      const keys = `<span class="kbd">Clic</span> construir · <span class="kbd">R</span> girar · <span class="kbd">Clic der.</span> soltar`;
+      let text = this.place.warning ?? '';
       if (def.id === 'grua' && this.ghostAt) {
         // Trabaja por el costado de la borda junto a la que está (el arco amarillo sobre el agua).
         const cz = cellMin(this.ghostAt.x, this.ghostAt.z, this.ctx.sim.state.ship.width).z + CELL / 2;
-        sub = `Rescatará restos por ${cz < 0 ? 'babor' : 'estribor'} hasta ${fmtNum(GRUA_RANGE)} m (arco amarillo) · <span class="kbd">Clic der.</span> soltar`;
+        text = `Rescata por ${cz < 0 ? 'babor' : 'estribor'} hasta ${fmtNum(GRUA_RANGE)} m`;
       }
-      return { tone: 'ok', title: def.name, text: 'Clic para construir aquí', sub };
+      return { tone: 'ok', title: def.name, text, sub: keys };
     }
     return {
       tone: this.place.costOnly ? 'warn' : 'bad',
@@ -779,7 +777,8 @@ export class BuildMode {
         const now = performance.now();
         if (now - this.lastMoveSfx > 70) {
           this.lastMoveSfx = now;
-          this.ctx.bus.emit('sfx', { name: 'ui_mover' });
+          // Tono según la celda: barrer la cubierta suena como un xilófono.
+          this.ctx.bus.emit('sfx', { name: 'ui_mover', pitch: 0.92 + ((this.ghostAt.x + this.ghostAt.z) % 5) * 0.04 });
         }
       }
       ghost.setState(this.place.ok || this.placedFlash > 0 ? 'ok' : this.place.costOnly ? 'cost' : 'bad');
@@ -989,7 +988,7 @@ export class BuildMode {
       // «Pop»: serrín y polvo desde el borde de la obra, y el fantasma rebota.
       this.burst!.fire('build', o.x, o.z, o.x + fw * CELL, o.z + fd * CELL, levelY(at.level));
       this.ghost?.bounce();
-      this.ctx.bus.emit('sfx', { name: 'ui_pop' });
+      this.ctx.bus.emit('sfx', { name: 'ui_pop', pitch: 1 + (this.popCount++ % 4) * 0.06 });
       this.placedFlash = 1.1;
       this.placedMsg = 'Obra iniciada';
       this.hudDirty = true;
@@ -1114,6 +1113,8 @@ export class BuildMode {
       if (res.ok && m) {
         moduleBox(m, sim.state.ship.width, _box);
         this.pulse!.fire(_box.min.x, _box.min.z, _box.max.x, _box.max.z, levelY(m.level));
+        this.burst!.fire('build', _box.min.x, _box.min.z, _box.max.x, _box.max.z, levelY(m.level));
+        this.ctx.bus.emit('sfx', { name: 'ui_pop', pitch: 1.12 });
       } else if (!res.ok) this.ctx.bus.emit('sfx', { name: 'ui_error' });
     } else if (c.kind === 'cancelUpgrade') {
       const res = sim.cancelUpgrade(c.moduleId);

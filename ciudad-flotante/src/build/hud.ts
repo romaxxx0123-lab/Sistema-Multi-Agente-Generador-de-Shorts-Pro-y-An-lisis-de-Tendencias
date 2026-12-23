@@ -309,7 +309,7 @@ export function expansionTileHtml(x: ExpansionInfo, index: number): string {
     `<div class="${cls}" role="button" data-act="expand" data-hover="expand" data-tile="x" aria-label="Ampliar el casco" style="--i:${index}">` +
     key +
     `<span class="bm-thumb bm-thumb-ship">${gl('ship', 'bm-gl bm-thumb-gl')}</span>` +
-    `<span class="bm-card-name">Ampliar casco</span>` +
+    `<span class="bm-card-name">Ampliar</span>` +
     foot +
     lock +
     `</div>`
@@ -409,7 +409,7 @@ export function levelsHtml(levels: number, current: number, allowed: (l: number)
 export function summaryHtml(s: ShipSummary): string {
   const pct = (v: number) => Math.round(Math.max(0, Math.min(1, v)) * 100);
   const meter = (cls: string, g: string, val: string, fill: number | null, label: string) =>
-    `<div class="bm-meter ${cls}" aria-label="${esc(label)}"><span class="bm-meter-ico">${gl(g)}</span><span class="bm-meter-val">${val}</span>${fill !== null ? `<span class="bm-meter-bar"><i style="width:${pct(fill)}%"></i></span>` : ''}</div>`;
+    `<div class="bm-meter ${cls}" aria-label="${esc(label)}" data-label="${esc(label.split(':')[0] ?? '')}"><span class="bm-meter-ico">${gl(g)}</span><span class="bm-meter-val">${val}</span>${fill !== null ? `<span class="bm-meter-bar"><i style="width:${pct(fill)}%"></i></span>` : ''}</div>`;
   const short = s.demandKW > s.genKW + 0.05 && s.batteryKWh < 0.5;
   const powerFill = s.batteryCapKWh > 0 ? s.batteryKWh / s.batteryCapKWh : s.demandKW > 0 ? Math.min(1, s.genKW / s.demandKW) : s.genKW > 0 ? 1 : 0;
   const powerLabel = `Energía: genera ${fmtNum(s.genKW)} kW, consume ${fmtNum(s.demandKW)} kW${s.batteryCapKWh > 0 ? `; baterías ${fmtNum(s.batteryKWh, 0)} de ${fmtNum(s.batteryCapKWh, 0)} kWh` : ''}`;
@@ -762,7 +762,12 @@ export class BuildHud {
     if (m.upgrade && m.upgrades) this.patchUpgradeProgress(m.upgrades);
     this.palette.classList.toggle('demolishing', m.demolish);
     this.palette.classList.toggle('upgrading', m.upgrade);
-    this.selectedTile = m.selected && !m.demolish && !m.upgrade ? `m:${m.selected}` : null;
+    const sel = m.selected && !m.demolish && !m.upgrade ? `m:${m.selected}` : null;
+    if (sel && sel !== this.selectedTile) {
+      // Elegida con 1–9: si la fila no cabe, se desliza hasta ella.
+      this.cards.querySelector<HTMLElement>(`[data-tile="${CSS.escape(sel)}"]`)?.scrollIntoView({ block: 'nearest', inline: 'nearest', behavior: 'smooth' });
+    }
+    this.selectedTile = sel;
     this.updateFicha();
     this.measurePalette();
   }
@@ -887,7 +892,7 @@ export class BuildHud {
       this.tip.classList.remove('show');
       return;
     }
-    const html = `<div class="bm-tip-title">${m.tone === 'bad' || m.tone === 'warn' ? gl('alert') : m.tone === 'ok' ? gl('check') : gl('info')}<b>${esc(m.title)}</b></div><div class="bm-tip-text">${esc(m.text)}</div>${m.sub ? `<div class="bm-tip-sub">${m.sub}</div>` : ''}`;
+    const html = `<div class="bm-tip-title">${m.tone === 'bad' || m.tone === 'warn' ? gl('alert') : m.tone === 'ok' ? gl('check') : gl('info')}<b>${esc(m.title)}</b></div>${m.text ? `<div class="bm-tip-text">${esc(m.text)}</div>` : ''}${m.sub ? `<div class="bm-tip-sub">${m.sub}</div>` : ''}`;
     setHtml(this.tip, html);
     this.tip.className = `bm-tip show ${m.tone}`;
     this.position(this.tip, x, y, true);

@@ -1252,7 +1252,12 @@ describe('c2-ui: lector de hojas y menús (con un mini-DOM)', () => {
     // La hoja abierta, el objeto seleccionado o la vista del Diario fuera de esa pestaña no cuentan.
     expect(panelViewKey(inv, { tab: 'diario', diary: 'cuaderno', page: 2 })).toBe(panelViewKey(inv, { tab: 'diario', diary: 'cuaderno', page: 5 }));
     expect(panelViewKey(inv, { tab: 'objetos', diary: 'cuaderno' })).toBe(panelViewKey(inv, { tab: 'objetos' }));
-    expect(panelViewKey({ kind: 'station', moduleId: 3 }, { tab: 'x' })).toBe('station');
+    // Estaciones: sin lengüeta (o en la primera, Cocinar), la clave de siempre; la Despensa se monta aparte.
+    const st = { kind: 'station', moduleId: 3 } as const;
+    expect(panelViewKey(st, {})).toBe('station');
+    expect(panelViewKey(st, { recipe: 'pescado_asado' })).toBe('station');
+    expect(panelViewKey(st, { tab: 'despensa' })).not.toBe(panelViewKey(st, {}));
+    expect(panelViewKey(st, { tab: 'fabricar' })).toBe(panelViewKey(st, {}));
   });
 
   it('una hoja leída desde la mochila se abre en el Cuaderno; si no, en el lector (que nunca tapa un panel)', () => {

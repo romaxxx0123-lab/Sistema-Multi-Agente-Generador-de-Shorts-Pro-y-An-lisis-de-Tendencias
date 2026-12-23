@@ -122,12 +122,6 @@
 }
 
 /* Regiones */
-.chart .ch-node {
-  cursor: default;
-}
-.chart .ch-node.option {
-  cursor: pointer;
-}
 .chart .ch-blob {
   fill: #cfe3c0;
   stroke: rgba(74, 47, 23, 0.55);

@@ -446,10 +446,10 @@
 .pn-cursor .pc-paw {
   position: absolute;
   left: 50%;
-  top: -15px;
-  width: 18px;
-  height: 14px;
-  margin-left: -9px;
+  top: -12px;
+  width: 15px;
+  height: 11px;
+  margin-left: -7.5px;
   background: linear-gradient(180deg, var(--brass-hi), var(--brass) 60%, var(--brass-lo));
   clip-path: polygon(0 0, 100% 0, 50% 100%);
   will-change: transform;
@@ -694,7 +694,8 @@
 /* Una superficie por panel: fuera tarjetas dentro de tarjetas         */
 /* ================================================================== */
 
-:is(.ui-panels, .ui-panels-out) .pn-body:last-child {
+:is(.ui-panels, .ui-panels-out) .pn-body:last-child,
+:is(.ui-panels, .ui-panels-out) .pn:not(:has(> .pn-foot)) > .pn-body {
   border-radius: 0 0 20px 20px;
 }
 
@@ -1693,6 +1694,7 @@
 
 :is(.ui-panels, .ui-panels-out) .pn-trade .pn-body {
   padding-top: 40px;
+  padding-bottom: 40px;
   background:
     linear-gradient(180deg, rgba(0, 0, 0, 0) 0 calc(100% - 26px), #7a4a22 calc(100% - 26px)),
     radial-gradient(130% 90% at 50% 0%, rgba(255, 220, 150, 0.12), rgba(0, 0, 0, 0) 70%);
@@ -1981,4 +1983,70 @@
   100% {
     transform: rotate(-6deg);
   }
+}
+
+/* Mientras se arrastra, la ranura de origen se queda con el hueco (el objeto va pegado al cursor). */
+:is(.ui-panels, .ui-panels-out) .inv-slot.drag-src > .ico,
+:is(.ui-panels, .ui-panels-out) .inv-slot.drag-src > .qty {
+  opacity: 0.25;
+  filter: grayscale(0.6);
+}
+
+:is(.ui-panels, .ui-panels-out) .inv-slot.drop-target {
+  transform: scale(1.12) rotate(-3deg);
+}
+
+/* Fichas de la cocina: la elegida no se monta sobre la siguiente. */
+:is(.ui-panels, .ui-panels-out) .st-cocina .st-list .rc-list {
+  gap: 14px;
+}
+
+:is(.ui-panels, .ui-panels-out) .st-cocina .st-list .rc-row.sel {
+  transform: rotate(0deg);
+}
+
+/* Paneles con poco contenido (depósito, generador, obra…): ficha arriba a la derecha, a su medida. */
+@media (min-width: 1000px) {
+  :is(.ui-panels, .ui-panels-out) .pn.pn-mid,
+  :is(.ui-panels, .ui-panels-out) .pn.pn-auto,
+  :is(.ui-panels, .ui-panels-out) .pn.pn-narrow {
+    align-self: flex-start;
+    max-height: 100%;
+  }
+}
+
+/* Botones de consola colgando del canto inferior del marco. */
+:is(.ui-panels, .ui-panels-out) .pn-prompts {
+  position: absolute;
+  right: 26px;
+  bottom: -19px;
+  z-index: 4;
+  display: flex;
+  gap: 12px;
+  padding: 4px 12px 5px;
+  border: 3px solid var(--line);
+  border-radius: 999px;
+  background: linear-gradient(180deg, #24496f, #173556);
+  box-shadow: inset 0 2px 0 rgba(255, 255, 255, 0.15), 0 3px 0 rgba(4, 16, 32, 0.5);
+  font-family: var(--font-game);
+  font-size: 13px;
+  color: #e8f1fb;
+  pointer-events: none;
+  animation: pg-rise 0.4s cubic-bezier(0.3, 1.45, 0.5, 1) 0.35s both;
+}
+
+:is(.ui-panels, .ui-panels-out) .pn-prompts .pp {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  white-space: nowrap;
+}
+
+:is(.ui-panels, .ui-panels-out) .pn-prompts .kbd {
+  font-size: 11px;
+}
+
+/* La conversación (área foco) tiene sus propias opciones numeradas. */
+:is(.ui-panels, .ui-panels-out) .pn.pn-dlg > .pn-prompts {
+  display: none;
 }

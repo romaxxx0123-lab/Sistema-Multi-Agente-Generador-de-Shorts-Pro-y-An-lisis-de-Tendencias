@@ -662,7 +662,9 @@ export class Audio {
     this.director.update(eng.now, input, enabled);
     // Conversación con un habitante: la música se aparta.
     if (this.panelKind() === 'npc') music.duck(0.7, 0.3);
-    const pause = this.ctx.paused ? 0.55 : input.sleeping ? 0.8 : 1;
+    const pause = this.ctx.paused ? 0.6 : input.sleeping ? 0.8 : 1;
+    // En pausa la música sigue, más baja y apagada (como oída desde dentro).
+    music.setMuffled(input.paused && mode !== 'menu');
     music.update(enabled ? volumeCurve(mv) * MUSIC_LEVEL * pause : 0);
     // Nuevo habitante a bordo (no al empezar ni al cargar partida).
     const n = st.npcs.length;
@@ -909,6 +911,7 @@ export class Audio {
               agachada: round2(eng.music.duckNow),
               silencioHasta: this.director ? Math.round((this.director.silenceEnds - eng.now) * 10) / 10 : null,
               reverb: eng.music.hasReverb,
+              apagada: eng.music.isMuffled,
             }
           : null,
       };
@@ -919,8 +922,8 @@ export class Audio {
       if (!eng?.music) return 'audio sin arrancar';
       if ((STINGERS as readonly string[]).includes(name)) return this.director?.stinger(name as StingerName, eng.now) ?? 0;
       if ((MOODS as readonly string[]).includes(name)) {
-        eng.music.fadeOut(1);
-        return eng.music.play(name as MusicMood, 0.5);
+        this.director?.force(name as MusicMood, eng.now);
+        return this.director?.current ?? null;
       }
       return `temas: ${MOODS.join(', ')}; cortinillas: ${STINGERS.join(', ')}`;
     }) as never);

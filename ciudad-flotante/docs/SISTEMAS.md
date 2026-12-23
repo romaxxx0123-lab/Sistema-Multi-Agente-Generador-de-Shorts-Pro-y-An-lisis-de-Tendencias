@@ -370,7 +370,7 @@ Ambiente de mar, viento, lluvia, truenos, crujidos, efectos de herramientas y UI
   - Cortinillas: encargo cumplido (sustituye a la fanfarria), avistamiento, nuevo habitante y amanecer.
   - Piezas de 1–2 min con silencios de 30–90 s. Título, construcción y peligro entran ya.
   - Fundido cruzado al cambiar de estado. Calla con la música de la llegada.
-  - Ducking bajo `voz_gato`, `voz`, avisos importantes y el panel de un habitante.
+  - Ducking bajo `voz_gato`, `voz`, avisos importantes y el panel de un habitante. En pausa suena más baja y apagada.
   - `settings.musicVolume` (0 = ninguna voz) se lee en cada frame.
   - Notas prerenderizadas en JS y cacheadas (un búfer y una ganancia por nota), con lookahead y reverb de convolución.
   - Depuración: `audio().musica`, `audioMusic('dia' | 'encargo'…)` y `audioTest({ music: true })`.

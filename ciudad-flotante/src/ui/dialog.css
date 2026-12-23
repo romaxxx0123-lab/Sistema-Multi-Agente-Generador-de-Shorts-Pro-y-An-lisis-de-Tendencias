@@ -13,13 +13,9 @@
   border-color: transparent;
   box-shadow: none;
 }
+/* Sin cabecera: el nombre va en la placa y el cierre en la lengüeta «Adiós» (o Esc / E). */
 .pn.pn-dlg > .pn-head {
-  background: none;
-  border: none;
-  box-shadow: none;
-  justify-content: flex-end;
-  min-height: 0;
-  padding: 0 4px;
+  display: none;
 }
 .pn.pn-dlg > .pn-head::before,
 .pn.pn-dlg > .pn-head::after {
@@ -72,7 +68,6 @@
   border: 4px solid var(--line);
   box-shadow: 0 7px 0 var(--line), 0 16px 30px rgba(8, 20, 38, 0.45), inset 0 -6px 0 rgba(180, 130, 60, 0.16);
   color: #3a2614;
-  cursor: pointer;
   animation: dlg-box-in 0.55s var(--bounce) both;
   outline: none;
 }
@@ -329,7 +324,6 @@
   font-size: 21px;
   font-weight: 700;
   text-shadow: var(--stroke-2);
-  cursor: pointer;
   transition:
     transform 0.16s var(--pop),
     background 0.12s;
@@ -396,7 +390,6 @@
   transition-duration: 0.05s;
 }
 .dlg-opt:disabled {
-  cursor: default;
   background: linear-gradient(180deg, #9aaabb, #6c7c8e);
   color: #e8eef4;
   opacity: 0.85;
@@ -585,7 +578,6 @@
   font-size: 17px;
   font-weight: 700;
   text-shadow: var(--stroke-2);
-  cursor: pointer;
   transition: transform 0.15s var(--pop);
 }
 .dlg-back:hover {
@@ -892,7 +884,6 @@
   font: inherit;
   font-weight: 700;
   color: #1d5fa8;
-  cursor: pointer;
   text-decoration: underline dotted;
 }
 .id-sheet .rel-bar {
@@ -916,7 +907,6 @@
   color: #2b4f80;
   font-family: var(--font-game);
   font-size: 15px;
-  cursor: pointer;
   transform: rotate(-1.5deg);
   transition:
     transform 0.15s var(--pop),
@@ -940,4 +930,49 @@
 }
 .id-sheet .role b {
   font-weight: 700;
+}
+
+/* Lengüeta «Adiós» sobre la esquina de la caja (y arriba a la derecha en la Ficha). */
+.dlg-bye {
+  position: absolute;
+  right: 22px;
+  top: -40px;
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+  padding: 5px 10px 9px 14px;
+  border-radius: 14px 14px 0 0;
+  border: 3px solid var(--line);
+  border-bottom: none;
+  background: linear-gradient(180deg, var(--candy-red-hi), var(--candy-red-lo));
+  color: #fff;
+  font-family: var(--font-game);
+  font-size: 16px;
+  font-weight: 700;
+  text-shadow: var(--stroke-2);
+  transform-origin: 50% 100%;
+  transition: transform 0.15s var(--pop);
+  animation: dlg-plate-in 0.5s var(--bounce) 0.2s both;
+}
+.dlg-bye:hover {
+  transform: translateY(-3px) rotate(2deg);
+}
+.dlg-bye:active {
+  transform: scale(1.08, 0.88);
+}
+.dlg-bye .kbd {
+  font-size: 11px;
+  text-shadow: none;
+}
+.dlg-ficha-top {
+  display: flex;
+  align-items: flex-end;
+  justify-content: space-between;
+}
+.dlg-ficha-top .dlg-bye {
+  position: static;
+  border-bottom: 3px solid var(--line);
+  border-radius: 14px;
+  padding-bottom: 5px;
+  box-shadow: 0 4px 0 var(--line);
 }

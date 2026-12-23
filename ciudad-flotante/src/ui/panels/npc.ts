@@ -560,6 +560,27 @@ export function questSection(env: UiEnv, npc: NpcState, _away: boolean): VNode |
   );
 }
 
+/** «Adiós»: cierra la conversación (como Esc o E), en una lengüeta sobre la caja. */
+function byeButton(env: UiEnv, nav = false): VNode {
+  return h(
+    'button',
+    {
+      key: 'bye',
+      type: 'button',
+      class: 'dlg-bye',
+      // En la charla, el cursor de las opciones es el propio (▶); en la Ficha, el común de los paneles.
+      'data-nav': nav ? '' : false,
+      title: 'Terminar la charla (Esc o E)',
+      onclick: (e: MouseEvent) => {
+        e?.stopPropagation?.();
+        env.close();
+      },
+    },
+    h('span', null, 'Adiós'),
+    h('kbd', { class: 'kbd' }, 'Esc'),
+  );
+}
+
 /** Botón grande numerado de una opción. */
 function optionButton(env: UiEnv, st: DialogState, o: DialogOption, i: number): VNode {
   const sel = st.cursor === i;
@@ -701,7 +722,7 @@ function fichaView(env: UiEnv, npc: NpcState): VNode {
     h('span', null, 'Charla'),
     h('kbd', { class: 'kbd' }, 'Esc'),
   );
-  return h('div', { key: 'ficha', class: 'dlg-ficha' }, back, card, h('div', { class: 'id-cols' }, why, relationsSection(env, npc)), roles);
+  return h('div', { key: 'ficha', class: 'dlg-ficha' }, h('div', { class: 'dlg-ficha-top' }, back, byeButton(env, true)), card, h('div', { class: 'id-cols' }, why, relationsSection(env, npc)), roles);
 }
 
 export function renderNpc(env: UiEnv, npcId: string): PanelView | null {
@@ -754,6 +775,7 @@ export function renderNpc(env: UiEnv, npcId: string): PanelView | null {
       },
     },
     nameplate(npc, favor),
+    byeButton(env),
     h('div', { class: 'dlg-status', title: 'Ahora mismo' }, gl('eye'), h('span', null, sim.npcStatus(npc.id) || '—')),
     typedText(st),
     done && more ? h('span', { key: 'next', class: 'dlg-next', 'aria-hidden': 'true' }, '▼') : null,

@@ -93,6 +93,12 @@ export class Menus {
   /** Lengüeta de los ajustes. */
   private tab: SettingsTab = 'juego';
   private lastHover = -1e9;
+  /**
+   * Foto desenfocada del mundo para el fondo de la pausa (se toma una vez, justo después de un
+   * dibujado): el fondo queda quieto y desenfocado sin filtros que se recalculen cada frame.
+   */
+  private snap: string | null = null;
+  private snapWanted = false;
   hooks: MenuHooks;
 
   constructor(
@@ -173,6 +179,8 @@ export class Menus {
 
   private go(root: Root): void {
     if (root === 'pause') this.sfx('ui_abrir');
+    this.snap = null;
+    this.snapWanted = root === 'pause';
     this.root = root;
     this.sub = null;
     this.confirm = null;
@@ -349,6 +357,12 @@ export class Menus {
 
   update(dt: number): void {
     if (!this.root) return;
+    // La UI se actualiza justo después de dibujar el mundo: es el momento de copiar el lienzo.
+    if (this.snapWanted && this.root === 'pause') {
+      this.snapWanted = false;
+      this.snap = this.takeSnapshot();
+      if (this.snap) this.refresh();
+    }
     // La lista de guardados solo se relee al cambiar de pantalla o tras guardar/borrar
     // (leerla obliga a abrir cada partida del almacenamiento local).
     this.timer += dt;
@@ -389,6 +403,26 @@ export class Menus {
 
   private get list(): SaveSlotInfo[] {
     return this.saves ?? [];
+  }
+
+  /** Copia pequeña y desenfocada del lienzo 3D (data URL), o null si no se puede. */
+  private takeSnapshot(): string | null {
+    try {
+      const src = this.ctx.renderer?.canvas;
+      if (!src || !src.width || !src.height || typeof document === 'undefined') return null;
+      const w = Math.max(1, Math.round(src.width / 5));
+      const hh = Math.max(1, Math.round(src.height / 5));
+      const c = document.createElement('canvas');
+      c.width = w;
+      c.height = hh;
+      const g = c.getContext('2d');
+      if (!g) return null;
+      g.filter = 'blur(2px) saturate(0.85)';
+      g.drawImage(src, 0, 0, w, hh);
+      return c.toDataURL('image/jpeg', 0.82);
+    } catch {
+      return null;
+    }
   }
 
   /* ================================================================== */
@@ -543,12 +577,12 @@ export class Menus {
       h('div', { key: 'shade', class: 'gm-shade' }),
       logo(),
       title
-        ? h('div', { key: 'press', class: 'gm-press' }, h('span', { class: 'gm-press-t' }, 'Pulsa cualquier tecla'))
+        ? h('div', { key: 'press', class: 'gm-press' }, h('i', { class: 'gm-press-paw', html: PAW_SVG }), h('span', { class: 'gm-press-t' }, 'Pulsa cualquier tecla'))
         : board
           ? null
           : this.bigList([
               ...(latest
-                ? [{ key: 'cont', label: 'Continuar', glyph: 'play', tone: 'go' as const, sub: `${latest.label} · ${realDate(latest.savedAt)}`, act: () => this.load(latest.slot) }]
+                ? [{ key: 'cont', label: 'Continuar', glyph: 'play', tone: 'go' as const, sub: latest.label, act: () => this.load(latest.slot) }]
                 : []),
               {
                 key: 'new',
@@ -565,6 +599,7 @@ export class Menus {
               { key: 'ctl', label: 'Controles', glyph: 'keyboard', act: () => this.openSettings('controles') },
             ]),
       board ? h('div', { key: 'board-wrap', class: 'gm-board-wrap' }, board) : null,
+      title || board ? null : h('div', { key: 'keys', class: 'gm-keys' }, this.hints(['↑↓', 'Elegir'], ['Intro', 'Aceptar'])),
       h('div', { key: 'ver', class: 'gm-version' }, GAME_VERSION),
     );
   }
@@ -595,7 +630,8 @@ export class Menus {
     return h(
       'div',
       { key: 'pause', class: cx('menu-screen gm-pause interactive', board && 'has-board') },
-      h('div', { key: 'blur', class: 'menu-blur gm-pause-blur' }),
+      this.snap ? h('div', { key: 'snap', class: 'gm-snap', style: { 'background-image': `url(${this.snap})` } }) : null,
+      h('div', { key: 'blur', class: cx('menu-blur gm-pause-blur', this.snap && 'on-snap') }),
       board
         ? h('div', { key: 'board-wrap', class: 'gm-board-wrap center' }, board)
         : [
@@ -613,6 +649,7 @@ export class Menus {
               ]),
             ),
             this.postcard(),
+            h('div', { key: 'keys', class: 'gm-keys' }, this.hints(['↑↓', 'Elegir'], ['Intro', 'Aceptar'], ['Esc', 'Seguir'])),
           ],
     );
   }
@@ -1115,7 +1152,7 @@ export class Menus {
       choice<'first' | 'third'>('Cámara', 'eye', [['first', '1.ª persona'], ['third', '3.ª persona']], s.perspective, (v) => this.set('perspective', v)),
       slider('sensitivity', 'Sensibilidad', 'hand'),
       toggle('Invertir eje Y', 'swap', s.invertY, (v) => this.set('invertY', v)),
-      slider('cameraMotion', 'Balanceo de cámara', 'waves'),
+      slider('cameraMotion', 'Balanceo', 'waves'),
       reset,
     ];
   }

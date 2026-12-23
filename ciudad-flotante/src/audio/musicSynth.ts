@@ -31,6 +31,14 @@ export type InstName =
 /** Frecuencia de muestreo de los búferes de notas (el navegador los remuestrea al sonar). */
 export const MUSIC_SR = 22050;
 
+/**
+ * Frecuencia de render de cada instrumento: los colchones (filtrados por debajo de 2 kHz) se
+ * renderizan a la mitad, que cuesta la mitad de CPU sin oírse diferencia.
+ */
+export function instRate(i: InstName): number {
+  return i === 'pad' || i === 'padOscuro' ? MUSIC_SR / 2 : MUSIC_SR;
+}
+
 export const hz = (m: number): number => 440 * Math.pow(2, (m - 69) / 12);
 
 export interface InstSpec {
@@ -49,7 +57,7 @@ export interface InstSpec {
 export const INSTRUMENTS: Record<InstName, InstSpec> = {
   uke: { level: 0.3, pan: -0.28, sustain: false, ring: 1.3, wet: 0.35 },
   arpa: { level: 0.32, pan: 0.22, sustain: false, ring: 2.4, wet: 0.6 },
-  pizz: { level: 0.42, pan: 0.18, sustain: false, ring: 0.7, wet: 0.35 },
+  pizz: { level: 0.56, pan: 0.18, sustain: false, ring: 0.7, wet: 0.35 },
   bajo: { level: 0.5, pan: 0, sustain: false, ring: 1.1, wet: 0.12 },
   marimba: { level: 0.42, pan: 0.16, sustain: false, ring: 1.4, wet: 0.4 },
   celesta: { level: 0.3, pan: 0.1, sustain: false, ring: 2, wet: 0.6 },
@@ -58,8 +66,8 @@ export const INSTRUMENTS: Record<InstName, InstSpec> = {
   silbido: { level: 0.17, pan: 0.1, sustain: true, ring: 0.18, wet: 0.5 },
   pad: { level: 0.12, pan: 0, sustain: true, ring: 1.3, wet: 0.5 },
   padOscuro: { level: 0.16, pan: 0, sustain: true, ring: 1.6, wet: 0.45 },
-  shaker: { level: 0.06, pan: 0.35, sustain: false, ring: 0.09, wet: 0.15 },
-  escobilla: { level: 0.07, pan: -0.32, sustain: false, ring: 0.22, wet: 0.2 },
+  shaker: { level: 0.1, pan: 0.35, sustain: false, ring: 0.09, wet: 0.15 },
+  escobilla: { level: 0.12, pan: -0.32, sustain: false, ring: 0.22, wet: 0.2 },
   madera: { level: 0.16, pan: 0.3, sustain: false, ring: 0.14, wet: 0.25 },
   bombo: { level: 0.42, pan: 0, sustain: false, ring: 0.55, wet: 0.1 },
 };
@@ -204,6 +212,8 @@ interface WaveOpts {
   lowpass?: number;
   /** Soplo (ruido) del silbido. */
   breath?: number;
+  /** Entrada desde abajo: razón de tono inicial que sube a 1 en ~60 ms (silbido humano). */
+  scoop?: number;
 }
 
 const TABLE = 2048;
@@ -232,8 +242,10 @@ export function sustained(sr: number, freqs: readonly number[], dur: number, o: 
       const ff = f * Math.pow(2, cents / 1200);
       let ph = rand();
       const amp = 1 / (det.length * Math.max(1, Math.sqrt(freqs.length)));
+      const scoopN = Math.round(sr * 0.06);
       for (let i = 0; i < n; i++) {
         let inc = ff / sr;
+        if (o.scoop && i < scoopN) inc *= o.scoop + (1 - o.scoop) * Math.sin((0.5 * Math.PI * i) / scoopN);
         if (o.vib) {
           const ramp = Math.min(1, i / (sr * 0.35));
           inc *= 1 + o.vib[1] * ramp * Math.sin((2 * Math.PI * o.vib[0] * i) / sr);
@@ -374,7 +386,7 @@ export function renderNote(inst: InstName, m: number, dur: number, sr = MUSIC_SR
     case 'acordeon':
       return finish(sustained(sr, [f], dur, { harm: [1, 0.75, 0.55, 0.42, 0.3, 0.24, 0.16, 0.12, 0.08, 0.06], attack: 0.035, release: spec.ring, detune: [0, 9], lowpass: 3600 }, rand), sr);
     case 'silbido':
-      return finish(sustained(sr, [f], dur, { harm: [1, 0.07, 0.025], attack: 0.06, release: spec.ring, vib: [5.3, 0.006], breath: 0.03 }, rand), sr);
+      return finish(sustained(sr, [f], dur, { harm: [1, 0.09, 0.03, 0.01], attack: 0.05, release: spec.ring, vib: [5.3, 0.007], breath: 0.06, scoop: 0.95 }, rand), sr);
     case 'pad':
       return finish(sustained(sr, (chord?.length ? chord : [m]).map(hz), dur, { harm: [1, 0.42, 0.22, 0.12, 0.06], attack: Math.min(0.7, dur * 0.3), release: spec.ring, detune: [-7, 6], lowpass: 1700 }, rand), sr);
     case 'padOscuro':

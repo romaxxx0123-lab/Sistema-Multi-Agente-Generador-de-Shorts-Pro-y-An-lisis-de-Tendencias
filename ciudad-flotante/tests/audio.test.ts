@@ -1539,6 +1539,28 @@ describe('[música] director: piezas, silencios y fundidos (reloj falso)', () =>
     }
   });
 
+  it('al despertar por la mañana también suena el amanecer (y no al despertar de una siesta por la tarde)', () => {
+    const sink = new FakeSink({ noche: 76, dia: 100 });
+    const d = new MusicDirector(sink, seededRandom(13));
+    drive(d, sink, 0, 10, (t) => ({ ...MUSIC_BASE, sleeping: t < 5, hour: t < 5 ? 3 + t : 7.2 }));
+    expect(sink.log.filter((e) => e.what === 'stinger:amanecer').length).toBe(1);
+    const s2 = new FakeSink();
+    const d2 = new MusicDirector(s2, seededRandom(14));
+    drive(d2, s2, 0, 10, (t) => ({ ...MUSIC_BASE, sleeping: t < 5, hour: 15 + t * 0.01 }));
+    expect(s2.log.some((e) => e.what === 'stinger:amanecer')).toBe(false);
+  });
+
+  it('depuración: un tema forzado suena entero aunque el contexto pida otro', () => {
+    const sink = new FakeSink({ noche: 76 });
+    const d = new MusicDirector(sink, seededRandom(15));
+    drive(d, sink, 0, 2, MUSIC_BASE);
+    sink.clock = 2;
+    d.force('noche', 2);
+    drive(d, sink, 2, 70, MUSIC_BASE);
+    expect(d.current).toBe('noche');
+    expect(sink.plays().length).toBe(2);
+  });
+
   it('otra música (la llegada) la calla: nada suena durante ella y después queda un silencio', () => {
     const sink = new FakeSink();
     const d = new MusicDirector(sink, seededRandom(10));
@@ -1806,6 +1828,17 @@ describe('[música] reproductor: lookahead, volumen 0 sin voces, ducking y encad
     expect(p.playing).toContain('habitante');
   });
 
+  it('en pausa la música suena apagada (paso bajo) y vuelve brillante al seguir', () => {
+    const { p, step } = player();
+    const tone = (p as unknown as { tone: { frequency: { events: { v: number }[] } } }).tone;
+    p.setMuffled(true);
+    step(0.2);
+    expect(p.isMuffled).toBe(true);
+    expect(tone.frequency.events.at(-1)!.v).toBeLessThan(2000);
+    p.setMuffled(false);
+    expect(tone.frequency.events.at(-1)!.v).toBe(20000);
+  });
+
   it('fundido de salida: deja de programar y libera la ranura', () => {
     const { p, step } = player();
     p.play('noche', 0);
@@ -1816,6 +1849,40 @@ describe('[música] reproductor: lookahead, volumen 0 sin voces, ducking y encad
     step(6);
     expect(p.notes).toBe(n);
     expect(p.playing).toEqual([]);
+  });
+
+  it('con frames lentos (equipo modesto) programa más por delante y no pierde notas', () => {
+    const count = (fps: number): number => {
+      const ctx = new FakeContext(44100);
+      const p = new MusicPlayer(asCtx(ctx), ctx.createGain() as unknown as AudioNode, seededRandom(3));
+      p.play('dia', 0);
+      for (let t = 0; t < 10; t += 1 / fps) {
+        ctx.currentTime += 1 / fps;
+        p.update(0.5);
+      }
+      return p.notes;
+    };
+    const smooth = count(30);
+    expect(count(2)).toBeGreaterThanOrEqual(smooth * 0.95);
+    expect(count(4)).toBeGreaterThanOrEqual(smooth * 0.95);
+  });
+
+  it('un navegador que no admite búferes a 11/22 kHz (WebKit antiguo) también la toca, a su frecuencia', () => {
+    class OldWebKit extends FakeContext {
+      override createBuffer(ch: number, len: number, sr: number): FakeBuffer {
+        if (sr < 22050 || sr !== this.sampleRate) throw new Error('NotSupportedError');
+        return super.createBuffer(ch, len, sr);
+      }
+    }
+    const ctx = new OldWebKit(44100);
+    const p = new MusicPlayer(asCtx(ctx), ctx.createGain() as unknown as AudioNode, seededRandom(4));
+    p.play('titulo', 0);
+    for (let t = 0; t < 3; t += 1 / 30) {
+      ctx.currentTime += 1 / 30;
+      p.update(0.5);
+    }
+    expect(p.notes).toBeGreaterThan(5);
+    for (const src of ctx.sources()) expect((src as FakeBufferSource).buffer!.sampleRate).toBe(44100);
   });
 
   it('el peligro se encadena justo al final de la vuelta anterior (sin hueco ni solape)', () => {
