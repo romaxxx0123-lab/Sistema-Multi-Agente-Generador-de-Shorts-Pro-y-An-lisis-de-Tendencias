@@ -34,7 +34,10 @@ export function renderTrade(env: UiEnv, eventId: number): PanelView | null {
         { class: 'offer-act' },
         o.done
           ? chip('Trato hecho', 'good', 'check')
-          : btn('Intercambiar', () => env.act(sim.trade(eventId, o.index), 'good'), { primary: o.canAfford, disabled: !o.canAfford, glyph: 'swap', title: o.canAfford ? 'Se paga con tu inventario y los almacenes' : `Te faltan: ${stacksText(o.missing)}` }),
+          : btn('Intercambiar', () => {
+              // Trato hecho: sonido de aceptar y la chapa «Trato hecho» cae como un sello.
+              if (env.act(sim.trade(eventId, o.index), 'good')) env.ctx.bus.emit('sfx', { name: 'ui_ok' });
+            }, { primary: o.canAfford, disabled: !o.canAfford, glyph: 'swap', title: o.canAfford ? 'Se paga con tu inventario y los almacenes' : `Te faltan: ${stacksText(o.missing)}` }),
         !o.done && !o.canAfford ? h('div', { class: 'warn small' }, `Faltan: ${stacksText(o.missing)}`) : null,
       ),
     ),

@@ -276,16 +276,17 @@ function composeDia(rand: RandFn): Piece {
     if (bar >= 1) for (let k = 0; k < 8; k++) sc.add(t + k * 0.5, 0.1, 'shaker', 60, (k % 2 ? 0.55 : 0.3) * (bar >= secA3 ? 0.7 : 1));
     if ((bar >= secA2 && bar < secBreak) || bar >= secA3) sc.add(t, M, 'pad', root + 12, 0.3, voiceIn(ch, key, 53, 67, 3));
   });
-  sc.melody(2 * M, A, 'marimba', key, 0.85);
+  // La melodía va una octava por encima del rasgueo para que se oiga clara.
+  sc.melody(2 * M, A, 'marimba', key + 12, 0.8);
   sc.melody(secA2 * M, A, 'silbido', key + 12, 0.7);
-  sc.melody(secA2 * M, A, 'marimba', key, 0.3);
-  sc.melody(secB * M, B, 'marimba', key, 0.85);
+  sc.melody(secA2 * M, A, 'marimba', key, 0.28);
+  sc.melody(secB * M, B, 'marimba', key + 12, 0.8);
   // Respiro: la celesta recuerda el gancho y el silbido le contesta.
   sc.melody(secBreak * M, [[67, 1], [76, 3]], 'celesta', key + 12, 0.5);
   sc.melody((secBreak + 2) * M, [[67, 1], [76, 3]], 'silbido', key + 12, 0.45);
   const end = sc.melody(secA3 * M, A, 'celesta', key + 12, 0.62, { skip: (k) => k % 5 === 4 });
-  sc.melody(secA3 * M, A, 'marimba', key, 0.5);
-  sc.melody(end, [[72, 2], [69, 2], [72, 4]], 'marimba', key, 0.65);
+  sc.melody(secA3 * M, A, 'marimba', key, 0.45);
+  sc.melody(end, [[72, 2], [69, 2], [72, 4]], 'marimba', key + 12, 0.6);
   return piece('dia', 90, M, prog.length * M, sc, 2.5, key + 12);
 }
 
@@ -345,7 +346,9 @@ function composePeligro(rand: RandFn): Piece {
     [62, 2], [58, 2],
     [61, 4],
   ];
-  sc.melody(8 * M, hook, 'acordeon', 0, 0.52);
+  sc.melody(8 * M, hook, 'acordeon', 0, 0.6);
+  // Tensión sin tapar la tormenta: todo un poco más bajo que los temas tranquilos.
+  for (const n of sc.notes) n.v *= 0.74;
   return piece('peligro', 104, M, prog.length * M, sc, 2, key, true);
 }
 
@@ -374,7 +377,8 @@ function composeConstruccion(rand: RandFn): Piece {
   });
   let t = 2 * M;
   t = sc.melody(t, A, 'pizz', key, 0.85, { staccato: true });
-  t = sc.melody(t, B, 'marimba', key, 0.8);
+  // Puente: el ukelele toma la melodía (la marimba sigue a contratiempo).
+  t = sc.melody(t, B, 'uke', key, 0.85, { legato: 0.8 });
   sc.melody(t, A, 'celesta', key + 12, 0.3, { staccato: true });
   sc.melody(t, A, 'pizz', key, 0.85, { staccato: true });
   return piece('construccion', 116, M, prog.length * M, sc, 1.5, key);

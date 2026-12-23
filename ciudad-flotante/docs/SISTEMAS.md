@@ -364,6 +364,16 @@ Ambiente de mar, viento, lluvia, truenos, crujidos, efectos de herramientas y UI
 - **Radio y radar:** los avisos «Radio: …» y «El radar detecta/marca…» suenan por el altavoz del radar.
 - **Llegada a Puerto Esperanza** (evento 'llegada' o `story.arrived`): una música breve que suena una sola vez y sustituye a la fanfarria y a la sirena del mercado del muelle.
 - **Ambiente de la región esperanza:** el muelle (más gente de día y en la fiesta), las campanas del puerto, las boyas y las gaviotas.
+- **Banda sonora adaptativa** (`music.ts`, `musicSynth.ts`, `musicPlayer.ts`; ola 1):
+  - Leitmotiv propio: vals de 16 compases en mayor con el gancho sol–MI. Todos los temas salen de él.
+  - Temas: título (menú), día (90 bpm, ukelele y marimba), noche (caja de música y arpa), construcción (pizzicato) y peligro (re menor, con tormenta o fuego).
+  - Cortinillas: encargo cumplido (sustituye a la fanfarria), avistamiento, nuevo habitante y amanecer.
+  - Piezas de 1–2 min con silencios de 30–90 s. Título, construcción y peligro entran ya.
+  - Fundido cruzado al cambiar de estado. Calla con la música de la llegada.
+  - Ducking bajo `voz_gato`, `voz`, avisos importantes y el panel de un habitante.
+  - `settings.musicVolume` (0 = ninguna voz) se lee en cada frame.
+  - Notas prerenderizadas en JS y cacheadas (un búfer y una ganancia por nota), con lookahead y reverb de convolución.
+  - Depuración: `audio().musica`, `audioMusic('dia' | 'encargo'…)` y `audioTest({ music: true })`.
 
 ### Efectos de sonido por bus (`sfx`)
 - Simulación: interruptor, encargo, fabricar, fabricado, cocinado, plantar, cosechar, cuidar,
@@ -372,7 +382,7 @@ Ambiente de mar, viento, lluvia, truenos, crujidos, efectos de herramientas y UI
 - Jugador: paso, salto, aterrizar, aterrizar_fuerte, gancho_impulso, gancho, chapoteo,
   chapoteo_corcho, mordisqueo, tirar_cabo, recoger, cana, picada, carrete, escapado, martillo, llave, agua_fuego.
   `toolUsed.tool` ∈ gancho | cana | cubo | cubo_agua | martillo | llave.
-- Interfaz y construcción: ui_abrir, ui_cerrar, ui_clic, ui_click, ui_error, ui_mover.
+- Interfaz y construcción: ui_abrir, ui_cerrar, ui_clic, ui_click, ui_error, ui_mover; y desde la ola 1 ui_hover (≤ 1 cada 70 ms), ui_tab, ui_ok, ui_pop, ui_swoosh y voz_gato (sílaba de maullido; `pitch` opcional en el evento, ≤ 1 cada 55 ms). Todos aceptan `pitch`. Los `ui_*` desconocidos caen en el más parecido.
 
 ---
 - Ronda 2: `mejora_terminada`, `pagina` y `fuego_artificial` (con x, y, z: retardo de distancia/343 s y menos agudos lejos). Sonidos propios del audio: `grua_lanzar`, `grua_saca`, `radio`, `radar_contacto`, `llegada`, `campana_puerto`, `campana_boya` y `cartas`. tests/audio.test.ts recorre src y falla si un sfx emitido no tiene receta.

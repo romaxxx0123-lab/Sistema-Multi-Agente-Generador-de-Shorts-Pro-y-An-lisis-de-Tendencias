@@ -440,6 +440,9 @@ export function summaryHtml(s: ShipSummary): string {
 /** Lo que enseña la ficha flotante (lo último pintado de cada pieza). */
 type FichaData = { kind: 'mod'; card: CardInfo } | { kind: 'x'; x: ExpansionInfo } | { kind: 'u'; u: UpgradePreview };
 
+/** La fila de piezas se completa con huecos vacíos hasta este número. */
+const EMPTY_SLOTS_TO = 8;
+
 /** Milisegundos mínimos entre dos sonidos de «pasar por encima». */
 const HOVER_SFX_GAP = 70;
 
@@ -737,6 +740,9 @@ export class BuildHud {
         fichas.set('x', { kind: 'x', x: m.expansion });
       }
       if (!html) html = `<div class="bm-empty">No hay piezas aquí</div>`;
+      // Huecos vacíos hasta 8, como la barra de un juego (la fila no queda coja).
+      const n = m.cards.length + (m.expansion ? 1 : 0);
+      for (let i = n; i < EMPTY_SLOTS_TO; i++) html += `<div class="bm-slot-empty" aria-hidden="true" style="--i:${i}"></div>`;
     }
     this.fichas = fichas;
     // Lista nueva (otra categoría o herramienta): las piezas entran escalonadas, con rebote.
@@ -994,7 +1000,7 @@ export class BuildHud {
           .join('')}</div>`
       : '';
     const html =
-      `<div class="bm-confirm panel" role="dialog" aria-modal="true" aria-label="${esc(c.title)}">` +
+      `<div class="bm-confirm panel${c.danger ? ' danger' : ''}" role="dialog" aria-modal="true" aria-label="${esc(c.title)}">` +
       `<div class="bm-confirm-title">${gl(c.glyph)}<span>${esc(c.title)}</span></div>` +
       c.lines.map((l, i) => `<p data-cf-line="${i}">${esc(l)}</p>`).join('') +
       (c.progress !== undefined ? `<div class="bm-bar ${c.progressTone ?? 'work'} bm-confirm-bar"><i data-cf-bar style="width:${Math.round(Math.max(0, Math.min(1, c.progress)) * 100)}%"></i></div>` : '') +

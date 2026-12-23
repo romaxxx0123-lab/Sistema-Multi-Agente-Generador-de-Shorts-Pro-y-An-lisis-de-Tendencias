@@ -377,7 +377,9 @@ export class BuildMode {
     if (e.code === 'Escape') {
       // Solo se queda con Esc si hay algo que cancelar; si no, Game sale del modo.
       if (this.cancelOne()) this.ctx.input.consume('Escape');
-    } else if ((e.code === 'Enter' || e.code === 'NumpadEnter') && this.confirm) {
+    } else if ((e.code === 'Enter' || e.code === 'NumpadEnter' || e.code === 'Space') && this.confirm) {
+      // Intro o Espacio aceptan el cartel de confirmación (como el botón A de un mando).
+      e.preventDefault();
       this.doConfirm();
       this.ctx.input.consume(e.code);
     }

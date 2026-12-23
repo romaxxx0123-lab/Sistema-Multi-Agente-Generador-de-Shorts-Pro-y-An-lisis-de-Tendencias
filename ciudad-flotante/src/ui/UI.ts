@@ -378,6 +378,9 @@ export class UI {
           // Las lengüetas de los paneles pasan página con su propio sonido.
           // (Los menús ponen sus propios sonidos: aceptar, lengüeta, error.)
           if (!b.closest('.ui-menus')) this.sfx(b.classList.contains('tab') && b.closest('.ui-panels') ? 'ui_tab' : 'ui_clic');
+        } else if ((e.target as Element | null)?.closest?.('.ui-panels .inv-slot:not(.empty), .ui-panels .rc-row')) {
+          // Ranuras y recetas (no son botones): un «pop» al cogerlas o elegirlas.
+          this.sfx('ui_pop');
         }
       },
       true,
@@ -964,14 +967,21 @@ export class UI {
     const h2 = Math.round(r.height / s + pad * 2);
     const shape = el.matches('.inv-slot') ? 'slot' : el.matches('.rc-row') ? 'row' : 'btn';
     const key = `${x},${y},${w},${h2},${shape}`;
-    if (key !== this.cursorKey) {
+    const appearing = !this.cursor.classList.contains('on');
+    if (key !== this.cursorKey || appearing) {
       this.cursorKey = key;
+      // Al aparecer, en su sitio sin viajar desde la posición anterior (o desde la esquina).
+      if (appearing) this.cursor.style.transition = 'none';
       this.cursor.style.transform = `translate(${x}px, ${y}px)`;
       this.cursor.style.width = `${w}px`;
       this.cursor.style.height = `${h2}px`;
       this.cursor.dataset['shape'] = shape;
     }
-    if (!this.cursor.classList.contains('on')) this.cursor.classList.add('on');
+    if (appearing) {
+      this.cursor.classList.add('on');
+      void this.cursor.offsetWidth;
+      this.cursor.style.transition = '';
+    }
   }
 
   private renderPanelNow(): void {

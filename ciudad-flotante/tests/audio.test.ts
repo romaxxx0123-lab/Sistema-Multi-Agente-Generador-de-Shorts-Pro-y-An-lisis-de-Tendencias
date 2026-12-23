@@ -59,6 +59,30 @@ import {
 } from '../src/audio/mix';
 import { SFX, SFX_ALIASES, resolveSfx, type SfxOpts } from '../src/audio/sfx';
 import { createNoiseBank, type NoiseBank, type Synth } from '../src/audio/synth';
+import {
+  HARMONIC_MINOR,
+  LOOP_LEAD,
+  MAJOR_SCALE,
+  MOODS,
+  MOTIF_A,
+  MusicDirector,
+  SILENCE_MAX,
+  SILENCE_MIN,
+  STINGERS,
+  chooseMood,
+  compose,
+  mixPiece,
+  pieceLength,
+  to44,
+  type MusicInput,
+  type MusicMood,
+  type MusicSink,
+  type Piece,
+  type StingerName,
+} from '../src/audio/music';
+import { INSTRUMENTS, MUSIC_SR, hz, ksString, renderNote, type InstName } from '../src/audio/musicSynth';
+import { LOOKAHEAD, MusicPlayer } from '../src/audio/musicPlayer';
+import { MUSIC_DUCK } from '../src/audio/Audio';
 import { FINAL_REGION } from '../src/data/story';
 import { addItem } from '../src/sim/inventory';
 import { GRUA_CYCLE_MIN, GRUA_HOOK_MIN, GRUA_LIFT_MIN } from '../src/sim/debris';
@@ -1367,5 +1391,601 @@ describe('[habilidad] tirón, sedal roto y pesca perfecta', () => {
       expect(TOOL_FAMILY[tool]).toContain(n);
       expect(src.includes(`'${n}'`), `${n} se emite`).toBe(true);
     }
+  });
+});
+
+/* ================================================================== */
+/* OLA 1 · MÚSICA: banda sonora adaptativa y sonidos de interfaz        */
+/* ================================================================== */
+
+const MUSIC_BASE: MusicInput = { mode: 'play', paused: false, hour: 10, storm: false, fire: false, sleeping: false, dead: false };
+
+describe('[música] tema según el contexto', () => {
+  it('menú, día, noche, tormenta, fuego, construcción, dormir y muerte', () => {
+    expect(chooseMood({ ...MUSIC_BASE, mode: 'menu' })).toBe('titulo');
+    expect(chooseMood(MUSIC_BASE)).toBe('dia');
+    expect(chooseMood({ ...MUSIC_BASE, hour: 22 })).toBe('noche');
+    expect(chooseMood({ ...MUSIC_BASE, hour: 3 })).toBe('noche');
+    expect(chooseMood({ ...MUSIC_BASE, hour: 6.2 })).toBe('dia');
+    expect(chooseMood({ ...MUSIC_BASE, hour: 13, sleeping: true })).toBe('noche');
+    expect(chooseMood({ ...MUSIC_BASE, storm: true })).toBe('peligro');
+    expect(chooseMood({ ...MUSIC_BASE, fire: true, hour: 23 })).toBe('peligro');
+    expect(chooseMood({ ...MUSIC_BASE, mode: 'build' })).toBe('construccion');
+    // El peligro manda incluso construyendo.
+    expect(chooseMood({ ...MUSIC_BASE, mode: 'build', fire: true })).toBe('peligro');
+    expect(chooseMood({ ...MUSIC_BASE, dead: true })).toBeNull();
+    expect(chooseMood({ ...MUSIC_BASE, mode: 'dead' })).toBeNull();
+    expect(chooseMood({ ...MUSIC_BASE, hour: NaN })).toBe('dia');
+  });
+});
+
+/** Reproductor falso con reloj inyectado: anota qué pide el director y cuándo. */
+class FakeSink implements MusicSink {
+  clock = 0;
+  readonly log: { t: number; what: string }[] = [];
+  constructor(private readonly lens: Partial<Record<MusicMood, number>> = {}) {}
+  play(mood: MusicMood, fadeIn: number): number {
+    this.log.push({ t: this.clock, what: `play:${mood}:${fadeIn > 0.5 ? 'fundido' : 'directo'}` });
+    return this.lens[mood] ?? 80;
+  }
+  fadeOut(seconds: number): void {
+    this.log.push({ t: this.clock, what: `fade:${seconds}` });
+  }
+  stinger(name: StingerName): number {
+    this.log.push({ t: this.clock, what: `stinger:${name}` });
+    return 3;
+  }
+  plays(mood?: MusicMood): { t: number; what: string }[] {
+    return this.log.filter((e) => e.what.startsWith(mood ? `play:${mood}` : 'play:'));
+  }
+}
+
+function drive(d: MusicDirector, sink: FakeSink, from: number, to: number, input: MusicInput | ((t: number) => MusicInput), enabled = true, dt = 0.25): void {
+  for (let t = from; t < to - 1e-9; t += dt) {
+    sink.clock = t;
+    d.update(t, typeof input === 'function' ? input(t) : input, enabled);
+  }
+}
+
+describe('[música] director: piezas, silencios y fundidos (reloj falso)', () => {
+  it('el título suena ya en el menú; al empezar la partida se funde y, tras un respiro, entra el día', () => {
+    const sink = new FakeSink({ titulo: 52 });
+    const d = new MusicDirector(sink, seededRandom(1));
+    drive(d, sink, 0, 10, { ...MUSIC_BASE, mode: 'menu' });
+    expect(sink.plays('titulo')[0]!.t).toBe(0);
+    drive(d, sink, 10, 30, MUSIC_BASE);
+    const fade = sink.log.find((e) => e.what.startsWith('fade:'))!;
+    expect(fade.t).toBe(10);
+    const day = sink.plays('dia')[0]!;
+    expect(day.t - 10).toBeGreaterThanOrEqual(4);
+    expect(day.t - 10).toBeLessThanOrEqual(9.5);
+  });
+
+  it('entre piezas tranquilas hay de 30 a 90 s de silencio (solo el mar) y nunca dos a la vez', () => {
+    for (const seed of [1, 2, 3, 4]) {
+      const sink = new FakeSink({ dia: 100 });
+      const d = new MusicDirector(sink, seededRandom(seed));
+      drive(d, sink, 0, 1200, MUSIC_BASE, true, 0.5);
+      const ts = sink.plays('dia').map((e) => e.t);
+      expect(ts.length).toBeGreaterThan(4);
+      for (let i = 1; i < ts.length; i++) {
+        const gap = ts[i]! - ts[i - 1]! - 100;
+        expect(gap, `semilla ${seed}`).toBeGreaterThanOrEqual(SILENCE_MIN - 0.5);
+        expect(gap, `semilla ${seed}`).toBeLessThanOrEqual(SILENCE_MAX + 0.5);
+      }
+    }
+  });
+
+  it('tormenta: fundido cruzado inmediato al tema de peligro, que se encadena sin silencio; al pasar, vuelve la calma', () => {
+    const sink = new FakeSink({ dia: 100, peligro: 37 });
+    const d = new MusicDirector(sink, seededRandom(5));
+    const storm = (t: number): MusicInput => ({ ...MUSIC_BASE, storm: t >= 20 && t < 120 });
+    drive(d, sink, 0, 160, storm);
+    const danger = sink.plays('peligro');
+    expect(danger[0]!.t).toBe(20);
+    expect(danger[0]!.what).toContain('fundido');
+    expect(sink.log.some((e) => e.t === 20 && e.what.startsWith('fade:'))).toBe(true);
+    // Se repite justo antes de acabar (el reproductor la encadena al final de la anterior).
+    expect(danger[1]!.t).toBeCloseTo(20 + 37 - LOOP_LEAD, 0);
+    expect(danger[1]!.what).toContain('directo');
+    expect(danger[2]!.t).toBeCloseTo(20 + 2 * 37 - LOOP_LEAD, 0);
+    // Pasó la tormenta: se funde y la calma vuelve tras un respiro corto.
+    const after = sink.plays('dia').filter((e) => e.t >= 120);
+    expect(after.length).toBe(1);
+    expect(after[0]!.t - 120).toBeGreaterThanOrEqual(4);
+    expect(after[0]!.t - 120).toBeLessThanOrEqual(9.5);
+  });
+
+  it('modo construcción: entra enseguida y al salir vuelve el tema del momento', () => {
+    const sink = new FakeSink({ dia: 100, construccion: 58 });
+    const d = new MusicDirector(sink, seededRandom(6));
+    const build = (t: number): MusicInput => ({ ...MUSIC_BASE, mode: t >= 30 && t < 60 ? 'build' : 'play' });
+    drive(d, sink, 0, 80, build);
+    expect(sink.plays('construccion')[0]!.t).toBe(30);
+    const back = sink.plays('dia').filter((e) => e.t >= 60);
+    expect(back.length).toBe(1);
+    expect(back[0]!.t).toBeLessThan(70);
+  });
+
+  it('con la música a 0 no se programa nada; al subirla vuelve enseguida', () => {
+    const sink = new FakeSink();
+    const d = new MusicDirector(sink, seededRandom(7));
+    drive(d, sink, 0, 5, MUSIC_BASE);
+    expect(sink.plays().length).toBe(1);
+    drive(d, sink, 5, 300, MUSIC_BASE, false);
+    expect(sink.plays().length).toBe(1);
+    expect(sink.log.some((e) => e.t === 5 && e.what.startsWith('fade:'))).toBe(true);
+    // Sin música tampoco hay cortinillas.
+    expect(d.stinger('encargo', 100)).toBe(0);
+    drive(d, sink, 300, 303, MUSIC_BASE);
+    expect(sink.plays().length).toBe(2);
+    expect(sink.plays()[1]!.t).toBeLessThanOrEqual(301.5);
+  });
+
+  it('amanecer: cortinilla al salir el sol despierto (no durmiendo ni con saltos de reloj) y luego el día', () => {
+    const sink = new FakeSink({ noche: 76, dia: 100 });
+    const d = new MusicDirector(sink, seededRandom(8));
+    // De 5:50 a 6:10 en 20 s de juego.
+    drive(d, sink, 0, 30, (t) => ({ ...MUSIC_BASE, hour: 5.83 + t / 60 }));
+    expect(sink.log.filter((e) => e.what === 'stinger:amanecer').length).toBe(1);
+    const dawn = sink.log.find((e) => e.what === 'stinger:amanecer')!;
+    const day = sink.plays('dia')[0]!;
+    expect(day.t).toBeGreaterThan(dawn.t + 5);
+    // Durmiendo no; un salto de reloj (cargar, depuración) tampoco.
+    for (const input of [(t: number) => ({ ...MUSIC_BASE, sleeping: true, hour: 5.83 + t / 60 }), (t: number) => ({ ...MUSIC_BASE, hour: t < 10 ? 2 : 8 })]) {
+      const s2 = new FakeSink();
+      drive(new MusicDirector(s2, seededRandom(9)), s2, 0, 30, input);
+      expect(s2.log.some((e) => e.what === 'stinger:amanecer')).toBe(false);
+    }
+  });
+
+  it('otra música (la llegada) la calla: nada suena durante ella y después queda un silencio', () => {
+    const sink = new FakeSink();
+    const d = new MusicDirector(sink, seededRandom(10));
+    drive(d, sink, 0, 5, MUSIC_BASE);
+    sink.clock = 5;
+    d.block(5, 14);
+    expect(sink.log.at(-1)!.what).toMatch(/^fade:/);
+    expect(d.stinger('avistamiento', 8)).toBe(0);
+    drive(d, sink, 5, 60, { ...MUSIC_BASE, storm: true });
+    const during = sink.plays().filter((e) => e.t >= 5 && e.t < 19);
+    expect(during.length).toBe(0);
+    expect(d.silenceEnds).toBeGreaterThanOrEqual(19 + 12);
+  });
+
+  it('cortinillas: como mucho una cada 3 s; morir calla la música', () => {
+    const sink = new FakeSink();
+    const d = new MusicDirector(sink, seededRandom(11));
+    drive(d, sink, 0, 2, MUSIC_BASE);
+    expect(d.stinger('encargo', 2)).toBeGreaterThan(0);
+    expect(d.stinger('habitante', 3)).toBe(0);
+    expect(d.stinger('habitante', 5.5)).toBeGreaterThan(0);
+    drive(d, sink, 6, 40, { ...MUSIC_BASE, dead: true });
+    expect(d.current).toBeNull();
+    expect(sink.plays().filter((e) => e.t >= 6).length).toBe(0);
+  });
+});
+
+/* ---------------- Composición ---------------- */
+
+const PITCHED_SKIP = new Set<InstName>(['shaker', 'escobilla', 'madera', 'bombo']);
+
+function pitchesOf(p: Piece, inst: InstName): number[] {
+  const out: number[] = [];
+  let lastT = -1;
+  for (const n of p.notes) {
+    if (n.i !== inst) continue;
+    // Acordes de una misma parte (marimba a contratiempo): solo la primera nota de cada ataque.
+    if (Math.abs(n.t - lastT) < 0.05) continue;
+    lastT = n.t;
+    if (out.length && out[out.length - 1] === n.m && inst === 'pizz') continue;
+    out.push(n.m);
+  }
+  return out;
+}
+
+/** ¿Contiene la secuencia de intervalos del leitmotiv (en cualquier tonalidad)? */
+function hasMotif(seq: readonly number[], motif: readonly (readonly [number, number])[]): boolean {
+  const target = motif.filter((n) => n[0] >= 0).map((n) => n[0]);
+  const iv = target.slice(1).map((m, k) => m - target[k]!);
+  for (let i = 0; i + iv.length < seq.length; i++) {
+    let ok = true;
+    for (let k = 0; k < iv.length && ok; k++) ok = seq[i + k + 1]! - seq[i + k]! === iv[k];
+    if (ok) return true;
+  }
+  return false;
+}
+
+describe('[música] composición: leitmotiv, tonalidad y forma', () => {
+  const pieces = [...MOODS, ...STINGERS].map((n) => compose(n, seededRandom(3)));
+
+  it('cada pieza y cortinilla: notas finitas, ordenadas, dentro de su duración e instrumentos válidos', () => {
+    for (const p of pieces) {
+      expect(p.notes.length, p.name).toBeGreaterThan(5);
+      let prev = -1;
+      for (const n of p.notes) {
+        expect(Number.isFinite(n.t) && Number.isFinite(n.d) && Number.isFinite(n.m), p.name).toBe(true);
+        expect(n.t, p.name).toBeGreaterThanOrEqual(prev);
+        prev = n.t;
+        expect(n.t, p.name).toBeLessThan(p.beats + 0.05);
+        expect(n.d, p.name).toBeGreaterThan(0);
+        expect(n.v, p.name).toBeGreaterThan(0);
+        expect(n.v, p.name).toBeLessThanOrEqual(1);
+        expect(INSTRUMENTS[n.i], `${p.name}: ${n.i}`).toBeTruthy();
+      }
+    }
+  });
+
+  it('piezas de 1–2 min (título algo menos) y cortinillas breves; día ~90 bpm, noche más lenta, peligro más rápido', () => {
+    const by = Object.fromEntries(pieces.map((p) => [p.name, p]));
+    for (const n of ['dia', 'noche'] as const) {
+      expect(pieceLength(by[n]!), n).toBeGreaterThanOrEqual(60);
+      expect(pieceLength(by[n]!), n).toBeLessThanOrEqual(120);
+    }
+    expect(pieceLength(by.titulo!)).toBeGreaterThan(40);
+    for (const n of STINGERS) expect(pieceLength(by[n]!) + by[n]!.tail, n).toBeLessThan(9);
+    expect(by.dia!.bpm).toBeGreaterThanOrEqual(85);
+    expect(by.dia!.bpm).toBeLessThanOrEqual(95);
+    expect(by.noche!.bpm).toBeLessThan(by.dia!.bpm);
+    expect(by.peligro!.bpm).toBeGreaterThan(by.dia!.bpm);
+  });
+
+  it('todo suena en su tonalidad: mayor salvo el peligro (re menor); las melodías, sin notas fuera de la escala', () => {
+    for (const p of pieces) {
+      const scale = p.minor ? HARMONIC_MINOR : MAJOR_SCALE;
+      const pitched = p.notes.filter((n) => !PITCHED_SKIP.has(n.i));
+      const inKey = (m: number): boolean => scale.includes((((m - p.tonic) % 12) + 12) % 12);
+      const all = pitched.flatMap((n) => [n.m, ...(n.ch ?? [])]);
+      const ratio = all.filter(inKey).length / all.length;
+      expect(ratio, p.name).toBeGreaterThanOrEqual(0.97);
+      for (const n of pitched) if (n.i !== 'bajo') expect(inKey(n.m), `${p.name}: ${n.i} ${n.m}`).toBe(true);
+    }
+  });
+
+  it('el leitmotiv está en el título, el día, la noche y la construcción; el peligro no tiene melodía alegre', () => {
+    const by = Object.fromEntries(pieces.map((p) => [p.name, p]));
+    expect(hasMotif(pitchesOf(by.titulo!, 'acordeon'), MOTIF_A)).toBe(true);
+    expect(hasMotif(pitchesOf(by.dia!, 'silbido'), MOTIF_A)).toBe(true);
+    expect(hasMotif(pitchesOf(by.noche!, 'caja'), MOTIF_A.slice(0, 10))).toBe(true);
+    expect(hasMotif(pitchesOf(by.construccion!, 'pizz'), MOTIF_A.slice(0, 6))).toBe(true);
+    const danger = by.peligro!;
+    expect(danger.minor).toBe(true);
+    for (const n of danger.notes) expect(['marimba', 'celesta', 'caja', 'silbido', 'uke'], n.i).not.toContain(n.i);
+    // Pulsos graves: el contrabajo toca a corcheas.
+    expect(danger.notes.filter((n) => n.i === 'bajo').length).toBeGreaterThanOrEqual(danger.beats * 2 - 2);
+  });
+
+  it('to44 conserva las notas y hace compases de 4 pulsos', () => {
+    const a = to44(MOTIF_A);
+    expect(a.map((n) => n[0])).toEqual(MOTIF_A.map((n) => n[0]));
+    expect(a.reduce((s, n) => s + n[1], 0)).toBe(32);
+  });
+
+  it('humanización leve y reproducible: otra semilla mueve unos milisegundos, no las notas', () => {
+    const a = compose('dia', seededRandom(1));
+    const b = compose('dia', seededRandom(2));
+    const a2 = compose('dia', seededRandom(1));
+    expect(a2.notes).toEqual(a.notes);
+    expect(b.notes.length).toBe(a.notes.length);
+    let diff = 0;
+    const sa = [...a.notes].sort((x, y) => x.m - y.m || x.t - y.t);
+    const sb = [...b.notes].sort((x, y) => x.m - y.m || x.t - y.t);
+    for (let i = 0; i < sa.length; i++) {
+      expect(sb[i]!.m).toBe(sa[i]!.m);
+      const dt = Math.abs(sb[i]!.t - sa[i]!.t);
+      expect(dt).toBeLessThan(0.05);
+      diff += dt;
+    }
+    expect(diff).toBeGreaterThan(0);
+  });
+});
+
+/* ---------------- Instrumentos y mezcla fuera de línea ---------------- */
+
+describe('[música] instrumentos sintetizados y mezcla fuera de línea', () => {
+  it('cada instrumento: finito, audible, normalizado, sin clic al empezar ni al acabar', () => {
+    for (const inst of Object.keys(INSTRUMENTS) as InstName[]) {
+      for (const m of [43, 62, 79]) {
+        const d = renderNote(inst, m, 0.8, MUSIC_SR, inst.startsWith('pad') ? [m, m + 4, m + 7] : undefined);
+        const label = `${inst} ${m}`;
+        expect(hasNonFinite(d), label).toBe(false);
+        expect(peakOf(d), label).toBeGreaterThan(0.5);
+        expect(peakOf(d), label).toBeLessThanOrEqual(1.0001);
+        expect(Math.abs(d[0]!), label).toBeLessThan(0.05);
+        expect(Math.abs(d[d.length - 1]!), label).toBeLessThan(0.01);
+      }
+    }
+  });
+
+  it('Karplus-Strong afinado: el la 440 suena a 440 Hz (±1,5 %)', () => {
+    const sr = MUSIC_SR;
+    const d = ksString(sr, hz(69), 0.6, { t60: 1, bright: 0.6, pos: 0.2, rand: seededRandom(4) });
+    // Autocorrelación en torno al periodo esperado.
+    const seg = d.subarray(Math.round(sr * 0.1), Math.round(sr * 0.4));
+    let best = 0;
+    let bestLag = 0;
+    for (let lag = 30; lag < 70; lag++) {
+      let s = 0;
+      for (let i = 0; i + lag < seg.length; i++) s += seg[i]! * seg[i + lag]!;
+      if (s > best) {
+        best = s;
+        bestLag = lag;
+      }
+    }
+    // Afinado fino con interpolación parabólica.
+    const ac = (lag: number): number => {
+      let s = 0;
+      for (let i = 0; i + lag < seg.length; i++) s += seg[i]! * seg[i + lag]!;
+      return s;
+    };
+    const y0 = ac(bestLag - 1);
+    const y1 = ac(bestLag);
+    const y2 = ac(bestLag + 1);
+    const lag = bestLag + (0.5 * (y0 - y2)) / (y0 - 2 * y1 + y2);
+    expect(sr / lag).toBeGreaterThan(440 * 0.985);
+    expect(sr / lag).toBeLessThan(440 * 1.015);
+  });
+
+  it('cada tema mezclado: sin saturar, con nivel y sin huecos raros dentro de la pieza', () => {
+    for (const name of [...MOODS, ...STINGERS]) {
+      const p = compose(name, seededRandom(12));
+      const len = pieceLength(p);
+      const to = Math.min(len + p.tail, 26);
+      const d = mixPiece(p, MUSIC_SR, 0, to);
+      expect(hasNonFinite(d), name).toBe(false);
+      expect(peakOf(d), name).toBeLessThan(0.98);
+      expect(toDb(rmsOf(d)), name).toBeGreaterThan(-36);
+      expect(toDb(rmsOf(d)), name).toBeLessThan(-14);
+      const w = Math.round(MUSIC_SR * 0.5);
+      const last = Math.min(d.length - w, Math.round((len - 0.6) * MUSIC_SR));
+      for (let i = Math.round(MUSIC_SR * 0.6); i < last; i += w) expect(toDb(rmsOf(d.subarray(i, i + w))), `${name} @ ${(i / MUSIC_SR).toFixed(1)} s`).toBeGreaterThan(-50);
+    }
+  });
+});
+
+/* ---------------- Reproductor WebAudio (contexto falso) ---------------- */
+
+describe('[música] reproductor: lookahead, volumen 0 sin voces, ducking y encadenado', () => {
+  function player(seed = 1): { ctx: FakeContext; p: MusicPlayer; step: (sec: number, gain?: number) => void } {
+    const ctx = new FakeContext(44100);
+    ctx.state = 'running';
+    const dest = ctx.createGain();
+    const p = new MusicPlayer(asCtx(ctx), dest as unknown as AudioNode, seededRandom(seed));
+    const step = (sec: number, gain = 0.5): void => {
+      for (let t = 0; t < sec; t += 1 / 30) {
+        ctx.currentTime += 1 / 30;
+        p.update(gain);
+      }
+    };
+    return { ctx, p, step };
+  }
+
+  it('programa solo lo que cabe en el lookahead, con fuentes que arrancan y paran', () => {
+    const { ctx, p, step } = player();
+    p.play('dia', 0);
+    step(4);
+    expect(p.notes).toBeGreaterThan(10);
+    const srcs = ctx.sources();
+    expect(srcs.length).toBe(p.notes);
+    for (const s of srcs) {
+      expect(s.startAt!).toBeLessThanOrEqual(ctx.currentTime + LOOKAHEAD + 0.05);
+      expect(s.stopAt!).toBeGreaterThan(s.startAt!);
+      // Las que siguen sonando están conectadas; las terminadas ya se desconectaron (limpieza).
+      if (s.stopAt! > ctx.currentTime + 0.2) expect(s.outputs.length).toBeGreaterThan(0);
+      else if (s.stopAt! + 0.2 < ctx.currentTime) expect(s.outputs.length).toBe(0);
+    }
+    expect(p.voiceCount).toBeLessThanOrEqual(64);
+    expect(p.playing).toEqual(['dia']);
+  });
+
+  it('con volumen de música 0 no se crea ni una voz', () => {
+    const { ctx, p, step } = player();
+    p.play('titulo', 0);
+    p.stinger('encargo');
+    step(6, 0);
+    expect(p.notes).toBe(0);
+    expect(ctx.sources().length).toBe(0);
+  });
+
+  it('ducking: baja enseguida bajo un diálogo y vuelve sola; la cortinilla agacha el tema', () => {
+    const { p, step } = player();
+    p.play('dia', 0);
+    step(1);
+    expect(p.duckNow).toBe(1);
+    p.duck(0.6, 1);
+    step(0.1);
+    expect(p.duckNow).toBeCloseTo(0.6, 5);
+    p.duck(0.8, 0.5);
+    step(0.1);
+    expect(p.duckNow).toBeCloseTo(0.6, 5);
+    step(1.5);
+    expect(p.duckNow).toBe(1);
+    p.stinger('habitante');
+    step(0.1);
+    expect(p.duckNow).toBeLessThan(0.5);
+    expect(p.playing).toContain('habitante');
+  });
+
+  it('fundido de salida: deja de programar y libera la ranura', () => {
+    const { p, step } = player();
+    p.play('noche', 0);
+    step(2);
+    p.fadeOut(1);
+    step(1.2);
+    const n = p.notes;
+    step(6);
+    expect(p.notes).toBe(n);
+    expect(p.playing).toEqual([]);
+  });
+
+  it('el peligro se encadena justo al final de la vuelta anterior (sin hueco ni solape)', () => {
+    const { p, step } = player();
+    const len = p.play('peligro', 0);
+    const slots = (p as unknown as { slots: { t0: number; piece: Piece }[] }).slots;
+    const t0 = slots[0]!.t0;
+    step(len - LOOP_LEAD);
+    p.play('peligro', 0);
+    const s2 = (p as unknown as { slots: { t0: number; piece: Piece }[] }).slots.at(-1)!;
+    expect(s2.t0).toBeCloseTo(t0 + len, 6);
+  });
+});
+
+/* ---------------- Sonidos de interfaz ---------------- */
+
+describe('[interfaz] sonidos de juego y voz de los gatitos', () => {
+  const UI_NAMES = ['ui_hover', 'ui_tab', 'ui_ok', 'ui_pop', 'ui_swoosh', 'ui_error', 'ui_abrir', 'ui_cerrar', 'ui_clic', 'ui_mover', 'voz_gato'];
+
+  it('están en el catálogo, por el bus de interfaz, cortos y con límite de repetición', () => {
+    for (const n of UI_NAMES) {
+      expect(resolveSfx(n), n).toBe(n);
+      expect(SFX[n]!.bus, n).toBe('ui');
+      expect(SFX[n]!.global, n).toBe(true);
+      const { t0, end } = schedule(n);
+      expect(end - t0, n).toBeLessThan(n === 'ui_swoosh' || n === 'ui_abrir' || n === 'ui_cerrar' ? 0.5 : 0.4);
+    }
+    expect(SFX.ui_hover!.gap).toBeGreaterThanOrEqual(0.07);
+    const hover = schedule('ui_hover');
+    expect(hover.end - hover.t0).toBeLessThan(0.08);
+    expect(SFX.voz_gato!.gap).toBeGreaterThanOrEqual(0.04);
+    expect(SFX.voz_gato!.gap).toBeLessThanOrEqual(0.08);
+    // Nombres de interfaz nuevos o aproximados caen en el sonido parecido.
+    expect(resolveSfx('ui_hover_lista')).toBe('ui_hover');
+    expect(resolveSfx('ui_pestana')).toBe('ui_tab');
+    expect(resolveSfx('ui_aceptar')).toBe('ui_ok');
+    expect(resolveSfx('voz_marta')).toBe('voz_gato');
+  });
+
+  it('voz_gato: el tono sigue al pitch del evento y cada letra varía (vocal y duración)', () => {
+    const f0 = (pitch: number, seed = 3): number => {
+      const { ctx } = schedule('voz_gato', { pitch }, seed);
+      const saw = ctx.sources().find((s): s is FakeOscillator => s instanceof FakeOscillator && s.type === 'sawtooth')!;
+      return saw.frequency.events[0]!.v;
+    };
+    expect(f0(1.5) / f0(1)).toBeCloseTo(1.5, 6);
+    expect(f0(0.7) / f0(1)).toBeCloseTo(0.7, 6);
+    expect(f0(99)).toBeCloseTo(f0(2.5), 6);
+    const ends = new Set([1, 2, 3, 4, 5, 6].map((seed) => Math.round((schedule('voz_gato', {}, seed).end - 0.25) * 1000)));
+    expect(ends.size).toBeGreaterThan(3);
+  });
+
+  it('el pitch sube la escala de los tics de interfaz', () => {
+    const first = (name: string, pitch: number): number => {
+      const { ctx } = schedule(name, { pitch }, 2);
+      const osc = ctx.sources().find((s): s is FakeOscillator => s instanceof FakeOscillator)!;
+      return osc.frequency.events[0]!.v;
+    };
+    for (const n of ['ui_hover', 'ui_ok', 'ui_pop', 'ui_tab', 'ui_clic']) expect(first(n, 1.25) / first(n, 1), n).toBeCloseTo(1.25, 1);
+  });
+
+  it('diálogos y avisos importantes agachan la música', () => {
+    for (const n of ['voz_gato', 'voz', 'fanfarria', 'aviso_peligro', 'muerte']) {
+      expect(MUSIC_DUCK[n], n).toBeGreaterThan(0);
+      expect(MUSIC_DUCK[n], n).toBeLessThan(1);
+      expect(SFX[n], n).toBeTruthy();
+    }
+  });
+});
+
+/* ---------------- De punta a punta ---------------- */
+
+describe('[música] de punta a punta (WebAudio falso)', () => {
+  const g = globalThis as unknown as { AudioContext?: unknown };
+  const prev = g.AudioContext;
+  beforeAll(() => {
+    g.AudioContext = FakeContext;
+  });
+  afterAll(() => {
+    g.AudioContext = prev;
+  });
+
+  function musicRig(seed: number, settings: Partial<typeof DEFAULT_SETTINGS> = {}, mode = 'play') {
+    const bus = new EventBus();
+    const sim = Simulation.newGame(seed, bus);
+    const ctx = { sim, bus, settings: { ...DEFAULT_SETTINGS, ...settings }, mode, paused: false, player: { running: false } } as unknown as GameContext;
+    const audio = new Audio(ctx);
+    audio.unlock();
+    const eng = (): AudioEngine => (audio as unknown as { engine: AudioEngine }).engine;
+    const fake = (): FakeContext => eng().ctx as unknown as FakeContext;
+    const step = (n = 1, dt = 1 / 30): void => {
+      for (let i = 0; i < n; i++) {
+        fake().currentTime += dt;
+        audio.update(dt);
+      }
+    };
+    for (let i = 0; i < 40 && !eng().ready; i++) step();
+    expect(eng().ready).toBe(true);
+    return { audio, ctx, sim, bus, eng, step, played: (name: string) => eng().voices.played.get(name) ?? 0, errors: () => (audio as unknown as { errors: number }).errors };
+  }
+
+  it('en el menú suena el título; jugando de día, el tema del día', () => {
+    const menu = musicRig(51, {}, 'menu');
+    menu.step(60);
+    expect(menu.eng().music.playing).toContain('titulo');
+    expect(menu.eng().music.notes).toBeGreaterThan(0);
+    const play = musicRig(52, {}, 'play');
+    play.sim.state.time = Math.floor(play.sim.state.time / 1440) * 1440 + 10 * 60;
+    play.step(60);
+    expect(play.eng().music.playing).toEqual(['dia']);
+    expect(play.errors()).toBe(0);
+  });
+
+  it('con la música a 0: silencio total (ni una nota) aunque haya cortinillas; el resto del audio sigue', () => {
+    const r = musicRig(53, { musicVolume: 0 });
+    r.step(90);
+    r.bus.emit('worldEventStarted', { eventId: 1, type: 'isla', title: 'Isla' });
+    (r.bus as unknown as { emit(t: string, p: unknown): void }).emit('quest', { kind: 'cumplido', questId: 1, npcId: 'x', reward: [] });
+    r.bus.emit('sfx', { name: 'fanfarria' });
+    r.step(30);
+    expect(r.eng().music.notes).toBe(0);
+    expect(r.eng().music.voiceCount).toBe(0);
+    // Sin música, los avisos de siempre: arpegio de descubrimiento y fanfarria.
+    expect(r.played('descubrimiento')).toBe(1);
+    expect(r.played('fanfarria')).toBe(1);
+  });
+
+  it('encargo cumplido: cortinilla en lugar de la fanfarria; avistamiento: cortinilla en lugar del arpegio', () => {
+    const r = musicRig(54);
+    r.step(20);
+    r.bus.emit('sfx', { name: 'fanfarria' });
+    (r.bus as unknown as { emit(t: string, p: unknown): void }).emit('quest', { kind: 'cumplido', questId: 1, npcId: 'x', reward: [] });
+    r.step(2);
+    expect(r.eng().music.playing).toContain('encargo');
+    expect(r.played('fanfarria')).toBe(0);
+    r.step(150);
+    r.bus.emit('worldEventStarted', { eventId: 2, type: 'naufragio', title: 'Naufragio' });
+    r.step(2);
+    expect(r.eng().music.playing).toContain('avistamiento');
+    expect(r.played('descubrimiento')).toBe(0);
+    expect(r.errors()).toBe(0);
+  });
+
+  it('nuevo habitante a bordo: cortinilla de bienvenida (no al cargar partida)', () => {
+    const r = musicRig(55);
+    r.step(20);
+    const st = r.sim.state;
+    st.npcs.push({ ...st.npcs[0]!, id: 'recien_llegado' });
+    r.step(2);
+    expect(r.eng().music.playing).toContain('habitante');
+  });
+
+  it('la voz de los diálogos (con pitch) agacha la música y la llegada a puerto la calla', () => {
+    const r = musicRig(56);
+    r.step(30);
+    r.bus.emit('sfx', { name: 'voz_gato', pitch: 1.3 });
+    r.step(1);
+    expect(r.played('voz_gato')).toBe(1);
+    expect(r.eng().music.duckNow).toBeLessThan(0.7);
+    r.step(60);
+    expect(r.eng().music.duckNow).toBe(1);
+    r.sim.state.voyage.regionId = FINAL_REGION;
+    r.sim.state.story!.arrived = true;
+    r.step(1);
+    expect(r.played('llegada')).toBe(1);
+    r.step(120);
+    const notes = r.eng().music.notes;
+    r.step(200);
+    // Mientras suena la llegada (≈14 s) no entra ninguna nota nueva de la banda sonora.
+    expect(r.eng().music.notes).toBe(notes);
+    expect(r.errors()).toBe(0);
   });
 });

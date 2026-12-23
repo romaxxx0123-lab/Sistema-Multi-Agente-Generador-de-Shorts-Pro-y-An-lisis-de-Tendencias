@@ -1823,3 +1823,172 @@ describe('[habilidad] gancho: puntería y tirones', () => {
     fx.dispose();
   });
 });
+
+describe('[foco] cámara que encuadra lo que se usa (paneles ligados al mundo)', async () => {
+  const focus = await import('../src/game/tools/focus');
+  const { cameraBoxes } = await import('../src/game/tools/targets');
+  const { sweep, CAMERA_RADIUS } = await import('../src/game/tools/cameraRig');
+  const { talkPose, TALK_WAVE } = await import('../src/render/NpcView');
+
+  const newSim = (seed = 7): Simulation => new Simulation(createNewGame(seed));
+  /** Pose de los ojos del jugador mirando a un punto. */
+  const eyeLooking = (sim: Simulation, target: V3): import('../src/game/tools/focus').CamPose => {
+    const p = sim.state.player.pos;
+    const eye = { x: p.x, y: p.y + EYE_HEIGHT, z: p.z };
+    const yp = yawPitchTo(eye, target);
+    return { ...eye, yaw: yp.yaw, pitch: yp.pitch, fov: 72 };
+  };
+  /** Posición horizontal en pantalla (0..1) de un punto visto desde una pose. */
+  const screenX = (pose: import('../src/game/tools/focus').CamPose, t: V3, aspect: number): number => {
+    const dy = wrapAngle(Math.atan2(-(t.x - pose.x), -(t.z - pose.z)) - pose.yaw);
+    const halfH = Math.atan(Math.tan(((pose.fov * Math.PI) / 180) / 2) * aspect);
+    return (1 - Math.tan(dy) / Math.tan(halfH)) / 2;
+  };
+  const free = (sim: Simulation, a: V3, b: V3): boolean => sweep(a, b, cameraBoxes(sim.layout), CAMERA_RADIUS * 0.9) >= 0.999;
+
+  it('el desvío de la mirada deja el objeto en el 40 % izquierdo (centrado con ventanas estrechas)', () => {
+    const off = focus.screenOffsetYaw(60, 16 / 9);
+    expect(off).toBeGreaterThan(0.3);
+    expect(focus.screenOffsetYaw(60, 16 / 9, 0.5)).toBeCloseTo(0, 9);
+    const pose = { x: 0, y: 0, z: 0, yaw: -off, pitch: 0, fov: 60 };
+    expect(screenX(pose, { x: 0, y: 0, z: -5 }, 16 / 9)).toBeCloseTo(focus.FOCUS_SCREEN_X, 5);
+  });
+
+  it('habitante: primer plano de cabeza y torso a su altura, a la izquierda, más cerca y sin atravesar paredes', () => {
+    const sim = newSim();
+    const npc = sim.state.npcs.find((n) => n.awayUntil === null)!;
+    npc.activity = 'idle';
+    // El jugador a 2 m del gatito, mirándolo.
+    const p = sim.state.player.pos;
+    p.x = npc.pos.x + 2;
+    p.y = npc.pos.y;
+    p.z = npc.pos.z;
+    const eye = eyeLooking(sim, { x: npc.pos.x, y: npc.pos.y + 0.8, z: npc.pos.z });
+    const shot = focus.focusShot({ req: { kind: 'npc', npcId: npc.id }, state: sim.state, layout: sim.layout, eye, fov: 72, aspect: 16 / 9, viewWidth: 1280 })!;
+    expect(shot).not.toBeNull();
+    expect(shot.npcId).toBe(npc.id);
+    expect(shot.target.y).toBeCloseTo(npc.pos.y + 0.8 * npc.appearance.height, 5);
+    const d = Math.hypot(shot.pose.x - shot.target.x, shot.pose.y - shot.target.y, shot.pose.z - shot.target.z);
+    expect(d).toBeLessThanOrEqual(1.56);
+    expect(shot.pose.fov).toBeLessThan(72);
+    if (!shot.fallback) {
+      expect(d).toBeGreaterThanOrEqual(focus.FOCUS_MIN_DIST);
+      expect(free(sim, shot.target, shot.pose)).toBe(true);
+    }
+    expect(screenX(shot.pose, shot.target, 16 / 9)).toBeCloseTo(focus.FOCUS_SCREEN_X, 2);
+    // A su altura: casi horizontal.
+    expect(Math.abs(shot.pose.pitch)).toBeLessThan(0.3);
+    // Ventana estrecha: el panel va centrado y el gatito también.
+    const narrow = focus.focusShot({ req: { kind: 'npc', npcId: npc.id }, state: sim.state, layout: sim.layout, eye, fov: 72, aspect: 4 / 3, viewWidth: 900 })!;
+    expect(screenX(narrow.pose, narrow.target, 4 / 3)).toBeCloseTo(0.5, 2);
+    // Un habitante de expedición no tiene foco.
+    npc.awayUntil = sim.state.time + 100;
+    npc.activity = 'away';
+    expect(focus.focusShot({ req: { kind: 'npc', npcId: npc.id }, state: sim.state, layout: sim.layout, eye, fov: 72, aspect: 16 / 9, viewWidth: 1280 })).toBeNull();
+  });
+
+  it('estaciones y timón: encuadran su mueble sin salir de la habitación ni atravesar el techo', () => {
+    const sim = newSim();
+    let checked = 0;
+    for (const m of sim.state.ship.modules) {
+      const prop = sim.layout.props.find((pp) => pp.moduleId === m.id && pp.interact);
+      if (!prop) continue;
+      // El jugador delante del mueble (a 1,4 m de su frente).
+      const p = sim.state.player.pos;
+      p.x = prop.x - Math.sin(prop.yaw) * 1.4;
+      p.y = prop.y;
+      p.z = prop.z - Math.cos(prop.yaw) * 1.4;
+      const eye = eyeLooking(sim, { x: prop.x, y: prop.y + 0.8, z: prop.z });
+      const req = prop.interact === 'timon' ? ({ kind: 'helm' } as const) : ({ kind: 'station', moduleId: m.id } as const);
+      const shot = focus.focusShot({ req, state: sim.state, layout: sim.layout, eye, fov: 72, aspect: 16 / 9, viewWidth: 1280 });
+      expect(shot, m.type).not.toBeNull();
+      const lim = verticalLimits(sim.layout, { x: shot!.pose.x, y: p.y, z: shot!.pose.z });
+      expect(shot!.pose.y, m.type).toBeLessThanOrEqual(lim.ceil);
+      if (!shot!.fallback) expect(free(sim, shot!.target, shot!.pose), m.type).toBe(true);
+      expect(screenX(shot!.pose, shot!.target, 16 / 9), m.type).toBeCloseTo(focus.FOCUS_SCREEN_X, 2);
+      expect([shot!.pose.x, shot!.pose.y, shot!.pose.z, shot!.pose.yaw, shot!.pose.pitch, shot!.pose.fov].every(Number.isFinite)).toBe(true);
+      checked++;
+    }
+    expect(checked).toBeGreaterThan(3);
+  });
+
+  it('inventario: de frente a tu gatito si hay sitio; encerrado entre paredes, el mundo se queda como está', () => {
+    const sim = newSim();
+    const s = sim.collision.safeSpawn();
+    Object.assign(sim.state.player.pos, s);
+    sim.state.player.yaw = 0.4;
+    const eye = { x: s.x, y: s.y + EYE_HEIGHT, z: s.z, yaw: 0.4, pitch: 0, fov: 72 };
+    const shot = focus.focusShot({ req: { kind: 'inventory' }, state: sim.state, layout: sim.layout, eye, fov: 72, aspect: 16 / 9, viewWidth: 1280 });
+    expect(shot).not.toBeNull();
+    expect(shot!.avatar).toBe(true);
+    // La cámara queda delante del gatito (mira hacia él, de cara).
+    const f = lookDir(0.4, 0);
+    expect((shot!.pose.x - s.x) * f.x + (shot!.pose.z - s.z) * f.z).toBeGreaterThan(0.5);
+    // Rodeado de obstáculos: sin foco.
+    const box = (dx: number, dz: number) => ({ minX: s.x + dx - 0.2, maxX: s.x + dx + 0.2, minY: s.y - 1, maxY: s.y + 3, minZ: s.z + dz - 0.2, maxZ: s.z + dz + 0.2 });
+    const ring = [];
+    for (let i = 0; i < 24; i++) ring.push(box(Math.cos((i / 24) * Math.PI * 2) * 0.75, Math.sin((i / 24) * Math.PI * 2) * 0.75));
+    expect(focus.focusShot({ req: { kind: 'inventory' }, state: sim.state, layout: sim.layout, eye, fov: 72, aspect: 16 / 9, viewWidth: 1280, obstacles: ring })).toBeNull();
+    // Paneles sin objeto: nada.
+    expect(focus.focusShot({ req: null, state: sim.state, layout: sim.layout, eye, fov: 72, aspect: 16 / 9, viewWidth: 1280 })).toBeNull();
+    expect(focus.focusShot({ req: { kind: 'station', moduleId: -5 }, state: sim.state, layout: sim.layout, eye, fov: 72, aspect: 16 / 9, viewWidth: 1280 })).toBeNull();
+  });
+
+  it('el deslizamiento dura FOCUS_TIME con ida y vuelta suaves (reloj inyectado) y es un corte sin movimiento de cámara', () => {
+    const shot = { kind: 'npc' as const, target: { x: 0, y: 1, z: 0 }, pose: { x: 2, y: 1, z: 0, yaw: 1.2, pitch: -0.1, fov: 56 }, avatar: false, npcId: 'a', fallback: false };
+    const player = { x: 0, y: 1.6, z: 3, yaw: 0, pitch: 0, fov: 72 };
+    const d = new focus.FocusDriver();
+    expect(d.pose(player)).toEqual(player);
+    d.update(focus.FOCUS_TIME / 2, shot);
+    expect(d.t).toBeCloseTo(0.5, 6);
+    expect(d.blend).toBeCloseTo(0.5, 6);
+    const mid = d.pose(player);
+    expect(mid.x).toBeCloseTo(1, 6);
+    expect(mid.fov).toBeCloseTo(64, 6);
+    // Ease-in-out: lento al principio y al final.
+    expect(focus.easeInOut(0.1)).toBeLessThan(0.1);
+    expect(focus.easeInOut(0.9)).toBeGreaterThan(0.9);
+    d.update(focus.FOCUS_TIME, shot);
+    expect(d.t).toBe(1);
+    expect(d.pose(player)).toEqual(shot.pose);
+    expect(d.age).toBeCloseTo(focus.FOCUS_TIME * 1.5, 6);
+    // Al cerrar vuelve desde el último encuadre hasta la vista del jugador.
+    d.update(focus.FOCUS_TIME / 2, null);
+    expect(d.active).toBe(true);
+    expect(d.pose(player).x).toBeCloseTo(1, 6);
+    d.update(focus.FOCUS_TIME, null);
+    expect(d.active).toBe(false);
+    expect(d.shot).toBeNull();
+    expect(d.pose(player)).toEqual(player);
+    // Con cameraMotion = 0: corte.
+    d.update(0.016, shot, 0);
+    expect(d.t).toBe(1);
+    d.update(0.016, null, 0);
+    expect(d.t).toBe(0);
+    // Los ángulos van por el camino corto.
+    expect(focus.mixPose({ ...player, yaw: 3.0 }, { ...player, yaw: -3.0 }, 0.5).yaw).toBeCloseTo(Math.PI, 3);
+  });
+
+  it('con el foco puesto no se dibuja la zarpa en primer plano', () => {
+    const ctx = { settings: { fov: 72, perspective: 'first', sensitivity: 2.2, invertY: false, cameraMotion: 1 }, input: new FakeInput() } as unknown as GameContext;
+    const pc = new PlayerController(ctx, {} as PlayerAvatar);
+    expect(pc.firstPersonView).toBe(true);
+    pc.focus.update(0.1, { kind: 'station', target: { x: 0, y: 0, z: 0 }, pose: { x: 0, y: 0, z: 0, yaw: 0, pitch: 0, fov: 60 }, avatar: false, npcId: null, fallback: false });
+    expect(pc.firstPersonView).toBe(false);
+    pc.focus.update(1, null);
+    expect(pc.firstPersonView).toBe(true);
+  });
+
+  it('el gatito con el que hablas se vuelve hacia ti, saluda y luego gesticula; sentado o andando sigue a lo suyo', () => {
+    const base = { pose: 'stand' as const, tool: null, carry: false, limp: false, x: 0, y: 0, z: 0, yaw: 0, snap: false, blanket: null };
+    const me = { x: 2, y: 0, z: 0, age: 0.2 };
+    const wave = talkPose(base, me, 0);
+    expect(wave.pose).toBe('wave');
+    // Mira hacia +x (yaw = −π/2).
+    expect(wave.yaw).toBeCloseTo(-Math.PI / 2, 6);
+    expect(talkPose(base, { ...me, age: TALK_WAVE + 0.1 }, 0).pose).toBe('talk');
+    const sit = { ...base, pose: 'sit' as const, snap: true };
+    expect(talkPose(sit, me, 0)).toBe(sit);
+    expect(talkPose(base, me, 1.2)).toBe(base);
+  });
+});

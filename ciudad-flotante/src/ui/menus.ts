@@ -433,18 +433,22 @@ export class Menus {
   }
 
   /** Tablero de madera con hoja de lona (subpantallas). */
-  private board(key: string, glyphName: string, title: string, body: VInput, foot?: VInput, cls = ''): VNode {
+  private board(key: string, glyphName: string, title: string, body: VInput, foot?: VInput | null, cls = ''): VNode {
+    // Las preguntas ya tienen su opción «Volver» o «Cancelar» (y Esc): sin pie.
+    const ask = cls.includes('gm-ask-board');
     return h(
       'section',
       { key: `board-${key}`, class: cx('gm-board', cls), role: 'dialog', 'aria-label': title },
       h('header', { class: 'gm-board-title' }, gl(glyphName, 'gl gm-board-ico'), h('h2', null, title)),
       body,
-      h(
-        'footer',
-        { class: 'gm-board-foot' },
-        foot ?? null,
-        h('button', { type: 'button', class: 'gm-back', onclick: () => this.back() }, kbd('Esc'), h('span', null, 'Volver')),
-      ),
+      ask
+        ? null
+        : h(
+            'footer',
+            { class: 'gm-board-foot' },
+            foot ?? null,
+            h('button', { type: 'button', class: 'gm-back', onclick: () => this.back() }, kbd('Esc'), h('span', null, 'Volver')),
+          ),
     );
   }
 
@@ -579,6 +583,8 @@ export class Menus {
         { key: 'go', label: 'Empezar', glyph: 'play', tone: 'go', act: () => this.hooks.newGame() },
         { key: 'no', label: 'Volver', glyph: 'back', act: () => this.back() },
       ], 'gm-ask-list')),
+      null,
+      'gm-ask-board',
     );
   }
 
@@ -681,6 +687,8 @@ export class Menus {
         { key: 'nosave', label: 'Salir sin guardar', glyph: 'exit', tone: 'danger', act: () => this.quitToMenu(false) },
         { key: 'no', label: 'Volver', glyph: 'back', act: () => this.back() },
       ], 'gm-ask-list')),
+      null,
+      'gm-ask-board',
     );
   }
 
@@ -779,6 +787,8 @@ export class Menus {
           { key: 'yes', label: 'Sobrescribir', glyph: 'save', tone: 'go', act: () => this.doSave(ask) },
           { key: 'no', label: 'Cancelar', glyph: 'back', act: () => this.back() },
         ], 'gm-ask-list')),
+        null,
+        'gm-ask-board',
       );
     }
     return this.board(
@@ -834,6 +844,8 @@ export class Menus {
           { key: 'no', label: 'Cancelar', glyph: 'back', act: () => this.back() },
           { key: 'yes', label: 'Borrar', glyph: 'trash', tone: 'danger', act: () => this.doDelete(ask) },
         ], 'gm-ask-list')),
+        null,
+        'gm-ask-board',
       );
     }
     return this.board(

@@ -60,21 +60,9 @@ export function introShots(sim: Simulation): IntroShot[] {
   const bow = len - SHIP_ORIGIN_X;
   const cx = (stern + bow) / 2;
   const half = beam / 2;
-  // Un gatito al aire libre (si todos están a cubierto, se ve su camarote desde fuera).
-  const outdoors = (p: { x: number; y: number; z: number }): boolean => {
-    try {
-      return !cellAtPoint(sim.layout, p.x, p.y, p.z)?.indoor;
-    } catch {
-      return false;
-    }
-  };
-  const cats = [...sim.state.npcs.map((n) => n.pos), sim.state.player.pos];
-  const free = cats.find(outdoors);
-  const npc = free ?? cats[0]!;
-  const side = npc.z >= 0 ? 1 : -1;
-  const crew: Omit<IntroShot, 'text' | 'glyph'> = free
-    ? { from: { pos: v(npc.x + 5, npc.y + 3.2, npc.z + side * 5), target: v(npc.x, npc.y + 0.8, npc.z), turn: 0 }, to: { pos: v(npc.x + 3, npc.y + 2.1, npc.z + side * 3.2), target: v(npc.x, npc.y + 0.7, npc.z), turn: 0 }, dur: 4 }
-    : { from: { pos: v(npc.x + 10, npc.y + 6, side * (half + 10)), target: v(npc.x, npc.y + 1.6, npc.z), turn: 0 }, to: { pos: v(npc.x + 4, npc.y + 4.5, side * (half + 8)), target: v(npc.x, npc.y + 1.4, npc.z), turn: 0 }, dur: 4 };
+  // La tripulación: un gatito al aire libre, con la cámara por el lado despejado (sin paredes entre
+  // la cámara y él). Si no hay ninguno, su camarote desde fuera del casco.
+  const crew = crewShot(sim, half);
   const shots: Omit<IntroShot, 'text' | 'glyph'>[] = [
     // 1. Cielo despejado tras la tormenta: la cámara baja del cielo al barco, pequeño en el mar.
     { from: { pos: v(stern - 70, 34, -56), target: v(cx, 70, 0), turn: 0 }, to: { pos: v(stern - 62, 20, -48), target: v(cx, 3, 0), turn: 0 }, dur: 4.6 },
@@ -88,6 +76,49 @@ export function introShots(sim: Simulation): IntroShot[] {
     { from: { pos: v(bow + 16, 8, half + 20), target: v(cx, 3, 0), turn: 0 }, to: { pos: v(bow + 52, 26, half + 62), target: v(cx - 8, 2, 0), turn: 0 }, dur: 5 },
   ];
   return shots.map((s, i) => ({ ...s, text: INTRO_LINES[i]!, glyph: INTRO_GLYPHS[i]! }));
+}
+
+/** ¿Está despejado este punto (al aire libre o fuera del barco)? */
+function clear(sim: Simulation, x: number, y: number, z: number): boolean {
+  try {
+    return !cellAtPoint(sim.layout, x, y, z)?.indoor;
+  } catch {
+    return false;
+  }
+}
+
+/** Plano de la tripulación: el primer gatito con un lado despejado alrededor. */
+function crewShot(sim: Simulation, half: number): Omit<IntroShot, 'text' | 'glyph'> {
+  const cats = [...sim.state.npcs.map((n) => n.pos), sim.state.player.pos];
+  for (const c of cats) {
+    if (!clear(sim, c.x, c.y + 0.5, c.z)) continue;
+    // Ocho direcciones, de la proa hacia los costados: la primera con todo el camino despejado.
+    for (const k of [1, 7, 2, 6, 0, 3, 5, 4]) {
+      const a = (k * Math.PI) / 4;
+      const dx = Math.cos(a);
+      const dz = Math.sin(a);
+      let ok = true;
+      for (const r of [1, 2, 3, 4, 5.2]) {
+        if (!clear(sim, c.x + dx * r, c.y + 1.2, c.z + dz * r) || !clear(sim, c.x + dx * r, c.y + 1.2 + r * 0.55, c.z + dz * r)) {
+          ok = false;
+          break;
+        }
+      }
+      if (!ok) continue;
+      return {
+        from: { pos: v(c.x + dx * 5, c.y + 3, c.z + dz * 5), target: v(c.x, c.y + 0.8, c.z), turn: 0 },
+        to: { pos: v(c.x + dx * 3.3, c.y + 2, c.z + dz * 3.3), target: v(c.x, c.y + 0.7, c.z), turn: 0 },
+        dur: 4,
+      };
+    }
+  }
+  const c = cats[0]!;
+  const side = c.z >= 0 ? 1 : -1;
+  return {
+    from: { pos: v(c.x + 10, c.y + 6, side * (half + 10)), target: v(c.x, c.y + 1.6, c.z), turn: 0 },
+    to: { pos: v(c.x + 4, c.y + 4.5, side * (half + 8)), target: v(c.x, c.y + 1.4, c.z), turn: 0 },
+    dur: 4,
+  };
 }
 
 /** Suavizado del movimiento de cámara. */

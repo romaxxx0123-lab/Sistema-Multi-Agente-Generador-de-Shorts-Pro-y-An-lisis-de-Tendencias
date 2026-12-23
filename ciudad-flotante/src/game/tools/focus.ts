@@ -233,7 +233,9 @@ export function easeInOut(t: number): number {
 
 /** Mezcla dos poses (yaw por el camino corto). */
 export function mixPose(a: CamPose, b: CamPose, k: number): CamPose {
-  const t = Math.max(0, Math.min(1, k));
+  const t = Number.isFinite(k) ? Math.max(0, Math.min(1, k)) : 0;
+  if (t >= 1) return { ...b };
+  if (t <= 0) return { ...a };
   return {
     x: a.x + (b.x - a.x) * t,
     y: a.y + (b.y - a.y) * t,

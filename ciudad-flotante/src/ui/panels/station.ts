@@ -408,7 +408,6 @@ function craftStation(env: UiEnv, m: ModuleInstance, _def: ModuleDef): { body: V
   const speed = moduleMult(m, 'workSpeed');
   if (speed > 1.001) side.push(h('div', { class: 'faint small', title: 'Velocidad de trabajo mejorada' }, gl('upgrade'), ` ×${num(speed, 1)}`));
   if (isKitchen) {
-    side.push(fuelBox(env, m, 'Fogón'));
     side.push(
       section(
         h('span', { class: 'sec-row' }, h('span', null, gl('box'), 'Despensa'), btn('Abrir', () => {
@@ -436,7 +435,8 @@ function craftStation(env: UiEnv, m: ModuleInstance, _def: ModuleDef): { body: V
   }
 
   const tip = tut ? h('div', { class: 'st-tut' }, gl('star'), h('span', null, richKeys(tut.text))) : null;
-  return { tabs, body: h('div', { class: 'station-layout' }, h('div', { class: 'st-list' }, list), h('div', { class: 'st-detail scroll' }, tip, detail), h('div', { class: 'st-side scroll' }, side)) };
+  // En la cocina, el fogón va bajo el tablero de recetas (a mano mientras se elige qué cocinar).
+  return { tabs, body: h('div', { class: 'station-layout' }, h('div', { class: 'st-list' }, list, isKitchen ? fuelBox(env, m, 'Fogón') : null), h('div', { class: 'st-detail scroll' }, tip, detail), h('div', { class: 'st-side scroll' }, side)) };
 }
 
 /** Pasos del tutorial que se hacen dentro de un panel de estación: receta que se preselecciona y consejo. */

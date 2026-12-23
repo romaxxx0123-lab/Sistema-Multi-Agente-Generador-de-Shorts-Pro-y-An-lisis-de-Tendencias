@@ -419,12 +419,18 @@
   opacity: 1;
 }
 
+/* Oculto, fuera del todo: sus animaciones no deben repintar nada. */
+.pn-cursor:not(.on) {
+  display: none;
+}
+
 .pn-cursor .pc-ring {
   position: absolute;
   inset: 0;
   border: 4px solid var(--brass);
   border-radius: 18px;
-  box-shadow: 0 0 0 2.5px var(--line), inset 0 0 0 2px var(--line), 0 0 16px rgba(255, 214, 90, 0.55);
+  box-shadow: 0 0 0 2.5px var(--line), inset 0 0 0 2px var(--line), 0 0 14px rgba(255, 214, 90, 0.6);
+  will-change: transform;
   animation: pc-breathe 1.2s ease-in-out infinite;
 }
 
@@ -446,7 +452,7 @@
   margin-left: -9px;
   background: linear-gradient(180deg, var(--brass-hi), var(--brass) 60%, var(--brass-lo));
   clip-path: polygon(0 0, 100% 0, 50% 100%);
-  filter: drop-shadow(0 2px 0 var(--line));
+  will-change: transform;
   animation: pc-bob 0.7s ease-in-out infinite alternate;
 }
 
@@ -472,7 +478,6 @@
 @keyframes pc-breathe {
   50% {
     transform: scale(1.035);
-    box-shadow: 0 0 0 2.5px var(--line), inset 0 0 0 2px var(--line), 0 0 22px rgba(255, 214, 90, 0.75);
   }
 }
 
@@ -1002,12 +1007,13 @@
 }
 
 :is(.ui-panels, .ui-panels-out) .inv-status .nt-row.low {
+  background: linear-gradient(180deg, #b8453a, #7c2a22);
   animation: pg-low 1s ease-in-out infinite;
 }
 
 @keyframes pg-low {
   50% {
-    background: linear-gradient(180deg, #b8453a, #7c2a22);
+    transform: scale(1.05);
   }
 }
 
@@ -1349,9 +1355,27 @@
   margin-top: 0;
 }
 
-:is(.ui-panels, .ui-panels-out) .pn-station .st-side > :last-child:nth-child(odd),
-:is(.ui-panels, .ui-panels-out) .pn-station .st-side > .sec:has(.tray) {
+:is(.ui-panels, .ui-panels-out) .pn-station .st-side > :last-child:nth-child(odd):not(:first-child) {
   grid-column: 1 / -1;
+}
+
+/* Bandeja y despensa junto a la cola: ranuras en tres columnas. */
+:is(.ui-panels, .ui-panels-out) .pn-station .st-side .tray .slot-grid {
+  grid-template-columns: repeat(3, 42px);
+  gap: 5px;
+}
+
+:is(.ui-panels, .ui-panels-out) .pn-station .st-side .tray .inv-slot {
+  width: 42px;
+  height: 42px;
+}
+
+:is(.ui-panels, .ui-panels-out) .pn-station .st-side .sec-row {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 6px;
+  flex-wrap: wrap;
 }
 
 :is(.ui-panels, .ui-panels-out) .pn-station .st-tut {
@@ -1878,4 +1902,83 @@
 
 :is(.ui-panels, .ui-panels-out) .xfer .xfer-mid {
   width: 26px;
+}
+
+/* Estaciones a 1280×720: ficha más compacta para que quepa lo que está en marcha. */
+:is(.ui-panels, .ui-panels-out) .pn-station .rd-hero,
+:is(.ui-panels, .ui-panels-out) .pn-station .rd-hero .rd-ico {
+  width: 74px !important;
+  height: 74px !important;
+}
+
+:is(.ui-panels, .ui-panels-out) .pn-station .rd-name {
+  font-size: 24px;
+}
+
+:is(.ui-panels, .ui-panels-out) .pn-station .rd-ings .ing {
+  width: 70px;
+  padding: 6px 3px 4px;
+}
+
+:is(.ui-panels, .ui-panels-out) .pn-station .rd-ings .ing-ico {
+  width: 38px !important;
+  height: 38px !important;
+}
+
+:is(.ui-panels, .ui-panels-out) .pn-station .rc-detail {
+  gap: 10px;
+}
+
+:is(.ui-panels, .ui-panels-out) .pn-station .st-list {
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+}
+
+:is(.ui-panels, .ui-panels-out) .st-cocina .st-list .rc-list {
+  flex: 0 1 auto;
+  gap: 12px;
+  padding: 12px 8px;
+}
+
+:is(.ui-panels, .ui-panels-out) .st-cocina .st-list > .sec {
+  flex: none;
+}
+
+:is(.ui-panels, .ui-panels-out) .st-cocina .fuel-btns {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+  margin-top: 8px;
+}
+
+:is(.ui-panels, .ui-panels-out) .pn-foot .cm-val {
+  white-space: nowrap;
+}
+
+/* Conversación con un habitante (dialog.css, área foco): sin marco, así que tampoco la raya del cuerpo. */
+:is(.ui-panels, .ui-panels-out) .pn.pn-dlg > .pn-body {
+  border-top: 0;
+  box-shadow: none;
+  background: none;
+  outline: 0;
+}
+
+/* Trato hecho: la chapa cae como un sello. */
+:is(.ui-panels, .ui-panels-out) .pn-trade .offer.done .chip {
+  animation: pg-stamp 0.45s cubic-bezier(0.3, 1.6, 0.5, 1) both;
+}
+
+@keyframes pg-stamp {
+  0% {
+    transform: scale(2.4) rotate(-18deg);
+    opacity: 0;
+  }
+  60% {
+    transform: scale(0.92) rotate(-6deg);
+    opacity: 1;
+  }
+  100% {
+    transform: rotate(-6deg);
+  }
 }

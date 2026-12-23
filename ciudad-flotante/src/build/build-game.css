@@ -492,6 +492,19 @@
   box-shadow: 0 0 0 4px var(--brass-hi), 0 0 0 7px var(--line), 0 12px 0 4px rgba(40, 18, 4, 0.45);
 }
 
+.bm-root .bm-tile.sel {
+  animation: bm-sel-pop 0.45s var(--bounce);
+}
+
+@keyframes bm-sel-pop {
+  0% {
+    transform: translateY(2px) scale(0.92);
+  }
+  100% {
+    transform: translateY(-8px) scale(1.05);
+  }
+}
+
 /* Cursor de selección: flecha de latón que bota sobre la pieza elegida. */
 .bm-root .bm-tile.sel::before {
   content: '';
@@ -847,7 +860,18 @@
   opacity: 0.75;
 }
 
+/* Huecos vacíos de la barra: marcas talladas en la madera. */
+.bm-root .bm-slot-empty {
+  flex: 0 0 var(--bm-tile-w);
+  min-height: 120px;
+  border: 3px dashed rgba(70, 32, 8, 0.35);
+  border-radius: 18px;
+  background: rgba(90, 42, 12, 0.12);
+  box-shadow: inset 0 3px 0 rgba(60, 25, 5, 0.18);
+}
+
 /* Entrada escalonada de las piezas al cambiar de categoría o de herramienta. */
+.bm-root .bm-cards.bm-enter .bm-slot-empty,
 .bm-root .bm-cards.bm-enter .bm-tile {
   animation: bm-tile-in 0.5s var(--bounce) both;
   animation-delay: calc(var(--i, 0) * 45ms);
@@ -1419,6 +1443,80 @@
   background: linear-gradient(180deg, var(--sea-hi), var(--sea-lo));
   box-shadow: inset 0 0 0 2px rgba(255, 226, 150, 0.45), 0 5px 0 var(--line-soft);
   animation: bm-ficha-in 0.36s var(--bounce);
+}
+
+/* ================================================================== */
+/* Confirmación: cartel que salta sobre el muelle, el barco a la vista  */
+/* ================================================================== */
+
+.bm-root .bm-modal {
+  align-items: flex-end;
+  padding-bottom: 250px;
+  background: radial-gradient(ellipse at 50% 55%, rgba(8, 14, 22, 0) 30%, rgba(8, 14, 22, 0.28) 100%);
+}
+
+.bm-root .bm-confirm {
+  width: min(420px, 90%);
+  gap: 9px;
+  padding: 14px 18px 14px;
+  animation: bm-ficha-in 0.42s var(--bounce);
+}
+
+.bm-root .bm-confirm-title {
+  gap: 11px;
+  font-size: 21px;
+}
+
+.bm-root .bm-confirm-title .bm-gl {
+  display: grid;
+  place-items: center;
+  flex: 0 0 40px;
+  width: 40px;
+  height: 40px;
+  padding: 7px;
+  box-sizing: border-box;
+  border: 3px solid var(--line);
+  border-radius: 50%;
+  background: radial-gradient(circle at 40% 35%, var(--brass-hi), var(--brass) 55%, var(--brass-lo));
+  color: var(--line);
+  animation: bm-wiggle 0.6s ease-in-out 0.2s;
+}
+
+.bm-root .bm-confirm.danger .bm-confirm-title .bm-gl {
+  background: radial-gradient(circle at 40% 35%, #ffc2b4, var(--candy-red-hi) 45%, var(--candy-red-lo));
+  color: #ffffff;
+}
+
+.bm-root .bm-confirm p {
+  font-size: 14px;
+}
+
+.bm-root .bm-confirm-label {
+  margin-top: 0;
+  color: var(--brass-hi);
+  font-family: var(--font-game);
+  font-size: 14px;
+  font-weight: 600;
+  letter-spacing: 0;
+  text-transform: none;
+  text-shadow: 0 2px 0 var(--line);
+}
+
+.bm-root .bm-confirm-items .bm-cost.big {
+  border: 2px solid var(--line);
+  background: rgba(8, 24, 44, 0.45);
+  font-family: var(--font-game);
+  font-size: 15px;
+  font-weight: 600;
+}
+
+.bm-root .bm-confirm-note {
+  border: 2px dashed rgba(255, 226, 150, 0.45);
+  background: rgba(8, 24, 44, 0.3);
+}
+
+.bm-root .bm-confirm-actions .btn {
+  font-size: 16px;
 }
 
 /* ================================================================== */

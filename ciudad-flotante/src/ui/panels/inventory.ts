@@ -542,14 +542,14 @@ function logTab(env: UiEnv): VNode {
         h(
           'div',
           { class: 'stat-grid' },
-          stat('sun', 'Días a bordo', stats.daysSurvived),
-          stat('hammer', 'Objetos fabricados', stats.itemsCrafted),
-          stat('waves', 'Restos rescatados', stats.debrisCollected),
-          stat('fish', 'Peces pescados', stats.fishCaught),
-          stat('box', 'Módulos construidos', stats.modulesBuilt),
-          stat('wrench', 'Reparaciones', stats.repairs),
-          stat('fire', 'Fuegos apagados', stats.firesPutOut),
-          stat('people', 'Habitantes', st.npcs.length),
+          stat('sun', 'Días', stats.daysSurvived, 'Días a bordo'),
+          stat('hammer', 'Hechos', stats.itemsCrafted, 'Objetos fabricados'),
+          stat('waves', 'Restos', stats.debrisCollected, 'Restos rescatados'),
+          stat('fish', 'Peces', stats.fishCaught, 'Peces pescados'),
+          stat('box', 'Módulos', stats.modulesBuilt, 'Módulos construidos'),
+          stat('wrench', 'Arreglos', stats.repairs, 'Reparaciones'),
+          stat('fire', 'Fuegos', stats.firesPutOut, 'Fuegos apagados'),
+          stat('people', 'Gatitos', st.npcs.length, 'Habitantes'),
         ),
       ),
       st.events.history.length
@@ -604,9 +604,9 @@ function kv(k: string, v: VInput): VNode {
   return h('div', { class: 'kv-row' }, h('span', { class: 'kv-k' }, k), h('span', { class: 'kv-v' }, v));
 }
 
-function stat(glyphName: string, label: string, v: number): VNode {
+function stat(glyphName: string, label: string, v: number, full = label): VNode {
   // Ficha con icono y cifra grandes; el nombre, pequeño debajo (y entero al pasar el ratón).
-  return h('div', { class: 'stat', title: label }, gl(glyphName), h('b', null, String(v)), h('span', null, label));
+  return h('div', { class: 'stat', title: full, 'aria-label': `${full}: ${v}` }, gl(glyphName), h('b', null, String(v)), h('span', null, label));
 }
 
 /* ================================================================== */

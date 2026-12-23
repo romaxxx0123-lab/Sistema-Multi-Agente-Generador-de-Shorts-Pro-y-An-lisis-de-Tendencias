@@ -20,7 +20,7 @@ import { INSTRUMENTS, MUSIC_SR, noteKey, renderNote, type InstName } from './mus
 /** Cuánto se adelanta la programación de notas (s). */
 export const LOOKAHEAD = 0.35;
 /** Nivel de la banda sonora en la mezcla con el volumen de música al máximo. */
-export const MUSIC_LEVEL = 1.3;
+export const MUSIC_LEVEL = 2.1;
 /** Prerender de búferes por delante de la programación (s) y como mucho cuántos por frame. */
 const PREFETCH = 4;
 const PREFETCH_PER_FRAME = 3;
@@ -50,6 +50,7 @@ interface Slot {
 interface MusicVoice {
   src: AudioBufferSourceNode;
   g: GainNode;
+  start: number;
   end: number;
   slot: Slot;
 }
@@ -66,6 +67,8 @@ export class MusicPlayer implements MusicSink {
   private duckLevel = 1;
   private duckEnd = 0;
   private lastGain = -1;
+  /** Instante del frame anterior (el lookahead crece si los frames llegan espaciados). */
+  private lastNow = -1;
   /** Notas programadas desde el principio (depuración y pruebas). */
   notes = 0;
   /** Último nivel de ducking aplicado (depuración y pruebas). */
@@ -205,7 +208,11 @@ export class MusicPlayer implements MusicSink {
   update(gain: number, horizon = LOOKAHEAD): void {
     const ctx = this.ctx;
     const now = ctx.currentTime;
-    const g = Number.isFinite(gain) ? clamp(gain, 0, 2) : 0;
+    // Con frames lentos (equipo modesto, un tirón) se programa más por delante para no perder notas.
+    const frame = this.lastNow >= 0 ? now - this.lastNow : 0;
+    this.lastNow = now;
+    const ahead = Math.max(horizon, Math.min(1.2, frame * 1.6 + 0.05));
+    const g = Number.isFinite(gain) ? clamp(gain, 0, 3) : 0;
     if (Math.abs(g - this.lastGain) > 1e-4) {
       this.bus.gain.setTargetAtTime(g, now, g < this.lastGain ? 0.08 : 0.25);
       this.lastGain = g;
@@ -230,10 +237,11 @@ export class MusicPlayer implements MusicSink {
       while (s.next < notes.length) {
         const n = notes[s.next]!;
         const when = s.t0 + n.t * s.spb;
-        if (when > now + horizon) break;
+        if (when > now + ahead) break;
         s.next++;
         if (s.stopAt !== null && when >= s.stopAt) continue;
-        if (when < now - 0.05) continue;
+        // Una nota que llega tarde (un tirón) suena si es por poco; si no, se salta.
+        if (when < now - 0.12) continue;
         this.schedule(s, n, Math.max(now + 0.005, when));
       }
       if (s.stopAt !== null) continue;
@@ -242,7 +250,7 @@ export class MusicPlayer implements MusicSink {
       if (s.pre < s.next) s.pre = s.next;
       while (s.pre < notes.length && budget > 0) {
         const n = notes[s.pre]!;
-        if (s.t0 + n.t * s.spb > now + LOOKAHEAD + PREFETCH) break;
+        if (s.t0 + n.t * s.spb > now + ahead + PREFETCH) break;
         if (!this.cache.has(noteKey(n.i, n.m, n.d * s.spb, n.ch))) {
           this.buffer(n.i, n.m, n.d * s.spb, n.ch);
           budget--;
@@ -351,7 +359,10 @@ export class MusicPlayer implements MusicSink {
   private schedule(s: Slot, n: Piece['notes'][number], when: number): void {
     const spec = INSTRUMENTS[n.i];
     const perc = n.i === 'shaker' || n.i === 'escobilla' || n.i === 'madera';
-    if (this.voices.length >= VOICE_HARD || (perc && this.voices.length >= VOICE_SOFT)) return;
+    // Voces que sonarán a la vez que esta (las ya terminadas no cuentan).
+    let active = 0;
+    for (const v of this.voices) if (v.start <= when + 1e-3 && v.end > when) active++;
+    if (active >= VOICE_HARD || (perc && active >= VOICE_SOFT)) return;
     const ctx = this.ctx;
     const durSec = n.d * s.spb;
     const buf = this.buffer(n.i, n.m, durSec, n.ch);
@@ -373,7 +384,7 @@ export class MusicPlayer implements MusicSink {
     }
     src.start(when);
     src.stop(end);
-    this.voices.push({ src, g, end, slot: s });
+    this.voices.push({ src, g, start: when, end, slot: s });
     s.lastEnd = Math.max(s.lastEnd, end);
     this.notes++;
   }

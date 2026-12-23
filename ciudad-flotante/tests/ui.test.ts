@@ -1004,6 +1004,8 @@ describe('c2-ui: relaciones, cuaderno y llegada', () => {
     const { env } = fakeEnv(sim);
     const [a, b] = sim.state.npcs;
     expect(a && b).toBeTruthy();
+    // Las relaciones van en la Ficha (carné de tripulante), no en la charla.
+    env.ps.tab = 'ficha';
     let t = vtext(renderNpc(env, a!.id));
     expect(t).toContain('Relaciones');
     expect(t).toMatch(/Sin amigos ni roces/);
@@ -1858,8 +1860,10 @@ describe('encargos en la interfaz', () => {
     ((btn.props as Record<string, unknown>)['onclick'] as (e: unknown) => void)({ stopPropagation: () => {} });
     expect(toasts.at(-1)?.text).toMatch(/^¡Encargo cumplido!/);
     expect(sim.quests()).toHaveLength(0);
-    // Sin encargo: queda el aprecio ganado (corazones), sin párrafos.
-    expect(vtext(renderNpc(env, npc.id))).toMatch(/Sin encargos.*×1/);
+    // Sin encargo: queda el aprecio ganado (un corazón lleno en la placa), sin párrafos ni botón.
+    const after = renderNpc(env, npc.id);
+    expect(findByClass(after, 'hrt').filter((n) => String(n.props?.['class']).split(' ').includes('on'))).toHaveLength(1);
+    expect(findByClass(after, 'q-deliver')).toHaveLength(0);
   });
 
   it('el HUD pinta una ficha por encargo (0/3, inicial y tiempo) y celebra el cumplido con un rótulo', () => {
@@ -2042,5 +2046,171 @@ describe('paneles de juego: cursor, fichas y materiales', () => {
     expect(String(lit.props['class'])).toContain('lit');
     const ban = mod(sim, 'banco_trabajo');
     expect(renderStation(env, ban.id)!.cls).toContain('st-banco_trabajo');
+  });
+});
+
+describe('foco: conversación con un habitante y carta náutica del timón', () => {
+  /** Primer habitante a bordo y despierto. */
+  const awakeNpc = (sim: Simulation) => {
+    const n = sim.state.npcs.find((x) => x.awayUntil === null)!;
+    n.activity = 'idle';
+    return n;
+  };
+
+  it('la conversación: opciones grandes numeradas, texto letra a letra (reloj inyectado) y teclas 1–9, flechas, Espacio y Esc', async () => {
+    const npcMod = await import('../src/ui/panels/npc');
+    let now = 1000;
+    npcMod.setDialogClock(() => now);
+    try {
+      const sim = newSim();
+      const npc = awakeNpc(sim);
+      const { env } = fakeEnv(sim);
+      let view = renderNpc(env, npc.id)!;
+      expect(view.cls).toContain('pn-dlg');
+      const labels = findByClass(view, 'dlg-lbl').map((n) => vtext(n));
+      expect(labels).toEqual(expect.arrayContaining(['Charlar', 'Dar objeto', 'Ficha']));
+      // Cada opción lleva su número y la primera tiene el cursor de selección.
+      expect(findByClass(view, 'dlg-num').map((n) => vtext(n))).toEqual(labels.map((_, i) => String(i + 1)));
+      expect(String(findByClass(view, 'dlg-opt')[0]!.props['class'])).toContain('sel');
+      // El texto aparece letra a letra: cada letra con su retraso, y la línea entera en el árbol.
+      const st = npcMod.dialogState(env, npc);
+      expect(st.text.length).toBeGreaterThan(3);
+      expect(npcMod.lineDone(st, now)).toBe(false);
+      expect(npcMod.visibleChars(st, now + npcMod.CHAR_MS * 5 + 1)).toBe(5);
+      expect(findByClass(view, 'ch').length).toBe([...st.text].length);
+      // Espacio completa la línea; con la línea completa, Espacio pasa a la siguiente (si hay).
+      expect(npcMod.dialogKey(env, npc.id, 'Space')).toBe(true);
+      expect(npcMod.lineDone(st, now)).toBe(true);
+      // Flechas: el cursor salta entre las opciones (rejilla de 2 columnas).
+      expect(npcMod.dialogKey(env, npc.id, 'ArrowRight')).toBe(true);
+      expect(st.cursor).toBe(1);
+      expect(npcMod.moveCursor(1, 3, 'ArrowRight')).toBe(2);
+      expect(npcMod.moveCursor(2, 3, 'ArrowRight')).toBe(0);
+      expect(npcMod.moveCursor(0, 3, 'ArrowDown')).toBe(2);
+      // «2» = Dar objeto: aparece la bandeja con la mochila.
+      const darIdx = labels.indexOf('Dar objeto');
+      expect(npcMod.dialogKey(env, npc.id, `Digit${darIdx + 1}`)).toBe(true);
+      expect(env.ps.giving).toBe(true);
+      view = renderNpc(env, npc.id)!;
+      expect(findByClass(view, 'dlg-give')).toHaveLength(1);
+      expect(vtext(view)).toContain(`¿Qué le das a ${npc.name}?`);
+      // La última opción es la Ficha: carné de tripulante; Esc vuelve a la charla.
+      expect(npcMod.dialogKey(env, npc.id, `Digit${labels.length}`)).toBe(true);
+      expect(env.ps.tab).toBe('ficha');
+      view = renderNpc(env, npc.id)!;
+      expect(findByClass(view, 'id-card')).toHaveLength(1);
+      expect(findByClass(view, 'polaroid')).toHaveLength(1);
+      expect(findByClass(view, 'stamp').length).toBeGreaterThan(0);
+      expect(vtext(view)).toContain('Puesto');
+      expect(npcMod.dialogKey(env, npc.id, 'Digit1')).toBe(false);
+      expect(npcMod.dialogKey(env, npc.id, 'Escape')).toBe(true);
+      expect(env.ps.tab).toBeUndefined();
+      // Un número sin opción no hace nada.
+      expect(npcMod.dialogKey(env, npc.id, 'Digit9')).toBe(false);
+    } finally {
+      npcMod.setDialogClock();
+    }
+  });
+
+  it('cada gatito tiene su tono de voz y la carita/corazones de la placa siguen su ánimo y su aprecio', async () => {
+    const npcMod = await import('../src/ui/panels/npc');
+    const sim = newSim();
+    const pitches = sim.state.npcs.map((n) => npcMod.voicePitch(n.id));
+    for (const p of pitches) expect(p).toBeGreaterThanOrEqual(0.8), expect(p).toBeLessThanOrEqual(1.3);
+    expect(npcMod.voicePitch(sim.state.npcs[0]!.id)).toBe(pitches[0]);
+    if (pitches.length > 1) expect(new Set(pitches).size).toBeGreaterThan(1);
+    expect(npcMod.moodFace(80).glyph).toBe('smile');
+    expect(npcMod.moodFace(40).glyph).toBe('meh');
+    expect(npcMod.moodFace(10).glyph).toBe('frown');
+    const npc = awakeNpc(sim);
+    const { env } = fakeEnv(sim);
+    const view = renderNpc(env, npc.id)!;
+    expect(findByClass(view, 'dlg-plate')).toHaveLength(1);
+    expect(findByClass(view, 'hrt')).toHaveLength(5);
+    expect(vtext(findByClass(view, 'dlg-plate')[0])).toContain(npc.name);
+  });
+
+  it('Charlar: la respuesta del gatito pasa a la caja de diálogo (lo que comenta por su cuenta no la interrumpe)', async () => {
+    const npcMod = await import('../src/ui/panels/npc');
+    const sim = newSim();
+    const npc = awakeNpc(sim);
+    const { env, toasts } = fakeEnv(sim);
+    renderNpc(env, npc.id);
+    const st = npcMod.dialogState(env, npc);
+    const first = st.text;
+    // Un comentario suyo (sin que el jugador haga nada) no cambia la caja.
+    npc.say = { text: 'Hoy hace buen día.', until: sim.state.time + 30 };
+    renderNpc(env, npc.id);
+    expect(st.text).toBe(first);
+    const chat = npcMod.dialogOptions(env, npc).findIndex((o) => o.id === 'charlar');
+    expect(npcMod.dialogKey(env, npc.id, `Digit${chat + 1}`)).toBe(true);
+    expect(toasts.at(-1)?.text).toMatch(/^Charlas/);
+    const view = renderNpc(env, npc.id)!;
+    expect(st.reply).toBe(npc.say!.text);
+    expect(st.text).toBe(npc.say!.text);
+    expect(vtext(findByClass(view, 'dlg-text')[0])).toBe(npc.say!.text);
+  });
+
+  it('curar desde la conversación (opción verde si llevas botiquín) y De expedición solo deja la Ficha', async () => {
+    const npcMod = await import('../src/ui/panels/npc');
+    const sim = newSim();
+    const npc = awakeNpc(sim);
+    npc.sick = true;
+    const { env } = fakeEnv(sim);
+    let opts = npcMod.dialogOptions(env, npc);
+    const cure = opts.find((o) => o.id === 'curar')!;
+    expect(cure.enabled).toBe(false);
+    addItem(sim.state.player.inventory, 'botiquin', 1);
+    opts = npcMod.dialogOptions(env, npc);
+    expect(opts.find((o) => o.id === 'curar')!.enabled).toBe(true);
+    expect(opts.find((o) => o.id === 'curar')!.tone).toBe('good');
+    npc.awayUntil = sim.state.time + 600;
+    expect(npcMod.dialogOptions(env, npc).map((o) => o.id)).toEqual(['ficha']);
+  });
+
+  it('carta: flechas señalan un rumbo, salta su ficha (temperatura y calaveras) e Intro lo fija; clic en la región también', async () => {
+    const helmMod = await import('../src/ui/panels/helm');
+    const sim = newSim();
+    const { env } = fakeEnv(sim);
+    let view = renderHelm(env);
+    expect(view.cls).toContain('pn-chart');
+    // Pergamino con rosa de los vientos, monstruo marino, barco y niebla en lo desconocido.
+    for (const cls of ['ch-paper', 'ch-rose', 'ch-monster', 'ch-ship', 'ch-fog']) expect(findByClass(view, cls).length, cls).toBeGreaterThan(0);
+    // Instrumentos: corredera, regla del tramo, reloj y barómetro.
+    for (const cls of ['ins-log', 'ins-leg', 'ins-clock', 'ins-baro']) expect(findByClass(view, cls), cls).toHaveLength(1);
+    const opts = findByClass(view, 'option').filter((n) => n.tag === 'g');
+    expect(opts.length).toBeGreaterThan(0);
+    expect(findByClass(view, 'ch-pop')).toHaveLength(0);
+    expect(helmMod.helmKey(env, 'ArrowRight')).toBe(true);
+    const sel = helmMod.chartSelection(env)!;
+    expect(sel).toBeTruthy();
+    view = renderHelm(env);
+    const pop = findByClass(view, 'ch-pop');
+    expect(pop).toHaveLength(1);
+    expect(vtext(pop[0])).toContain('Fijar rumbo');
+    expect(vtext(pop[0])).toContain('°C');
+    expect(findByClass(pop[0], 'sk')).toHaveLength(5);
+    expect(helmMod.helmKey(env, 'Enter')).toBe(true);
+    expect(sim.state.voyage.chosenNext).toBe(sel);
+    expect(vtext(renderHelm(env))).toContain('Rumbo a');
+    // Clic en otra región: se señala (y otro clic la suelta).
+    const other = findByClass(renderHelm(env), 'option').find((n) => n.tag === 'g' && n.key !== sel) ?? opts[0]!;
+    ((other.props['onclick'] as (e: unknown) => void) ?? (() => {}))({ stopPropagation: () => {} });
+    expect(helmMod.chartSelection(env)).toBe(other.key);
+    expect(helmMod.helmKey(env, 'Escape')).toBe(true);
+    expect(helmMod.chartSelection(env)).toBeNull();
+  });
+
+  it('carta: los avistamientos son notas clavadas con sus decisiones (Detenerse a rescatar)', () => {
+    const sim = newSim();
+    const ev = startEvent(sim, 'naufragio');
+    expect(ev).not.toBeNull();
+    const { env } = fakeEnv(sim);
+    const view = renderHelm(env);
+    const notes = findByClass(view, 'ch-note');
+    expect(notes.length).toBeGreaterThan(0);
+    const t = vtext(notes);
+    expect(t).toContain(ev!.title);
+    expect(t).toMatch(/Detenerse a rescatar/);
   });
 });
