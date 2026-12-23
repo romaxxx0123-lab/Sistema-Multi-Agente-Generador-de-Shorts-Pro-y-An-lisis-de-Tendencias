@@ -24,6 +24,7 @@ import {
   fmtNum,
   LEVEL_SHORT,
   levelName,
+  MODULE_SHORT,
   shortModuleName,
   tierRoman,
   UPGRADE_STALL_HINT,
@@ -326,12 +327,14 @@ export function upgradeTileHtml(u: UpgradePreview, index: number): string {
     foot = `<span class="bm-tile-prog"><b class="bm-up-prog" data-up-text="${u.id}"></b><span class="bm-bar ${u.paused ? 'bad' : 'work'}"><i data-up-bar="${u.id}" style="width:0%"></i></span></span>`;
   else foot = `<span class="bm-card-cost">${u.cost.map(costChipHtml).join('')}</span>`;
   const lock = u.state === 'blocked' ? `<span class="bm-tile-lock" aria-label="${esc(u.reason ?? 'No se puede mejorar')}">${gl('lock', 'bm-gl bm-lock-gl')}</span>` : '';
+  // Nombre corto del tipo (el de su nivel va en la ficha; las placas dicen el nivel).
+  const upName = MODULE_SHORT[u.type] ?? u.name;
   return (
     `<div class="${cls}" role="button" data-act="upmod" data-v="${u.id}" data-upid="${u.id}" data-tile="u:${u.id}" aria-label="${esc(`Mejorar ${u.name}`)}" style="--i:${index}">` +
     key +
     `<span class="bm-tile-pips">${tierPips(u.tier, u.maxTier, busy && !u.paused)}</span>` +
     thumbSlot(u.type, MODULE_GLYPH[u.type] ?? 'box') +
-    `<span class="bm-card-name${u.name.length > 10 ? ' long' : ''}">${esc(u.name)}</span>` +
+    `<span class="bm-card-name${upName.length > 10 ? ' long' : ''}">${esc(upName)}</span>` +
     foot +
     lock +
     `</div>`
@@ -475,6 +478,8 @@ export class BuildHud {
   private enterTimer: ReturnType<typeof setTimeout> | null = null;
   private leaveTimer: ReturnType<typeof setTimeout> | null = null;
   private lastHoverSfx = 0;
+  /** Colocando una pieza (el fantasma sigue al cursor): la ficha de la elegida se calla. */
+  private placing = false;
 
   constructor(parent: HTMLElement, private readonly actions: HudActions) {
     this.root = el('div', 'bm-root', parent);
@@ -758,8 +763,15 @@ export class BuildHud {
 
   /* ---------------- Ficha flotante ---------------- */
 
+  /** Con el fantasma en el barco, el rótulo del cursor ya cuenta la pieza: su ficha se oculta. */
+  setPlacing(on: boolean): void {
+    if (on === this.placing) return;
+    this.placing = on;
+    this.updateFicha();
+  }
+
   private updateFicha(): void {
-    const key = this.hoverTile ?? this.selectedTile;
+    const key = this.hoverTile ?? (this.placing ? null : this.selectedTile);
     const data = key ? this.fichas.get(key) : undefined;
     if (!key || !data || !this.visible) {
       if (this.fichaKey) {
@@ -792,7 +804,8 @@ export class BuildHud {
     const w = this.ficha.getBoundingClientRect().width || 260 * s;
     const vw = window.innerWidth;
     let left = r.left + r.width / 2 - w / 2;
-    left = Math.max(8, Math.min(vw - w - 8, left));
+    // Dentro del muelle (no tapa el corte del barco de la izquierda) y de la pantalla.
+    left = Math.max(Math.max(8, pr.left), Math.min(vw - w - 8, left));
     this.ficha.style.left = `${left / s}px`;
     // Por encima de las pestañas, que asoman sobre el borde del muelle.
     this.ficha.style.bottom = `${(window.innerHeight - pr.top) / s + 40}px`;

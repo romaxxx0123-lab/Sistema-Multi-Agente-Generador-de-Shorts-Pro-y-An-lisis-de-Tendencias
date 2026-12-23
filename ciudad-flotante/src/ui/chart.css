@@ -407,9 +407,10 @@
 /* ------------------------------------------------------------------ */
 .ch-notes {
   position: absolute;
+  z-index: 1;
   right: 3%;
   top: 6%;
-  width: min(290px, 40%);
+  width: min(270px, 34%);
   display: flex;
   flex-direction: column;
   gap: 12px;
@@ -510,7 +511,7 @@
 /* ------------------------------------------------------------------ */
 .ch-pop {
   position: absolute;
-  z-index: 3;
+  z-index: 5;
   min-width: 210px;
   padding: 10px 14px 12px;
   margin: 26px 0 0 -30px;

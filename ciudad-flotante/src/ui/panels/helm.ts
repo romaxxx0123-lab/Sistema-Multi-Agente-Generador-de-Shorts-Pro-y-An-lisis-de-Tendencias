@@ -440,7 +440,7 @@ function regionPop(env: UiEnv, id: string): VNode | null {
   if (!o || !p) return null;
   const left = (p.x / 360) * 100;
   const top = (p.y / 220) * 100;
-  const flip = left > 62;
+  const flip = left > 45;
   return h(
     'div',
     { key: `pop-${id}`, class: cx('ch-pop', flip && 'flip', top > 55 && 'up'), style: { left: `${left}%`, top: `${top}%` } },

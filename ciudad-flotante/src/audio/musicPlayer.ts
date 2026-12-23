@@ -19,6 +19,8 @@ import { INSTRUMENTS, MUSIC_SR, noteKey, renderNote, type InstName } from './mus
 
 /** Cuánto se adelanta la programación de notas (s). */
 export const LOOKAHEAD = 0.35;
+/** Nivel de la banda sonora en la mezcla con el volumen de música al máximo. */
+export const MUSIC_LEVEL = 1.3;
 /** Prerender de búferes por delante de la programación (s) y como mucho cuántos por frame. */
 const PREFETCH = 4;
 const PREFETCH_PER_FRAME = 3;
@@ -198,8 +200,9 @@ export class MusicPlayer implements MusicSink {
   /**
    * Un paso por frame: volumen del bus, ducking, programación con lookahead y limpieza.
    * @param gain ganancia final del bus (volumen de música × pausa); 0 = no se programa nada.
+   * @param horizon cuánto se programa por delante (s); un render fuera de línea lo programa todo.
    */
-  update(gain: number): void {
+  update(gain: number, horizon = LOOKAHEAD): void {
     const ctx = this.ctx;
     const now = ctx.currentTime;
     const g = Number.isFinite(gain) ? clamp(gain, 0, 2) : 0;
@@ -227,7 +230,7 @@ export class MusicPlayer implements MusicSink {
       while (s.next < notes.length) {
         const n = notes[s.next]!;
         const when = s.t0 + n.t * s.spb;
-        if (when > now + LOOKAHEAD) break;
+        if (when > now + horizon) break;
         s.next++;
         if (s.stopAt !== null && when >= s.stopAt) continue;
         if (when < now - 0.05) continue;

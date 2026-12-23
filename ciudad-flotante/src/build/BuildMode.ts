@@ -671,6 +671,7 @@ export class BuildMode {
     ctx.highlight = lit !== null ? { kind: 'module', id: lit } : null;
     this.grid?.setCursor(this.level, this.selected ? null : cursorCell, sim.state.ship.width);
 
+    hud.setPlacing(!!this.ghostAt);
     if (info) hud.setInfo(moduleInfo(sim, info.m), mx, my, info.demolish, info.upgrade);
     else hud.setInfo(null, 0, 0);
     hud.setTip(tip, mx, my);
@@ -1232,6 +1233,7 @@ export class BuildMode {
       camara: { yaw: +c.yaw.toFixed(3), pitch: +c.pitch.toFixed(3), dist: +c.dist.toFixed(2), tx: +c.tx.toFixed(2), ty: +c.ty.toFixed(2), tz: +c.tz.toFixed(2) },
       transicion: +this.trans.toFixed(2),
       miniaturas: this.thumbs ? { pendientes: this.thumbs.pending, sinWebGL: this.thumbs.unavailable } : null,
+      particulas: this.burst?.alive ?? 0,
       sobreLienzo: this.overCanvas,
     };
   }

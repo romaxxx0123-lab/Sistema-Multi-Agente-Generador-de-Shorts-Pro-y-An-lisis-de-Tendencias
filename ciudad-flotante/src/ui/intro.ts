@@ -8,6 +8,7 @@
  * acabar, el controlador del jugador la recupera. Avanza con `update(dt)` desde el bucle de la UI.
  */
 import { CELL, SHIP_ORIGIN_X } from '../sim/constants';
+import { cellAtPoint } from '../sim/ship';
 import type { Simulation } from '../sim/Simulation';
 import { h, patch, type VNode } from './vdom';
 import { gl, kbd } from './widgets';
@@ -30,6 +31,15 @@ export interface IntroShot {
   glyph: string;
 }
 
+/**
+ * ¿Lleva intro una partida nueva empezada desde el menú? Sí, salvo con `autostart` en la URL (pruebas
+ * y escenas); `intro` la fuerza.
+ */
+export function introWanted(search: string): boolean {
+  const q = new URLSearchParams(search);
+  return q.has('intro') || !q.has('autostart');
+}
+
 /** Rótulos de la intro, en orden. */
 export const INTRO_LINES = ['Tras la gran tormenta…', 'un viejo carguero a la deriva', 'unos gatitos sin hogar', 'y el cuaderno de la capitana Duarte', 'Convertidlo en una ciudad.'];
 const INTRO_GLYPHS = ['storm', 'ship', 'people', 'book', 'flag'];
@@ -50,15 +60,28 @@ export function introShots(sim: Simulation): IntroShot[] {
   const bow = len - SHIP_ORIGIN_X;
   const cx = (stern + bow) / 2;
   const half = beam / 2;
-  const npc = sim.state.npcs[0]?.pos ?? sim.state.player.pos;
+  // Un gatito al aire libre (si todos están a cubierto, se ve su camarote desde fuera).
+  const outdoors = (p: { x: number; y: number; z: number }): boolean => {
+    try {
+      return !cellAtPoint(sim.layout, p.x, p.y, p.z)?.indoor;
+    } catch {
+      return false;
+    }
+  };
+  const cats = [...sim.state.npcs.map((n) => n.pos), sim.state.player.pos];
+  const free = cats.find(outdoors);
+  const npc = free ?? cats[0]!;
   const side = npc.z >= 0 ? 1 : -1;
+  const crew: Omit<IntroShot, 'text' | 'glyph'> = free
+    ? { from: { pos: v(npc.x + 5, npc.y + 3.2, npc.z + side * 5), target: v(npc.x, npc.y + 0.8, npc.z), turn: 0 }, to: { pos: v(npc.x + 3, npc.y + 2.1, npc.z + side * 3.2), target: v(npc.x, npc.y + 0.7, npc.z), turn: 0 }, dur: 4 }
+    : { from: { pos: v(npc.x + 10, npc.y + 6, side * (half + 10)), target: v(npc.x, npc.y + 1.6, npc.z), turn: 0 }, to: { pos: v(npc.x + 4, npc.y + 4.5, side * (half + 8)), target: v(npc.x, npc.y + 1.4, npc.z), turn: 0 }, dur: 4 };
   const shots: Omit<IntroShot, 'text' | 'glyph'>[] = [
     // 1. Cielo despejado tras la tormenta: la cámara baja del cielo al barco, pequeño en el mar.
     { from: { pos: v(stern - 70, 34, -56), target: v(cx, 70, 0), turn: 0 }, to: { pos: v(stern - 62, 20, -48), target: v(cx, 3, 0), turn: 0 }, dur: 4.6 },
     // 2. El casco a ras de agua, de popa a proa.
     { from: { pos: v(stern - 6, 2.2, -(half + 16)), target: v(cx - 6, 3.5, 0), turn: 0 }, to: { pos: v(bow + 2, 3.2, -(half + 13)), target: v(bow - 4, 4, 0), turn: 0 }, dur: 4.2 },
-    // 3. La tripulación en cubierta.
-    { from: { pos: v(npc.x + 5, npc.y + 3.2, npc.z + side * 5), target: v(npc.x, npc.y + 0.8, npc.z), turn: 0 }, to: { pos: v(npc.x + 3, npc.y + 2.1, npc.z + side * 3.2), target: v(npc.x, npc.y + 0.7, npc.z), turn: 0 }, dur: 4 },
+    // 3. La tripulación.
+    crew,
     // 4. Grúa sobre la cubierta: el barco entero desde arriba.
     { from: { pos: v(cx - 8, 7, half + 9), target: v(cx, 3, 0), turn: 0 }, to: { pos: v(cx - 3, 24, half + 14), target: v(cx + 3, 2, 0), turn: 0 }, dur: 4.2 },
     // 5. Se aleja: el barco y todo el horizonte por delante.

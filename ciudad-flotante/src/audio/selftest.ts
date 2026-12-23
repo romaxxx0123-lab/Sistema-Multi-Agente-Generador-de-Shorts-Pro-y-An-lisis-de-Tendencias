@@ -13,6 +13,8 @@ import { createMixGraph, VoicePool } from './engine';
 import { ambientMix, type AmbientInput, type EmitterKind } from './mix';
 import { SFX, type SfxOpts } from './sfx';
 import { createNoiseBank, type NoiseBank } from './synth';
+import { MOODS, STINGERS, compose, pieceLength, type PieceName, type StingerName } from './music';
+import { MUSIC_LEVEL, MusicPlayer } from './musicPlayer';
 
 export interface SelfTestRow {
   name: string;
@@ -29,7 +31,14 @@ export interface SelfTestResult {
   ms: number;
   recipes: SelfTestRow[];
   scenes: SelfTestRow[];
+  /** Banda sonora: cada tema y cortinilla por el grafo real (con reverb), al volumen por defecto. */
+  music: MusicRow[];
   failures: string[];
+}
+
+export interface MusicRow extends SelfTestRow {
+  /** Ventana de 0,5 s más floja dentro de la pieza (dBFS): un hueco raro se vería aquí. */
+  minWindowDb: number;
 }
 
 const SR = 44100;
@@ -256,8 +265,40 @@ async function renderScene(Ctor: OfflineCtor, bank: NoiseBank, sc: Scene): Promi
   return analyse(sc.name, buf, sc.seconds, sc.minPeak ?? 0.003);
 }
 
+/** Volúmenes por defecto del juego (general 0,7 y música 0,6) con la curva perceptiva. */
+const DEFAULT_MASTER = Math.pow(0.7, 1.5);
+const DEFAULT_MUSIC = Math.pow(0.6, 1.5) * MUSIC_LEVEL;
+
+async function renderMusic(Ctor: OfflineCtor, bank: NoiseBank, name: PieceName, maxSeconds: number): Promise<MusicRow> {
+  const p = compose(name, seededRandom(5));
+  const seconds = Math.min(maxSeconds, pieceLength(p) + p.tail);
+  const ctx = new Ctor(2, Math.ceil(SR * seconds), SR);
+  const graph = createMixGraph(ctx, bank);
+  graph.master.gain.value = DEFAULT_MASTER;
+  const player = new MusicPlayer(ctx, graph.master, seededRandom(5));
+  if ((STINGERS as readonly string[]).includes(name)) player.stinger(name as StingerName);
+  else player.play(name as (typeof MOODS)[number], 0);
+  player.update(DEFAULT_MUSIC, seconds);
+  player.bus.gain.cancelScheduledValues(0);
+  player.bus.gain.value = DEFAULT_MUSIC;
+  const buf = await ctx.startRendering();
+  const row = analyse(`música: ${name}`, buf, seconds) as MusicRow;
+  // Hueco: la ventana de 0,5 s más floja entre el primer segundo y el final musical.
+  const d = buf.getChannelData(0);
+  const w = Math.round(SR * 0.5);
+  let min = 0;
+  const last = Math.min(d.length - w, Math.round((pieceLength(p) - 0.6) * SR));
+  for (let i = Math.round(SR * 0.6); i < last; i += w) min = Math.min(min, toDb(rmsOf(d.subarray(i, i + w))));
+  row.minWindowDb = round1(min);
+  if (row.ok && last > SR && min < -60) {
+    row.ok = false;
+    row.reason = 'hueco de silencio dentro de la pieza';
+  }
+  return row;
+}
+
 /** Renderiza todo y devuelve las medidas. Rechaza solo si no hay `OfflineAudioContext`. */
-export async function runAudioSelfTest(opts: { seconds?: number; only?: string[] } = {}): Promise<SelfTestResult> {
+export async function runAudioSelfTest(opts: { seconds?: number; only?: string[]; music?: boolean } = {}): Promise<SelfTestResult> {
   const Ctor = offlineCtor();
   if (!Ctor) throw new Error('Este navegador no tiene OfflineAudioContext');
   const t0 = performance.now();
@@ -269,6 +310,8 @@ export async function runAudioSelfTest(opts: { seconds?: number; only?: string[]
   for (const v of VARIANTS) if (!opts.only || opts.only.includes(v.name)) recipes.push(await renderRecipe(Ctor, bank, v.name, v.opts, v.label));
   const scenes: SelfTestRow[] = [];
   if (!opts.only) for (const sc of SCENES) scenes.push(await renderScene(Ctor, bank, opts.seconds ? { ...sc, seconds: opts.seconds } : sc));
-  const failures = [...recipes, ...scenes].filter((r) => !r.ok).map((r) => `${r.name}: ${r.reason} (pico ${r.peakDb} dB)`);
-  return { ok: failures.length === 0, sampleRate: SR, ms: Math.round(performance.now() - t0), recipes, scenes, failures };
+  const music: MusicRow[] = [];
+  if (!opts.only || opts.music) for (const name of [...MOODS, ...STINGERS]) music.push(await renderMusic(Ctor, bank, name, opts.seconds ?? 130));
+  const failures = [...recipes, ...scenes, ...music].filter((r) => !r.ok).map((r) => `${r.name}: ${r.reason} (pico ${r.peakDb} dB)`);
+  return { ok: failures.length === 0, sampleRate: SR, ms: Math.round(performance.now() - t0), recipes, scenes, music, failures };
 }

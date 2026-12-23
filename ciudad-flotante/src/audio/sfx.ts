@@ -24,6 +24,8 @@ export interface SfxOpts {
   count?: number;
   /** 0..1 */
   intensity?: number;
+  /** Multiplicador de tono (voz de cada gatito en los diálogos, escalas de la interfaz). */
+  pitch?: number;
 }
 
 export type SfxBus = 'ui' | 'sfx' | 'ext' | 'amb';
@@ -663,29 +665,159 @@ function muerte(s: Synth): number {
 }
 
 /* Interfaz -------------------------------------------------------- */
+/*
+ * Sonidos de juego, no de formulario: madera, papel, lona y láminas de marimba. Todos aceptan
+ * `pitch` (la interfaz puede subir la escala al mover el cursor o al encadenar aciertos).
+ */
 
-function uiClic(s: Synth): number {
-  const v = vary(s, 0.04);
-  return max(tone(s, { freq: 2200 * v, freqTo: 1400 * v, glide: 0.008, attack: 0.001, decay: 0.03, gain: 0.5 }), tick(s, { freq: 4200, gain: 0.15, decay: 0.005 }));
-}
+const pitchOf = (o: SfxOpts): number => clamp(Number.isFinite(o.pitch) ? o.pitch! : 1, 0.4, 2.5);
 
-function uiAbrir(s: Synth): number {
-  return max(marimba(s, { freq: N.A5, gain: 0.3, decay: 0.18 }), marimba(s, { at: 0.055, freq: N.E6, gain: 0.3, decay: 0.25 }), rustle(s, { dur: 0.08, freq: 3000, gain: 0.08 }));
-}
-
-function uiCerrar(s: Synth): number {
-  return max(marimba(s, { freq: N.E6, gain: 0.26, decay: 0.15 }), marimba(s, { at: 0.055, freq: N.A5, gain: 0.26, decay: 0.2 }), rustle(s, { dur: 0.08, freq: 2400, gain: 0.07 }));
-}
-
-function uiError(s: Synth): number {
+/** Pulsar: «toc» de botón de madera con un pop pequeñito. */
+function uiClic(s: Synth, o: SfxOpts): number {
+  const p = pitchOf(o) * vary(s, 0.03);
   return max(
-    tone(s, { type: 'triangle', freq: 235, freqTo: 196, glide: 0.04, attack: 0.004, decay: 0.12, gain: 0.5, filter: [{ type: 'lowpass', freq: 1200 }] }),
-    tone(s, { type: 'triangle', at: 0.11, freq: 220, freqTo: 175, glide: 0.04, attack: 0.004, decay: 0.15, gain: 0.45, filter: [{ type: 'lowpass', freq: 1100 }] }),
+    knock(s, { freq: 1100 * p, gain: 0.55, decay: 0.035, bright: 2.6 }),
+    tone(s, { freq: 900 * p, freqTo: 1500 * p, glide: 0.02, attack: 0.001, decay: 0.035, gain: 0.22 }),
   );
 }
 
-function uiMover(s: Synth): number {
-  return max(noise(s, { color: 'pink', attack: 0.01, decay: 0.06, gain: 0.3, filter: [{ type: 'bandpass', freq: 1800, q: 1.2 }] }), knock(s, { at: 0.04, freq: 900, gain: 0.12, decay: 0.03 }));
+/** Pasar por encima: tic de madera cortísimo (como mucho uno cada 70 ms). */
+function uiHover(s: Synth, o: SfxOpts): number {
+  const p = pitchOf(o) * vary(s, 0.025);
+  return max(knock(s, { freq: 1650 * p, gain: 0.5, decay: 0.02, bright: 2.4 }), tick(s, { freq: 5200 * p, gain: 0.07, decay: 0.004 }));
+}
+
+/** Cambiar de pestaña: lengüeta de papel que pasa y un toque de madera con brillo. */
+function uiTab(s: Synth, o: SfxOpts): number {
+  const p = pitchOf(o);
+  return max(
+    rustle(s, { dur: 0.08, freq: 3400, gain: 0.26, paper: true }),
+    knock(s, { at: 0.018, freq: 780 * p, gain: 0.32, decay: 0.04 }),
+    tone(s, { at: 0.02, type: 'triangle', freq: 1320 * p, freqTo: 1580 * p, glide: 0.03, attack: 0.002, decay: 0.06, gain: 0.08 }),
+  );
+}
+
+/** Aceptar: pop alegre que sube (do–sol de marimba). */
+function uiOk(s: Synth, o: SfxOpts): number {
+  const p = pitchOf(o);
+  return max(
+    tone(s, { freq: 520 * p, freqTo: 1040 * p, glide: 0.05, attack: 0.002, decay: 0.07, gain: 0.32 }),
+    marimba(s, { at: 0.03, freq: N.C6 * p, gain: 0.24, decay: 0.16 }),
+    marimba(s, { at: 0.085, freq: N.G6 * p, gain: 0.22, decay: 0.26 }),
+  );
+}
+
+/** Algo aparece (objeto, tarjeta, recompensa): burbuja que revienta. */
+function uiPop(s: Synth, o: SfxOpts): number {
+  const p = pitchOf(o) * vary(s, 0.04);
+  return max(
+    tone(s, { freq: 330 * p, freqTo: 990 * p, glide: 0.045, attack: 0.002, decay: 0.06, gain: 0.45 }),
+    tick(s, { freq: 2600, gain: 0.1, decay: 0.006 }),
+    tone(s, { at: 0.035, freq: 1450 * p, attack: 0.002, decay: 0.05, gain: 0.08 }),
+  );
+}
+
+/** Panel que entra o sale: golpe de aire (lona) que sube y un aleteo suave al asentarse. */
+function uiSwoosh(s: Synth, o: SfxOpts): number {
+  const p = pitchOf(o);
+  return max(
+    noise(s, { color: 'pink', attack: 0.06, decay: 0.15, gain: 0.5, filter: [{ type: 'bandpass', freq: 600 * p, freqTo: 2400 * p, sweep: 0.17, q: 1.3 }] }),
+    knock(s, { at: 0.15, freq: 230, gain: 0.12, decay: 0.05, bright: 2 }),
+  );
+}
+
+/** Abrir un panel: aire que sube, tapa de madera y do–sol de marimba. */
+function uiAbrir(s: Synth, o: SfxOpts): number {
+  const p = pitchOf(o);
+  return max(
+    noise(s, { color: 'pink', attack: 0.04, decay: 0.1, gain: 0.2, filter: [{ type: 'bandpass', freq: 900, freqTo: 2600, sweep: 0.12, q: 1.2 }] }),
+    knock(s, { at: 0.04, freq: 320 * p, gain: 0.22, decay: 0.05 }),
+    marimba(s, { at: 0.05, freq: N.C6 * p, gain: 0.28, decay: 0.18 }),
+    marimba(s, { at: 0.105, freq: N.G6 * p, gain: 0.28, decay: 0.28 }),
+  );
+}
+
+/** Cerrar: aire que baja, sol–do de marimba y la tapa que se cierra. */
+function uiCerrar(s: Synth, o: SfxOpts): number {
+  const p = pitchOf(o);
+  return max(
+    noise(s, { color: 'pink', attack: 0.03, decay: 0.1, gain: 0.18, filter: [{ type: 'bandpass', freq: 2400, freqTo: 800, sweep: 0.12, q: 1.2 }] }),
+    marimba(s, { freq: N.G6 * p, gain: 0.24, decay: 0.14 }),
+    marimba(s, { at: 0.055, freq: N.C6 * p, gain: 0.26, decay: 0.2 }),
+    knock(s, { at: 0.09, freq: 260 * p, gain: 0.26, decay: 0.06 }),
+  );
+}
+
+/** No se puede: «bonk» blandito de goma (sin pitido de error de ordenador). */
+function uiError(s: Synth, o: SfxOpts): number {
+  const p = pitchOf(o);
+  return max(
+    tone(s, { freq: 310 * p, freqTo: 185 * p, glide: 0.07, attack: 0.003, decay: 0.15, gain: 0.55 }),
+    tone(s, { type: 'triangle', freq: 150 * p, freqTo: 120 * p, glide: 0.08, attack: 0.003, decay: 0.1, gain: 0.25, filter: [{ type: 'lowpass', freq: 900 }] }),
+    knock(s, { freq: 420 * p, gain: 0.18, decay: 0.03, bright: 1.6 }),
+  );
+}
+
+/** Mover un objeto entre huecos: roce corto y toque de madera al soltarlo. */
+function uiMover(s: Synth, o: SfxOpts): number {
+  const p = pitchOf(o);
+  return max(noise(s, { color: 'pink', attack: 0.01, decay: 0.06, gain: 0.3, filter: [{ type: 'bandpass', freq: 1800 * p, q: 1.2 }] }), knock(s, { at: 0.04, freq: 900 * p, gain: 0.14, decay: 0.03 }));
+}
+
+/** Vocales de maullido: [F1, F2 al empezar, F2 al acabar] («miau», «mii», «meu», «mia», «mi»). */
+const MEW_VOWELS: readonly (readonly [number, number, number])[] = [
+  [480, 2100, 1100],
+  [420, 2300, 1700],
+  [560, 1800, 950],
+  [650, 1700, 1250],
+  [380, 2400, 2000],
+];
+
+/**
+ * Voz de los gatitos en los diálogos: una sílaba cortísima de maullido («mew») con formantes que se
+ * deslizan y un tono que sube y baja. `pitch` = voz de cada gatito; varía la vocal y un poco el tono
+ * en cada letra para no cansar (y el catálogo limita la frecuencia de repetición).
+ */
+function vozGato(s: Synth, o: SfxOpts): number {
+  const p = pitchOf(o);
+  const f0 = 520 * p * vary(s, 0.04);
+  const dur = rr(s, 0.075, 0.11);
+  const [f1, f2a, f2b] = MEW_VOWELS[Math.floor(s.rand() * MEW_VOWELS.length)]!;
+  const t0 = s.t;
+  const end = t0 + dur + 0.03;
+  const env = s.ctx.createGain();
+  env.gain.setValueAtTime(0, t0);
+  env.gain.linearRampToValueAtTime(1, t0 + 0.012);
+  env.gain.setValueAtTime(1, t0 + dur * 0.55);
+  env.gain.exponentialRampToValueAtTime(0.0001, t0 + dur);
+  env.gain.setValueAtTime(0, t0 + dur + 0.01);
+  env.connect(s.out);
+  const osc = s.ctx.createOscillator();
+  osc.type = 'sawtooth';
+  osc.frequency.setValueAtTime(f0 * 0.92, t0);
+  osc.frequency.linearRampToValueAtTime(f0 * 1.12, t0 + dur * 0.35);
+  osc.frequency.linearRampToValueAtTime(f0 * 0.88, t0 + dur);
+  const nyq = s.ctx.sampleRate / 2 - 200;
+  for (const [fa, fb, q, g] of [
+    [f1, f1 * 0.9, 4, 1],
+    [f2a, f2b, 6, 0.6],
+  ] as const) {
+    const bp = s.ctx.createBiquadFilter();
+    bp.type = 'bandpass';
+    bp.frequency.setValueAtTime(Math.min(nyq, fa), t0);
+    bp.frequency.exponentialRampToValueAtTime(Math.min(nyq, Math.max(60, fb)), t0 + dur);
+    bp.Q.value = q;
+    const gg = s.ctx.createGain();
+    gg.gain.value = g;
+    osc.connect(bp);
+    bp.connect(gg);
+    gg.connect(env);
+  }
+  osc.start(t0);
+  osc.stop(end);
+  // Un poco de tono puro debajo: voz de gatito, no de radio.
+  const e2 = tone(s, { freq: f0, freqTo: f0 * 0.9, glide: dur, attack: 0.01, hold: dur * 0.4, decay: dur * 0.5, gain: 0.16 });
+  return Math.max(end, e2);
 }
 
 function avisoInfo(s: Synth): number {
@@ -1236,11 +1368,17 @@ export const SFX: Record<string, SfxDef> = {
   campana_puerto: def({ play: campanaPuerto, gain: 0.2, gap: 5, bus: 'ext', global: true, priority: 0 }),
   campana_boya: def({ play: campanaBoya, gain: 0.25, gap: 2, bus: 'ext', global: true, priority: 0 }),
   // Interfaz, avisos y música
-  ui_clic: def({ ...UI, play: uiClic, gain: 0.14 }),
-  ui_abrir: def({ ...UI, play: uiAbrir, gain: 0.21, gap: 0.08 }),
-  ui_cerrar: def({ ...UI, play: uiCerrar, gain: 0.22, gap: 0.08 }),
+  ui_clic: def({ ...UI, play: uiClic, gain: 0.16 }),
+  ui_hover: def({ ...UI, play: uiHover, gain: 0.09, gap: 0.07, priority: 1 }),
+  ui_tab: def({ ...UI, play: uiTab, gain: 0.2, gap: 0.06 }),
+  ui_ok: def({ ...UI, play: uiOk, gain: 0.2, gap: 0.06 }),
+  ui_pop: def({ ...UI, play: uiPop, gain: 0.17, gap: 0.04 }),
+  ui_swoosh: def({ ...UI, play: uiSwoosh, gain: 0.15, gap: 0.12 }),
+  ui_abrir: def({ ...UI, play: uiAbrir, gain: 0.2, gap: 0.08 }),
+  ui_cerrar: def({ ...UI, play: uiCerrar, gain: 0.2, gap: 0.08 }),
   ui_error: def({ ...UI, play: uiError, gain: 0.2, gap: 0.15 }),
   ui_mover: def({ ...UI, play: uiMover, gain: 0.7 }),
+  voz_gato: def({ ...UI, play: vozGato, gain: 0.13, gap: 0.055, priority: 1 }),
   aviso_info: def({ ...UI, play: avisoInfo, gain: 0.24, gap: 0.25, group: 'aviso' }),
   aviso_bien: def({ ...UI, play: avisoBien, gain: 0.28, gap: 0.25, group: 'aviso' }),
   aviso_atencion: def({ ...UI, play: avisoAtencion, gain: 0.35, gap: 0.25, group: 'aviso' }),
@@ -1260,7 +1398,6 @@ export const SFX_ALIASES: Record<string, string> = {
   click: 'ui_clic',
   clic: 'ui_clic',
   ui_click: 'ui_clic',
-  ui_ok: 'ui_clic',
   ui_seleccion: 'ui_clic',
   aviso: 'aviso_atencion',
   alerta: 'aviso_peligro',
@@ -1299,7 +1436,25 @@ export function resolveSfx(name: string): string {
   if (alias) return alias;
   const n = name.toLowerCase();
   if (SFX[n]) return n;
-  if (n.startsWith('ui_')) return n.includes('error') ? 'ui_error' : n.includes('cerr') ? 'ui_cerrar' : n.includes('abr') ? 'ui_abrir' : 'ui_clic';
+  if (n.startsWith('ui_'))
+    return n.includes('error')
+      ? 'ui_error'
+      : n.includes('cerr')
+        ? 'ui_cerrar'
+        : n.includes('abr')
+          ? 'ui_abrir'
+          : n.includes('hover') || n.includes('foco')
+            ? 'ui_hover'
+            : n.includes('tab') || n.includes('pesta')
+              ? 'ui_tab'
+              : n.includes('swoosh') || n.includes('panel')
+                ? 'ui_swoosh'
+                : n.includes('pop') || n.includes('aparece')
+                  ? 'ui_pop'
+                  : n.includes('ok') || n.includes('acept')
+                    ? 'ui_ok'
+                    : 'ui_clic';
+  if (n.startsWith('voz_')) return 'voz_gato';
   if (n.includes('chapot') || n.includes('agua')) return 'chapoteo';
   if (n.includes('golpe') || n.includes('caer')) return 'soltar';
   return 'generico';

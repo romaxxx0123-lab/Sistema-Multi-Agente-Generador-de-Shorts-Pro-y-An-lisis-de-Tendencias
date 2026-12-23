@@ -50,6 +50,8 @@ import type { ModuleInstance } from '../src/sim/types';
 import { CAPTAIN_COURSE_LABEL } from '../src/sim/voyage';
 import { SIGHTING_GLYPH } from '../src/ui/icons';
 import { Menus } from '../src/ui/menus';
+import { Intro, INTRO_LINES, introShots, introWanted } from '../src/ui/intro';
+import { Transition, TRANSITION_TIMING } from '../src/ui/transition';
 import { ARRIVAL_INDOOR_MAX, ARRIVAL_SCREEN_DELAY, arrivalCountdown, arrivalShot, nextInDirection, PANEL_NAV_SEL, panelViewKey, seesCelebration, type ArrivalWait } from '../src/ui/UI';
 import { craftFeedback, recipeDetail } from '../src/ui/panels/crafting';
 import { RECIPES } from '../src/data/recipes';
@@ -1281,94 +1283,276 @@ describe('c2-ui: lector de hojas y menús (con un mini-DOM)', () => {
     expect(bare.qualityNeedsReload()).toBe(false);
   });
 
-  it('[P7] en los menús, Tab / Mayús+Tab y las flechas recorren los botones (saltando los desactivados); Intro y Espacio pulsan el enfocado', () => {
-    /** Elemento del mini-DOM con foco, clic, `contains`, `classList` y `querySelectorAll` sencillos. */
-    class FFocus extends FElement {
-      classList = { add: () => {}, remove: () => {} };
-      get tagName(): string {
-        return this.localName.toUpperCase();
-      }
-      get offsetParent(): unknown {
-        return this.parentNode;
-      }
-      focus(): void {
-        (g.document as { activeElement?: unknown }).activeElement = this;
-      }
-      click(): void {
-        (this['onclick'] as ((e: unknown) => void) | null)?.({ stopPropagation() {}, detail: 0 });
-      }
-      contains(n: unknown): boolean {
-        for (let p = n as FNode | null; p; p = p.parentNode) if (p === this) return true;
-        return false;
-      }
-      querySelectorAll(): FElement[] {
-        const out: FElement[] = [];
-        const walk = (e: FElement): void => {
-          for (const c of e.childNodes) {
-            if (!(c instanceof FElement)) continue;
-            const ti = c.getAttribute('tabindex');
-            if (c.localName === 'button' || c.localName === 'input' || (ti !== null && ti !== '-1')) out.push(c);
-            walk(c);
-          }
-        };
-        walk(this);
-        return out;
-      }
+  /** Elemento del mini-DOM con foco, clic, `contains`, `classList` y `querySelectorAll` sencillos. */
+  class FFocus extends FElement {
+    classList = { add: () => {}, remove: () => {} };
+    get tagName(): string {
+      return this.localName.toUpperCase();
     }
+    get offsetParent(): unknown {
+      return this.parentNode;
+    }
+    focus(): void {
+      (g.document as { activeElement?: unknown }).activeElement = this;
+    }
+    click(): void {
+      (this['onclick'] as ((e: unknown) => void) | null)?.({ stopPropagation() {}, detail: 0 });
+    }
+    contains(n: unknown): boolean {
+      for (let p = n as FNode | null; p; p = p.parentNode) if (p === this) return true;
+      return false;
+    }
+    querySelectorAll(): FElement[] {
+      const out: FElement[] = [];
+      const walk = (e: FElement): void => {
+        for (const c of e.childNodes) {
+          if (!(c instanceof FElement)) continue;
+          if (c.getAttribute('data-opt') !== null) out.push(c);
+          walk(c);
+        }
+      };
+      walk(this);
+      return out;
+    }
+  }
+
+  /** Menús con un contexto de mentira: sonidos emitidos, ajustes guardados y partida en pausa. */
+  const menusFor = (over: Record<string, unknown> = {}) => {
     const doc = g.document as { activeElement?: unknown; createElement: (t: string) => FElement };
     doc.createElement = (t: string) => new FFocus(t);
-    const gh = globalThis as unknown as { HTMLElement?: unknown };
-    const savedHE = gh.HTMLElement;
-    gh.HTMLElement = FElement;
-    try {
-      const sim = newSim();
-      const ctx = { sim, settings: { ...DEFAULT_SETTINGS }, paused: true, bus: { emit() {} }, listSaves: () => [] };
-      const layer = new FFocus('div');
-      const menus = new Menus(layer as unknown as HTMLElement, ctx as never, {} as never);
-      menus.showPause();
-      const key = (code: string, shiftKey = false): { used: boolean; prevented: boolean } => {
-        let prevented = false;
-        const used = menus.onKey({ code, shiftKey, repeat: false, preventDefault: () => (prevented = true) } as unknown as KeyboardEvent);
-        return { used, prevented };
-      };
-      const focused = (): string => ((doc.activeElement as FElement | undefined)?.textContent ?? '').trim();
-      // El primer Tab entra en el menú por el primer botón.
-      expect(key('Tab')).toEqual({ used: true, prevented: true });
-      expect(focused()).toContain('Continuar');
-      key('Tab');
-      expect(focused()).toBe('Guardar partida');
-      // «Cargar partida» está desactivado (no hay guardados): el foco lo salta.
-      key('Tab');
-      expect(focused()).toBe('Ajustes');
-      key('Tab', true);
-      expect(focused()).toBe('Guardar partida');
-      key('ArrowUp');
-      expect(focused()).toContain('Continuar');
-      // Da la vuelta por los extremos.
-      key('ArrowUp');
-      expect(focused()).toBe('Salir al menú principal');
-      key('ArrowDown');
-      expect(focused()).toContain('Continuar');
-      key('ArrowDown');
-      key('ArrowDown');
-      expect(focused()).toBe('Ajustes');
-      // Intro pulsa «Ajustes»: se abre la subpantalla y el foco pasa a su primer control.
-      expect(key('Enter')).toEqual({ used: true, prevented: true });
-      expect(menus.screen).toBe('pause/settings');
-      expect(layer.contains(doc.activeElement)).toBe(true);
-      // Esc vuelve a la pausa con el foco otra vez dentro del menú (en «Continuar»).
-      expect(key('Escape').used).toBe(true);
-      expect(menus.screen).toBe('pause');
-      expect(focused()).toContain('Continuar');
-      // Espacio sobre «Continuar» reanuda la partida y cierra el menú.
-      expect(key('Space')).toEqual({ used: true, prevented: true });
-      expect(ctx.paused).toBe(false);
-      expect(menus.open).toBe(false);
-      // Sin menú abierto, el teclado es del juego.
-      expect(key('Tab')).toEqual({ used: false, prevented: false });
-    } finally {
-      gh.HTMLElement = savedHE;
-    }
+    const sim = newSim();
+    const sounds: string[] = [];
+    let saved = 0;
+    const ctx = {
+      sim,
+      settings: { ...DEFAULT_SETTINGS },
+      paused: true,
+      bus: { emit: (_t: string, e: { name: string }) => sounds.push(e.name) },
+      listSaves: () => [],
+      saveSettings: () => saved++,
+      newGame: () => sounds.push('<partida nueva>'),
+      ...over,
+    };
+    const layer = new FFocus('div');
+    const menus = new Menus(layer as unknown as HTMLElement, ctx as never, {} as never);
+    const key = (code: string, shiftKey = false): { used: boolean; prevented: boolean } => {
+      let prevented = false;
+      const used = menus.onKey({ code, shiftKey, repeat: false, preventDefault: () => (prevented = true) } as unknown as KeyboardEvent);
+      return { used, prevented };
+    };
+    return { menus, ctx, sounds, key, layer, saves: () => saved };
+  };
+
+  it('[P7] los menús se recorren con el teclado: la zarpa salta (↑↓, W/S, Tab) saltando lo desactivado; Intro y Espacio aceptan; Esc vuelve', () => {
+    const { menus, ctx, sounds, key, layer } = menusFor();
+    menus.showPause();
+    expect(menus.screen).toBe('pause');
+    // Al abrir, la zarpa está en la primera opción.
+    expect(menus.options).toEqual(['Continuar', 'Guardar partida', 'Cargar partida', 'Ajustes', 'Controles', 'Salir al menú principal']);
+    expect(menus.selected).toBe('Continuar');
+    expect(key('ArrowDown')).toEqual({ used: true, prevented: true });
+    expect(menus.selected).toBe('Guardar partida');
+    expect(sounds).toContain('ui_hover');
+    // «Cargar partida» está desactivado (no hay guardados): la zarpa lo salta.
+    key('KeyS');
+    expect(menus.selected).toBe('Ajustes');
+    key('Tab', true);
+    expect(menus.selected).toBe('Guardar partida');
+    key('KeyW');
+    expect(menus.selected).toBe('Continuar');
+    // Da la vuelta por los extremos.
+    key('ArrowUp');
+    expect(menus.selected).toBe('Salir al menú principal');
+    key('Tab');
+    expect(menus.selected).toBe('Continuar');
+    // El foco del documento acompaña a la zarpa (lectores de pantalla).
+    const doc = g.document as { activeElement?: FElement };
+    expect(doc.activeElement?.textContent).toContain('Continuar');
+    // Intro sobre «Ajustes»: se abre el tablero con su lengüeta «Juego».
+    key('ArrowDown');
+    key('ArrowDown');
+    expect(key('Enter')).toEqual({ used: true, prevented: true });
+    expect(sounds).toContain('ui_ok');
+    expect(menus.screen).toBe('pause/settings');
+    expect(menus.settingsTab).toBe('juego');
+    expect(layer.contains(doc.activeElement)).toBe(true);
+    // Q/E cambian de lengüeta.
+    key('KeyE');
+    expect(menus.settingsTab).toBe('imagen');
+    expect(sounds).toContain('ui_tab');
+    key('KeyQ');
+    key('KeyQ');
+    expect(menus.settingsTab).toBe('controles');
+    key('KeyE');
+    // Esc vuelve a la pausa con la zarpa donde estaba.
+    expect(key('Escape').used).toBe(true);
+    expect(menus.screen).toBe('pause');
+    expect(menus.selected).toBe('Ajustes');
+    // Espacio sobre «Continuar» reanuda la partida y cierra el menú.
+    key('ArrowUp');
+    key('ArrowUp');
+    expect(menus.selected).toBe('Continuar');
+    expect(key('Space')).toEqual({ used: true, prevented: true });
+    expect(ctx.paused).toBe(false);
+    expect(menus.open).toBe(false);
+    // Sin menú abierto, el teclado es del juego.
+    expect(key('Tab')).toEqual({ used: false, prevented: false });
+  });
+
+  it('portada «Pulsa cualquier tecla»: cualquier tecla (no F1–F12) lleva al menú principal; al volver de una partida ya no sale', () => {
+    const { menus, key, sounds } = menusFor({ settings: { ...DEFAULT_SETTINGS }, paused: false });
+    menus.showMain();
+    expect(menus.screen).toBe('title');
+    expect(menus.options).toEqual([]);
+    expect(key('F5').used).toBe(false);
+    expect(menus.screen).toBe('title');
+    expect(key('KeyK').used).toBe(true);
+    expect(menus.screen).toBe('main');
+    expect(sounds).toContain('ui_ok');
+    // Sin guardados: no hay «Continuar» y «Cargar partida» está desactivado.
+    expect(menus.options).toEqual(['Nueva partida', 'Cargar partida', 'Ajustes', 'Controles']);
+    expect(menus.selected).toBe('Nueva partida');
+    // «Controles» abre los ajustes por su lengüeta.
+    key('ArrowUp');
+    expect(menus.selected).toBe('Controles');
+    key('Enter');
+    expect(menus.screen).toBe('main/controls');
+    expect(menus.settingsTab).toBe('controles');
+    key('Escape');
+    // «Nueva partida» pide la partida a la interfaz (iris + intro).
+    let asked = 0;
+    menus.hooks = { transition: (_k, mid) => mid(), newGame: () => asked++ };
+    key('ArrowDown');
+    expect(menus.selected).toBe('Nueva partida');
+    key('Enter');
+    expect(asked).toBe(1);
+    // De vuelta al menú (tras una partida), sin portada.
+    menus.hide();
+    menus.showMain();
+    expect(menus.screen).toBe('main');
+  });
+
+  it('ajuste de Música (lengüeta Sonido): ←/→ lo cambian en pasos del 5 %, dentro de 0..1, y se guarda', () => {
+    const { menus, ctx, key, saves, sounds } = menusFor();
+    menus.showPause();
+    menus.showSub('settings');
+    key('KeyE');
+    key('KeyE');
+    expect(menus.settingsTab).toBe('sonido');
+    expect(menus.options).toEqual(['Volumen', 'Música', 'Valores por defecto']);
+    key('ArrowDown');
+    expect(menus.selected).toBe('Música');
+    const before = ctx.settings.musicVolume;
+    const s0 = saves();
+    key('ArrowRight');
+    expect(ctx.settings.musicVolume).toBeCloseTo(before + 0.05, 5);
+    expect(saves()).toBe(s0 + 1);
+    expect(sounds).toContain('ui_mover');
+    for (let i = 0; i < 30; i++) key('KeyA');
+    expect(ctx.settings.musicVolume).toBe(0);
+    expect(sounds.at(-1)).toBe('ui_error');
+    // «Valores por defecto» la devuelve a su valor.
+    key('ArrowDown');
+    key('Enter');
+    expect(ctx.settings.musicVolume).toBe(DEFAULT_SETTINGS.musicVolume);
+    // Interruptores: Intro o ←/→ (lengüeta Juego, «Consejos»).
+    key('KeyQ');
+    key('KeyQ');
+    expect(menus.settingsTab).toBe('juego');
+    expect(menus.selected).toBe('Consejos');
+    key('Enter');
+    expect(ctx.settings.tutorial).toBe(false);
+    key('ArrowRight');
+    expect(ctx.settings.tutorial).toBe(true);
+  });
+
+  it('transición: tapa, llama a su callback una vez con la pantalla tapada y destapa (sin animationend)', () => {
+    const layer = new FElement('div');
+    const sounds: string[] = [];
+    const tr = new Transition(layer as unknown as HTMLElement, (n) => sounds.push(n));
+    let mid = 0;
+    let ended = 0;
+    tr.run('iris', () => mid++, { onEnd: () => ended++ });
+    expect(tr.active).toBe(true);
+    expect(tr.current).toBe('iris');
+    expect(sounds).toContain('ui_swoosh');
+    expect(tr.cover).toBe(0);
+    // (Cada paso se recorta a 0,25 s.)
+    tr.update(0.25);
+    expect(mid).toBe(0);
+    expect(tr.cover).toBeGreaterThan(0.3);
+    tr.update(0.2);
+    tr.update(TRANSITION_TIMING.iris.inDur - 0.45 + 0.01);
+    expect(mid).toBe(1);
+    expect(tr.covered).toBe(true);
+    // Un paso largo (frame lento) puede cruzar varias fases; el callback no se repite.
+    tr.update(0.25);
+    tr.update(0.25);
+    tr.update(0.25);
+    tr.update(0.25);
+    expect(mid).toBe(1);
+    expect(tr.active).toBe(false);
+    expect(ended).toBe(1);
+    expect(tr.completed).toBe(1);
+    // Fundido de despertar: empieza tapado.
+    tr.run('amanecer');
+    expect(tr.cover).toBe(1);
+    // Otra transición encima termina la anterior (su callback se llama igualmente).
+    let a = 0;
+    let b = 0;
+    tr.run('fundido', () => a++);
+    tr.run('sueno', () => b++);
+    expect(a).toBe(1);
+    expect(tr.current).toBe('sueno');
+    tr.finish();
+    expect(b).toBe(1);
+    expect(tr.active).toBe(false);
+    // Un callback que lanza otra transición (saltar la intro) la deja en marcha.
+    tr.run('fundido', () => tr.run('fundido', null, { inDur: 0, hold: 0.1, outDur: 0.5 }));
+    for (let i = 0; i < 4; i++) tr.update(0.12);
+    expect(tr.active).toBe(true);
+    for (let i = 0; i < 10; i++) tr.update(0.12);
+    expect(tr.active).toBe(false);
+  });
+
+  it('intro: planos con rótulos letra a letra, saltable (Esc, Espacio, Intro, clic) y omitida con autostart', () => {
+    expect(introWanted('')).toBe(true);
+    expect(introWanted('?seed=1')).toBe(true);
+    expect(introWanted('?autostart&seed=1')).toBe(false);
+    expect(introWanted('?autostart&intro')).toBe(true);
+    const sim = newSim();
+    const shots = introShots(sim);
+    expect(shots.length).toBeGreaterThanOrEqual(4);
+    expect(shots.length).toBeLessThanOrEqual(5);
+    expect(shots.map((s) => s.text)).toEqual(INTRO_LINES.slice(0, shots.length));
+    const total = shots.reduce((a, s) => a + s.dur, 0);
+    expect(total).toBeLessThanOrEqual(25);
+    for (const t of INTRO_LINES) expect(t.split(/\s+/).length).toBeLessThanOrEqual(7);
+    const poses: unknown[] = [];
+    let skips = 0;
+    let done = 0;
+    const blips: string[] = [];
+    const intro = new Intro(new FElement('div') as unknown as HTMLElement, (p) => poses.push(p), (n) => blips.push(n), () => skips++);
+    intro.play(sim, () => done++);
+    expect(intro.playing).toBe(true);
+    expect(intro.duration).toBeCloseTo(total, 5);
+    // El rótulo se escribe letra a letra.
+    intro.update(0.5);
+    const early = intro.shot.text.length;
+    for (let i = 0; i < 10; i++) intro.update(0.1);
+    expect(intro.shot.text.length).toBeGreaterThan(early);
+    expect(INTRO_LINES[0]!.startsWith(intro.shot.text)).toBe(true);
+    expect(blips).toContain('voz_gato');
+    expect(poses.length).toBeGreaterThan(5);
+    // Esc, Espacio e Intro piden saltarla; otras teclas no.
+    for (const code of ['Escape', 'Space', 'Enter']) expect(intro.onKey({ code, repeat: false, preventDefault() {} } as unknown as KeyboardEvent)).toBe(true);
+    expect(intro.onKey({ code: 'KeyW', repeat: false, preventDefault() {} } as unknown as KeyboardEvent)).toBe(false);
+    expect(skips).toBe(3);
+    // Sin saltarla, acaba sola tras todos los planos.
+    for (let t = 0; t < total + 1; t += 0.1) intro.update(0.1);
+    expect(done).toBe(1);
+    expect(intro.playing).toBe(false);
+    expect(intro.onKey({ code: 'Escape', repeat: false, preventDefault() {} } as unknown as KeyboardEvent)).toBe(false);
   });
 });
 
@@ -1725,8 +1909,10 @@ describe('paneles de juego: cursor, fichas y materiales', () => {
       { el: 'f', x: 120, y: 60 },
       { el: 'btn', x: 100, y: 140 },
     ];
-    const at = (id: string) => items.find((i) => i.el === id)!;
-    const others = (id: string) => items.filter((i) => i.el !== id);
+    // Cajas de 50×50 alrededor de cada centro (el botón, más ancho).
+    const box = (i: { el: string; x: number; y: number }) => ({ el: i.el, l: i.x - (i.el === 'btn' ? 60 : 25), r: i.x + (i.el === 'btn' ? 60 : 25), t: i.y - 25, b: i.y + 25 });
+    const at = (id: string) => box(items.find((i) => i.el === id)!);
+    const others = (id: string) => items.filter((i) => i.el !== id).map(box);
     expect(nextInDirection(at('a'), { dx: 1, dy: 0 }, others('a'))).toBe('b');
     expect(nextInDirection(at('b'), { dx: 0, dy: 1 }, others('b'))).toBe('e');
     expect(nextInDirection(at('e'), { dx: 0, dy: 1 }, others('e'))).toBe('btn');
@@ -1735,6 +1921,13 @@ describe('paneles de juego: cursor, fichas y materiales', () => {
     expect(nextInDirection(at('a'), { dx: 0, dy: -1 }, others('a'))).toBeNull();
     // Lo que se aparta del eje pesa más que la distancia: de «d» a la derecha va a «e», no a «b».
     expect(nextInDirection(at('d'), { dx: 1, dy: 0 }, others('d'))).toBe('e');
+    // Solo cuenta lo que queda del todo a ese lado: una lista a la izquierda con chapitas encima
+    // (que asoman a la derecha de su centro) lleva a la derecha a la ficha, no a las chapitas.
+    const list = { el: 'fila', l: 0, r: 260, t: 100, b: 140 };
+    const chips = [0, 1, 2].map((k) => ({ el: `chip${k}`, l: 150 + k * 45, r: 190 + k * 45, t: 20, b: 50 }));
+    const action = { el: 'fabricar', l: 300, r: 450, t: 180, b: 230 };
+    expect(nextInDirection(list, { dx: 1, dy: 0 }, [...chips, action])).toBe('fabricar');
+    expect(nextInDirection(list, { dx: 0, dy: -1 }, [...chips, action])).toMatch(/^chip/);
     // El cursor recorre ranuras, recetas y botones del cuerpo y del pie (no las pestañas: Q/E).
     expect(PANEL_NAV_SEL).toContain('.inv-slot');
     expect(PANEL_NAV_SEL).toContain('.rc-row');

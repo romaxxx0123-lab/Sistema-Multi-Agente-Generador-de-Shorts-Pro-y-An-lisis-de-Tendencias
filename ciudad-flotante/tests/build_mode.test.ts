@@ -27,7 +27,9 @@ import {
 } from '../src/build/catalog';
 import { cancelUpgradeConfirmModel, demolishConfirmModel, expandConfirmModel, refreshConfirm, upgradeConfirmModel } from '../src/build/confirm';
 import { buildGhostGeometry, dashedRibbon, GridView, reachArcPoints } from '../src/build/ghost';
-import { HUD_GLYPHS, tooltipPos, upgradeProgressText } from '../src/build/hud';
+import { costChipHtml, HUD_GLYPHS, levelsHtml, moduleFichaHtml, moduleTileHtml, summaryHtml, tabsHtml, toolsHtml, tooltipPos, upgradeProgressText, upgradeTileHtml } from '../src/build/hud';
+import { buildDiorama, createThumbRenderer, frameDiorama, ThumbCache, type ThumbRenderer } from '../src/build/thumbs';
+import { Burst, GhostView } from '../src/build/ghost';
 import { hasGlyph, MODULE_GLYPH } from '../src/ui/icons';
 import { fitDistance, ORBIT_LIMITS, OrbitRig, rescaleDistance } from '../src/build/orbit';
 import { GRUA_RANGE } from '../src/sim/debris';
@@ -1093,5 +1095,247 @@ describe('fix-ui: los diálogos de confirmación siguen a la simulación', () =>
     for (const m of sim.state.ship.modules) if (m.inventory) m.inventory.slots.fill(null);
     const r4 = refreshConfirm(sim, up);
     expect('close' in r4 && r4.close).toMatch(/^Depósito de agua: Faltan/);
+  });
+});
+
+/* ------------------------------------------------------------------ */
+/* Ronda «interfaz de juego»: barra de construir como en un juego      */
+/* ------------------------------------------------------------------ */
+
+/** Pintor falso de miniaturas (sin navegador). */
+function fakeRenderer(log: string[], fail: (t: string) => boolean = () => false): ThumbRenderer {
+  return {
+    render: (t) => {
+      log.push(t);
+      if (fail(t)) throw new Error(`no se pudo pintar ${t}`);
+      return `data:image/png;base64,${t}`;
+    },
+    dispose: () => log.push('suelta'),
+  };
+}
+
+describe('construcción: miniaturas 3D de la barra', () => {
+  it('cada tipo se pinta una sola vez, poco a poco, y queda en caché', () => {
+    const log: string[] = [];
+    let made = 0;
+    const cache = new ThumbCache(() => {
+      made++;
+      return fakeRenderer(log);
+    });
+    expect(cache.get('camarote')).toBeNull();
+    expect(cache.get('camarote')).toBeNull();
+    cache.request(['dormitorio', 'camarote']);
+    expect(cache.pending).toBe(2);
+    expect(cache.pump(1)).toBe(1);
+    expect(cache.get('camarote')).toBe('data:image/png;base64,camarote');
+    expect(cache.pump(5)).toBe(1);
+    expect(cache.pending).toBe(0);
+    expect(cache.get('dormitorio')).toBe('data:image/png;base64,dormitorio');
+    // Con la cola vacía suelta el contexto WebGL; lo ya pintado no se vuelve a pintar.
+    expect(log).toEqual(['camarote', 'dormitorio', 'suelta']);
+    expect(cache.pump(3)).toBe(0);
+    cache.get('camarote');
+    expect(cache.pending).toBe(0);
+    expect(made).toBe(1);
+    // Un tipo nuevo vuelve a crear el pintor.
+    cache.get('cocina');
+    expect(cache.pump()).toBe(1);
+    expect(made).toBe(2);
+  });
+
+  it('sin WebGL: iconos en vez de miniaturas, sin reintentarlo cada frame', () => {
+    let tries = 0;
+    const cache = new ThumbCache(() => {
+      tries++;
+      throw new Error('sin WebGL');
+    });
+    expect(cache.get('camarote')).toBeNull();
+    expect(cache.pump(2)).toBe(0);
+    expect(cache.unavailable).toBe(true);
+    expect(cache.get('camarote')).toBeNull();
+    expect(cache.pending).toBe(0);
+    cache.pump(2);
+    expect(tries).toBe(1);
+    // El pintor de verdad, sin navegador (ni WebGL), dice que no y la caché se queda con iconos.
+    expect(createThumbRenderer()).toBeNull();
+    const real = new ThumbCache();
+    real.get('camarote');
+    expect(real.pump()).toBe(0);
+    expect(real.unavailable).toBe(true);
+  });
+
+  it('si un módulo falla al pintarse, solo ese se queda con su icono', () => {
+    const log: string[] = [];
+    const cache = new ThumbCache(() => fakeRenderer(log, (t) => t === 'grua'));
+    cache.request(['grua', 'radar']);
+    expect(cache.pump(2)).toBe(2);
+    expect(cache.get('grua')).toBeNull();
+    expect(cache.get('radar')).toContain('radar');
+    expect(cache.unavailable).toBe(false);
+    expect(cache.pending).toBe(0);
+  });
+
+  it(
+    'cada módulo construible tiene su diorama (suelo y muebles del barco) y se encuadra',
+    () => {
+      const mats = { solid: new THREE.MeshLambertMaterial(), glass: new THREE.MeshLambertMaterial(), glow: new THREE.MeshBasicMaterial() };
+      const cam = new THREE.PerspectiveCamera(26, 200 / 144, 0.1, 200);
+      for (const def of MODULE_LIST.filter((d) => d.buildable)) {
+        const { group, own } = buildDiorama(def.id, mats);
+        const bb = new THREE.Box3().setFromObject(group);
+        expect(bb.isEmpty(), def.id).toBe(false);
+        // Más que el suelo: muebles, paredes o peldaños.
+        let meshes = 0;
+        group.traverse((o) => {
+          if ((o as THREE.Mesh).isMesh) meshes++;
+        });
+        expect(meshes, def.id).toBeGreaterThan(3);
+        frameDiorama(cam, group);
+        const c = bb.getCenter(new THREE.Vector3());
+        const toCenter = c.clone().sub(cam.position).normalize();
+        const fwd = new THREE.Vector3(0, 0, -1).applyQuaternion(cam.quaternion);
+        expect(toCenter.dot(fwd), def.id).toBeGreaterThan(0.98);
+        for (const o of own) o.dispose();
+      }
+    },
+    HEAVY_TIMEOUT,
+  );
+});
+
+describe('construcción: barra por categorías', () => {
+  it('pestañas de iconos: una por categoría, la activa con su nombre; con Demoler o Mejorar, ninguna', () => {
+    const html = tabsHtml('agua', 'build');
+    for (const c of CATEGORIES) expect(html).toContain(`data-v="${c.id}"`);
+    expect(html.match(/class="bm-tab on"/g)?.length).toBe(1);
+    expect(html).toMatch(/class="bm-tab on" data-act="cat" data-v="agua"/);
+    expect(html).toContain('⇧Tab');
+    expect(tabsHtml('agua', 'demolish')).not.toContain('bm-tab on');
+    expect(tabsHtml('agua', 'upgrade')).not.toContain('bm-tab on');
+  });
+
+  it('cada categoría enseña solo sus piezas, con su tecla 1–9, nombre corto, miniatura y coste', () => {
+    const sim = Simulation.newGame(11);
+    const have = stock(sim);
+    for (const cat of CATEGORIES) {
+      const cards = paletteModules(cat.id).map((d) => cardInfo(sim, d, have));
+      const html = cards.map((c, i) => moduleTileHtml(c, i, false)).join('');
+      for (const [i, c] of cards.entries()) {
+        expect(html).toContain(`data-v="${c.def.id}"`);
+        expect(html).toContain(`data-thumb="${c.def.id}"`);
+        expect(html).toContain(`<span class="bm-card-key">${i + 1}</span>`);
+        expect(html).toContain(`aria-label="${c.def.name}"`);
+      }
+      for (const other of MODULE_LIST.filter((d) => d.buildable && d.category !== cat.id)) expect(html).not.toContain(`data-v="${other.id}"`);
+    }
+    // Sin párrafos: la pieza no repite la descripción ni las estadísticas (van en la ficha).
+    const camarote = cardInfo(sim, moduleDef('camarote'), have);
+    const tile = moduleTileHtml(camarote, 0, true);
+    expect(tile).not.toContain(moduleDef('camarote').desc);
+    expect(tile).not.toContain('bm-stat');
+    expect(tile).toContain('bm-tile sel');
+    const ficha = moduleFichaHtml(camarote);
+    expect(ficha).toContain('bm-stat');
+    expect(ficha).toContain(camarote.sizeText);
+  });
+
+  it('coste en rojo solo lo que no alcanza; bloqueada, con candado y el plano que falta', () => {
+    const sim = Simulation.newGame(12);
+    const def = moduleDef('camarote');
+    const rich = cardInfo(sim, def, { madera: 99, tela: 99 });
+    expect(moduleTileHtml(rich, 0, false)).not.toContain('miss');
+    expect(moduleTileHtml(rich, 0, false)).not.toContain('poor');
+    const partial = cardInfo(sim, def, { madera: 99, tela: 0 });
+    const ph = moduleTileHtml(partial, 0, false);
+    expect(ph.match(/bm-chip miss/g)?.length).toBe(1);
+    expect(ph).toContain('poor');
+    const poor = cardInfo(sim, def, {});
+    expect(moduleTileHtml(poor, 0, false).match(/bm-chip miss/g)?.length).toBe(Object.keys(def.cost).length);
+    // La cifra del coste es lo que pide la pieza.
+    expect(costChipHtml({ id: 'madera', name: 'Madera', have: 3, need: 8, ok: false })).toMatch(/bm-chip miss.*<b>8<\/b>/);
+    const locked = cardInfo(sim, moduleDef('enfermeria'), {});
+    expect(locked.locked).toBe(true);
+    const lh = moduleTileHtml(locked, 3, false);
+    expect(lh).toContain('bm-tile-lock');
+    expect(lh).toContain('bm-plan');
+    expect(lh).toContain('locked');
+  });
+
+  it('herramientas redondas con su tecla; Girar apagado sin pieza; Demoler y Mejorar encendidos', () => {
+    const h = toolsHtml('build', false);
+    for (const k of ['R', 'U', 'X', 'F', 'B']) expect(h).toContain(`<span class="bm-tool-key">${k}</span>`);
+    expect(h).toContain('bm-toolbtn rotate off');
+    expect(toolsHtml('build', true)).not.toContain(' off');
+    expect(toolsHtml('demolish', true)).toContain('bm-toolbtn demolish on');
+    expect(toolsHtml('upgrade', true)).toContain('bm-toolbtn upgrade on');
+  });
+
+  it('lista de mejoras: placas de nivel, coste o barra de la obra', () => {
+    const sim = Simulation.newGame(13);
+    const list = upgradeList(sim);
+    if (!list.length) return;
+    const u = list[0]!;
+    const h = upgradeTileHtml(u, 0);
+    expect(h).toContain(`data-upid="${u.id}"`);
+    expect(h).toContain(`data-thumb="${u.type}"`);
+    const busy = upgradeTileHtml({ ...u, state: 'busy', progress: 0.4, etaMin: 20 }, 0);
+    expect(busy).toContain(`data-up-bar="${u.id}"`);
+  });
+
+  it('selector de nivel: corte del barco (superior, cubierta, bodega) con el piso actual y los vetados', () => {
+    const h = levelsHtml(3, 1, (l) => l !== 0);
+    const i2 = h.indexOf('bm-floor f2');
+    const i1 = h.indexOf('bm-floor f1');
+    const i0 = h.indexOf('bm-floor f0');
+    expect(i2).toBeGreaterThan(-1);
+    expect(i2).toBeLessThan(i1);
+    expect(i1).toBeLessThan(i0);
+    expect(h).toMatch(/bm-floor f1 on/);
+    expect(h).toMatch(/bm-floor f0 na/);
+    expect(h).toContain('Superior');
+    expect(h).toContain('Bodega');
+    expect(levelsHtml(3, 2, () => null)).not.toContain(' na');
+  });
+
+  it('medidores compactos de energía, agua, camas y eslora', () => {
+    const sim = Simulation.newGame(14);
+    const s = shipSummary(sim);
+    const html = summaryHtml(s);
+    for (const k of ['power', 'water', 'beds', 'ship']) expect(html).toContain(`bm-meter ${k}`);
+    expect(html).toContain(`<b>${s.lengthM}</b>`);
+    // Faltan camas: el medidor se pone en alarma.
+    expect(summaryHtml({ ...s, beds: 1, inhabitants: 4 })).toContain('bm-meter beds bad');
+  });
+});
+
+describe('construcción: colocar se siente bien', () => {
+  it('el fantasma cae en la celda nueva, se aplasta al tocar el suelo y vuelve al reposo', () => {
+    const start = GhostView.bounceAt(0);
+    expect(start.y).toBeGreaterThan(0.3);
+    const land = GhostView.bounceAt(0.075);
+    expect(land.y).toBe(0);
+    expect(land.sy).toBeLessThan(0.9);
+    expect(land.sxz).toBeGreaterThan(1.03);
+    const rest = GhostView.bounceAt(3);
+    expect(rest.y).toBe(0);
+    expect(Math.abs(rest.sy - 1)).toBeLessThan(0.001);
+    expect(Math.abs(rest.sxz - 1)).toBeLessThan(0.001);
+  });
+
+  it('serrín al colocar y tablas al desmontar: saltan, caen y se acaban', () => {
+    const b = new Burst();
+    b.fire('build', 0, 0, 4, 4, 3);
+    const built = b.alive;
+    expect(built).toBeGreaterThan(20);
+    expect(b.group.visible).toBe(true);
+    for (let i = 0; i < 30; i++) b.update(1 / 60);
+    expect(b.alive).toBeGreaterThan(0);
+    for (let i = 0; i < 150; i++) b.update(1 / 60);
+    expect(b.alive).toBe(0);
+    expect(b.group.visible).toBe(false);
+    b.fire('demolish', 0, 0, 8, 4, 0, 2.7);
+    expect(b.alive).toBeGreaterThan(built);
+    for (let i = 0; i < 200; i++) b.update(1 / 60);
+    expect(b.alive).toBe(0);
+    b.dispose();
   });
 });

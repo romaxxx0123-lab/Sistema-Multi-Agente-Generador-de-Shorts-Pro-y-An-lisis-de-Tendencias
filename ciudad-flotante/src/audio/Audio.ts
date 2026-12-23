@@ -62,6 +62,7 @@ import { QUEST_EVENT } from '../sim/quests';
 import { hourOf } from '../sim/time';
 import type { GameMode } from '../game/types';
 import { MOODS, MusicDirector, STINGERS, type MusicInput, type MusicMood, type StingerName } from './music';
+import { MUSIC_LEVEL } from './musicPlayer';
 
 /** Avisos → sonido. */
 const NOTIFY_SFX: Record<NotifyKind, string> = { info: 'aviso_info', good: 'aviso_bien', warn: 'aviso_atencion', danger: 'aviso_peligro' };
@@ -104,8 +105,6 @@ const ARRIVAL_MUSIC_GAP = 30;
 /** La banda sonora calla mientras suena la música de la llegada (≈ 8–14 s). */
 const ARRIVAL_MUSIC_LEN = 14;
 
-/** Nivel de la banda sonora en la mezcla con el volumen de música al máximo. */
-export const MUSIC_LEVEL = 1.3;
 /** Efectos que agachan la música mientras suenan (nivel 0..1): diálogos y avisos importantes. */
 export const MUSIC_DUCK: Record<string, number> = {
   voz_gato: 0.62,

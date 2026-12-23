@@ -180,6 +180,10 @@ export interface DialogState {
   sayUntil: number;
   /** Frase dicha en respuesta (charlar, dar, entregar…), si la hay. */
   reply: string | null;
+  /** Lo que dice al abrir la conversación (fijo: los cambios de la partida no reinician la caja). */
+  lines: string[];
+  /** El jugador acaba de elegir algo: la próxima frase del habitante es la respuesta. */
+  expect: boolean;
   /** Letras ya «habladas» (para los blips). */
   spoken: number;
 }
@@ -190,7 +194,7 @@ const STATES = new WeakMap<object, DialogState>();
 export function dialogState(env: UiEnv, npc: NpcState): DialogState {
   let st = STATES.get(env.ps);
   if (!st || st.npcId !== npc.id) {
-    st = { npcId: npc.id, line: 0, text: '', start: clock(), skip: false, cursor: 0, sayUntil: npc.say?.until ?? -1, reply: null, spoken: 0 };
+    st = { npcId: npc.id, line: 0, text: '', start: clock(), skip: false, cursor: 0, sayUntil: npc.say?.until ?? -1, reply: null, lines: [], expect: false, spoken: 0 };
     STATES.set(env.ps, st);
   }
   return st;
@@ -274,9 +278,11 @@ export function dialogOptions(env: UiEnv, npc: NpcState): DialogOption[] {
   const away = npc.awayUntil !== null;
   const out: DialogOption[] = [];
   const st = STATES.get(env.ps);
+  const before = (): void => {
+    // La respuesta del habitante (su próxima frase, npc.say) pasa a la caja de diálogo.
+    if (st) st.expect = true;
+  };
   const after = (): void => {
-    // La respuesta del habitante (npc.say) pasa a la caja en el siguiente repintado.
-    if (st) st.reply = null;
     env.refresh();
   };
   if (talk && !away) {
@@ -288,10 +294,10 @@ export function dialogOptions(env: UiEnv, npc: NpcState): DialogOption[] {
     for (const o of talk.options) {
       const c = care[o.id];
       if (!c) continue;
-      out.push({ id: o.id, label: c.label, glyph: c.glyph, enabled: o.enabled, tone: o.enabled ? 'good' : undefined, title: o.label, run: () => (env.act(sim.npcOption(npc.id, o.id), 'good'), after()) });
+      out.push({ id: o.id, label: c.label, glyph: c.glyph, enabled: o.enabled, tone: o.enabled ? 'good' : undefined, title: o.label, run: () => (before(), env.act(sim.npcOption(npc.id, o.id), 'good'), after()) });
     }
     const chat = talk.options.find((o) => o.id === 'charlar');
-    if (chat) out.push({ id: 'charlar', label: 'Charlar', glyph: 'smile', enabled: chat.enabled, title: chat.enabled ? '' : 'Está durmiendo', run: () => (env.act(sim.npcOption(npc.id, 'charlar'), 'good'), after()) });
+    if (chat) out.push({ id: 'charlar', label: 'Charlar', glyph: 'smile', enabled: chat.enabled, title: chat.enabled ? '' : 'Está durmiendo', run: () => (before(), env.act(sim.npcOption(npc.id, 'charlar'), 'good'), after()) });
     out.push({
       id: 'dar',
       label: 'Dar objeto',
@@ -319,7 +325,7 @@ export function dialogOptions(env: UiEnv, npc: NpcState): DialogOption[] {
         tone: quest.ready ? 'primary' : undefined,
         cls: 'q-deliver',
         title: quest.ready ? `Dar ${quest.label} a ${npc.name}` : `Te faltan ${quest.qty - quest.have}`,
-        run: () => (env.act(sim.deliverQuest(quest.id), 'good'), after()),
+        run: () => (before(), env.act(sim.deliverQuest(quest.id), 'good'), after()),
       });
     }
   }
@@ -443,7 +449,7 @@ export function dialogKey(env: UiEnv, npcId: string, code: string): boolean {
       env.refresh();
       return true;
     }
-    const lines = dialogLines(env, npc);
+    const lines = st.lines.length ? st.lines : dialogLines(env, npc);
     if (!st.reply && st.line < lines.length - 1) {
       st.line++;
       env.refresh();
@@ -713,11 +719,16 @@ export function renderNpc(env: UiEnv, npcId: string): PanelView | null {
     return { title: npc.name, glyph: 'person', body: h('div', { class: 'dlg-wrap ficha' }, fichaView(env, npc)), cls: 'pn-wide pn-dlg pn-dlg-ficha' };
   }
 
-  // Línea en la caja: la respuesta reciente (npc.say) manda; si no, sus frases una a una.
-  const lines = dialogLines(env, npc);
-  if (npc.say && npc.say.until !== st.sayUntil && sim.state.time < npc.say.until) {
+  // Línea en la caja: la respuesta a lo último que hizo el jugador (npc.say) manda; si no, lo que
+  // dijo al abrir, una frase tras otra. Lo que comenta por su cuenta no interrumpe la caja.
+  if (!st.lines.length) st.lines = dialogLines(env, npc);
+  const lines = st.lines;
+  if (npc.say && npc.say.until !== st.sayUntil) {
     st.sayUntil = npc.say.until;
-    st.reply = npc.say.text;
+    if (st.expect && sim.state.time < npc.say.until) {
+      st.reply = npc.say.text;
+      st.expect = false;
+    }
   }
   const lineIdx = Math.max(0, Math.min(st.line, lines.length - 1));
   setLine(st, st.reply ?? lines[lineIdx] ?? '…');
@@ -760,8 +771,8 @@ export function renderNpc(env: UiEnv, npcId: string): PanelView | null {
             onClick: () => {
               if (!s) return;
               uiSfx(env, 'ui_ok');
+              st.expect = true;
               env.act(sim.giveItemToNpc(npc.id, i), 'good');
-              st.reply = null;
             },
             dim: !!s && !['comida', 'bebida', 'medicina'].includes(ITEMS[s.id]?.category ?? ''),
           })),

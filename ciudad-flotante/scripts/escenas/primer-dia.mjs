@@ -30,14 +30,25 @@ export default async (page, h) => {
   });
   await install(page);
 
-  // 1. Menú principal → Nueva partida
+  // 1. Portada («Pulsa cualquier tecla») → menú principal → Nueva partida
+  if ((await ev(() => __game.cmd.uiScreen())) === 'title') {
+    await page.keyboard.press('Enter');
+    await h.step(2);
+  }
   const btn = page.locator('button', { hasText: 'Nueva partida' }).first();
   const box = await btn.boundingBox();
   if (box) await page.mouse.click(box.x + box.width / 2, box.y + box.height / 2);
   await h.step(5);
   // Si había guardados, pide confirmación.
   if (await page.locator('button', { hasText: 'Empezar' }).count()) await clickText(page, h, 'button', 'Empezar');
-  check('nueva partida desde el menú', (await ev(() => __game.ctx.mode)) === 'play');
+  // Iris de gatito y, sin «autostart» en la URL, la intro: se salta con Esc.
+  await stepUntil(page, "g.ctx.mode === 'play'", 60, 0.05);
+  if (await ev(() => __game.ctx.ui.introPlaying)) {
+    await page.keyboard.press('Escape');
+    await h.step(2);
+  }
+  await stepUntil(page, '!g.ctx.ui.introPlaying && !g.ctx.ui.transitioning', 120, 0.05);
+  check('nueva partida desde el menú', (await ev(() => __game.ctx.mode)) === 'play' && !(await ev(() => __game.ctx.paused)));
   await sh('01-inicio.png');
 
   // 2. Moverse

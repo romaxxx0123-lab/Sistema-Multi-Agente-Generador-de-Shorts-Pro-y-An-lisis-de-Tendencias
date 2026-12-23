@@ -23,7 +23,7 @@ import { dismissTutorial, resumeTutorial } from '../sim/tutorial';
 import { DragManager } from './drag';
 import { refKey, type PanelState, type UiEnv } from './env';
 import { Hud } from './hud';
-import { Intro } from './intro';
+import { Intro, introWanted } from './intro';
 import { Menus } from './menus';
 import { Transition, type TransitionKind } from './transition';
 import { renderPanel } from './panels/index';
@@ -141,26 +141,53 @@ const HOVER_SFX_GAP = 70;
 /** Duración de la salida del panel (ms; la animación CSS dura un poco menos). */
 const PANEL_LEAVE_MS = 200;
 
+/** Caja de una opción del panel (px de pantalla). */
+export interface NavBox<T> {
+  el: T;
+  l: number;
+  t: number;
+  r: number;
+  b: number;
+}
+
 /**
- * Siguiente opción en una dirección (navegación espacial de los paneles): la más cercana en ese
- * sentido, penalizando lo que se aparta del eje. `null` si no hay nada más allá.
+ * Siguiente opción en una dirección (navegación espacial de los paneles): de las que quedan del todo
+ * a ese lado, la más cercana, penalizando lo que se aparta del eje (nada si se solapan en él).
+ * `null` si no hay nada más allá.
  */
-export function nextInDirection<T>(from: { x: number; y: number }, dir: { dx: number; dy: number }, items: { el: T; x: number; y: number }[]): T | null {
-  let best: T | null = null;
-  let bestScore = Infinity;
-  for (const it of items) {
-    const ddx = it.x - from.x;
-    const ddy = it.y - from.y;
-    const along = dir.dx !== 0 ? ddx * dir.dx : ddy * dir.dy;
-    if (along <= 6) continue;
-    const across = dir.dx !== 0 ? Math.abs(ddy) : Math.abs(ddx);
-    const score = along + across * 2.2;
-    if (score < bestScore) {
-      bestScore = score;
-      best = it.el;
+export function nextInDirection<T>(from: Omit<NavBox<T>, 'el'>, dir: { dx: number; dy: number }, items: NavBox<T>[]): T | null {
+  const TOL = 8;
+  const cx = (b: Omit<NavBox<T>, 'el'>): number => (b.l + b.r) / 2;
+  const cy = (b: Omit<NavBox<T>, 'el'>): number => (b.t + b.b) / 2;
+  // Primero, lo que queda del todo a ese lado; si no hay nada, lo que tenga el centro más allá.
+  for (const strict of [true, false]) {
+    let best: T | null = null;
+    let bestScore = Infinity;
+    for (const it of items) {
+      let gap: number;
+      let across: number;
+      if (dir.dx !== 0) {
+        const beyond = strict ? (dir.dx > 0 ? it.l >= from.r - TOL : it.r <= from.l + TOL) : dir.dx > 0 ? cx(it) > cx(from) + 2 : cx(it) < cx(from) - 2;
+        if (!beyond) continue;
+        gap = Math.max(0, dir.dx > 0 ? it.l - from.r : from.l - it.r);
+        const overlap = Math.min(it.b, from.b) - Math.max(it.t, from.t);
+        across = overlap > 0 ? 0 : Math.abs(cy(it) - cy(from));
+      } else {
+        const beyond = strict ? (dir.dy > 0 ? it.t >= from.b - TOL : it.b <= from.t + TOL) : dir.dy > 0 ? cy(it) > cy(from) + 2 : cy(it) < cy(from) - 2;
+        if (!beyond) continue;
+        gap = Math.max(0, dir.dy > 0 ? it.t - from.b : from.t - it.b);
+        const overlap = Math.min(it.r, from.r) - Math.max(it.l, from.l);
+        across = overlap > 0 ? Math.abs(cx(it) - cx(from)) * 0.15 : Math.abs(cx(it) - cx(from));
+      }
+      const score = gap + across * 2.2;
+      if (score < bestScore) {
+        bestScore = score;
+        best = it.el;
+      }
     }
+    if (best !== null) return best;
   }
-  return best;
+  return null;
 }
 
 export class UI {
@@ -397,8 +424,7 @@ export class UI {
   /** Partida nueva desde los menús: iris, partida y (salvo con `autostart` en la URL) la intro. */
   startNewGame(): void {
     if (this.fx.active) return;
-    const q = typeof location !== 'undefined' ? new URLSearchParams(location.search) : new URLSearchParams();
-    const intro = q.has('intro') || !q.has('autostart');
+    const intro = introWanted(typeof location !== 'undefined' ? location.search : '');
     this.fx.run('iris', () => {
       this.introNext = intro;
       try {
@@ -425,7 +451,9 @@ export class UI {
 
   /** Salta la intro con un fundido a negro. */
   skipIntro(): void {
-    if (!this.intro.playing || this.fx.active) return;
+    if (!this.intro.playing || this.fx.current === 'fundido') return;
+    // Si aún se está abriendo el iris de la partida nueva, se termina ya.
+    if (this.fx.active) this.fx.finish();
     this.sfx('ui_ok');
     this.fx.run('fundido', () => this.endIntro(), { inDur: 0.35, hold: 0.05, outDur: 0.05 });
   }
@@ -785,14 +813,14 @@ export class UI {
       this.hoverSfx();
       return;
     }
-    const center = (el: Element): { x: number; y: number } => {
+    const box = (el: Element): NavBox<Element> => {
       const r = el.getBoundingClientRect();
-      return { x: r.left + r.width / 2, y: r.top + r.height / 2 };
+      return { el, l: r.left, t: r.top, r: r.right, b: r.bottom };
     };
     const next = nextInDirection(
-      center(cur),
+      box(cur),
       { dx, dy },
-      items.filter((el) => el !== cur).map((el) => ({ el, ...center(el) })),
+      items.filter((el) => el !== cur).map(box),
     );
     if (!next) {
       // Tope: el aro rebota contra el borde.
@@ -815,6 +843,8 @@ export class UI {
     }
     let target: Element = el;
     if (el.matches('.rc-row.sel')) {
+      // La receta queda elegida de verdad (no se cambia sola si se acaban sus ingredientes).
+      (el as HTMLElement).click();
       const main = this.panelLayer.querySelector('.rd-actions .btn.primary');
       if (main) target = main;
     } else if (el.matches('.inv-slot.sel') && this.panel?.kind === 'inventory') {

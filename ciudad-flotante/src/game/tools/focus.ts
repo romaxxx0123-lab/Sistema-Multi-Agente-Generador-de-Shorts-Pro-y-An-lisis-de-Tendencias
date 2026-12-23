@@ -95,11 +95,12 @@ interface Framing {
   strict: boolean;
 }
 
+/** Ángulo en (−π, π] (sin bucles: un valor no finito da 0). */
 const wrap = (a: number): number => {
-  let x = a;
-  while (x > Math.PI) x -= Math.PI * 2;
-  while (x < -Math.PI) x += Math.PI * 2;
-  return x;
+  if (!Number.isFinite(a)) return 0;
+  const t = Math.PI * 2;
+  const x = (((a + Math.PI) % t) + t) % t;
+  return x - Math.PI;
 };
 
 /** Yaw que mira de `from` hacia `to` (en planta). */

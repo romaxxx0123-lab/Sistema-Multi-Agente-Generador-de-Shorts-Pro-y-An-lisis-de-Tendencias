@@ -814,14 +814,15 @@ export class Burst {
       const dx = p.x - cx;
       const dz = p.z - cz;
       const dl = Math.max(0.3, Math.hypot(dx, dz));
-      const out = build ? this.range(1.2, 2.8) : this.range(1.5, 4);
-      const len = build ? this.range(0.08, 0.2) : this.range(0.2, 0.5);
+      // Exagerado a propósito (estilo juguete): se ve desde la cámara orbital, a decenas de metros.
+      const out = build ? this.range(2, 4.5) : this.range(2, 5);
+      const len = build ? this.range(0.3, 0.6) : this.range(0.6, 1.4);
       this.list.push({
         x: p.x,
         y: y + (build ? 0.15 : this.range(0.2, Math.max(0.4, h * 0.8))),
         z: p.z,
         vx: (dx / dl) * out + this.range(-0.6, 0.6),
-        vy: build ? this.range(3, 5.5) : this.range(2.5, 6),
+        vy: build ? this.range(4, 7) : this.range(3, 7),
         vz: (dz / dl) * out + this.range(-0.6, 0.6),
         rx: this.range(0, 6.28),
         ry: this.range(0, 6.28),
@@ -843,14 +844,14 @@ export class Burst {
       const dx = p.x - cx;
       const dz = p.z - cz;
       const dl = Math.max(0.3, Math.hypot(dx, dz));
-      const r = build ? this.range(0.25, 0.45) : this.range(0.35, 0.7);
+      const r = build ? this.range(0.6, 1) : this.range(0.8, 1.4);
       this.list.push({
         x: p.x,
         y: y + 0.2,
         z: p.z,
-        vx: (dx / dl) * this.range(0.5, 1.2),
-        vy: this.range(0.5, 1.3),
-        vz: (dz / dl) * this.range(0.5, 1.2),
+        vx: (dx / dl) * this.range(1, 2.2),
+        vy: this.range(0.8, 1.8),
+        vz: (dz / dl) * this.range(1, 2.2),
         rx: this.range(0, 6.28),
         ry: this.range(0, 6.28),
         wx: this.range(-1, 1),

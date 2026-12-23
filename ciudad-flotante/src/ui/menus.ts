@@ -291,15 +291,15 @@ export class Menus {
     if (!this.opts.length) return;
     const next = this.firstEnabled(this.sel + dir, dir);
     if (next < 0 || next === this.sel) return;
-    this.select(next, true);
+    this.select(next);
   }
 
-  private select(i: number, keyboard = false): void {
+  private select(i: number): void {
     if (i === this.sel || !this.opts[i] || this.opts[i]!.disabled) return;
     this.sel = i;
     this.selBy.set(this.screenKey(), i);
     const now = typeof performance !== 'undefined' ? performance.now() : Date.now();
-    if (keyboard || now - this.lastHover > 70) {
+    if (now - this.lastHover > 70) {
       this.lastHover = now;
       this.sfx('ui_hover');
     }
@@ -636,7 +636,7 @@ export class Menus {
         cell('people', String(st.npcs.length), 'habitantes'),
         cell('waves', String(Math.round(st.voyage.distance)), 'millas'),
         cell('page', `${pages}/${STORY_PAGES.length}`, 'hojas'),
-        cell('hull', String(st.ship.modules.length), 'módulos'),
+        cell('hammer', String(st.ship.modules.length), 'módulos'),
       ),
     );
   }
@@ -1003,7 +1003,7 @@ export class Menus {
       return {
         opt: { key: k, label, left: () => this.nudge(k, -1), right: () => this.nudge(k, 1) },
         body: [
-          h('span', { class: 'gm-set-label' }, gl(glyphName, 'gl'), label),
+          h('span', { class: 'gm-set-label' }, glyphName === 'note' ? h('span', { class: 'gl', html: NOTE_SVG }) : gl(glyphName, 'gl'), label),
           h(
             'div',
             { class: 'gm-set-val gm-slider' },
@@ -1096,7 +1096,7 @@ export class Menus {
       ];
     }
     if (tab === 'sonido') {
-      return [slider('volume', 'Volumen', 'radio'), slider('musicVolume', 'Música', 'star'), reset];
+      return [slider('volume', 'Volumen', 'radio'), slider('musicVolume', 'Música', 'note'), reset];
     }
     return [
       toggle('Consejos', 'info', this.tipsOn(), (v) => this.setTips(v)),
@@ -1134,9 +1134,9 @@ export class Menus {
       ]),
       group('Paneles', 'book', [
         row([keycap('Tab'), keycap('I')], 'bag', 'Mochila'),
-        row(keycap('C'), 'hammer', 'Fabricar'),
+        row(keycap('C'), 'gear', 'Fabricar'),
         row(keycap('J'), 'book', 'Diario'),
-        row(keycap('B'), 'hull', 'Construir'),
+        row(keycap('B'), 'hammer', 'Construir'),
         row(keycap('Esc'), 'anchor', 'Pausa'),
       ]),
       group('Mochila', 'box', [
@@ -1175,6 +1175,11 @@ export const PAW_SVG =
   '<ellipse cx="35" cy="20.5" rx="5.2" ry="6" fill="#ff9fb4"/>' +
   '<circle cx="45.5" cy="13.6" r="2.4" fill="#ff9fb4"/><circle cx="48.6" cy="20" r="2.4" fill="#ff9fb4"/><circle cx="46" cy="26.6" r="2.4" fill="#ff9fb4"/>' +
   '</svg>';
+
+/** Corchea (ajuste de Música; no hay glifo propio). */
+const NOTE_SVG =
+  '<svg viewBox="0 0 24 24" xmlns="http://www.w3.org/2000/svg" aria-hidden="true" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">' +
+  '<path d="M9 18 V5 L20 3 V16"/><circle cx="6.5" cy="18" r="2.5"/><circle cx="17.5" cy="16" r="2.5"/></svg>';
 
 /** Marca del título: velero low-poly. */
 const LOGO_SVG =

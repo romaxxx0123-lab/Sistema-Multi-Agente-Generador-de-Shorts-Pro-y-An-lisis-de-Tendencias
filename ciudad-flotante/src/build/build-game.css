@@ -419,8 +419,8 @@
 
 .bm-root .bm-cards {
   gap: 12px;
-  padding: 20px 8px 6px;
-  margin-top: -6px;
+  padding: 30px 8px 6px;
+  margin-top: -16px;
   scrollbar-width: none;
 }
 
@@ -496,10 +496,10 @@
 .bm-root .bm-tile.sel::before {
   content: '';
   position: absolute;
-  top: -27px;
+  top: -22px;
   left: 50%;
   width: 22px;
-  height: 16px;
+  height: 15px;
   translate: -50% 0;
   background: var(--brass);
   clip-path: polygon(0 0, 100% 0, 50% 100%);
@@ -511,10 +511,10 @@
 .bm-root .bm-tile.sel::after {
   content: '';
   position: absolute;
-  top: -31px;
+  top: -26px;
   left: 50%;
   width: 30px;
-  height: 22px;
+  height: 21px;
   translate: -50% 0;
   background: var(--line);
   clip-path: polygon(0 0, 100% 0, 50% 100%);
@@ -800,6 +800,32 @@
 
 .bm-root .bm-tile-pips .bm-pips {
   gap: 2px;
+}
+
+.bm-root .bm-tile-pips .bm-pip {
+  display: inline-grid;
+  place-items: center;
+  min-width: 18px;
+  height: 18px;
+  padding: 0 2px;
+  border: 2px solid var(--line);
+  border-radius: 6px;
+  background: #ffffff;
+  color: var(--line);
+  font-family: var(--font-game);
+  font-size: 10px;
+  font-weight: 600;
+  line-height: 1;
+  box-shadow: 0 2px 0 var(--line);
+}
+
+.bm-root .bm-tile-pips .bm-pip.on {
+  background: linear-gradient(180deg, var(--brass-hi), var(--brass));
+}
+
+.bm-root .bm-tile-pips .bm-pip.work {
+  background: linear-gradient(180deg, var(--candy-yellow-hi), var(--candy-yellow-lo));
+  animation: bm-blink 1s ease-in-out infinite;
 }
 
 .bm-root .bm-upcard.up-blocked .bm-thumb,
