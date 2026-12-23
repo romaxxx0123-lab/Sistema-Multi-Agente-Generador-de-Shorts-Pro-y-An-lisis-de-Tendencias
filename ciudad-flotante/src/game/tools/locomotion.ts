@@ -191,7 +191,10 @@ export class NpcCollider {
     }
     const pushed = pushOutOfObstacles(col, body, obstacles, away);
     const advanced = Math.hypot(body.pos.x - from.x, body.pos.z - from.z);
-    if (pushed && wantsMove && advanced < 0.4 * dt) this.blocked += dt;
+    // También cuenta si no llega a tocarle porque `steerAround` le desvía contra el marco de una
+    // puerta: pegado a un habitante sin avanzar (B10).
+    const touching = pushed || obstacles.some((o) => Math.abs(o.y - body.pos.y) <= OBSTACLE_DY && Math.hypot(body.pos.x - o.x, body.pos.z - o.z) < o.r + PLAYER_RADIUS + 0.15);
+    if (touching && wantsMove && advanced < 0.4 * dt) this.blocked += dt;
     else this.blocked = Math.max(0, this.blocked - dt);
     if (this.blocked >= NPC_SQUEEZE_TIME) {
       this.ghost = true;

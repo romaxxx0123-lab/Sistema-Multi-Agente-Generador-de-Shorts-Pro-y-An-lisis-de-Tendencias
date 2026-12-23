@@ -2394,3 +2394,24 @@ describe('[ola2 cámara] el momento de recompensa nunca roba el control', async 
     for (const k of ['Mouse0', 'KeyE', 'KeyF', 'Space', 'Escape', 'Digit3', 'Tab']) expect(rewardInterrupted(fake([k], [])), k).toBe(true);
   });
 });
+
+describe('[ola2 cámara] B10: un gatito en el marco de una puerta no deja atascado al jugador', () => {
+  it('pegado a él sin avanzar (aunque el desvío evite el empujón), al segundo se le puede atravesar', () => {
+    const sim = new Simulation(createNewGame(7));
+    const npc: Obstacle = { x: 6, y: LEVEL_H, z: 0, r: NPC_RADIUS, h: 1.8 };
+    // Justo al lado, sin solaparse (no hay empujón), e intentando andar sin avanzar.
+    const body: Body = { pos: { x: 6 - (NPC_RADIUS + PLAYER_RADIUS + 0.08), y: LEVEL_H, z: 0 }, vy: 0, onGround: true };
+    const nc = new NpcCollider();
+    const dt = 1 / 60;
+    let t = 0;
+    for (; t < NPC_SQUEEZE_TIME + 0.5 && !nc.ghost; t += dt) {
+      nc.resolve(sim.collision, body, [npc], { x: -1, z: 0 }, { x: body.pos.x, z: body.pos.z }, true, dt);
+    }
+    expect(nc.ghost).toBe(true);
+    expect(t).toBeLessThan(NPC_SQUEEZE_TIME + 0.1);
+    // Sin intención de andar no cuenta.
+    const idle = new NpcCollider();
+    for (let i = 0; i < 120; i++) idle.resolve(sim.collision, body, [npc], { x: -1, z: 0 }, { x: body.pos.x, z: body.pos.z }, false, dt);
+    expect(idle.ghost).toBe(false);
+  });
+});

@@ -163,6 +163,8 @@ export default async (page, h) => {
   // 8. Beber del depósito de la bodega (E bebe directamente)
   const thirst0 = await ev(() => __game.state.player.needs.thirst);
   u = await useProp(page, h, '9:0', { label: 'deposito bodega' });
+  // El trago dura un poco: se espera a que acabe (antes dependía de lo que tardara la captura).
+  await stepUntil(page, `g.state.player.needs.thirst > ${thirst0}`, 90);
   const thirst1 = await ev(() => __game.state.player.needs.thirst);
   check('bajar a la bodega y beber con E', thirst1 > thirst0 || thirst0 > 97, `${thirst0.toFixed(0)} → ${thirst1.toFixed(0)}`);
   if (await ev(() => __game.ctx.ui.panelOpen)) await closePanel(page, h);

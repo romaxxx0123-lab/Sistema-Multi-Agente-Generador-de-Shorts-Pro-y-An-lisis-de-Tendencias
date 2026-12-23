@@ -85,6 +85,10 @@ const NAVY = '#1d3f73';
 const CORD = '#f3ead6';
 const LANTERN_GLOW = '#ffc070';
 
+const _pa = new THREE.Vector3();
+const _pb = new THREE.Vector3();
+const _pc = new THREE.Vector3();
+
 /* ------------------------------------------------------------------ */
 /* Geometría de apoyo                                                   */
 /* ------------------------------------------------------------------ */
@@ -328,7 +332,18 @@ export class RankDecorView {
             pos.setXYZ(vi, s.tips!.base[k * 3]! + s.side.x * w, s.tips!.base[k * 3 + 1]! + Math.abs(w) * 0.25, s.tips!.base[k * 3 + 2]! + s.side.z * w);
           });
           pos.needsUpdate = true;
-          s.tips.geo.computeVertexNormals();
+          // normales de cara solo de los banderines (el cordel de la misma malla no cambia)
+          const nrm = s.tips.geo.getAttribute('normal') as THREE.BufferAttribute;
+          for (const vi of s.tips.idx) {
+            _pa.fromBufferAttribute(pos, vi - 2);
+            _pb.fromBufferAttribute(pos, vi - 1);
+            _pc.fromBufferAttribute(pos, vi);
+            _pc.sub(_pb);
+            _pa.sub(_pb);
+            _pc.cross(_pa).normalize();
+            for (let j = vi - 2; j <= vi; j++) nrm.setXYZ(j, _pc.x, _pc.y, _pc.z);
+          }
+          nrm.needsUpdate = true;
         }
       }
       for (const fl of p.flags) fl.update(t, strength, windYaw);
@@ -472,7 +487,6 @@ export class RankDecorView {
         // segunda guirnalda: se une al halo de la pieza (un único dibujo por cordel)
         p.extraGlows.push(glow);
       } else p.glow = glow;
-    }
       this.mesh(p, inner, cord.build(), this.solid, 'cordel-farolillos', false);
     }
     p.swings.push(swing);

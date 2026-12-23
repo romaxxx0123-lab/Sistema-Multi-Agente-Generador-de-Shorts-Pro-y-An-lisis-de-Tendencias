@@ -398,7 +398,10 @@ export class Interaction implements ToolEnv {
     // Se para quien pasea o está de charla (así se le puede hablar aunque fuera andando: B9);
     // quien trabaja, come o está sentado sigue con lo suyo (solo gira la cabeza). Si el jugador va
     // andando y ya lo tiene encima, no se le planta delante (se le rodea o sigue su camino: B10).
-    const moving = (ctx.player?.speed ?? 0) > 1.0;
+    // Andando, o empujando para andar aunque algo le frene (un gatito en el marco de una puerta).
+    const input = ctx.input as { down?: (c: string) => boolean } | undefined;
+    const pushing = !!input?.down && ['KeyW', 'KeyA', 'KeyS', 'KeyD', 'ArrowUp', 'ArrowDown'].some((c) => input.down!(c));
+    const moving = (ctx.player?.speed ?? 0) > 1.0 || pushing;
     const n = id ? ctx.sim.state.npcs.find((o) => o.id === id) : null;
     const pp = ctx.sim.state.player.pos;
     const close = !!n && Math.hypot(n.pos.x - pp.x, n.pos.z - pp.z) < 1.6;

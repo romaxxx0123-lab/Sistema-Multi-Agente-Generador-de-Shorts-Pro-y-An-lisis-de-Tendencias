@@ -23,6 +23,9 @@
  * mejoras en obras (andamio ligero y cartel con la barra de progreso de `module.upgrade`),
  * ahumadero, vivero, grúa y radar de los módulos especializados, luz cálida de la sala común,
  * resaltado del objetivo, ocultación por nivel y vista en corte.
+ * Adornos de rango (ship/rankDecor.ts): banderines, farolillos, gallardete, escudo y corona según
+ * `state.progress.rank`; al subir de rango (evento 'rango' del bus) el nuevo aparece con rebote y
+ * confeti, y al cargar otra partida se ponen los suyos sin celebrar.
  *
  * `getPropObject(key)` devuelve un Object3D por prop (posición/rotación del prop, con
  * `userData` {key, kind, moduleId, interact, index}) que contiene sus partes animadas y una
