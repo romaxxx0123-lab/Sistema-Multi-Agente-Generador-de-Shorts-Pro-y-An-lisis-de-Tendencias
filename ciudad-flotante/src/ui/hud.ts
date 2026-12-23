@@ -1051,6 +1051,13 @@ export class Hud {
    */
   tutorialQuiet(): boolean {
     if (this.time < this.holdUntil) return true;
+    // Pescando o con el gancho en el agua, la guía calla: el jugador está a lo suyo.
+    try {
+      const ts = this.ctx.interaction?.toolState;
+      if (ts && (ts.fishing !== 'idle' || ts.hook !== 'idle')) return true;
+    } catch {
+      /* sin herramientas (pruebas) */
+    }
     if (this.lane.visible.some((t) => t.kind === 'danger')) return true;
     // Con un suceso de peligro o aviso en marcha, la guía calla hasta que termina. Con uno amable
     // (mercante, banco de peces…) solo calla su primera media hora: tiene su aviso y su chapita,

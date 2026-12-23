@@ -25,7 +25,7 @@ import { onProgressEvent, type DaySummary, type ProgressEvent, type RankView } f
 import { dayOf } from '../sim/time';
 import { catchCardShowing } from './collection';
 import { itemName } from './fmt';
-import { glyph, itemIcon } from './icons';
+import { glyph, itemIcon, WEATHER_GLYPH } from './icons';
 import { h, patch, type VNode } from './vdom';
 import { gl, kbd } from './widgets';
 import './progress.css';
@@ -458,7 +458,8 @@ export class ProgressUi {
       h(
         'div',
         { class: 'pg-day-card' },
-        h('div', { class: 'pg-day-sun', html: glyph('sun') }),
+        // El dibujo de la tarjeta va con el tiempo que hace al despertar (sol, nubes, tormenta…).
+        h('div', { class: 'pg-day-sun', html: glyph(WEATHER_GLYPH[this.ctx.sim.state.weather?.kind ?? 'despejado'] ?? 'sun') }),
         h('div', { class: 'pg-day-head' }, h('b', null, `Día ${s.day}`), h('span', null, 'completado')),
         h(
           'div',
