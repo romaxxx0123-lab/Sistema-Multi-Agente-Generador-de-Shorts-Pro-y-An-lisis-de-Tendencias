@@ -15,12 +15,12 @@ import { npcRoleName } from '../../sim/npc';
 import { HOTBAR_SLOTS } from '../../sim/constants';
 import { eventStatusText } from '../../sim/events';
 import { healthRatePerHour, playerConditions, warmthEnvironment } from '../../sim/needs';
-import { dayOf } from '../../sim/time';
-import { resumeTutorial, dismissTutorial, tutorialProgress } from '../../sim/tutorial';
+import { clockText, dayOf } from '../../sim/time';
+import { resumeTutorial } from '../../sim/tutorial';
 import { currentRegion, isAnchored } from '../../sim/voyage';
 import { weatherName } from '../../sim/weather';
 import type { UiEnv } from '../env';
-import { agoText, dayClock, duration, itemName, num, signed } from '../fmt';
+import { dayClock, duration, itemName, num, signed } from '../fmt';
 import { EVENT_GLYPH, MODULE_GLYPH } from '../icons';
 import { bedSummary, CATEGORY_NAMES, eventTone, foodSummary, itemEffects, moduleIssues, recipeRows, sortedEvents, sortInventory, toolUse, useVerb } from '../model';
 import { cx, h, type VInput, type VNode } from '../vdom';
@@ -473,124 +473,148 @@ function diaryTab(env: UiEnv): VNode {
   return h('div', { class: 'diary' }, seg, view === 'cuaderno' ? notebookView(env) : logTab(env));
 }
 
+/**
+ * Diario de a bordo: un cuaderno manuscrito. A la izquierda, lo que pasa ahora (si pasa algo) y las
+ * entradas agrupadas por día con la hora del barco («Día 1» · «07:00»); a la derecha, la travesía
+ * y los sellos de lo conseguido (sin casillas a cero). Los consejos no se cuentan aquí.
+ */
 function logTab(env: UiEnv): VNode {
   const sim = env.ctx.sim;
   const st = sim.state;
   const evs = sortedEvents(st.events.active);
   const log = [...st.log].reverse().slice(0, 60);
   const region = currentRegion(sim);
-  const stats = st.player.stats;
-  const tut = tutorialProgress(sim);
   const route = st.voyage.route;
+  // Entradas por día (del más reciente al más antiguo).
+  const days: { day: number; items: { at: number; text: string; kind: string; i: number }[] }[] = [];
+  log.forEach((e, i) => {
+    const d = dayOf(e.at);
+    let g = days[days.length - 1];
+    if (!g || g.day !== d) days.push((g = { day: d, items: [] }));
+    g.items.push({ at: e.at, text: e.text, kind: e.kind, i });
+  });
+  const stamps = diaryStamps(env);
   return h(
     'div',
-    { class: 'log-layout' },
+    { class: 'log-layout diary-book' },
     h(
       'div',
-      { class: 'log-left scroll' },
-      section(
-        'Situaciones en curso',
-        evs.length
-          ? h(
-              'div',
-              { class: 'ev-list' },
-              evs.map((ev) =>
+      { class: 'log-left scroll nb-paper diary-page' },
+      evs.length
+        ? h(
+            'div',
+            { class: 'ev-list diary-now' },
+            evs.map((ev) =>
+              h(
+                'div',
+                { key: ev.id, class: cx('ev-card', 'big', 'diary-note', `tone-${eventTone(ev.type)}`) },
+                h('div', { class: 'ev-head' }, gl(EVENT_GLYPH[ev.type] ?? 'alert', 'gl ev-ico'), h('b', null, ev.title), h('span', { class: 'ev-time' }, eventStatusText(sim, ev))),
+                ev.objectives.length
+                  ? h(
+                      'ul',
+                      { class: 'ev-objs' },
+                      ev.objectives.map((o, i) => h('li', { key: i, class: o.done ? 'done' : '' }, h('span', { class: 'ev-check' }, o.done ? '✓' : ''), o.text)),
+                    )
+                  : null,
+                ev.choices.length ? h('div', { class: 'ev-hint' }, gl('helm'), 'Decide en el timón') : null,
+              ),
+            ),
+          )
+        : null,
+      h(
+        'div',
+        { class: 'diary-days' },
+        days.length
+          ? days.map((g) =>
+              h(
+                'section',
+                { key: `d${g.day}`, class: 'diary-day' },
+                h('h3', { class: 'diary-date' }, `Día ${g.day}`),
                 h(
-                  'div',
-                  { key: ev.id, class: cx('ev-card', 'big', `tone-${eventTone(ev.type)}`) },
-                  h('div', { class: 'ev-head' }, gl(EVENT_GLYPH[ev.type] ?? 'alert', 'gl ev-ico'), h('b', null, ev.title), h('span', { class: 'ev-time' }, eventStatusText(sim, ev))),
-                  h('p', { class: 'ev-desc' }, ev.description),
-                  ev.objectives.length
-                    ? h(
-                        'ul',
-                        { class: 'ev-objs' },
-                        ev.objectives.map((o, i) => h('li', { key: i, class: o.done ? 'done' : '' }, h('span', { class: 'ev-check' }, o.done ? '✓' : ''), o.text)),
-                      )
-                    : null,
-                  ev.choices.length ? h('div', { class: 'ev-hint' }, gl('helm'), 'Decide en el timón') : null,
+                  'ol',
+                  { class: 'log-list hand' },
+                  g.items.map((e) => h('li', { key: `${e.at}-${e.i}-${e.text.length}`, class: `log-${e.kind}`, title: dayClock(e.at) }, h('span', { class: 'log-at' }, clockText(e.at)), h('span', { class: 'log-text' }, e.text))),
                 ),
               ),
             )
-          : empty('Mar en calma', 'waves'),
-      ),
-      section(
-        'Diario de a bordo',
-        h(
-          'ol',
-          { class: 'log-list' },
-          log.map((e, i) => h('li', { key: `${e.at}-${i}-${e.text.length}`, class: `log-${e.kind}` }, h('span', { class: 'log-at', title: dayClock(e.at) }, agoText(e.at, st.time)), h('span', { class: 'log-text' }, e.text))),
-        ),
+          : h('p', { class: 'diary-empty' }, 'Página en blanco… por ahora.'),
       ),
     ),
     h(
       'div',
-      { class: 'log-right scroll' },
-      section(
-        'Travesía',
+      { class: 'log-right scroll nb-paper diary-page right' },
+      h(
+        'div',
+        { class: 'diary-voyage' },
+        h('h3', { class: 'diary-date' }, region.name),
         h(
-          'div',
-          { class: 'kv' },
-          kv('Región', region.name),
-          kv('Día', `${dayOf(st.time)} (${weatherName(st.weather.kind).toLowerCase()})`),
-          kv('Recorrido', `${num(st.voyage.distance, 1)} millas`),
-          kv('Velocidad', isAnchored(sim) ? 'Fondeados' : `${num(st.voyage.speed, 1)} nudos`),
+          'p',
+          { class: 'diary-line' },
+          `Día ${dayOf(st.time)} · ${weatherName(st.weather.kind).toLowerCase()} · ${isAnchored(sim) ? 'fondeados' : `${num(st.voyage.speed, 1)} nudos`}`,
         ),
-        h('div', { class: 'route-chips' }, route.map((id, i) => h('span', { key: `${id}-${i}`, class: cx('route-chip', i === route.length - 1 && 'now') }, REGIONS[id]?.name ?? id))),
+        h('p', { class: 'diary-line faint' }, `${num(st.voyage.distance, 1)} millas navegadas`),
+        route.length > 1 ? h('div', { class: 'route-chips' }, route.map((id, i) => h('span', { key: `${id}-${i}`, class: cx('route-chip', i === route.length - 1 && 'now') }, REGIONS[id]?.name ?? id))) : null,
       ),
-      section(
-        'Estadísticas',
-        h(
-          'div',
-          { class: 'stat-grid' },
-          stat('sun', 'Días', stats.daysSurvived, 'Días a bordo'),
-          stat('hammer', 'Hechos', stats.itemsCrafted, 'Objetos fabricados'),
-          stat('waves', 'Restos', stats.debrisCollected, 'Restos rescatados'),
-          stat('fish', 'Peces', stats.fishCaught, 'Peces pescados'),
-          stat('box', 'Módulos', stats.modulesBuilt, 'Módulos construidos'),
-          stat('wrench', 'Arreglos', stats.repairs, 'Reparaciones'),
-          stat('fire', 'Fuegos', stats.firesPutOut, 'Fuegos apagados'),
-          stat('people', 'Gatitos', st.npcs.length, 'Habitantes'),
-        ),
-      ),
-      st.events.history.length
-        ? section(
-            'Sucesos pasados',
-            h(
-              'ul',
-              { class: 'mini-list history' },
-              [...st.events.history]
-                .reverse()
-                .slice(0, 8)
-                .map((ev, i) =>
-                  h(
-                    'li',
-                    { key: `${ev.at}-${i}` },
-                    gl(EVENT_GLYPH[ev.type] ?? 'info', cx('gl', ev.success === true ? 'good' : ev.success === false ? 'danger' : '')),
-                    h('span', { class: 'ml-name' }, ev.title),
-                    h('span', { class: 'ml-val faint' }, ev.success === true ? '✓' : ev.success === false ? '✗' : '–', ' ', agoText(ev.at, st.time)),
-                  ),
-                ),
-            ),
+      stamps.length
+        ? h(
+            'div',
+            { class: 'diary-stamps' },
+            stamps.map((x, i) => h('div', { key: x.key, class: 'stamp', style: `--r:${((i * 37) % 13) - 6}deg`, title: x.full, 'aria-label': `${x.full}: ${x.v}` }, gl(x.glyph), h('b', null, String(x.v)), h('span', null, x.label))),
           )
         : null,
-      section(
-        'Consejos',
-        h('div', { class: 'tut-prog' }, bar(tut.done / tut.total, 'var(--accent)'), h('span', null, `${tut.done} de ${tut.total} aprendidos`)),
-        st.tutorial.dismissed
-          ? btn('Mostrar consejos', () => {
+      st.events.history.length
+        ? h(
+            'ul',
+            { class: 'mini-list history hand' },
+            [...st.events.history]
+              .reverse()
+              .slice(0, 6)
+              .map((ev, i) =>
+                h(
+                  'li',
+                  { key: `${ev.at}-${i}`, title: dayClock(ev.at) },
+                  gl(EVENT_GLYPH[ev.type] ?? 'info', cx('gl', ev.success === true ? 'good' : ev.success === false ? 'danger' : '')),
+                  h('span', { class: 'ml-name' }, ev.title),
+                  h('span', { class: 'ml-val faint' }, ev.success === true ? '✓ ' : ev.success === false ? '✗ ' : '', `Día ${dayOf(ev.at)}`),
+                ),
+              ),
+          )
+        : null,
+      // Con los consejos ocultos, una forma discreta de recuperarlos (sin contar cuántos se aprendieron).
+      st.tutorial.dismissed
+        ? btn(
+            'Mostrar consejos',
+            () => {
               resumeTutorial(sim);
               env.ctx.settings.tutorial = true;
               env.ctx.saveSettings();
               env.toast('Los consejos vuelven a aparecer', 'info');
               env.refresh();
-            }, { small: true, glyph: 'star' })
-          : btn('Ocultar consejos', () => {
-              dismissTutorial(sim);
-              env.refresh();
-            }, { small: true, glyph: 'eye' }),
-      ),
+            },
+            { small: true, glyph: 'star' },
+          )
+        : null,
     ),
   );
+}
+
+/**
+ * Sellos del diario: solo lo conseguido (nada de casillas a cero; «Días» cuenta los días completos a
+ * bordo, así que no sale el primer día).
+ */
+export function diaryStamps(env: UiEnv): { key: string; glyph: string; label: string; full: string; v: number }[] {
+  const st = env.ctx.sim.state;
+  const s = st.player.stats;
+  const all = [
+    { key: 'dias', glyph: 'sun', label: 'Días', full: 'Días a bordo', v: s.daysSurvived },
+    { key: 'hechos', glyph: 'hammer', label: 'Hechos', full: 'Objetos fabricados', v: s.itemsCrafted },
+    { key: 'restos', glyph: 'waves', label: 'Restos', full: 'Restos rescatados', v: s.debrisCollected },
+    { key: 'peces', glyph: 'fish', label: 'Peces', full: 'Peces pescados', v: s.fishCaught },
+    { key: 'modulos', glyph: 'box', label: 'Obras', full: 'Módulos construidos', v: s.modulesBuilt },
+    { key: 'arreglos', glyph: 'wrench', label: 'Arreglos', full: 'Reparaciones', v: s.repairs },
+    { key: 'fuegos', glyph: 'fire', label: 'Fuegos', full: 'Fuegos apagados', v: s.firesPutOut },
+  ];
+  return all.filter((x) => Number.isFinite(x.v) && x.v > 0);
 }
 
 /** Ampliación del casco en obra (si la hay). */
@@ -604,10 +628,6 @@ function kv(k: string, v: VInput): VNode {
   return h('div', { class: 'kv-row' }, h('span', { class: 'kv-k' }, k), h('span', { class: 'kv-v' }, v));
 }
 
-function stat(glyphName: string, label: string, v: number, full = label): VNode {
-  // Ficha con icono y cifra grandes; el nombre, pequeño debajo (y entero al pasar el ratón).
-  return h('div', { class: 'stat', title: full, 'aria-label': `${full}: ${v}` }, gl(glyphName), h('b', null, String(v)), h('span', null, label));
-}
 
 /* ================================================================== */
 /* Barco                                                               */

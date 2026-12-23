@@ -95,6 +95,37 @@ const TOAST_RANK: Record<NotifyKind, number> = { info: 0, good: 0, warn: 1, dang
 const KIND_GLYPH: Record<NotifyKind, string> = { info: 'info', good: 'check', warn: 'alert', danger: 'alert' };
 
 
+/* ---------------- Lo terminado en una estación ---------------- */
+
+/** Dónde espera lo terminado, según la estación del mensaje. */
+const READY_PLACE: Record<string, string> = {
+  'el banco de trabajo': 'En la bandeja',
+  'el taller': 'En la bandeja',
+  'la cocina': 'En la despensa',
+  'el ahumadero': 'En la bandeja',
+};
+
+/**
+ * «Caña de pescar lista en el banco de trabajo» → el objeto terminado (para que salte a la vista en
+ * grande en vez de un aviso pequeño): su id (si se reconoce), el nombre y dónde espera. null si no es
+ * un mensaje de trabajo terminado.
+ */
+export function craftReady(text: string): { itemId: string | null; name: string; where: string } | null {
+  const m = /^(.+?) list[oa]s? en (el banco de trabajo|el taller|la cocina|el ahumadero)/.exec(text.trim());
+  if (!m) return null;
+  const name = m[1]!;
+  const item = Object.values(ITEMS).find((d) => d.name === name);
+  const rec = item ? null : RECIPE_LIST.find((r) => r.name === name);
+  const itemId = item?.id ?? (rec ? (Object.keys(rec.outputs)[0] ?? null) : null);
+  let where = READY_PLACE[m[2]!] ?? '';
+  if (/bandeja llena/.test(text)) where = 'En el almacén';
+  else if (/en una caja/.test(text)) where = 'En una caja al lado';
+  return { itemId, name, where };
+}
+
+/** Segundos que se ve lo terminado en grande. */
+export const REVEAL_TTL = 2.8;
+
 /* ---------------- Titulares de los avisos ---------------- */
 
 /** Titular (2–5 palabras) e icono del aviso con que arranca cada tipo de suceso. */
@@ -275,6 +306,8 @@ export class Hud {
   private holdUntil = -1;
   /** ¿Había un panel abierto en el último fotograma? (con panel, un solo aviso a la vista) */
   private panelOpen = false;
+  /** Lo terminado en una estación, en grande (salta a la vista unos segundos). */
+  private reveal: { id: number; itemId: string | null; name: string; where: string; born: number } | null = null;
   /** Necesidades: valor de la última lectura y hasta cuándo se ve el medidor tras un cambio. */
   private needPrev: Record<string, number> = {};
   private needShowUntil: Record<string, number> = {};
@@ -404,6 +437,13 @@ export class Hud {
       }
       return;
     }
+    // Un trabajo terminado salta a la vista en grande (no un aviso diminuto).
+    const ready = kind === 'good' ? craftReady(t) : null;
+    if (ready) {
+      this.reveal = { id: this.nextId++, ...ready, born: this.time };
+      this.ctx.bus.emit('sfx', { name: 'exito' });
+      return;
+    }
     if (kind === 'info') return;
     const hl = toastHeadline(t);
     if (!hl) return;
@@ -521,6 +561,7 @@ export class Hud {
     this.lastRegion = null;
     this.pendingEvent = null;
     this.holdUntil = -1;
+    this.reveal = null;
     this.needPrev = {};
     this.needShowUntil = {};
   }
@@ -542,6 +583,10 @@ export class Hud {
     }
     this.lane.update(dt, now, lo);
     this.feed = this.feed.filter((f) => now - f.born < 3.4);
+    if (this.reveal) {
+      if (lo.frozen && dt > 0) this.reveal.born += dt;
+      if (now - this.reveal.born > REVEAL_TTL) this.reveal = null;
+    }
     while (this.banners.length && now - this.banners[0]!.born > this.banners[0]!.ttl) {
       this.banners.shift();
       if (this.banners[0]) this.banners[0].born = now;
@@ -625,6 +670,7 @@ export class Hud {
       }
       if (!held) out.push(this.feedNode());
       if (!opts.panelOpen && !held) out.push(this.banner());
+      if (!held && this.reveal) out.push(this.revealNode(opts.panelOpen));
     }
     if (ctx.settings.showFps) out.push(h('div', { key: 'fps', class: 'hud-fps' }, `${Math.round(this.fps)} FPS`));
     if (opts.panelOpen && playing && p.alive) {
@@ -1019,6 +1065,25 @@ export class Hud {
         h('div', { class: 'sl-hint' }, fainted ? 'Recuperando fuerzas…' : [kbd('E'), ' despertar']),
       ),
     );
+  }
+
+  /** Lo terminado en grande: destello, el dibujo que salta, «¡Caña de pescar!» y dónde espera. */
+  private revealNode(side: boolean): VNode {
+    const r = this.reveal!;
+    const age = this.time - r.born;
+    return h(
+      'div',
+      { key: `rv${r.id}`, class: cx('hud-reveal', side && 'side', age > REVEAL_TTL - 0.45 && 'out'), role: 'status' },
+      h('i', { class: 'rv-burst', 'aria-hidden': 'true' }),
+      r.itemId ? icon(r.itemId, 'ico rv-ico') : gl('star', 'gl rv-ico'),
+      h('div', { class: 'rv-name' }, `¡${r.name}!`),
+      r.where ? h('div', { class: 'rv-where' }, r.where) : null,
+    );
+  }
+
+  /** Lo terminado que se ve en grande ahora (pruebas). */
+  get revealing(): { itemId: string | null; name: string; where: string } | null {
+    return this.reveal ? { itemId: this.reveal.itemId, name: this.reveal.name, where: this.reveal.where } : null;
   }
 
   private feedNode(): VNode {

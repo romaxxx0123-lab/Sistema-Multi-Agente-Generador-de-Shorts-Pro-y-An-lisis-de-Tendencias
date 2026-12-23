@@ -226,7 +226,7 @@ export function storeAll(env: UiEnv, to: InvRef, hotbarToo = false): void {
   const onlyPages = pages > 0 ? `Solo llevas ${pages === 1 ? 'una hoja' : 'hojas'} del cuaderno: ${pages === 1 ? 'léela' : 'léelas'} con clic derecho y ${pages === 1 ? 'se guardará' : 'se guardarán'} en el Diario` : null;
   let msg: string;
   if (hotbarToo) msg = onlyPages ?? 'Solo llevas herramientas: se quedan contigo';
-  else if (hotbarItems) msg = `${pages > 0 ? 'En la mochila solo llevas hojas del cuaderno, que se quedan contigo.' : 'La mochila está vacía.'} Para guardar también la barra rápida (menos las herramientas), usa Mayús+clic o «Guardar también la barra»`;
+  else if (hotbarItems) msg = `${pages > 0 ? 'En la mochila solo llevas hojas del cuaderno, que se quedan contigo.' : 'La mochila está vacía.'} Para guardar también la barra rápida (menos las herramientas), usa «Guardar también la barra»`;
   else msg = onlyPages ?? 'No llevas nada en la mochila';
   env.act({ ok: false, msg }, 'info');
 }
@@ -251,15 +251,17 @@ export interface TransferOpts {
 
 /** Líneas de ayuda de la descripción emergente de una ranura de transferencia. */
 export function moveHints(verb: 'guardar' | 'coger' | 'sacar'): string[] {
-  return [`Clic: ${verb} la pila · Clic derecho: la mitad · Ctrl+clic: una`, `Mayús+clic: ${verb} todo lo de ese tipo`];
+  return [`Clic: ${verb} la pila · Clic derecho: la mitad`, 'Mantén pulsado: de una en una · Arrastra: a otra ranura'];
 }
 
 /** Opciones de ranura para mover entre dos inventarios con el esquema común de clics. */
-export function moveSlotOpts(env: UiEnv, from: InvRef, i: number, to: InvRef, verb: 'guardar' | 'coger' | 'sacar'): { hints: string[]; onClick: (e: MouseEvent) => void; onRight: () => void } {
+export function moveSlotOpts(env: UiEnv, from: InvRef, i: number, to: InvRef, verb: 'guardar' | 'coger' | 'sacar'): { hints: string[]; onClick: (e: MouseEvent) => void; onRight: () => void; onHold: () => void } {
   return {
     hints: moveHints(verb),
     onClick: (e: MouseEvent) => quickMove(env, from, i, to, clickMode(e)),
     onRight: () => quickMove(env, from, i, to, 'half'),
+    // Mantener pulsado: de una en una (sustituye a Ctrl+clic, que sigue funcionando sin anunciarse).
+    onHold: () => quickMove(env, from, i, to, 'one'),
   };
 }
 
@@ -307,7 +309,7 @@ export function transferView(env: UiEnv, o: TransferOpts): VNode {
         ? h(
             'div',
             { class: 'xfer-actions' },
-            btn('Guardar todo', (e) => storeAll(env, o.ref, e.shiftKey), { small: true, glyph: 'arrow', title: 'Guarda todo lo de la mochila; la barra rápida (1-8) se queda contigo. Mayús+clic: también la barra, menos las herramientas' }),
+            btn('Guardar todo', (e) => storeAll(env, o.ref, e.shiftKey), { small: true, glyph: 'arrow', title: 'Guarda todo lo de la mochila; la barra rápida (1-8) se queda contigo' }),
             btn('Guardar también la barra', () => storeAll(env, o.ref, true), { small: true, title: 'Guarda la mochila y lo que no sea herramienta de la barra rápida (comida, agua, materiales…)' }),
             // Los controles, en la «?» junto a los botones (no suelta al pie del panel).
             helpTip(TRANSFER_HELP),
@@ -328,7 +330,7 @@ export function transferView(env: UiEnv, o: TransferOpts): VNode {
 }
 
 /** Línea de ayuda de controles de transferencia (una sola línea). */
-const TRANSFER_HELP = 'Clic: la pila · Clic der.: la mitad · Ctrl+Clic: una · Mayús+Clic: todo lo de ese tipo · Arrastra para elegir la ranura · 1–8 encima: a la barra rápida';
+const TRANSFER_HELP = 'Clic: la pila · Clic der.: la mitad · Mantén pulsado: de una en una · Arrastra para elegir la ranura · 1–8 encima: a la barra rápida';
 
 export function transferHelp(): VNode | null {
   // Los controles van en la «?» de la fila «Guardar todo» (transferView); aquí no se pinta nada.

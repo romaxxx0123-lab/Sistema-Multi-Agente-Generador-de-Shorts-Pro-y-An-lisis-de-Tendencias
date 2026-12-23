@@ -27,6 +27,7 @@ import { CharacterRig, lookFromAppearance, type RigPose, type RigTool } from './
 import { bedPose, gameStools, seatsOf, type Seat } from './ship/furniture';
 import { hash01 } from './ship/geo';
 import { insideHull } from './ship/hull';
+import { turnHead } from './PlayerAvatar';
 
 interface NpcEntry {
   container: THREE.Group;
@@ -39,6 +40,9 @@ interface NpcEntry {
   speed: number;
   yaw: number;
   lookKey: string;
+  /** Giro de cabeza hacia la cámara (0..1, suavizado) y hueso de la cabeza (modelo de Blender). */
+  headW: number;
+  head: THREE.Object3D | null | undefined;
 }
 
 /** Resultado de decidir la pose de un habitante. */
@@ -57,6 +61,19 @@ export interface NpcPoseInfo {
 }
 
 const _cam = new THREE.Vector3();
+const _camW = new THREE.Vector3();
+/** Un gatito a menos de esto (m) de la cámara se oculta: no se ve su cabezota cortada por el plano cercano. */
+export const NPC_NEAR_HIDE = 0.6;
+
+/**
+ * ¿Está la cámara (`cam`, coordenadas del barco) metida en el gatito? Distancia al eje del cuerpo
+ * (de los pies a la coronilla, ~1,3 m × talla) menor que NPC_NEAR_HIDE.
+ */
+export function cameraInsideNpc(cam: { x: number; y: number; z: number }, x: number, y: number, z: number, height = 1): boolean {
+  const top = y + 1.3 * (Number.isFinite(height) ? height : 1);
+  const dy = cam.y < y ? y - cam.y : cam.y > top ? cam.y - top : 0;
+  return Math.hypot(cam.x - x, cam.z - z, dy) < NPC_NEAR_HIDE;
+}
 const _p = new THREE.Vector3();
 const _tip = new THREE.Vector3();
 const LINE_MAT = new THREE.LineBasicMaterial({ color: '#e8e3c9', transparent: true, opacity: 0.8 });
@@ -247,6 +264,21 @@ export class NpcView {
 
   /** Habitante con el que habla el jugador (panel abierto): mira al jugador y gesticula. */
   private talk: { id: string; x: number; y: number; z: number; age: number } | null = null;
+  /** Gatito al que el jugador mira de cerca: gira la cabeza hacia la cámara (`at`). */
+  private attention: { id: string; x: number; y: number; z: number } | null = null;
+
+  /**
+   * El jugador mira de cerca a este gatito: gira la cabeza hacia `at` (la cámara, coordenadas del
+   * barco). Durante la charla mira a la cámara igual. null = nadie.
+   */
+  setAttention(id: string | null, at: { x: number; y: number; z: number } | null): void {
+    this.attention = id && at && Number.isFinite(at.x) && Number.isFinite(at.y) && Number.isFinite(at.z) ? { id, x: at.x, y: at.y, z: at.z } : null;
+  }
+
+  /** Gatito que mira al jugador (pruebas). */
+  get attentionOf(): string | null {
+    return this.attention?.id ?? null;
+  }
 
   constructor(readonly root: THREE.Group) {}
 
@@ -293,9 +325,14 @@ export class NpcView {
     let fov = 72;
     if (camera) {
       camera.getWorldPosition(_cam);
+      _camW.copy(_cam);
       this.root.worldToLocal(_cam);
       if (camera instanceof THREE.PerspectiveCamera) fov = camera.fov;
-    } else _cam.set(state.player.pos.x, state.player.pos.y + 1.6, state.player.pos.z);
+    } else {
+      _cam.set(state.player.pos.x, state.player.pos.y + 1.6, state.player.pos.z);
+      _camW.copy(_cam);
+      this.root.localToWorld(_camW);
+    }
     const alive = new Set<string>();
     const occupied = seatedNpcs(state);
     for (const n of state.npcs) {
@@ -312,7 +349,7 @@ export class NpcView {
         container.add(rig.root);
         const bubble = new SpeechBubble();
         this.root.add(container, bubble.sprite);
-        e = { container, rig, bubble, last: null, speed: 0, yaw: n.yaw, lookKey, line: null, bobber: null };
+        e = { container, rig, bubble, last: null, speed: 0, yaw: n.yaw, lookKey, line: null, bobber: null, headW: 0, head: undefined };
         this.entries.set(n.id, e);
         if (this.highlightId === n.id) rig.setHighlight(true);
       } else if (e.lookKey !== lookKey) {
@@ -328,19 +365,25 @@ export class NpcView {
       }
       e.last = (e.last ?? new THREE.Vector3()).copy(_p);
       const level = levelOfY(n.pos.y);
-      const visible = n.activity !== 'away' && (hideAboveLevel === null || level <= hideAboveLevel);
-      e.container.visible = visible;
       let info = decideNpcPose(n, state, e.speed, this.seats, this.stools, occupied);
       const talking = this.talk !== null && this.talk.id === n.id;
       if (talking) info = talkPose(info, this.talk!, e.speed);
+      // Con la cámara metida en el gatito (pasa rozando, el brazo de tercera persona…) se oculta.
+      const near = cameraInsideNpc(_cam, info.x, info.y, info.z, n.appearance.height);
+      const visible = n.activity !== 'away' && (hideAboveLevel === null || level <= hideAboveLevel) && !near;
+      e.container.visible = visible;
       e.container.position.set(info.x, info.y, info.z);
       if (info.snap) e.yaw = info.yaw;
       else e.yaw += wrapAngle(info.yaw - e.yaw) * Math.min(1, dt * 8);
       e.rig.root.rotation.y = e.yaw;
       if (visible) e.rig.animate({ pose: info.pose, speed: e.speed, limp: info.limp, tool: info.tool, carry: info.carry, blanket: info.blanket }, dt);
+      // Te mira: al mirarle de cerca o durante la charla, la cabeza se gira hacia la cámara.
+      const looks = (talking || this.attention?.id === n.id) && info.pose !== 'lie';
+      e.headW += ((looks ? 1 : 0) - e.headW) * Math.min(1, dt * (looks ? 7 : 4));
+      if (visible && e.headW > 0.01) this.lookAtCamera(e);
       this.updateFishingLine(e, info, state, visible);
       // bocadillo
-      const saying = n.say && state.time < n.say.until ? n.say.text : null;
+      const saying = n.say && state.time < n.say.until && !near ? n.say.text : null;
       e.bubble.setFov(fov);
       e.bubble.set(talking ? null : saying, info.pose === 'lie');
       // encima de la cabezota del gatito chibi (con las orejas): ~1,27 m de pie, subido al asiento
@@ -355,6 +398,14 @@ export class NpcView {
         this.entries.delete(id);
       }
     }
+  }
+
+  /** Gira la cabeza del gatito hacia la cámara (sobre el clip, con el peso `headW`). */
+  private lookAtCamera(e: NpcEntry): void {
+    if (e.head === undefined) e.head = e.rig.model?.object.getObjectByName('cabeza') ?? null;
+    if (!e.head) return;
+    e.container.updateMatrixWorld(true);
+    turnHead(e.head, e.container.children[0] ?? e.container, _camW, e.headW);
   }
 
   /** Sedal desde la punta de la caña hasta un corcho en el agua, delante del pescador. */

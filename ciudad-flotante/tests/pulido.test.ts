@@ -114,7 +114,7 @@ describe('sonidos con tono y textos cortos', () => {
   });
 
   it('el aviso de la cama sin sueño es un titular corto, no el párrafo de la simulación', () => {
-    expect(sleepShort('No tienes sueño (energía 100 %). Podrás dormir a partir de las 21:00 o cuando estés cansado')).toBe('Sin sueño · desde las 21:00');
+    expect(sleepShort('No tienes sueño (energía 100 %). Podrás dormir a partir de las 21:00 o cuando estés cansado')).toBe('Aún no tienes sueño');
     expect(sleepShort('La cama está ocupada (Marina). Busca otra')).toBe('La cama está ocupada');
     expect(sleepShort('Enfermería: está destrozada, repárala antes de dormir aquí')).toBe('Enfermería: está destrozada, repárala antes de dormir aquí');
   });

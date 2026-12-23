@@ -999,3 +999,100 @@
     transform: rotate(1.5deg) scale(1.04);
   }
 }
+
+/* ------------------------------------------------------------------ */
+/* Bienvenida y primer encuentro: cinta sobre la caja                   */
+/* ------------------------------------------------------------------ */
+/* «¡A bordo!» (bienvenida de Marina) o «¡Nuevo amigo!» (primera charla): cinta de lona clavada entre
+   la placa del nombre y la lengüeta «Adiós», que asoma por encima de la caja con un muelle. */
+.dlg-ribbon {
+  position: relative;
+  z-index: 4;
+  align-self: flex-end;
+  margin: 0 150px -58px 0;
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+  padding: 5px 22px 7px 16px;
+  font-family: var(--font-game);
+  font-size: 22px;
+  font-weight: 800;
+  letter-spacing: 0.3px;
+  color: #fff;
+  text-shadow: var(--stroke-2);
+  background:
+    repeating-linear-gradient(90deg, rgba(255, 255, 255, 0.08) 0 3px, transparent 3px 7px),
+    linear-gradient(180deg, #ff8a6b, #d9473a);
+  border: 4px solid var(--line);
+  border-radius: 12px 12px 12px 4px;
+  box-shadow: 0 5px 0 var(--line), inset 0 3px 0 rgba(255, 255, 255, 0.3);
+  transform: rotate(-3deg);
+  animation: dlg-ribbon-in 0.7s var(--bounce) 0.15s both;
+  pointer-events: none;
+}
+.dlg-ribbon .gl {
+  width: 24px;
+  height: 24px;
+  filter: drop-shadow(0 2px 0 var(--line));
+}
+.dlg-ribbon.meet {
+  background:
+    repeating-linear-gradient(90deg, rgba(255, 255, 255, 0.08) 0 3px, transparent 3px 7px),
+    linear-gradient(180deg, #ff9fd0, #e0559a);
+}
+@keyframes dlg-ribbon-in {
+  0% {
+    opacity: 0;
+    transform: translateY(-18px) rotate(-14deg) scale(0.4);
+  }
+  60% {
+    opacity: 1;
+    transform: translateY(2px) rotate(2deg) scale(1.12);
+  }
+  100% {
+    transform: rotate(-3deg);
+  }
+}
+
+/* «¡A la orden!»: la única respuesta de la bienvenida, grande y a la derecha. */
+.dlg-opts.welcome {
+  grid-template-columns: 1fr;
+  justify-items: end;
+}
+.dlg-opt.dlg-aye {
+  min-width: 320px;
+  font-size: 24px;
+  justify-content: center;
+}
+
+/* ------------------------------------------------------------------ */
+/* Temas de «Charlar»: lo que dices tú, en bocadillos de papel          */
+/* ------------------------------------------------------------------ */
+.dlg-opt.dlg-topic {
+  background: linear-gradient(180deg, #fffdf6, #f3e2bb);
+  color: #3a2614;
+  text-shadow: none;
+  border-radius: 24px 24px 24px 8px;
+  box-shadow: 0 6px 0 var(--line), inset 0 -5px 0 rgba(180, 130, 60, 0.18);
+}
+.dlg-opt.dlg-topic .dlg-ico {
+  filter: none;
+  color: #2a5d8f;
+}
+.dlg-opt.dlg-topic.sel {
+  background: linear-gradient(180deg, var(--candy-yellow-hi), var(--candy-yellow-lo));
+  color: #fff;
+  text-shadow: var(--stroke-2);
+}
+.dlg-opt.dlg-topic.sel .dlg-ico {
+  color: #fff;
+  filter: drop-shadow(0 2px 0 var(--line));
+}
+/* Ya preguntado en esta charla: algo más apagado (se puede volver a preguntar). */
+.dlg-opt.dlg-topic.seen:not(.sel) {
+  background: linear-gradient(180deg, #f1ead8, #ddcfae);
+  color: #7a6448;
+}
+.dlg-opt.dlg-topic-back {
+  background: linear-gradient(180deg, #a9bdd2, #6f86a0);
+}

@@ -104,3 +104,124 @@
     animation: none;
   }
 }
+
+/* ---------- Lo terminado en una estación, en grande ---------- */
+
+.hud .hud-reveal {
+  position: absolute;
+  left: 50%;
+  top: 22%;
+  z-index: 45;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 2px;
+  transform: translateX(-50%);
+  pointer-events: none;
+  animation: rv-in 0.6s var(--bounce) both;
+  transition:
+    opacity 0.4s ease-in,
+    transform 0.4s ease-in;
+}
+
+/* Con un panel acoplado: sobre el mueble, en el 40 % izquierdo. */
+@media (min-width: 1000px) {
+  .hud .hud-reveal.side {
+    left: 20%;
+    top: 30%;
+  }
+}
+
+.hud .hud-reveal.out {
+  opacity: 0;
+  transform: translate(-50%, -30px) scale(0.85);
+}
+
+.hud .hud-reveal .rv-burst {
+  position: absolute;
+  left: 50%;
+  top: 46px;
+  width: 220px;
+  height: 220px;
+  margin: -110px 0 0 -110px;
+  border-radius: 50%;
+  background:
+    radial-gradient(circle, rgba(255, 246, 200, 0.95) 0 22%, rgba(255, 224, 112, 0.55) 34%, rgba(255, 224, 112, 0) 62%),
+    repeating-conic-gradient(rgba(255, 236, 150, 0.55) 0 10deg, rgba(255, 236, 150, 0) 10deg 24deg);
+  -webkit-mask: radial-gradient(circle, #000 40%, transparent 70%);
+  mask: radial-gradient(circle, #000 40%, transparent 70%);
+  animation: rv-spin 6s linear infinite;
+}
+
+.hud .hud-reveal .rv-ico {
+  position: relative;
+  width: 96px !important;
+  height: 96px !important;
+  filter: drop-shadow(0 4px 0 rgba(18, 35, 58, 0.55));
+  animation: rv-hop 0.9s var(--bounce) both;
+}
+
+.hud .hud-reveal .rv-name {
+  position: relative;
+  margin-top: 4px;
+  color: #fff;
+  font-family: var(--font-game);
+  font-weight: 700;
+  font-size: 30px;
+  line-height: 1.1;
+  text-shadow: var(--stroke-3);
+  white-space: nowrap;
+}
+
+.hud .hud-reveal .rv-where {
+  position: relative;
+  padding: 2px 12px;
+  border: 2.5px solid var(--line);
+  border-radius: 999px;
+  background: linear-gradient(180deg, #fffaf0, #f1dfb6);
+  color: var(--th-paper-ink);
+  font-family: var(--font-game);
+  font-weight: 600;
+  font-size: 14px;
+  box-shadow: 0 3px 0 var(--line-soft);
+}
+
+@keyframes rv-in {
+  0% {
+    opacity: 0;
+    transform: translate(-50%, 30px) scale(0.4);
+  }
+  60% {
+    opacity: 1;
+    transform: translate(-50%, -6px) scale(1.08);
+  }
+  100% {
+    transform: translateX(-50%);
+  }
+}
+
+@keyframes rv-hop {
+  0% {
+    transform: translateY(40px) scale(0.3) rotate(-25deg);
+  }
+  55% {
+    transform: translateY(-18px) scale(1.15) rotate(8deg);
+  }
+  100% {
+    transform: none;
+  }
+}
+
+@keyframes rv-spin {
+  to {
+    transform: rotate(360deg);
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .hud .hud-reveal,
+  .hud .hud-reveal .rv-ico,
+  .hud .hud-reveal .rv-burst {
+    animation: none;
+  }
+}

@@ -13,11 +13,12 @@
  * Puntuación: menor es mejor. Un objeto atravesado por el rayo de la mirada siempre gana a uno
  * que solo cae dentro del cono.
  */
-import { INTERACT_RANGE, LEVEL_H, RAIL_USE_RANGE, WALL_H, WALL_T, CELL } from '../../sim/constants';
+import { DOOR_H, INTERACT_RANGE, LEVEL_H, RAIL_USE_RANGE, WALL_H, WALL_T, CELL } from '../../sim/constants';
 import { distanceToEdge, hullBounds, onOpenDeck, railBlocker } from '../../sim/debris';
 import { EXTINGUISH_RANGE, distanceToModule } from '../../sim/events';
 import { findModule } from '../../sim/helpers';
-import { cellMin, levelOfY, levelY, moduleCells, type AABB, type PropInstance, type ShipLayout } from '../../sim/ship';
+import { cellMin, getCell, levelOfY, levelY, moduleCells, pointToCell, type AABB, type DoorInfo, type PropInstance, type ShipLayout } from '../../sim/ship';
+import { hash01 } from '../../render/ship/geo';
 import type { Simulation } from '../../sim/Simulation';
 import type { Debris, LooseCrate, ModuleInstance, NpcState } from '../../sim/types';
 import { moduleDef } from '../../data/modules';
@@ -86,6 +87,77 @@ export function losBoxes(layout: ShipLayout): AABB[] {
     out.push({ minX: Math.min(w.x0, w.x1) - ht, maxX: Math.max(w.x0, w.x1) + ht, minZ: Math.min(w.z0, w.z1) - ht, maxZ: Math.max(w.z0, w.z1) + ht, minY: w.y0, maxY: w.y1 });
   }
   losCache.set(layout, out);
+  return out;
+}
+
+const leafCache = new WeakMap<ShipLayout, AABB[]>();
+
+/**
+ * Hoja abierta de una puerta (la de render/ship/structure.ts: abierta 105° hacia dentro de la
+ * habitación dueña, del lado de las bisagras que no choca con muebles). Caja en planta del tablero.
+ */
+export function doorLeafBox(layout: ShipLayout, d: DoorInfo): AABB | null {
+  const W = layout.width;
+  const sides: [number, number][] = d.axis === 'x' ? [[0, 1], [0, -1]] : [[1, 0], [-1, 0]];
+  let n: [number, number] = sides[0]!;
+  for (const sd of sides) {
+    const c = pointToCell(d.x + sd[0] * 0.5, d.z + sd[1] * 0.5, W);
+    const cell = getCell(layout, d.level, c.x, c.z);
+    if (cell && cell.kind === 'room' && cell.moduleId === d.moduleId) {
+      n = sd;
+      break;
+    }
+  }
+  const yaw = Math.atan2(n[0], n[1]);
+  const ex = Math.cos(yaw);
+  const ez = -Math.sin(yaw);
+  const hw = d.width / 2;
+  const leafLen = d.width - 0.12;
+  const theta = (105 * Math.PI) / 180;
+  const props = layout.props.filter((p) => Math.round(p.y / LEVEL_H - 0.01) === d.level);
+  const along = (hs: number, t: number): { x: number; z: number } => {
+    const lu = hs * (hw - 0.06) - hs * Math.cos(theta) * t;
+    const lz = 0.12 + Math.sin(theta) * t;
+    return { x: d.x + ex * lu + n[0] * lz, z: d.z + ez * lu + n[1] * lz };
+  };
+  const hits = (hs: number): number => {
+    let k = 0;
+    for (let i = 1; i <= 5; i++) {
+      const w = along(hs, (i / 5) * leafLen);
+      for (const p of props) if (Math.abs(p.x - w.x) < p.hx + 0.12 && Math.abs(p.z - w.z) < p.hz + 0.12) k++;
+    }
+    return k;
+  };
+  const prefer = hash01(d.x, d.z) < 0.5 ? 1 : -1;
+  const hs = hits(prefer) <= hits(-prefer) ? prefer : -prefer;
+  const a = along(hs, 0);
+  const b = along(hs, leafLen);
+  if (![a.x, a.z, b.x, b.z].every(Number.isFinite)) return null;
+  const pad = 0.04;
+  return { minX: Math.min(a.x, b.x) - pad, maxX: Math.max(a.x, b.x) + pad, minZ: Math.min(a.z, b.z) - pad, maxZ: Math.max(a.z, b.z) + pad, minY: d.y + 0.02, maxY: d.y + DOOR_H - 0.04 };
+}
+
+/** Hojas abiertas de todas las puertas (tapan la vista de lo que hay detrás). */
+export function doorLeafBoxes(layout: ShipLayout): AABB[] {
+  let out = leafCache.get(layout);
+  if (out) return out;
+  out = [];
+  for (const d of layout.doors) {
+    const b = doorLeafBox(layout, d);
+    if (b) out.push(b);
+  }
+  leafCache.set(layout, out);
+  return out;
+}
+
+const npcLosCache = new WeakMap<ShipLayout, AABB[]>();
+
+/** Lo que tapa a un gatito: paredes y las hojas abiertas de las puertas. */
+export function npcLosBoxes(layout: ShipLayout): AABB[] {
+  let out = npcLosCache.get(layout);
+  if (out) return out;
+  out = [...losBoxes(layout), ...doorLeafBoxes(layout)];
+  npcLosCache.set(layout, out);
   return out;
 }
 
@@ -226,12 +298,13 @@ export function scanFocus(aim: Aim): Focus | null {
     if (r.direct && (!propHit || f.score < propHit.score)) propHit = f;
   }
 
-  // Habitantes presentes.
+  // Habitantes presentes (la hoja abierta de una puerta también los tapa: «Hablar con…» exige verlos).
+  const npcWalls = st.npcs.length ? npcLosBoxes(layout) : walls;
   for (const n of st.npcs) {
     if (n.awayUntil !== null || n.activity === 'away' || !sameLevel(aim, n.pos.y)) continue;
     const box = npcBox(n);
     const d = Math.max(0, Math.hypot(n.pos.x - pos.x, n.pos.z - pos.z) - 0.32);
-    const r = rate(aim, { box, dist: d }, walls);
+    const r = rate(aim, { box, dist: d }, npcWalls);
     // Ligera preferencia por las personas frente a los muebles en empate.
     if (r) consider({ kind: 'npc', key: `npc:${n.id}`, ...r, score: r.score - 0.01, dist: d, npc: n });
   }
@@ -293,6 +366,46 @@ export function scanFocus(aim: Aim): Focus | null {
       const point = { x: bowX, y: deckY + 1, z: pos.z };
       consider({ kind: 'expansion', key: 'expansion', score: t !== null ? 0.05 + t * 0.02 : 0.3, dist: Math.max(0, bowX - pos.x), point, direct: t !== null });
     }
+  }
+  return best;
+}
+
+/** Distancia (m) a la que un gatito al que se mira se para y te mira. */
+export const ATTENTION_RANGE = 3;
+/** Semiángulo (rad) del cono con el que se «mira» a un gatito (a la cabeza o al cuerpo). */
+export const ATTENTION_CONE = 0.3;
+
+/**
+ * Gatito al que se mira de cerca (≤ ATTENTION_RANGE, mismo nivel, a la vista y despierto): se para
+ * y gira la cabeza hacia el jugador. El más centrado en la mira; null si ninguno.
+ */
+export function scanAttention(aim: Aim, range = ATTENTION_RANGE): NpcState | null {
+  const { sim, pos } = aim;
+  const walls = npcLosBoxes(sim.layout);
+  let best: NpcState | null = null;
+  let bestAng = Infinity;
+  for (const n of sim.state.npcs) {
+    if (n.awayUntil !== null || n.activity === 'away' || n.activity === 'sleeping' || !sameLevel(aim, n.pos.y)) continue;
+    const d = Math.hypot(n.pos.x - pos.x, n.pos.z - pos.z);
+    if (d > range || d < 0.2) continue;
+    const hgt = n.appearance?.height ?? 1;
+    // La cabezota (centro a ~0,85 m) o el cuerpo (a ~0,45 m), lo que quede más cerca de la mira.
+    let ang = Infinity;
+    let pt: V3 | null = null;
+    for (const y of [0.85, 0.45]) {
+      const p = { x: n.pos.x, y: n.pos.y + y * hgt, z: n.pos.z };
+      const a = angleTo(aim.eye, aim.dir, p);
+      if (a < ang) {
+        ang = a;
+        pt = p;
+      }
+    }
+    // Más tolerancia de cerca (la cabezota ocupa más pantalla).
+    const cone = ATTENTION_CONE + Math.max(0, 1.2 - d) * 0.25;
+    if (!pt || ang > cone || ang >= bestAng) continue;
+    if (segmentBlocked(aim.eye, pt, walls)) continue;
+    best = n;
+    bestAng = ang;
   }
   return best;
 }

@@ -76,6 +76,8 @@ import { cellAtPoint, cellCenter, levelOfY, levelY, moduleCells, moduleCenter, t
 import type { ActionResult, NpcTalk, Simulation } from './Simulation';
 import { harvest, plant, queueCraft, tendPlot } from './stations';
 import { hourOf, minuteOfDay } from './time';
+import { PAGES_TO_REVEAL } from '../data/story';
+import { askLine, CALLOUT, tutorialCallout } from './tutorial';
 import type { ActiveEvent, Inventory, ItemId, ItemStack, LooseCrate, ModuleInstance, NpcActivity, NpcRole, NpcState, Vec3 } from './types';
 import { currentDemand, fuelMinutes, isConsumer, moduleHasSky } from './utilities';
 
@@ -3935,7 +3937,7 @@ function chatter(sim: Simulation, npc: NpcState, lines: readonly string[]): void
   const now = sim.state.time;
   if (now < mem.chatterAt) return;
   mem.chatterAt = now + sim.rng.range(40, 110);
-  if (npc.say && npc.say.until > now) return;
+  if (sayingNow(npc, now)) return;
   sayFrom(sim, npc, lines);
 }
 
@@ -4455,7 +4457,7 @@ function greet(sim: Simulation, npc: NpcState): void {
   if (Math.abs(p.pos.y - npc.pos.y) > 1.5 || dist2(p.pos, npc.pos) > 2.6) return;
   const mem = memoOf(sim, npc);
   const now = sim.state.time;
-  if (now - mem.greetAt < 180 || (npc.say && npc.say.until > now)) return;
+  if (now - mem.greetAt < 180 || sayingNow(npc, now)) return;
   mem.greetAt = now;
   say(sim, npc, greetingLine(sim, npc, sim.rng.next()));
 }
@@ -4711,6 +4713,8 @@ export function npcOption(sim: Simulation, npcId: string, optionId: string): Act
   if (!isPresent(npc)) return fail(`${npc.name} está de expedición`);
   if (!st.player.alive || st.player.sleeping) return fail('Ahora no puedes');
   if (optionId.startsWith('rol:')) return setRole(sim, npcId, optionId.slice(4) as NpcRole);
+  // Temas de «Charlar» (ola 2): qué necesita, el mundo y su oficio.
+  if (optionId.startsWith('tema:')) return topicReply(sim, npc, optionId.slice(5));
   const inv = st.player.inventory;
   const mem = memoOf(sim, npc);
   switch (optionId) {
@@ -4834,6 +4838,209 @@ export function giveItem(sim: Simulation, npcId: string, slot: number): ActionRe
   storeOrDrop(sim, [taken], npc.pos, 'Objetos');
   say(sim, npc, 'Lo guardo en el almacén.');
   return { ok: true, msg: `${npc.name} guarda ${taken.qty}× ${def.name} en el almacén` };
+}
+
+/* ------------------------------------------------------------------ */
+/* Charla con carácter (ola 2): presentación y temas de conversación   */
+/* ------------------------------------------------------------------ */
+/*
+ * La primera vez que hablas con un gatito se presenta con su carácter (`npcIntroLines`, lo pide
+ * tutorial.startTalk). «Charlar» ofrece 2–3 temas según el contexto (`npcTopics`): qué necesita
+ * (su encargo, lo que pide el tutorial o una queja), algo del mundo (la hoja, la capitana Duarte,
+ * el faro o el puerto, con pistas del cuaderno) y su oficio o su ánimo. Las frases se eligen por
+ * hash (no gastan `sim.rng`) y no se repiten seguidas.
+ */
+
+/**
+ * Coloca a un habitante en un punto de la cubierta (el alcanzable más cercano) mirando al jugador,
+ * sin tarea: para la bienvenida (tutorial.beginWelcome). false si no hay sitio alcanzable cerca.
+ */
+export function stageNpcAt(sim: Simulation, npc: NpcState, at: Vec3): boolean {
+  if (!isPresent(npc)) return false;
+  const p = snapReachable(sim, at, 2.5);
+  if (!p) return false;
+  clearTask(sim, npc);
+  npc.pos = { ...p };
+  npc.yaw = yawTo(npc.pos, sim.state.player.pos);
+  memoOf(sim, npc).nextDecideAt = sim.state.time;
+  return true;
+}
+
+/** ¿Está diciendo algo de verdad? (el «!» de aviso de tutorial.ts no cuenta: se le puede hablar encima). */
+function sayingNow(npc: NpcState, now: number): boolean {
+  return !!npc.say && npc.say.until > now && npc.say.text !== CALLOUT;
+}
+
+/** Segunda frase de la presentación, según el carácter. */
+const INTRO_TRAIT: Readonly<Record<string, string>> = {
+  optimista: '¡Qué alegría tenerte a bordo!',
+  grunon: 'No toques mis herramientas. Ni mi taza.',
+  madrugador: 'Me levanto antes que el sol. ¡Siempre!',
+  dormilon: '*Bostezo* ¿Ya es de día otra vez?',
+  gloton: '¿Traes algo de picar? Es broma… ¿o no?',
+  trabajador: 'Si hay faena, cuenta conmigo.',
+  hablador: '¿Sabías que las ballenas cantan? ¡Luego te cuento!',
+  miedoso: '¿Has oído ese crujido? ¿No? Vale…',
+  valiente: 'Si hay jaleo, llámame. ¡Ahí estaré!',
+};
+
+/** Presentación de un gatito la primera vez que hablas con él (dos frases cortas). */
+export function npcIntroLines(npc: NpcState): string[] {
+  const role = npcRoleName(npc, npc.role);
+  const art = isFemaleNpc(npc) ? 'la' : 'el';
+  let who: string;
+  if (npc.trait === 'grunon') who = npc.role === 'libre' ? `Soy ${npc.name}. Sin puesto.` : `Soy ${npc.name}. ${role}.`;
+  else if (npc.trait === 'miedoso') who = npc.role === 'libre' ? `Ho-hola… soy ${npc.name}.` : `Ho-hola… soy ${npc.name}, ${art} ${role.toLowerCase()}.`;
+  else who = npc.role === 'libre' ? `¡Hola! Soy ${npc.name}. Ayudo donde haga falta.` : `¡Hola! Soy ${npc.name}, ${art} ${role.toLowerCase()}.`;
+  return [who, INTRO_TRAIT[npc.trait] ?? `¡${npcAdj(npc, 'Encantado')} de conocerte!`];
+}
+
+/** Tema de conversación de «Charlar». */
+export interface NpcTopic {
+  id: string;
+  label: string;
+  glyph: string;
+}
+
+/** Pregunta sobre el oficio de cada uno. */
+const ROLE_TOPIC: Readonly<Record<NpcRole, string>> = {
+  cocinero: '¿Qué se cocina?',
+  mecanico: '¿Cómo va el barco?',
+  jardinero: '¿Cómo va el huerto?',
+  pescador: '¿Pican hoy?',
+  recolector: '¿Qué trae el mar?',
+  libre: '¿Qué tal el día?',
+};
+
+type WorldStage = 'hoja' | 'capitana' | 'faro' | 'puerto';
+
+/** Por dónde va el hilo del cuaderno del Albatros (para preguntar por el mundo). */
+function worldStage(sim: Simulation): WorldStage {
+  const s = sim.state.story;
+  if (s?.arrived) return 'puerto';
+  if (s?.revealed) return 'faro';
+  return (s?.pages.length ?? 0) === 0 ? 'hoja' : 'capitana';
+}
+
+const WORLD_LABEL: Readonly<Record<WorldStage, string>> = {
+  hoja: '¿Y esa hoja?',
+  capitana: '¿Y la capitana Duarte?',
+  faro: '¿Y el faro?',
+  puerto: '¿Y ahora qué?',
+};
+
+const WORLD_LINES: Readonly<Record<WorldStage, readonly string[]>> = {
+  hoja: ['¡Es del cuaderno de la capitana Duarte! Léela.', 'Una hoja del Albatros… ¡Tab y clic derecho!', 'Huele a sal y a aventura. ¡Léela ya!'],
+  capitana: ['Dejó hojas en cofres y naufragios. ¡Atento al mar!', 'Con {n} hojas más sabrás su rumbo.', 'Buscaba un puerto más allá del faro.', 'Los cofres a la deriva salen de día. ¡Mira la proa!'],
+  faro: ['Más allá del faro está Puerto Esperanza.', 'El rumbo de la capitana se fija en el timón.', 'Cuando el faro quede a popa, busca la luz verde.'],
+  puerto: ['¡Lo logramos! Y el mar sigue siendo nuestro.', 'Puerto Esperanza… ¡qué fiesta aquella!', 'La capitana estaría orgullosa.'],
+};
+
+/** Arranque corto de cada carácter al hablar del mundo. */
+const WORLD_LEAD: Readonly<Record<string, string>> = { grunon: 'Bah. ', miedoso: 'Uy… ', hablador: '¡Uh, eso! ', gloton: 'Mmm… ', dormilon: '*Bostezo* ' };
+
+/** Lo que dice quien no necesita nada, según su carácter. */
+const NOTHING_TRAIT: Readonly<Record<string, string>> = {
+  optimista: '¡Nada! Con verte sonreír me basta.',
+  grunon: 'Que no me molesten. Eso necesito.',
+  madrugador: 'Acostarme pronto. Mañana madrugo.',
+  dormilon: 'Una siesta. Larga.',
+  gloton: 'Un guiso. O dos.',
+  trabajador: 'Más faena. ¡Me aburro!',
+  hablador: '¡Alguien con quien charlar! Ah, ya estás tú.',
+  miedoso: 'Que no haya tormentas. Nunca.',
+  valiente: '¡Una aventura! Pero de las buenas.',
+};
+
+/** Cómo está cuando el ánimo va regular o mal. */
+const MOOD_MEH = ['Regular. Un guiso me animaría.', 'Ni fu ni fa, la verdad.', 'Podría ir mejor… y peor.'];
+const MOOD_LOW = ['La verdad, no es mi mejor día.', 'Ando con el ánimo por los suelos.', 'Necesito un respiro…'];
+
+/** Última frase dicha y turnos de charla por gatito (para no repetirse seguido). */
+const topicMemos = new WeakMap<Simulation, Map<string, { last: string; n: number }>>();
+
+function topicMemo(sim: Simulation, npcId: string): { last: string; n: number } {
+  let m = topicMemos.get(sim);
+  if (!m) topicMemos.set(sim, (m = new Map()));
+  let e = m.get(npcId);
+  if (!e) m.set(npcId, (e = { last: '', n: 0 }));
+  return e;
+}
+
+/** Elige una frase por hash sin repetir la anterior del mismo gatito. */
+function pickFresh(sim: Simulation, npc: NpcState, topic: string, lines: readonly string[]): string {
+  const m = topicMemo(sim, npc.id);
+  m.n++;
+  const fresh = lines.filter((l) => l !== m.last);
+  const line = hashPick(fresh.length ? fresh : lines, `${sim.state.seed}:${npc.id}:${topic}:${m.n}`);
+  m.last = line;
+  return line;
+}
+
+/** Temas de «Charlar» con un gatito (vacío si no puede charlar: fuera o dormido). */
+export function npcTopics(sim: Simulation, npcId: string): NpcTopic[] {
+  const npc = sim.state.npcs.find((n) => n.id === npcId);
+  if (!npc || !isPresent(npc) || npc.activity === 'sleeping') return [];
+  return [
+    { id: 'tema:necesitas', label: '¿Qué necesitas?', glyph: 'star' },
+    { id: 'tema:mundo', label: WORLD_LABEL[worldStage(sim)], glyph: 'compass' },
+    { id: 'tema:oficio', label: ROLE_TOPIC[npc.role] ?? '¿Qué tal el día?', glyph: 'smile' },
+  ];
+}
+
+/** «¿Qué necesitas?»: su encargo, lo que te pide el tutorial, una petición o nada (según carácter). */
+function needLines(sim: Simulation, npc: NpcState): string[] {
+  let q: { say: string; ready: boolean; action?: unknown } | undefined;
+  try {
+    q = sim.quests().find((x) => x.npcId === npc.id);
+  } catch {
+    q = undefined;
+  }
+  if (q && !q.ready) return [q.say];
+  if (q && q.ready && !q.action) return ['¡Ya lo tienes! Dámelo con «Entregar».'];
+  const call = tutorialCallout(sim);
+  if (call && call.npcId === npc.id && call.step !== 'bienvenida') {
+    const w = sim.state.welcome;
+    if (w && !w.asked.includes(call.step)) w.asked.push(call.step);
+    return [askLine(npc, call.step)];
+  }
+  const asks = petitionLines(sim, npc);
+  if (asks.length) return asks;
+  return [NOTHING_TRAIT[npc.trait] ?? '¡Nada, gracias! Estoy bien.'];
+}
+
+/** Pregunta por el mundo: la hoja, la capitana Duarte, el faro o el puerto (con pistas). */
+function worldLines(sim: Simulation, npc: NpcState): string[] {
+  const stage = worldStage(sim);
+  const left = Math.max(1, PAGES_TO_REVEAL - (sim.state.story?.pages.length ?? 0));
+  const lead = WORLD_LEAD[npc.trait] ?? '';
+  return WORLD_LINES[stage].map((l) => `${lead}${l.replace('{n}', String(left))}`);
+}
+
+/** Su oficio (con buen ánimo) o cómo se siente (si va regular o mal). */
+function tradeLines(npc: NpcState): string[] {
+  const m = npc.needs.mood;
+  if (m >= 60) return [...(LINES.work[npc.role] ?? LINES.leisure), ...(LINES.trait[npc.trait] ?? [])];
+  if (m >= 35) return MOOD_MEH;
+  if (npc.needs.hunger < 30) return ['Tengo un hambre que me muero.'];
+  if (!npc.bed) return ['Sin cama no hay quien sonría.'];
+  return MOOD_LOW;
+}
+
+/** Respuesta a un tema de «Charlar» (la dice en su bocadillo); anima como charlar. */
+function topicReply(sim: Simulation, npc: NpcState, topic: string): ActionResult {
+  if (npc.activity === 'sleeping') return fail(`${npc.name} está durmiendo`);
+  let lines: string[];
+  if (topic === 'necesitas') lines = needLines(sim, npc);
+  else if (topic === 'mundo') lines = worldLines(sim, npc);
+  else if (topic === 'oficio') lines = tradeLines(npc);
+  else return fail('Esa opción no está disponible');
+  say(sim, npc, pickFresh(sim, npc, topic, lines));
+  const mem = memoOf(sim, npc);
+  const recent = sim.state.time - mem.chatAt < 180;
+  mem.chatAt = sim.state.time;
+  if (!recent) npc.needs.mood = clamp(npc.needs.mood + 6, 0, 100);
+  return { ok: true, msg: recent ? '' : `${npc.name} se anima con la charla` };
 }
 
 

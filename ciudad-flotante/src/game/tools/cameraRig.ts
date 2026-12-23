@@ -40,6 +40,8 @@ export interface ArmInput {
   obstacles?: readonly AABB[];
   /** Subida extra del pivote (m; asomarse a la borda con la caña o el gancho). */
   lift?: number;
+  /** Desplazamiento horizontal del pivote (m; hacia la borda al asomarse). Se recorta con las paredes. */
+  shift?: { x: number; z: number };
 }
 
 export interface ArmResult {
@@ -90,6 +92,14 @@ export function computeArm(inp: ArmInput): ArmResult {
   const pivot: V3 = { x: feet.x, y: Math.min(feet.y + ARM_PIVOT_Y + lift, lim.ceil - 0.05), z: feet.z };
   if (inp.length <= 1e-3) return { pos: { ...pivot }, pivot, length: 0, blocked: false };
   const boxes = inp.obstacles && inp.obstacles.length ? [...cameraBoxes(layout), ...inp.obstacles] : cameraBoxes(layout);
+  const sx = inp.shift && Number.isFinite(inp.shift.x) ? inp.shift.x : 0;
+  const sz = inp.shift && Number.isFinite(inp.shift.z) ? inp.shift.z : 0;
+  if (Math.abs(sx) + Math.abs(sz) > 1e-4) {
+    const to: V3 = { x: pivot.x + sx, y: pivot.y, z: pivot.z + sz };
+    const tp = sweep(pivot, to, boxes, CAMERA_RADIUS);
+    pivot.x += sx * tp;
+    pivot.z += sz * tp;
+  }
   // 1) Del pivote al hombro (lateral).
   const rx = Math.cos(yaw);
   const rz = -Math.sin(yaw);

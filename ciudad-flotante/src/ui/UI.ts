@@ -24,6 +24,7 @@ import { DragManager } from './drag';
 import { refKey, type PanelState, type UiEnv } from './env';
 import { Hud } from './hud';
 import { Intro, introWanted } from './intro';
+import { welcomeTick } from './panels/npc';
 import { Menus } from './menus';
 import { Transition, type TransitionKind } from './transition';
 import { listPitch, tabPitch } from './pitch';
@@ -49,6 +50,7 @@ import './intro.css';
 import '../build/build-game.css';
 // HUD de juego (ola 2): medidores que se esconden, carril de avisos y aviso de acción apuntada.
 import './hud-game.css';
+import './station-game.css';
 
 /**
  * Segundos de celebración que se ven (despierto, sin pausa y al aire libre o en el puente) antes de
@@ -144,6 +146,30 @@ const PANEL_HOVER_SEL = `${PANEL_NAV_SEL}, .pn-tabs .tab, .pn-close`;
 const HOVER_SFX_GAP = 70;
 /** Duración de la salida del panel (ms; la animación CSS dura un poco menos). */
 const PANEL_LEAVE_MS = 200;
+/**
+ * Leyendas de teclas de los paneles («WASD Elegir · Intro Aceptar · Esc Salir», Q/E de las lengüetas):
+ * solo en los primeros paneles que se abren; después, con «?» (o clic en la «?» del marco).
+ */
+export const LEGEND_FIRST_USES = 6;
+const LEGEND_STORE = 'ciudad-flotante.leyendas';
+
+/** Paneles abiertos hasta ahora (para las leyendas de teclas). Sin almacenamiento, 0. */
+function readLegendUses(): number {
+  try {
+    const v = Number(globalThis.localStorage?.getItem(LEGEND_STORE) ?? 0);
+    return Number.isFinite(v) && v > 0 ? Math.floor(v) : 0;
+  } catch {
+    return 0;
+  }
+}
+
+function writeLegendUses(n: number): void {
+  try {
+    globalThis.localStorage?.setItem(LEGEND_STORE, String(n));
+  } catch {
+    /* sin almacenamiento */
+  }
+}
 
 /** Caja de una opción del panel (px de pantalla). */
 export interface NavBox<T> {
@@ -265,6 +291,10 @@ export class UI {
   private lastHoverEl: Element | null = null;
   /** Pestaña activa del panel montado (para el sentido del deslizamiento al cambiar). */
   private tabIdx = -1;
+  /** Paneles abiertos (persistente): las leyendas de teclas salen en los primeros. */
+  private legendUses = readLegendUses();
+  /** Leyendas de teclas pedidas con «?». */
+  private legendsOn = false;
 
   constructor(
     container: HTMLElement,
@@ -504,6 +534,7 @@ export class UI {
     } else if (!same && this.reader.visible) this.reader.hide();
     if (!this.panel) {
       this.sfx('ui_abrir');
+      if (this.legendUses <= LEGEND_FIRST_USES) writeLegendUses(++this.legendUses);
       // Si el anterior aún sale, se va ya: el nuevo entra limpio.
       this.leaveLayer.textContent = '';
     }
@@ -693,6 +724,8 @@ export class UI {
       if (r.nudge) this.toast(ARRIVAL_NUDGE, 'good');
     }
     this.watchStory();
+    // Bienvenida de Marina al empezar (la charla se abre sola) y gracias de los gatitos al pasar cerca.
+    welcomeTick(this, ctx, dtReal);
     // Rango, logros y resumen del día: esperan a que no haya menú, transición ni modo construcción.
     const pl = ctx.sim.state.player;
     this.progress.update(dtReal, { blocked: this.menuOpen || this.fx.active || ctx.paused || ctx.mode !== 'play' || !pl.alive, sleeping: !!pl.sleeping, panelOpen: this.panelOpen });
@@ -1118,6 +1151,8 @@ export class UI {
     // Al segundo repintado (≈0,15 s después de montarlo) una clase sin efecto visible obliga a repintar
     // el panel entero: con mucho contenido nuevo, Chromium podía dejar sin pintar parte de su fondo.
     const settled = this.panelPaints++ > 0;
+    // Leyendas de teclas: en los primeros usos o tras pulsar «?»; si no, el marco va limpio.
+    const legends = this.showLegends;
     patch(
       this.panelLayer,
       h(
@@ -1131,7 +1166,7 @@ export class UI {
         }),
         h(
           'div',
-          { key: `pn-${viewKey}`, class: cx('pn', 'interactive', `pn-${req.kind}`, swapped && 'pn-swap', settled && 'pn-settled', view.cls), role: 'dialog', 'aria-label': view.title },
+          { key: `pn-${viewKey}`, class: cx('pn', 'interactive', `pn-${req.kind}`, swapped && 'pn-swap', settled && 'pn-settled', !legends && 'pn-quiet', view.cls), role: 'dialog', 'aria-label': view.title },
           h(
             'header',
             { class: 'pn-head' },
@@ -1151,15 +1186,18 @@ export class UI {
                 'div',
                 { class: 'pn-tabbar' },
                 // Las teclas de las lengüetas también se pulsan con el ratón.
-                h('span', { class: 'pn-tabkey', title: 'Pestaña anterior (Q)', onclick: () => this.switchTab(-1) }, kbd('Q')),
+                h('span', { class: 'pn-tabkey', title: 'Pestaña anterior (Q)', onclick: () => this.switchTab(-1) }, legends ? kbd('Q') : gl('chevron-left')),
                 view.tabs,
-                h('span', { class: 'pn-tabkey', title: 'Pestaña siguiente (E)', onclick: () => this.switchTab(1) }, kbd('E')),
+                h('span', { class: 'pn-tabkey', title: 'Pestaña siguiente (E)', onclick: () => this.switchTab(1) }, legends ? kbd('E') : gl('chevron-right')),
               )
             : null,
           h('div', { class: 'pn-body' }, view.body),
           view.foot ? h('footer', { class: 'pn-foot' }, view.foot) : null,
-          // Botones de consola en el canto del marco: cómo se elige y se acepta, sin frases.
-          h('div', { class: 'pn-prompts', 'aria-hidden': 'true' }, h('span', { class: 'pp' }, kbd('WASD'), 'Elegir'), h('span', { class: 'pp' }, kbd('Intro'), 'Aceptar'), h('span', { class: 'pp' }, kbd('Esc'), 'Salir')),
+          // Botones de consola en el canto del marco: cómo se elige y se acepta, sin frases (solo en
+          // los primeros usos o con «?»; si no, una «?» pequeña que las enseña).
+          legends
+            ? h('div', { class: 'pn-prompts', 'aria-hidden': 'true' }, h('span', { class: 'pp' }, kbd('WASD'), 'Elegir'), h('span', { class: 'pp' }, kbd('Intro'), 'Aceptar'), h('span', { class: 'pp' }, kbd('Esc'), 'Salir'))
+            : h('button', { type: 'button', class: 'pn-legend-q', title: 'Teclas (?)', 'aria-label': 'Ver las teclas', onclick: () => this.toggleLegends() }, '?'),
         ),
       ),
     );
@@ -1201,6 +1239,12 @@ export class UI {
       this.toggleTutorial();
       return;
     }
+    // «?» con un panel abierto: leyendas de teclas.
+    if (this.panel && !this.menuOpen && e.key === '?' && !e.repeat) {
+      e.preventDefault();
+      this.toggleLegends();
+      return;
+    }
     // Panel abierto: flechas/WASD mueven el cursor, Intro/Espacio aceptan, Q/E cambian de lengüeta.
     if (this.panel && !this.menuOpen && this.ctx.mode === 'play' && this.panelKey(e)) {
       e.preventDefault();
@@ -1222,6 +1266,23 @@ export class UI {
         }
       }
     }
+  }
+
+  /** ¿Se ven las leyendas de teclas de los paneles? (primeros usos o pedidas con «?») */
+  get showLegends(): boolean {
+    return this.legendsOn || this.legendUses <= LEGEND_FIRST_USES;
+  }
+
+  /** «?»: enseña u oculta las leyendas de teclas de los paneles. */
+  toggleLegends(): void {
+    this.legendsOn = !this.legendsOn;
+    if (!this.legendsOn && this.legendUses <= LEGEND_FIRST_USES) {
+      // Ocultarlas a mano cuenta como ya aprendidas.
+      this.legendUses = LEGEND_FIRST_USES + 1;
+      writeLegendUses(this.legendUses);
+    }
+    this.sfx('ui_tab');
+    this.renderPanelNow();
   }
 
   /** Oculta o muestra los consejos (estado de la partida y ajuste global). */

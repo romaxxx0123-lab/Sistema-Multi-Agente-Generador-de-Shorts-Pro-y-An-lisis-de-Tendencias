@@ -615,6 +615,8 @@ const GLYPHS: Record<string, string> = {
   radio: `<rect ${G} x="3" y="9" width="18" height="12" rx="2"/><path ${G} d="M7.5 9 17 3"/><circle ${G} cx="15.5" cy="15" r="3"/><path ${G} d="M6.5 13h4M6.5 17h4"/>`,
   upgrade: `<path ${G} d="M12 21V9M6.5 14.5 12 9l5.5 5.5"/><path ${G} d="M5 4h14"/>`,
   chevrons: `<path ${G} d="M6 12.5l6-6 6 6M6 19l6-6 6 6"/>`,
+  'chevron-left': `<path ${G} d="M14.5 5.5 8 12l6.5 6.5"/>`,
+  'chevron-right': `<path ${G} d="M9.5 5.5 16 12l-6.5 6.5"/>`,
   page: `<path ${G} d="M6 3h9l4 4v14H6z"/><path ${G} d="M15 3v4h4M9 11h7M9 14.5h7M9 18h4"/>`,
   quill: `<path ${G} d="M20.5 3.5C12 4.5 7 10 5.5 17.5L4 21"/><path ${G} d="M20.5 3.5c-1 6.5-5.5 11-12.5 13M10 11.5l3.5.5"/>`,
   heart: `<path ${G} d="M12 20s-7.5-4.6-7.5-10A4.2 4.2 0 0 1 12 7.6a4.2 4.2 0 0 1 7.5 2.4c0 5.4-7.5 10-7.5 10z"/>`,

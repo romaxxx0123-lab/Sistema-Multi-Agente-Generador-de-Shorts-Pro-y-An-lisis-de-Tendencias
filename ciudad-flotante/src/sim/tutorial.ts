@@ -37,8 +37,10 @@ import { hourOf } from './time';
 import { countItem } from './inventory';
 import { payInventories, shipCount } from './helpers';
 import { moduleTier, nextUpgrade } from './moduleStats';
+import { START_HOUR } from './constants';
+import { holdNpc, isFemaleNpc, npcIntroLines, npcRoleName, stageNpcAt } from './npc';
 import type { Simulation } from './Simulation';
-import type { ModuleInstance, Vec3 } from './types';
+import type { ModuleInstance, NpcRole, NpcState, Vec3 } from './types';
 
 export interface TutorialStep {
   id: string;
@@ -296,6 +298,8 @@ export function tickTutorial(sim: Simulation, _dt: number): void {
   const memo = memoOf(sim);
   // Si el reloj retrocede (depuración), no bloqueamos los consejos.
   if (st.time < memo.lastDoneAt) memo.lastDoneAt = st.time - TUTORIAL_GAP_MIN;
+  // Bienvenida de Marina y «!» de quien te pide algo.
+  tickWelcome(sim);
   // Pasos que demuestra el propio estado: hojas ya leídas, una mejora encargada o terminada.
   if (!t.done.includes('cuaderno') && (st.story?.pages.length ?? 0) > 0) markTutorial(sim, 'cuaderno');
   if (!t.done.includes('mejorar') && st.ship.modules.some((m) => !!m.upgrade || moduleTier(m) > 1)) markTutorial(sim, 'mejorar');
@@ -324,6 +328,8 @@ export function markTutorial(sim: Simulation, id: string): void {
   // paso hecho por adelantado no esconde el consejo actual durante `TUTORIAL_GAP_MIN`.
   const memo = memoOf(sim);
   if (memo.shownId === null || t.done.includes(memo.shownId)) memo.lastDoneAt = sim.state.time;
+  // Quien lo pide (o lo pediría) te da las gracias.
+  thankFor(sim, id);
   sim.bus.emit('tutorialStep', { id });
   if (!wasComplete && !t.dismissed && allDone(sim)) {
     sim.notify('¡Tutorial completado!', 'good');
@@ -397,4 +403,346 @@ export function dismissTutorial(sim: Simulation): void {
 export function resumeTutorial(sim: Simulation): void {
   sim.state.tutorial.dismissed = false;
   memoOf(sim).lastDoneAt = -Infinity;
+}
+
+/* ------------------------------------------------------------------ */
+/* Bienvenida y gatitos que piden los pasos (ola 2)                    */
+/* ------------------------------------------------------------------ */
+/*
+ * Al empezar partida, Marina te espera a tu lado mirándote (`holdNpc`) y te recibe con el diálogo:
+ * se presenta y te encarga lo primero (rescatar restos con el gancho). La interfaz abre la charla
+ * sola si no te has movido (`welcomeCall`); si no, Marina lleva un «!» encima hasta que hablas con
+ * ella. Después, cada paso del tutorial lo pide un gatito (por oficio, `stepGiver`) con un «!»
+ * sobre la cabeza (un bocadillo `CALLOUT`); al hablarle te lo pide y, al cumplirlo, te da las
+ * gracias en voz alta si está cerca o cuando vuelvas a hablarle. La píldora del HUD sigue como
+ * ayuda. Todo es determinista (frases por hash, sin `sim.rng`) y se guarda en `state.welcome`
+ * (opcional: las partidas anteriores lo reciben ya hecho, sin bienvenida).
+ */
+
+/** Estado guardado de la bienvenida y de qué ha pedido cada gatito. */
+export interface WelcomeState {
+  /** 'pendiente': Marina aún no te ha recibido; 'hecha': ya lo hizo (o la saltaste con Esc). */
+  stage: 'pendiente' | 'hecha';
+  /** Gatitos que ya se han presentado (primer encuentro). */
+  met: string[];
+  /** Pasos que un gatito ya te ha pedido (su «!» se apaga). */
+  asked: string[];
+  /** Agradecimientos por decir, «npcId:paso» (al volver a hablar con quien lo pidió). */
+  thanks: string[];
+}
+
+/** Estado de la bienvenida de una partida nueva. */
+export function newWelcome(): WelcomeState {
+  return { stage: 'pendiente', met: [], asked: [], thanks: [] };
+}
+
+/** Quien da la bienvenida (Marina, `npc1`). */
+export const WELCOME_NPC = 'npc1';
+/** Minutos de juego desde el arranque en que Marina te espera a tu lado. */
+export const WELCOME_WINDOW_MIN = 4;
+/** Distancia (m) a la que la bienvenida se abre sola. */
+export const WELCOME_RANGE = 4.5;
+/** Distancia (m) a la que Marina se queda esperándote al empezar. */
+const WELCOME_WAIT_RANGE = 9;
+/** Bocadillo de aviso sobre la cabeza de quien te pide algo. */
+export const CALLOUT = '!';
+/** Distancia (m) a la que un gatito te da las gracias en voz alta (si no, al hablarle). */
+export const THANKS_RANGE = 14;
+const MAX_THANKS = 4;
+
+/** Quién pide cada paso: oficios por preferencia (si no hay ninguno, Marina o el primero a bordo). */
+const STEP_GIVER: Readonly<Record<string, readonly NpcRole[]>> = {
+  gancho: ['recolector', 'cocinero'],
+  comer: ['cocinero'],
+  cuaderno: ['libre', 'cocinero'],
+  almacen: ['mecanico'],
+  fabricar: ['mecanico'],
+  pescar: ['pescador', 'cocinero'],
+  cocinar: ['cocinero'],
+  beber: ['cocinero'],
+  dormir: ['cocinero'],
+  construir: ['mecanico'],
+  mejorar: ['mecanico'],
+  plantar: ['jardinero', 'cocinero'],
+  timon: ['pescador', 'mecanico'],
+  reparar: ['mecanico'],
+};
+
+/** Lo que pide cada gatito y cómo lo agradece (frases cortas). */
+export const STEP_TALK: Readonly<Record<string, { ask: string; thanks: string }>> = {
+  gancho: { ask: 'Lo primero: saca restos del mar. ¡Gancho (1) y clic!', thanks: '¡Eso es! Todo lo que flota sirve.' },
+  comer: { ask: 'Tienes cara de hambre. ¡Come algo! (F)', thanks: '¡Así me gusta, con la tripa llena!' },
+  cuaderno: { ask: '¿Y esa hoja de tu mochila? ¡Léela! (Tab)', thanks: '¿La capitana Duarte? ¡Qué misterio!' },
+  almacen: { ask: 'No vayas tan cargado: usa el almacén.', thanks: 'Ordenadito. Así da gusto.' },
+  fabricar: { ask: 'Sin caña no hay pescado. Hazla en el banco.', thanks: '¡Buena caña! A estrenarla.' },
+  pescar: { ask: '¡Tráeme un pez! Caña, borda y paciencia.', thanks: '¡Menudo pez! Hoy hay festín.' },
+  cocinar: { ask: 'Ese pescado, al fogón. ¡Con leña!', thanks: '¡Mmm! Huele a hogar.' },
+  beber: { ask: 'El agua dulce está en la bodega.', thanks: 'Agüita fresca, ¿a que sí?' },
+  dormir: { ask: 'Es tarde. Tu cama está en el camarote.', thanks: '¿Has dormido bien? Yo ronqué.' },
+  construir: { ask: 'El barco se queda pequeño. ¡B y a construir!', thanks: '¡Eso! Que crezca la ciudad.' },
+  mejorar: { ask: 'Lo construido se mejora: B y luego U.', thanks: 'Ha quedado de lujo.' },
+  plantar: { ask: '¡Un huerto! Planta semillas en el bancal.', thanks: '¡A crecer, plantitas!' },
+  timon: { ask: 'Sube al puente: el timón marca el rumbo.', thanks: '¡Buen rumbo, timonel!' },
+  reparar: { ask: '¡Algo cruje! Repáralo con el martillo (R).', thanks: 'Arreglado. Ni se nota.' },
+};
+
+/** Cómo arranca cada carácter al pedirte algo. */
+const ASK_LEAD: Readonly<Record<string, string>> = {
+  grunon: 'Oye, tú. ',
+  miedoso: 'Pe-perdona… ',
+  hablador: '¡Ah, por cierto! ',
+  dormilon: '*Bostezo* ',
+  gloton: '¡Ñam! Digo… ',
+  madrugador: '¡Buenas! ',
+  trabajador: 'Escucha: ',
+  valiente: '¡Grumete! ',
+  optimista: '¡Grumete! ',
+};
+
+/** Agradecimientos de los gruñones (no les sale otra cosa). */
+const GRUMPY_THANKS = ['Hmm. No está mal… para empezar.', 'Ya era hora. Bien hecho.', 'Vaya. Lo has hecho bien y todo.'];
+
+function hashOf(key: string): number {
+  let h = 2166136261;
+  for (let i = 0; i < key.length; i++) h = Math.imul(h ^ key.charCodeAt(i), 16777619);
+  return Math.abs(h);
+}
+
+function aboard(n: NpcState): boolean {
+  return n.awayUntil === null && n.activity !== 'away';
+}
+
+/** Gatito que da la bienvenida (Marina), si sigue a bordo. */
+export function welcomeGiver(sim: Simulation): NpcState | null {
+  const n = sim.state.npcs.find((x) => x.id === WELCOME_NPC) ?? sim.state.npcs[0];
+  return n && aboard(n) ? n : null;
+}
+
+/** Gatito que pide un paso del tutorial (por oficio; si no, Marina o el primero a bordo). */
+export function stepGiver(sim: Simulation, stepId: string): NpcState | null {
+  const roles = STEP_GIVER[stepId];
+  if (!roles) return null;
+  const crew = sim.state.npcs.filter(aboard);
+  for (const r of roles) {
+    const n = crew.find((x) => x.role === r);
+    if (n) return n;
+  }
+  return crew.find((x) => x.id === WELCOME_NPC) ?? crew[0] ?? null;
+}
+
+/** Frase con la que un gatito te pide un paso (con el arranque de su carácter). */
+export function askLine(npc: Pick<NpcState, 'trait'>, stepId: string): string {
+  const t = STEP_TALK[stepId];
+  return t ? `${ASK_LEAD[npc.trait] ?? ''}${t.ask}` : '';
+}
+
+/** Frase con la que un gatito agradece un paso cumplido. */
+export function thanksLine(npc: Pick<NpcState, 'id' | 'trait'>, stepId: string): string {
+  if (npc.trait === 'grunon') return GRUMPY_THANKS[hashOf(`${npc.id}:${stepId}`) % GRUMPY_THANKS.length]!;
+  return STEP_TALK[stepId]?.thanks ?? '¡Gracias, grumete!';
+}
+
+/** Distancia horizontal al jugador si está en la misma cubierta (si no, Infinity). */
+function playerDist(sim: Simulation, npc: NpcState): number {
+  const p = sim.state.player.pos;
+  if (Math.abs(p.y - npc.pos.y) > 1.6) return Infinity;
+  return Math.hypot(p.x - npc.pos.x, p.z - npc.pos.z);
+}
+
+/** ¿Sigue abierto el rato del arranque en que Marina te espera? (día 1, primeros minutos). */
+export function welcomeWindowOpen(sim: Simulation): boolean {
+  const t0 = START_HOUR * 60;
+  return sim.state.time >= t0 && sim.state.time < t0 + WELCOME_WINDOW_MIN;
+}
+
+/**
+ * Quién lleva el «!» ahora mismo y por qué: la bienvenida pendiente (Marina) o el paso del tutorial
+ * a la vista que aún no te ha pedido nadie. null si no hay (tutorial descartado, de noche dormido…).
+ */
+export function tutorialCallout(sim: Simulation): { npcId: string; step: string } | null {
+  const st = sim.state;
+  const w = st.welcome;
+  if (!w || !st.player.alive || st.player.sleeping) return null;
+  if (w.stage === 'pendiente') {
+    const g = welcomeGiver(sim);
+    return g && g.activity !== 'sleeping' ? { npcId: g.id, step: 'bienvenida' } : null;
+  }
+  if (st.tutorial.dismissed) return null;
+  const step = pickStep(sim);
+  if (!step || w.asked.includes(step.id) || !STEP_TALK[step.id]) return null;
+  const g = stepGiver(sim, step.id);
+  return g && g.activity !== 'sleeping' ? { npcId: g.id, step: step.id } : null;
+}
+
+/**
+ * Gatito que te está esperando para darte la bienvenida, a tu lado y ahora: la interfaz abre la
+ * charla sola (si no te has movido). null si no toca (ya hecha, pasó el rato, lejos, dormido…).
+ */
+export function welcomeCall(sim: Simulation): string | null {
+  const st = sim.state;
+  const w = st.welcome;
+  if (!w || w.stage !== 'pendiente' || !st.player.alive || st.player.sleeping || !welcomeWindowOpen(sim)) return null;
+  const g = welcomeGiver(sim);
+  if (!g || g.activity === 'sleeping' || playerDist(sim, g) > WELCOME_RANGE) return null;
+  return g.id;
+}
+
+/** Bienvenida de Marina: se presenta, te recibe y te encarga lo primero (tres frases cortas). */
+export function welcomeLines(sim: Simulation, npc: NpcState): string[] {
+  const role = npcRoleName(npc, npc.role).toLowerCase();
+  const who = npc.role === 'libre' ? `¡Grumete! Soy ${npc.name}.` : `¡Grumete! Soy ${npc.name}, ${isFemaleNpc(npc) ? 'la' : 'el'} ${role}.`;
+  const first = sim.state.tutorial.done.includes('gancho') ? '¡Y ya sacas restos del mar! Así me gusta.' : STEP_TALK['gancho']!.ask;
+  return [who, 'Este barco es tu casa. ¡Y la nuestra!', first];
+}
+
+/**
+ * Abre una charla con un gatito: devuelve lo que dice antes que nada y apunta lo que ya ha pasado
+ * (se llama una vez por conversación). Por orden: la bienvenida (Marina, una sola vez), su
+ * presentación la primera vez que habláis, las gracias que te debía y lo que te pide (su «!»).
+ * `welcome` indica que es la bienvenida (la interfaz solo ofrece «¡A la orden!»).
+ */
+export function startTalk(sim: Simulation, npcId: string): { lines: string[]; welcome: boolean } {
+  const st = sim.state;
+  const npc = st.npcs.find((n) => n.id === npcId);
+  const w = st.welcome;
+  if (!npc || !w || !aboard(npc) || npc.activity === 'sleeping') return { lines: [], welcome: false };
+  const lines: string[] = [];
+  let welcome = false;
+  if (w.stage === 'pendiente' && welcomeGiver(sim)?.id === npc.id && st.time < START_HOUR * 60 + WELCOME_DAY_MIN) {
+    lines.push(...welcomeLines(sim, npc));
+    w.stage = 'hecha';
+    if (!w.met.includes(npc.id)) w.met.push(npc.id);
+    if (!w.asked.includes('gancho')) w.asked.push('gancho');
+    welcome = true;
+  } else {
+    // Pasada la mañana del primer día, Marina ya no da la bienvenida: se presenta como los demás.
+    if (w.stage === 'pendiente' && welcomeGiver(sim)?.id === npc.id) w.stage = 'hecha';
+    if (!w.met.includes(npc.id)) {
+      lines.push(...npcIntroLines(npc));
+      w.met.push(npc.id);
+    }
+    const k = w.thanks.findIndex((x) => x.startsWith(`${npc.id}:`));
+    if (k >= 0) {
+      const step = w.thanks[k]!.slice(npc.id.length + 1);
+      w.thanks.splice(k, 1);
+      lines.push(thanksLine(npc, step));
+    }
+    const call = tutorialCallout(sim);
+    if (call && call.npcId === npc.id && call.step !== 'bienvenida') {
+      lines.push(askLine(npc, call.step));
+      w.asked.push(call.step);
+    }
+  }
+  if (npc.say?.text === CALLOUT) npc.say = null;
+  return { lines, welcome };
+}
+
+/**
+ * Al cumplir un paso: quien lo pide (o lo pediría) te debe las gracias. Las dice en voz alta en
+ * cuanto pasas cerca (`deliverThanks`, que llama la interfaz) o al hablarle (`startTalk`). La
+ * simulación sola no habla: así las pruebas sin interfaz no cambian de comportamiento.
+ */
+function thankFor(sim: Simulation, stepId: string): void {
+  const w = sim.state.welcome;
+  if (!w || !STEP_TALK[stepId]) return;
+  const g = stepGiver(sim, stepId);
+  if (!g) return;
+  if (!w.asked.includes(stepId)) w.asked.push(stepId);
+  const key = `${g.id}:${stepId}`;
+  if (!w.thanks.includes(key)) w.thanks.push(key);
+  if (w.thanks.length > MAX_THANKS) w.thanks.splice(0, w.thanks.length - MAX_THANKS);
+}
+
+/**
+ * Gracias en voz alta: el primer gatito que te las debe y está cerca (despierto, sin decir otra
+ * cosa) las dice en su bocadillo. Devuelve su id (o null). Lo llama la interfaz cada poco.
+ */
+export function deliverThanks(sim: Simulation): string | null {
+  const st = sim.state;
+  const w = st.welcome;
+  if (!w || !w.thanks.length || !st.player.alive || st.player.sleeping) return null;
+  for (let i = 0; i < w.thanks.length; i++) {
+    const key = w.thanks[i]!;
+    const c = key.indexOf(':');
+    const npc = st.npcs.find((n) => n.id === key.slice(0, c));
+    if (!npc || !aboard(npc) || npc.activity === 'sleeping' || playerDist(sim, npc) > THANKS_RANGE) continue;
+    if (npc.say && npc.say.until > st.time && npc.say.text !== CALLOUT) continue;
+    w.thanks.splice(i, 1);
+    npc.say = { text: thanksLine(npc, key.slice(c + 1)), until: st.time + 4 };
+    return npc.id;
+  }
+  return null;
+}
+
+/** Partidas en las que Marina ya espera junto al jugador (lo pide la interfaz al empezar). */
+const staged = new WeakSet<Simulation>();
+
+/**
+ * Al empezar partida desde el menú (lo pide la interfaz): Marina espera a un par de pasos delante
+ * del jugador, algo a su izquierda, mirándole, hasta que te recibe o pasa el rato. Solo con la
+ * bienvenida pendiente en los primeros minutos del día 1. Devuelve true si la ha traído.
+ */
+export function beginWelcome(sim: Simulation): boolean {
+  const st = sim.state;
+  const w = st.welcome;
+  if (!w || w.stage !== 'pendiente' || staged.has(sim) || !welcomeWindowOpen(sim)) return false;
+  const g = welcomeGiver(sim);
+  const p = st.player;
+  if (!g || g.activity === 'sleeping' || !p.alive || p.sleeping) return false;
+  const fx = -Math.sin(p.yaw);
+  const fz = -Math.cos(p.yaw);
+  // Delante (3 m) y un poco a la izquierda (1,1 m) del jugador.
+  const at = { x: p.pos.x + fx * 3 + fz * 1.1, y: p.pos.y, z: p.pos.z + fz * 3 - fx * 1.1 };
+  if (!stageNpcAt(sim, g, at)) return false;
+  staged.add(sim);
+  holdNpc(sim, g.id, 1);
+  return true;
+}
+
+/**
+ * Cada paso de simulación: Marina te espera a tu lado al empezar (si la interfaz la trajo) y el «!»
+ * va sobre la cabeza de quien te pide algo (bocadillo que se renueva; se apaga en cuanto deja de
+ * tocar; los saludos y comentarios de los gatitos pasan por encima de él).
+ */
+function tickWelcome(sim: Simulation): void {
+  const st = sim.state;
+  const w = st.welcome;
+  if (!w) return;
+  const now = st.time;
+  const call = tutorialCallout(sim);
+  if (w.stage === 'pendiente' && call && staged.has(sim) && welcomeWindowOpen(sim)) {
+    const g = st.npcs.find((n) => n.id === call.npcId);
+    if (g && playerDist(sim, g) <= WELCOME_WAIT_RANGE) holdNpc(sim, g.id, 1);
+  }
+  for (const n of st.npcs) {
+    if (call?.npcId === n.id && aboard(n) && n.activity !== 'sleeping') {
+      if (!n.say || n.say.text === CALLOUT || n.say.until <= now) n.say = { text: CALLOUT, until: now + 2 };
+    } else if (n.say?.text === CALLOUT) n.say = null;
+  }
+}
+
+/** Valida el estado de la bienvenida guardado (null si no vale). */
+export function sanitizeWelcome(raw: unknown, npcIds: readonly string[]): WelcomeState | null {
+  if (!raw || typeof raw !== 'object') return null;
+  const o = raw as Record<string, unknown>;
+  if (o['stage'] !== 'pendiente' && o['stage'] !== 'hecha') return null;
+  const strs = (v: unknown): string[] => (Array.isArray(v) ? [...new Set(v.filter((x): x is string => typeof x === 'string'))] : []);
+  const ids = new Set(npcIds);
+  const steps = new Set(STEPS.map((s) => s.id));
+  return {
+    stage: o['stage'],
+    met: strs(o['met']).filter((id) => ids.has(id)),
+    asked: strs(o['asked']).filter((id) => steps.has(id)),
+    thanks: strs(o['thanks'])
+      .filter((k) => {
+        const i = k.indexOf(':');
+        return i > 0 && ids.has(k.slice(0, i)) && !!STEP_TALK[k.slice(i + 1)];
+      })
+      .slice(-MAX_THANKS),
+  };
+}
+
+/** Bienvenida de una partida anterior a la ola 2: ya hecha y con toda la tripulación presentada. */
+export function legacyWelcome(npcIds: readonly string[]): WelcomeState {
+  return { stage: 'hecha', met: [...npcIds], asked: [], thanks: [] };
 }

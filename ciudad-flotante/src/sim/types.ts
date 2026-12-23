@@ -465,6 +465,8 @@ export interface GameState {
   progress?: import('./progress').ProgressState;
   /** Pecera: peces pescados por especie y tesoros (ver collection.ts). Ausente en partidas antiguas. */
   collection?: import('./collection').CollectionState;
+  /** Bienvenida de Marina, gatitos presentados y pasos pedidos con «!» (ver tutorial.ts). Ausente: sin bienvenida. */
+  welcome?: import('./tutorial').WelcomeState;
   nextId: number;
 }
 

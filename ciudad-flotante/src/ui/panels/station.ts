@@ -65,6 +65,8 @@ export function renderStation(env: UiEnv, moduleId: number): PanelView | null {
     const res = craftStation(env, m, def);
     body = res.body;
     tabs = res.tabs;
+    // Vista rápida: panel estrecho (el objeto respira a la izquierda). La despensa sigue ancha.
+    if (!(m.type === 'cocina' && env.ps.tab === 'despensa')) cls = 'pn-quick';
   } else {
     switch (m.type) {
       case 'almacen':
@@ -119,7 +121,14 @@ export function renderStation(env: UiEnv, moduleId: number): PanelView | null {
         cls = 'pn-mid';
     }
   }
-  return { title, glyph: glyphName, head, tabs, body, foot: conditionFoot(env, m, def), cls: `${cls} st-${m.type}` };
+  // En la vista rápida, nivel y estado solo con el pliegue «Más» abierto o si hay algo que atender.
+  const quiet = cls === 'pn-quick' && !env.ps.more && !stationNeedsCare(m);
+  return { title, glyph: glyphName, head, tabs, body, foot: quiet ? null : conditionFoot(env, m, def), cls: `${cls} st-${m.type}` };
+}
+
+/** ¿Tiene la estación algo que atender (fuego, avería, fuga, daño u obra de mejora)? */
+function stationNeedsCare(m: ModuleInstance): boolean {
+  return m.fire > 0 || m.status === 'broken' || !!m.leak || m.condition < 50 || !!m.upgrade;
 }
 
 /* ================================================================== */
@@ -365,7 +374,8 @@ function craftStation(env: UiEnv, m: ModuleInstance, _def: ModuleDef): { body: V
       r,
       sel.reason,
       [
-        btn(verb, (e) => craftFeedback(env, e, mainOutput(r), env.act(sim.queueCraft(m.id, r.id, 1), 'info'), QUEUE_SEL), {
+        // «Cocinar» grande con una chapita «×1» (con «Más», al lado sale ×5).
+        btn([verb, h('span', { class: 'st-go-n' }, ' ×1')], (e) => craftFeedback(env, e, mainOutput(r), env.act(sim.queueCraft(m.id, r.id, 1), 'info'), QUEUE_SEL), {
           primary: true,
           cls: 'st-go',
           disabled: !sel.canCraft || queueFull,

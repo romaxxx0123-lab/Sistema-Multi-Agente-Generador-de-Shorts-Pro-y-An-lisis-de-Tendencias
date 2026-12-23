@@ -2,6 +2,7 @@ import { START_REGION, regionDef } from '../data/regions';
 import { CELL, LEVEL_H, MINUTES_PER_DAY, PLAYER_SLOTS, SHIP_LEVELS, SHIP_START_LENGTH, SHIP_WIDTH, START_HOUR } from './constants';
 import { addItem, createInventory } from './inventory';
 import { cellCenter, instantiateModule } from './ship';
+import { newWelcome } from './tutorial';
 import type { GameState, ModuleInstance, NpcState, Rotation } from './types';
 import { SAVE_VERSION } from './types';
 
@@ -93,6 +94,8 @@ export function createNewGame(seed = 12345): GameState {
   const deckY = LEVEL_H;
   const start = cellCenter(5, 1, SHIP_WIDTH);
 
+  // Marina da la bienvenida (state.welcome): al empezar desde el menú, la interfaz la trae junto al
+  // jugador (`beginWelcome`, tutorial.ts); en las pruebas y escenas automáticas sigue aquí.
   const marina = makeNpc('npc1', 'Marina', 'cocinero', 'optimista', { x: cellCenter(2, 2, SHIP_WIDTH).x, y: deckY, z: cellCenter(2, 2, SHIP_WIDTH).z }, 4, 1);
   const tomas = makeNpc('npc2', 'Tomás', 'mecanico', 'grunon', { x: cellCenter(6, 2, SHIP_WIDTH).x, y: deckY, z: cellCenter(6, 2, SHIP_WIDTH).z }, 9, 1);
   marina.bed = { moduleId: dormitorio.id, index: 0 };
@@ -170,6 +173,7 @@ export function createNewGame(seed = 12345): GameState {
     },
     unlocks: [],
     tutorial: { done: [], dismissed: false },
+    welcome: newWelcome(),
     log: [
       { at: time, text: 'Día 1. Zarpamos de puerto con lo justo. El barco será nuestro hogar.', kind: 'info' },
       { at: time, text: 'Entre las cartas náuticas del puente había una hoja doblada: «Cuaderno del Albatros, pág. 1». Habrá que leerla.', kind: 'info' },

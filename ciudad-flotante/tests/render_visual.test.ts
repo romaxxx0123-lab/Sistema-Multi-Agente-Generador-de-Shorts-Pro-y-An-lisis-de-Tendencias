@@ -18,10 +18,11 @@ import { createGlowShared } from '../src/render/world/glow';
 import { RIPPLE_LIFE, Ripples } from '../src/render/world/ripples';
 import { FOAM_SCALE } from '../src/render/world/foamSkirts';
 import { Ocean } from '../src/render/world/ocean';
+import { WIND_LINE_LEN, WIND_LINE_LIFE, WIND_LINES_MAX, WindLines, windLineGeometry } from '../src/render/world/windLines';
 import { WaveField } from '../src/render/world/waves';
 import { WATERLINE_Y } from '../src/sim/constants';
 import { DEBRIS_RADIUS } from '../src/render/ship/debrisModels';
-import { DebrisView } from '../src/render/DebrisView';
+import { DebrisView, FOAM_LIFT } from '../src/render/DebrisView';
 import { spawnDebris } from '../src/sim/debris';
 import { Simulation } from '../src/sim/Simulation';
 import { computeLayout, getCell, pointToCell } from '../src/sim/ship';
@@ -171,6 +172,57 @@ describe('contorno de tinta', () => {
   });
 });
 
+describe('líneas de viento', () => {
+  it('la cinta avanza a favor del viento y acaba en un rizo', () => {
+    const g = windLineGeometry();
+    const pos = g.getAttribute('position');
+    const u = g.getAttribute('aU');
+    expect(pos.count % 2).toBe(0);
+    expect(u.getX(0)).toBe(0);
+    expect(u.getX(pos.count - 1)).toBeCloseTo(1, 6);
+    // el punto más adelantado está antes del final: la punta se ha rizado hacia atrás
+    let maxX = -Infinity;
+    for (let i = 0; i < pos.count; i++) maxX = Math.max(maxX, pos.getX(i));
+    expect(maxX).toBeGreaterThan(WIND_LINE_LEN * 0.6);
+    expect(pos.getX(pos.count - 1)).toBeLessThan(maxX - 0.25);
+    let maxY = -Infinity;
+    for (let i = 0; i < pos.count; i++) maxY = Math.max(maxY, pos.getY(i));
+    expect(maxY).toBeGreaterThan(0.6);
+    g.dispose();
+  });
+
+  it('salen de día con viento, nunca sobre el barco, y se borran solas; de noche y en calma, no', () => {
+    const w = new WindLines();
+    const cam = new THREE.Vector3(0, 6, 0);
+    const over = (x: number, z: number): boolean => Math.abs(x) < 25 && Math.abs(z) < 9;
+    const col = new THREE.Color('#ffffff');
+    for (let i = 0; i < 100; i++) {
+      w.update(0.1, 0, cam, 0, 0.6, 0.5, 1, 1, col, over);
+      expect(w.active).toBeLessThanOrEqual(WIND_LINES_MAX);
+      for (const m of w.group.children) {
+        if (!m.visible) continue;
+        // arranca fuera del barco y por encima del agua
+        expect(over(m.position.x, m.position.z)).toBe(false);
+        expect(m.position.y).toBeGreaterThan(2);
+      }
+    }
+    expect(w.spawned).toBeGreaterThan(5);
+    // calidad baja: la mitad
+    w.setQuality('baja');
+    for (let i = 0; i < 60; i++) w.update(0.1, 0, cam, 0, 0.6, 0.5, 1, 1, col, over);
+    expect(w.active).toBeLessThanOrEqual(Math.ceil(WIND_LINES_MAX / 2));
+    // de noche y sin viento no salen; las que había se borran
+    const n0 = w.spawned;
+    for (let i = 0; i < 40; i++) w.update(0.1, 0, cam, 0, 0.6, 0, 0, 1, col, over);
+    expect(w.spawned).toBe(n0);
+    expect(w.active).toBe(0);
+    expect(w.group.children.every((m) => !m.visible)).toBe(true);
+    expect(WindLines.visibility(1, 0.6)).toBeGreaterThan(WindLines.visibility(0, 0.6));
+    expect(WIND_LINE_LIFE).toBeGreaterThan(1);
+    w.dispose();
+  });
+});
+
 describe('altura del mar', () => {
   it('la malla del mar está a la altura de la línea de flotación (la que usan restos, corcho y gancho)', () => {
     const ocean = new Ocean('media');
@@ -210,7 +262,7 @@ describe('espuma de los restos flotantes', () => {
     const d = sim.state.debris[0]!;
     view.foam.mesh.getMatrixAt(0, m);
     m.decompose(p, q, sc);
-    expect(p.y).toBeCloseTo(0.735, 5);
+    expect(p.y).toBeCloseTo(0.7 + FOAM_LIFT, 5);
     expect(p.x).toBeCloseTo(d.pos.x, 5);
     expect(p.z).toBeCloseTo(d.pos.z, 5);
     const r = DEBRIS_RADIUS[d.kind] * FOAM_SCALE;
@@ -438,7 +490,12 @@ describe('partículas de juego', () => {
     const vis = r.group.children.filter((c) => c.visible) as THREE.Mesh[];
     expect(vis.length).toBeGreaterThanOrEqual(2);
     for (const m of vis) {
-      expect(m.position.y).toBeCloseTo(water(m.position.x) + 0.04, 5);
+      expect(m.position.y).toBeCloseTo(water(m.position.x) + 0.07, 5);
+      // inclinado con la ola: la normal del aro sigue la pendiente del agua (−dh/dx en x)
+      const nrm = new THREE.Vector3(0, 1, 0).applyEuler(m.rotation);
+      const slope = 0.1 * Math.cos(m.position.x);
+      expect(nrm.x / nrm.y).toBeCloseTo(-slope, 2);
+      expect(nrm.z).toBeCloseTo(0, 5);
       expect(m.scale.x).toBeGreaterThan(0.2);
       expect((m.material as THREE.MeshBasicMaterial).opacity).toBeLessThan(0.85);
     }

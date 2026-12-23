@@ -23,6 +23,7 @@ export class FoamSkirts {
   private readonly p = new THREE.Vector3();
   private readonly s = new THREE.Vector3();
   private readonly q = new THREE.Quaternion();
+  private readonly e = new THREE.Euler();
 
   constructor() {
     const g = new THREE.PlaneGeometry(2, 2);
@@ -74,10 +75,14 @@ export class FoamSkirts {
     this.n = 0;
   }
 
-  /** Añade un aro en (x, y, z) con el radio del resto (`radius`) y su semilla. */
-  add(x: number, y: number, z: number, radius: number, seed: number): void {
+  /**
+   * Añade un aro en (x, y, z) con el radio del resto (`radius`) y su semilla, inclinado como la
+   * ola bajo el resto (`tiltX`, `tiltZ`: los mismos ángulos con que se escora el resto).
+   */
+  add(x: number, y: number, z: number, radius: number, seed: number, tiltX = 0, tiltZ = 0): void {
     if (this.n >= FOAM_MAX || !(radius > 0)) return;
     const r = radius * FOAM_SCALE;
+    this.q.setFromEuler(this.e.set(tiltX, 0, tiltZ, 'YXZ'));
     this.m.compose(this.p.set(x, y, z), this.q, this.s.set(r, 1, r));
     this.mesh.setMatrixAt(this.n, this.m);
     this.seeds.setX(this.n, seed);

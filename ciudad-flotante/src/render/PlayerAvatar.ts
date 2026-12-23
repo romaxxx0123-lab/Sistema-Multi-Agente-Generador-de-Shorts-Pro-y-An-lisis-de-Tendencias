@@ -206,8 +206,10 @@ export class PlayerAvatar {
       const s = (0.4 + 0.6 * pop + Math.sin(Math.min(1, this.cheerT / 0.35) * Math.PI) * 0.18) * this.cheer;
       this.trophy.visible = visible && this.cheer > 0.05;
       this.trophy.scale.setScalar(Math.max(0.001, s));
-      this.trophy.position.set(x, y + 1.62 + Math.sin(this.cheerT * 3.2) * 0.04, z);
-      this.trophy.rotation.set(0, yaw + this.cheerT * 1.6, Math.sin(this.cheerT * 2.4) * 0.12);
+      this.trophy.position.set(x, y + 1.72 + Math.sin(this.cheerT * 3.2) * 0.04, z);
+      // De perfil a la cámara (que está delante del gatito) y meneándose; los objetos giran despacio.
+      const spin = this.trophy.userData['spin'] === false ? Math.sin(this.cheerT * 2.2) * 0.35 : this.cheerT * 1.6;
+      this.trophy.rotation.set(0, yaw + spin, Math.sin(this.cheerT * 3.1) * 0.14);
       if (!this.cheerOn && this.cheer <= 0.02) this.dropTrophy();
     }
   }
@@ -259,9 +261,11 @@ export class PlayerAvatar {
       const fore = o.getObjectByName(`antebrazo_${side}`);
       const hand = o.getObjectByName(`mano_${side}`);
       if (!arm || !fore) continue;
-      const dir = new THREE.Vector3().copy(_up).multiplyScalar(1).addScaledVector(right, sx * 0.42).addScaledVector(fwd, 0.12).normalize();
+      // «¡Tachán!»: bracitos en V hacia arriba y a los lados (con la cabezota chibi, hacia arriba
+      // del todo quedarían escondidos detrás de ella).
+      const dir = new THREE.Vector3().copy(_up).multiplyScalar(0.62).addScaledVector(right, sx * 0.85).addScaledVector(fwd, 0.22).normalize();
       aimBone(arm, fore, dir, w);
-      if (hand) aimBone(fore, hand, dir.addScaledVector(right, -sx * 0.25).normalize(), w);
+      if (hand) aimBone(fore, hand, dir.addScaledVector(_up, 0.9).normalize(), w);
     }
   }
 

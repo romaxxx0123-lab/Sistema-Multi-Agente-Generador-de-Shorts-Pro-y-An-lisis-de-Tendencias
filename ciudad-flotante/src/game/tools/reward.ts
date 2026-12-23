@@ -22,7 +22,7 @@ import { onProgressEvent } from '../../sim/progress';
 import { countItem } from '../../sim/inventory';
 import type { GameState } from '../../sim/types';
 import { GeoBuilder } from '../../render/ship/geo';
-import { buildFish, buildItemModel } from './models';
+import { buildFish, buildItemModel, FISH_RAW } from './models';
 
 /** Duración del momento (s): entra la cámara, se ve al gatito con el objeto en alto y vuelve. */
 export const REWARD_TIME = 1.9;
@@ -248,12 +248,18 @@ export function trophyModel(m: RewardMoment): THREE.Object3D | null {
   const g = new THREE.Group();
   g.name = 'trofeo';
   if (m.kind === 'pez') {
+    // El pez del modelo de Blender (crudo), teñido con el color de su especie y un brillo suave.
     const sp = FISH[m.item];
     const b = new GeoBuilder();
-    buildFish(b, sp?.look.body ?? '#8ecae6', sp?.look.belly ?? '#e8f4f2', 2.6);
-    const mesh = new THREE.Mesh(b.build(), trophyMat);
+    buildFish(b, FISH_RAW.color, FISH_RAW.belly, 2.3);
+    const mat = trophyMat.clone();
+    const tint = new THREE.Color(sp?.look.body ?? '#ffffff').lerp(new THREE.Color('#ffffff'), 0.35);
+    mat.color.copy(tint);
+    mat.emissive.set(sp?.look.accent ?? sp?.look.body ?? '#ffe070').multiplyScalar(0.18);
+    const mesh = new THREE.Mesh(b.build(), mat);
     mesh.name = 'trofeo-pez';
     g.add(mesh);
+    g.userData['spin'] = false;
   } else {
     try {
       const model = buildItemModel(m.item as never, trophyMat, trophyLine);

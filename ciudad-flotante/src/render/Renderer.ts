@@ -51,6 +51,7 @@ import { MarineLife } from './world/marine';
 import { Ocean } from './world/ocean';
 import { Rain } from './world/rain';
 import { Ripples } from './world/ripples';
+import { WindLines } from './world/windLines';
 import { ShipMotion } from './world/shipMotion';
 import { Sky } from './world/sky';
 import { Spray } from './world/spray';
@@ -142,6 +143,16 @@ export class Renderer {
   private readonly spray = new Spray();
   /** Aros de espuma de las salpicaduras (corcho, gancho). */
   private readonly ripples = new Ripples();
+  /** Líneas de viento sobre el mar (de día y con viento). */
+  private readonly windLines = new WindLines();
+  private readonly windColor = new THREE.Color();
+  /** ¿Pasa (x, z) por encima del barco (con margen)? Las líneas de viento lo evitan. */
+  private readonly overShip = (x: number, z: number): boolean => {
+    const h = this.hull;
+    if (x < h.xMin - 4 || x > h.xMax + 4) return false;
+    const hw = hullHalfWidthAt(h, THREE.MathUtils.clamp(x, h.xMin, h.xMax));
+    return Math.abs(z) < Math.max(0, hw) + 3;
+  };
   /** Último sonido atendido (el mismo aviso puede llegar por dos suscripciones). */
   private lastSfx: object | null = null;
   private sfxHooked = false;
@@ -229,7 +240,7 @@ export class Renderer {
     this.worldRoot.add(this.harbor.root);
     this.celebration = new Celebration(this.glowShared);
     this.scene.add(this.celebration.group);
-    this.scene.add(this.sky.group, this.ocean.mesh, this.clouds.mesh, this.rain.lines, this.rain.splashes, this.lightning.mesh, this.birds.mesh, this.spray.points, this.ripples.group, this.marine.fishMesh, this.marine.dolphinMesh);
+    this.scene.add(this.sky.group, this.ocean.mesh, this.clouds.mesh, this.rain.lines, this.rain.splashes, this.lightning.mesh, this.birds.mesh, this.spray.points, this.ripples.group, this.windLines.group, this.marine.fishMesh, this.marine.dolphinMesh);
     this.applyQuality(quality, false);
     this.registerDebug();
   }
@@ -325,6 +336,7 @@ export class Renderer {
     const cfg = QUALITY[q];
     // Contorno de tinta de gatitos y muebles: solo en media y alta.
     setOutlineQuality(q);
+    this.windLines.setQuality(q);
     this.renderer.setPixelRatio(Math.min(window.devicePixelRatio || 1, cfg.pixelRatio));
     this.resize();
     this.renderer.shadowMap.enabled = cfg.shadows;
@@ -505,6 +517,10 @@ export class Renderer {
     this.hookSfx();
     this.ripples.update(dt, ds, this.waterFn);
 
+    // --- Líneas de viento ---
+    this.windColor.copy(atm.foam).multiplyScalar(0.55 + 0.45 * atm.day);
+    this.windLines.update(dt, ds, this.camPos, this.viewAz, this.waves.windDir, this.waves.wind, atm.day * (1 - atm.fogAmount), WATERLINE_Y, this.windColor, this.overShip);
+
     // --- Rociones de proa con mar movido ---
     this.bow.set(this.hull.xMax - 1.5, WATERLINE_Y, 0).applyMatrix4(this.shipRoot.matrixWorld);
     const rough = THREE.MathUtils.smoothstep(this.waves.ampTotal, 0.42, 1.2);
@@ -566,6 +582,7 @@ export class Renderer {
     this.birds.dispose();
     this.spray.dispose();
     this.ripples.dispose();
+    this.windLines.dispose();
     this.marine.dispose();
     this.sun.shadow.map?.dispose();
     this.renderer.dispose();
@@ -635,7 +652,13 @@ export class Renderer {
       setOutlineQuality(on ? this.quality : 'baja');
       const halos = this.shipRoot.getObjectByName('halos-barco');
       if (halos) halos.visible = !!on;
+      this.windLines.group.visible = !!on;
       return this.polish;
+    }) as never);
+    // Saca `n` líneas de viento ya, delante de la cámara (capturas): viento(4).
+    registerDebug('viento', ((n = 4) => {
+      for (let i = 0; i < n; i++) this.windLines.spawn(this.camPos, this.viewAz ?? 0, this.waves.windDir, 2 + this.waves.wind * 9, WATERLINE_Y, this.overShip);
+      return this.windLines.active;
     }) as never);
     // Salpicadura del corcho (false) o del gancho (true) en (x, z): salpicar(6, 9, true).
     registerDebug('salpicar', ((x = 6, z = 9, big = true) => this.splash(x, z, !!big)) as never);

@@ -2063,3 +2063,254 @@
 :is(.ui-panels, .ui-panels-out) .pn-tabkey:active .kbd {
   transform: translateY(1px) scale(0.92, 0.84);
 }
+
+/* ================================================================== */
+/* Diario de a bordo (ola 2): cuaderno manuscrito con sellos           */
+/* ================================================================== */
+
+:is(.ui-panels, .ui-panels-out) .diary-book {
+  grid-template-columns: minmax(0, 1fr) minmax(220px, 36%);
+  gap: 0;
+  filter: drop-shadow(0 6px 0 rgba(4, 20, 10, 0.45));
+}
+
+:is(.ui-panels, .ui-panels-out) .diary-book .diary-page {
+  padding: 18px 18px 16px 52px;
+  border: 3px solid var(--line);
+  color: var(--paper-ink);
+  font-family: var(--hand);
+}
+
+:is(.ui-panels, .ui-panels-out) .diary-book .diary-page:not(.right) {
+  border-right-width: 1.5px;
+  border-radius: 12px 3px 3px 12px;
+  box-shadow: inset -14px 0 16px -12px rgba(90, 60, 20, 0.45);
+}
+
+:is(.ui-panels, .ui-panels-out) .diary-book .diary-page.right {
+  padding-left: 22px;
+  border-left-width: 1.5px;
+  border-radius: 3px 12px 12px 3px;
+  background:
+    repeating-linear-gradient(180deg, transparent 0, transparent 27px, var(--paper-rule) 27px, var(--paper-rule) 28px),
+    radial-gradient(ellipse at 15% 90%, rgba(160, 110, 50, 0.14), transparent 45%),
+    linear-gradient(180deg, var(--paper), var(--paper-dark));
+  box-shadow: inset 14px 0 16px -12px rgba(90, 60, 20, 0.45);
+}
+
+:is(.ui-panels, .ui-panels-out) .diary-book .diary-date {
+  margin: 4px 0 2px;
+  color: #b0473a;
+  font-family: var(--hand);
+  font-weight: 700;
+  font-size: 27px;
+  line-height: 1;
+  text-shadow: none;
+}
+
+:is(.ui-panels, .ui-panels-out) .diary-book .diary-day + .diary-day {
+  margin-top: 10px;
+}
+
+:is(.ui-panels, .ui-panels-out) .diary-book .log-list.hand {
+  gap: 0;
+}
+
+:is(.ui-panels, .ui-panels-out) .diary-book .log-list.hand li {
+  gap: 8px;
+  padding: 2px 0;
+  border-left: 0;
+  color: var(--paper-ink);
+  font-family: var(--hand);
+  font-weight: 600;
+  font-size: 19px;
+  line-height: 1.25;
+}
+
+:is(.ui-panels, .ui-panels-out) .diary-book .log-list.hand li .log-at {
+  width: 46px;
+  padding-top: 2px;
+  color: rgba(43, 58, 92, 0.6);
+  font-family: var(--hand);
+  font-weight: 700;
+  font-size: 16px;
+}
+
+:is(.ui-panels, .ui-panels-out) .diary-book .log-list.hand li.log-danger .log-text {
+  color: #a3261b;
+}
+
+:is(.ui-panels, .ui-panels-out) .diary-book .log-list.hand li.log-good .log-text {
+  color: #23602f;
+}
+
+:is(.ui-panels, .ui-panels-out) .diary-book .diary-empty {
+  margin: 8px 0;
+  color: rgba(43, 58, 92, 0.6);
+  font-size: 21px;
+}
+
+/* Lo que pasa ahora: notas adhesivas pegadas en la página. */
+:is(.ui-panels, .ui-panels-out) .diary-book .diary-now {
+  margin-bottom: 12px;
+}
+
+:is(.ui-panels, .ui-panels-out) .diary-book .diary-note {
+  border: 2.5px solid var(--line);
+  border-radius: 4px;
+  background: linear-gradient(180deg, #fff6a8, #f7e27a);
+  color: var(--paper-ink);
+  font-family: var(--font-game);
+  box-shadow: 0 4px 0 rgba(60, 40, 10, 0.35);
+  transform: rotate(-1deg);
+}
+
+:is(.ui-panels, .ui-panels-out) .diary-book .diary-note:nth-child(even) {
+  transform: rotate(0.8deg);
+}
+
+:is(.ui-panels, .ui-panels-out) .diary-book .diary-note b,
+:is(.ui-panels, .ui-panels-out) .diary-book .diary-note .ev-time,
+:is(.ui-panels, .ui-panels-out) .diary-book .diary-note li {
+  color: var(--paper-ink);
+  text-shadow: none;
+}
+
+:is(.ui-panels, .ui-panels-out) .diary-book .diary-line {
+  margin: 2px 0;
+  color: var(--paper-ink);
+  font-size: 20px;
+  line-height: 1.3;
+}
+
+:is(.ui-panels, .ui-panels-out) .diary-book .diary-line.faint {
+  color: rgba(43, 58, 92, 0.65);
+}
+
+:is(.ui-panels, .ui-panels-out) .diary-book .route-chips {
+  margin-top: 6px;
+}
+
+:is(.ui-panels, .ui-panels-out) .diary-book .route-chip {
+  border: 1.5px dashed rgba(43, 58, 92, 0.5);
+  background: none;
+  color: var(--paper-ink);
+  font-family: var(--hand);
+  font-size: 16px;
+  text-shadow: none;
+}
+
+/* Sellos de tinta: solo lo conseguido. */
+:is(.ui-panels, .ui-panels-out) .diary-book .diary-stamps {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 10px 12px;
+  margin: 14px 0 10px;
+}
+
+:is(.ui-panels, .ui-panels-out) .diary-book .stamp {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  width: 70px;
+  height: 70px;
+  border: 3px double rgba(176, 71, 58, 0.85);
+  border-radius: 50%;
+  color: rgba(176, 71, 58, 0.92);
+  transform: rotate(var(--r, 0deg));
+  animation: pg-stamp 0.4s var(--bounce) both;
+}
+
+:is(.ui-panels, .ui-panels-out) .diary-book .stamp:nth-child(3n + 2) {
+  border-color: rgba(43, 88, 150, 0.85);
+  color: rgba(43, 88, 150, 0.92);
+}
+
+:is(.ui-panels, .ui-panels-out) .diary-book .stamp:nth-child(3n) {
+  border-color: rgba(46, 118, 64, 0.85);
+  color: rgba(46, 118, 64, 0.92);
+}
+
+:is(.ui-panels, .ui-panels-out) .diary-book .stamp .gl {
+  width: 18px;
+  height: 18px;
+}
+
+:is(.ui-panels, .ui-panels-out) .diary-book .stamp b {
+  font-family: var(--hand);
+  font-weight: 700;
+  font-size: 24px;
+  line-height: 0.95;
+}
+
+:is(.ui-panels, .ui-panels-out) .diary-book .stamp span {
+  font-family: var(--font-game);
+  font-weight: 700;
+  font-size: 9.5px;
+  letter-spacing: 0.06em;
+  text-transform: uppercase;
+}
+
+@keyframes pg-stamp {
+  0% {
+    opacity: 0;
+    transform: scale(1.8) rotate(var(--r, 0deg));
+  }
+  100% {
+    opacity: 1;
+    transform: scale(1) rotate(var(--r, 0deg));
+  }
+}
+
+:is(.ui-panels, .ui-panels-out) .diary-book .mini-list.history.hand li {
+  color: var(--paper-ink);
+  font-family: var(--hand);
+  font-size: 18px;
+}
+
+:is(.ui-panels, .ui-panels-out) .diary-book .mini-list.history.hand .ml-name {
+  color: var(--paper-ink);
+  text-shadow: none;
+}
+
+/* ================================================================== */
+/* Leyendas de teclas (ola 2): solo en los primeros usos o con «?»     */
+/* ================================================================== */
+
+/* Sin leyendas: la tecla Esc del botón de cerrar se va; las lengüetas, con flechas pequeñas. */
+:is(.ui-panels, .ui-panels-out) .pn.pn-quiet .pn-close .kbd {
+  display: none;
+}
+
+:is(.ui-panels, .ui-panels-out) .pn.pn-quiet .pn-tabkey .gl {
+  width: 18px;
+  height: 18px;
+  color: rgba(255, 246, 226, 0.75);
+  filter: drop-shadow(0 1.5px 0 var(--line));
+}
+
+:is(.ui-panels, .ui-panels-out) .pn .pn-legend-q {
+  position: absolute;
+  right: 22px;
+  bottom: -14px;
+  z-index: 3;
+  width: 28px;
+  height: 28px;
+  padding: 0;
+  border: 2.5px solid var(--line);
+  border-radius: 50%;
+  background: linear-gradient(180deg, var(--brass-hi), var(--brass-lo));
+  color: #3b1f00;
+  font-family: var(--font-game);
+  font-weight: 700;
+  font-size: 16px;
+  line-height: 1;
+  box-shadow: 0 3px 0 var(--line);
+  cursor: pointer;
+  pointer-events: auto;
+}
+
+:is(.ui-panels, .ui-panels-out) .pn .pn-legend-q:hover {
+  transform: translateY(-2px) rotate(-8deg);
+}

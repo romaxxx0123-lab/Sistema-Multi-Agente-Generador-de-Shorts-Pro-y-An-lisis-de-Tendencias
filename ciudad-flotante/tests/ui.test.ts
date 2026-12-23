@@ -974,9 +974,20 @@ describe('c2-ui: paneles de estación por nivel y módulos nuevos', () => {
     const t = vtext(view);
     expect(view.title).toBe('Ahumadero');
     expect(t).toContain('Ahumar ×1');
-    expect(t).toContain('Bandeja');
     expect(vtips(view)).toMatch(/La leña va en la receta/);
-    expect(t).toContain('Nv 1/2');
+    // Vista rápida: sin bandeja vacía ni nivel a la vista; lo terminado sale como «¡Listo!».
+    expect(t).not.toContain('Bandeja');
+    expect(t).not.toContain('Nv 1/2');
+    m.inventory!.slots[0] = { id: 'pescado_ahumado', qty: 2 };
+    const ready = vtext(renderStation(env, m.id));
+    expect(ready).toContain('¡Listo!');
+    expect(ready).toContain('Tomar todo');
+    // El pliegue «Más» enseña la cola, el ×5 y el pie con el nivel.
+    env.ps.more = true;
+    const more = vtext(renderStation(env, m.id));
+    expect(more).toContain('En cola');
+    expect(more).toContain('×5');
+    expect(more).toContain('Nv 1/2');
   });
 
   it('vivero: estado, avance hacia el siguiente pescado, consumo e interruptor; bandeja con «Tomar todo»', () => {
@@ -2107,13 +2118,26 @@ describe('paneles de juego: cursor, fichas y materiales', () => {
     expect(view.cls).toContain('st-cocina');
     // Cocinar ×1 sigue siendo la acción principal (la escena primer-dia la pulsa por su texto).
     expect(vtext(view)).toContain('Cocinar ×1');
-    expect(findByClass(view, 'fuel-art').length).toBe(1);
-    const fuel = findByClass(view, 'fuel')[0]!;
+    // Vista rápida: un solo botón grande y el fogón en una línea (dibujo que se enciende).
+    expect(findByClass(view, 'st-go').length).toBe(1);
+    expect(view.cls).toContain('pn-quick');
+    expect(findByClass(view, 'st-fuel-art').length).toBe(1);
+    const fuel = findByClass(view, 'st-fuel')[0]!;
     expect(String(fuel.props['class'])).not.toContain('lit');
     coc.fuelBurn = 1;
     coc.powered = true;
-    const lit = findByClass(renderStation(env, coc.id), 'fuel')[0]!;
+    const lit = findByClass(renderStation(env, coc.id), 'st-fuel')[0]!;
     expect(String(lit.props['class'])).toContain('lit');
+    // B7: sin madera en la mochila lo dice tal cual (no «Sin madera ni bidones» junto a un fogón con leña).
+    const pinv = sim.state.player.inventory;
+    pinv.slots = pinv.slots.map((x) => (x && (x.id === 'madera' || x.id === 'combustible') ? null : x));
+    const t = vtext(renderStation(env, coc.id));
+    expect(t).toContain('Tu mochila no tiene madera');
+    expect(t).not.toContain('Sin madera ni bidones');
+    // El fogón completo (ranuras y ×5) sigue en el pliegue «Más».
+    env.ps.more = true;
+    expect(findByClass(renderStation(env, coc.id), 'fuel-art').length).toBe(1);
+    env.ps.more = false;
     const ban = mod(sim, 'banco_trabajo');
     expect(renderStation(env, ban.id)!.cls).toContain('st-banco_trabajo');
   });

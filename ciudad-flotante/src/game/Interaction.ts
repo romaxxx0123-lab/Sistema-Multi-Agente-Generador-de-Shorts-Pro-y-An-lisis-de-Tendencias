@@ -51,8 +51,10 @@ import {
   REPAIR_RANGE,
   scanDebris,
   scanFire,
+  scanAttention,
   scanFocus,
   scanRepair,
+  ATTENTION_RANGE,
   type Aim,
   type DebrisTarget,
   type FireTarget,
@@ -125,6 +127,8 @@ export class Interaction implements ToolEnv {
 
   /** Objetivos del último frame (lectura para depuración y pruebas). */
   focus: Focus | null = null;
+  /** Gatito al que se mira de cerca: se para y te mira (ver `updateAttention`). */
+  attention: string | null = null;
   repairTarget: RepairTarget | null = null;
   fireTarget: FireTarget | null = null;
   debrisTarget: DebrisTarget | null = null;
@@ -297,6 +301,10 @@ export class Interaction implements ToolEnv {
       this.cancelAll();
       this.wasEnabled = false;
       this.focus = null;
+      if (this.attention) {
+        this.attention = null;
+        ctx.npcView?.setAttention?.(null, null);
+      }
       this.repairTarget = null;
       this.fireTarget = null;
       this.debrisTarget = null;
@@ -307,7 +315,8 @@ export class Interaction implements ToolEnv {
       return;
     }
 
-    const enabled = input.enabled && !ctx.ui.panelOpen;
+    // Durante un momento de recompensa (la cámara enseña a tu gatito) las herramientas esperan.
+    const enabled = input.enabled && !ctx.ui.panelOpen && !ctx.player?.rewardActive;
     // El primer frame con el control recuperado (al cerrar un panel o el menú, al capturar el
     // ratón) no usa la herramienta: ese clic era para volver al juego, no para lanzar el gancho.
     if (enabled && !this.wasEnabled) {
@@ -323,6 +332,7 @@ export class Interaction implements ToolEnv {
 
     // --- Objetivos ---
     this.focus = scanFocus(aim);
+    this.updateAttention(aim, enabled);
     this.repairTarget = scanRepair(aim, this.focus);
     this.fireTarget = sim.state.ship.modules.some((m) => m.fire > 0) ? scanFire(aim) : null;
     // Desde la bodega no se ve el mar: no se buscan restos.
@@ -359,6 +369,28 @@ export class Interaction implements ToolEnv {
     if (ctx.ui.panelOpen) this.publish(null, this.focusHighlight(this.focus));
     else this.composePrompt(heldId, tool);
     this.updateViewModel(dt, heldId);
+  }
+
+  /**
+   * Gatito al que se mira de cerca (≤ ATTENTION_RANGE): se para (`sim.holdNpc`, renovado mientras se
+   * le mira) y gira la cabeza hacia la cámara (NpcView.setAttention). El objetivo de la E, si es un
+   * gatito cercano, manda. Así se le puede hablar aunque estuviera paseando.
+   */
+  private updateAttention(aim: Aim, enabled: boolean): void {
+    const ctx = this.ctx;
+    const f = this.focus;
+    let id: string | null = null;
+    if (enabled) {
+      if (f?.kind === 'npc' && f.npc && f.dist <= ATTENTION_RANGE) id = f.npc.id;
+      else if (!f || f.kind !== 'prop') id = scanAttention(aim)?.id ?? null;
+    }
+    // Se para quien pasea o está de charla; quien trabaja, come o está sentado sigue con lo suyo
+    // (solo gira la cabeza).
+    const n = id ? ctx.sim.state.npcs.find((o) => o.id === id) : null;
+    if (n && (n.activity === 'walking' || n.activity === 'idle' || n.activity === 'socializing' || n.path.length > 0)) ctx.sim.holdNpc?.(n.id, 0.6);
+    this.attention = id;
+    const cam = ctx.player.camera;
+    ctx.npcView?.setAttention?.(id, id ? { x: cam.position.x, y: cam.position.y, z: cam.position.z } : null);
   }
 
   private makeAim(): Aim {
@@ -1151,6 +1183,8 @@ export class Interaction implements ToolEnv {
   }
 
   private publish(prompt: PromptInfo | null, hl: HighlightTarget | null): void {
+    // Recién despierto, el HUD no insiste con lo que no se puede hacer («E Dormir» gris junto a la cama).
+    if (prompt?.disabled && this.ctx.player?.justWoke) prompt = null;
     const key = prompt ? `${prompt.key}|${prompt.text}|${prompt.sub ?? ''}|${prompt.disabled ? 1 : 0}|${prompt.progress?.toFixed(3) ?? ''}|${prompt.alt ? `${prompt.alt.key}|${prompt.alt.text}|${prompt.alt.disabled ? 1 : 0}` : ''}` : '';
     if (key !== this.promptKey) {
       this.promptKey = key;
@@ -1235,7 +1269,21 @@ export class Interaction implements ToolEnv {
         rail: this.rail ? { ok: this.rail.ok, reason: this.rail.reason, edgeDist: this.rail.edgeDist } : null,
         repair: this.repairTarget ? { id: this.repairTarget.module.id, ok: this.repairTarget.info.ok, reason: this.repairTarget.info.reason } : null,
         fire: this.fireTarget ? { id: this.fireTarget.module.id, fire: this.fireTarget.module.fire } : null,
+        lean: pl.leanK,
+        reward: pl.rewards.current ? { ...pl.rewards.current, t: pl.rewards.time } : null,
+        camera: { x: pl.camera.position.x, y: pl.camera.position.y, z: pl.camera.position.z, yaw: pl.camera.rotation.y, pitch: pl.camera.rotation.x },
       };
+    }) as never);
+    // Momento de recompensa a mano (escenas): recompensa('pez', 'dorada'), ('objeto', 'cana'), ('rango').
+    registerDebug('recompensa', ((kind: 'pez' | 'objeto' | 'tesoro' | 'rango' = 'objeto', item: string | null = 'cana') => {
+      const ok = ctx.player.rewards.push({ kind, item: kind === 'rango' || kind === 'tesoro' ? null : item, key: `debug:${kind}:${item}:${Math.random()}` });
+      return { ok, pending: ctx.player.rewards.pending };
+    }) as never);
+    // Activa o desactiva los momentos de recompensa (escenas que no los quieren).
+    registerDebug('recompensas', ((on = true) => {
+      ctx.player.rewards.enabled = !!on;
+      if (!on) ctx.player.rewards.reset();
+      return ctx.player.rewards.enabled;
     }) as never);
     // Pone un objeto en la barra rápida (lo da si falta) y lo selecciona.
     registerDebug('herramienta', ((id: ItemId) => {

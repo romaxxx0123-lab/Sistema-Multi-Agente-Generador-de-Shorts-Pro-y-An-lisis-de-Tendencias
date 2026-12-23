@@ -326,6 +326,33 @@ export class Simulation {
     return npc.holdNpc(this, npcId, minutes);
   }
 
+  /**
+   * Abre una charla (una vez por conversación): bienvenida de Marina, presentación la primera vez,
+   * gracias pendientes y lo que te pide con su «!». `welcome`: es la bienvenida.
+   */
+  startTalk(npcId: string): { lines: string[]; welcome: boolean } {
+    return tutorial.startTalk(this, npcId);
+  }
+  /** Temas de «Charlar» (qué necesita, el mundo y su oficio); se eligen con npcOption(id, tema.id). */
+  npcTopics(npcId: string): npc.NpcTopic[] {
+    return npc.npcTopics(this, npcId);
+  }
+  /** Gatito que espera a tu lado para darte la bienvenida ahora (la interfaz abre la charla), o null. */
+  welcomeCall(): string | null {
+    return tutorial.welcomeCall(this);
+  }
+  /** Quién lleva el «!» y por qué paso ('bienvenida' o el id del paso), o null. */
+  tutorialCallout(): { npcId: string; step: string } | null {
+    return tutorial.tutorialCallout(this);
+  }
+  /** Al empezar desde el menú: Marina espera junto al jugador para recibirle (true si la trae). */
+  beginWelcome(): boolean {
+    return tutorial.beginWelcome(this);
+  }
+  /** Gracias pendientes en voz alta si quien las debe está cerca (id de quien habla, o null). */
+  deliverThanks(): string | null {
+    return tutorial.deliverThanks(this);
+  }
   talkTo(npcId: string): NpcTalk | null {
     return npc.talkTo(this, npcId);
   }

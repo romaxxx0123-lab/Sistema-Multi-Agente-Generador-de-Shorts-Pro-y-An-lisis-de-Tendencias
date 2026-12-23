@@ -28,6 +28,12 @@ interface DebrisEntry {
   age: number;
 }
 
+/**
+ * Altura de la espuma sobre el agua calculada (m): la malla del mar es poligonal y en los senos
+ * de las olas queda un poco por encima de la superficie exacta.
+ */
+export const FOAM_LIFT = 0.07;
+
 /** Hundimiento del origen del modelo respecto a la superficie (m). */
 const SINK: Record<DebrisKind, number> = { tablones: 0.0, barril: 0.06, caja: 0.0, restos: 0.03, red: 0.02, bidon: 0.0, cofre: 0.05, balsa: 0.05 };
 
@@ -125,7 +131,7 @@ export class DebrisView {
       const rise = Math.min(1, e.age / 0.6);
       e.group.position.set(x, h - SINK[d.kind] + bob - (1 - rise) * 0.6, z);
       // faldón de espuma: crece al emerger y respira con el cabeceo
-      this.foam.add(x, h + 0.035, z, DEBRIS_RADIUS[d.kind] * rise * (1 + 0.05 * Math.sin(this.t * 1.7 + d.id)), hash01(d.id, 5));
+      this.foam.add(x, h + FOAM_LIFT, z, DEBRIS_RADIUS[d.kind] * rise * (1 + 0.05 * Math.sin(this.t * 1.7 + d.id)), hash01(d.id, 5), e.tiltX, e.tiltZ);
       e.group.rotation.set(e.tiltX + Math.sin(this.t * 1.3 + d.id) * 0.04, d.spin + this.t * 0.05, e.tiltZ + Math.cos(this.t * 1.1 + d.id) * 0.04, 'YXZ');
       for (const s of e.survivors) s.animate({ pose: 'wave', speed: 0 }, dt);
     }

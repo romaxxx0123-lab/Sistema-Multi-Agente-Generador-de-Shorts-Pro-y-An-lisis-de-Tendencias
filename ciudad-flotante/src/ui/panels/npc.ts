@@ -13,6 +13,7 @@ import { lookFromAppearance } from '../../render/ship/character';
 import { furFor } from '../../render/ship/characterModel';
 import { FRIEND_AT, npcAdj, npcMoodFactors, npcRoleName, npcTraitName, RIVAL_AT } from '../../sim/npc';
 import { QUEST_ACTION_GLYPH, questFavor, type QuestView } from '../../sim/quests';
+import { CALLOUT } from '../../sim/tutorial';
 import type { NpcRole, NpcState } from '../../sim/types';
 import type { UiEnv } from '../env';
 import { duration, itemName, signed } from '../fmt';
@@ -189,6 +190,14 @@ export interface DialogState {
   expect: boolean;
   /** Letras ya «habladas» (para los blips). */
   spoken: number;
+  /** Es la bienvenida de Marina: solo se ofrece «¡A la orden!» (Esc también la cierra). */
+  welcome: boolean;
+  /** «Charlar» abierto: las opciones son los temas de conversación (Esc vuelve). */
+  topics: boolean;
+  /** Temas ya preguntados en esta charla (se ven más apagados). */
+  seen: string[];
+  /** Primera vez que habláis: se presenta (cinta «¡Nuevo amigo!»). */
+  firstMeet: boolean;
 }
 
 const STATES = new WeakMap<object, DialogState>();
@@ -197,7 +206,7 @@ const STATES = new WeakMap<object, DialogState>();
 export function dialogState(env: UiEnv, npc: NpcState): DialogState {
   let st = STATES.get(env.ps);
   if (!st || st.npcId !== npc.id) {
-    st = { npcId: npc.id, line: 0, text: '', start: clock(), skip: false, cursor: 0, fsel: null, sayUntil: npc.say?.until ?? -1, reply: null, lines: [], expect: false, spoken: 0 };
+    st = { npcId: npc.id, line: 0, text: '', start: clock(), skip: false, cursor: 0, fsel: null, sayUntil: npc.say?.until ?? -1, reply: null, lines: [], expect: false, spoken: 0, welcome: false, topics: false, seen: [], firstMeet: false };
     STATES.set(env.ps, st);
   }
   return st;
@@ -288,6 +297,36 @@ export function dialogOptions(env: UiEnv, npc: NpcState): DialogOption[] {
   const after = (): void => {
     env.refresh();
   };
+  // Bienvenida de Marina: una sola respuesta (Esc o E también la cierran).
+  if (st?.welcome && talk && !away) {
+    return [{ id: 'orden', label: '¡A la orden!', glyph: 'check', enabled: true, tone: 'primary', cls: 'dlg-aye', run: () => env.close() }];
+  }
+  // «Charlar»: temas de conversación según el contexto y «Volver».
+  if (st?.topics && talk && !away) {
+    let topics: { id: string; label: string; glyph: string }[] = [];
+    try {
+      topics = sim.npcTopics(npc.id);
+    } catch {
+      topics = [];
+    }
+    for (const t of topics) {
+      out.push({
+        id: t.id,
+        label: t.label,
+        glyph: t.glyph,
+        enabled: true,
+        cls: cx('dlg-topic', st.seen.includes(t.id) && 'seen'),
+        run: () => {
+          before();
+          if (!st.seen.includes(t.id)) st.seen.push(t.id);
+          env.act(sim.npcOption(npc.id, t.id), 'good');
+          after();
+        },
+      });
+    }
+    out.push({ id: 'volver', label: 'Volver', glyph: 'back', enabled: true, cls: 'dlg-topic-back', run: () => closeTopics(env, st) });
+    return out;
+  }
   if (talk && !away) {
     const care: Record<string, { label: string; glyph: string }> = {
       mediar: { label: 'Mediar', glyph: 'chat' },
@@ -300,7 +339,22 @@ export function dialogOptions(env: UiEnv, npc: NpcState): DialogOption[] {
       out.push({ id: o.id, label: c.label, glyph: c.glyph, enabled: o.enabled, tone: o.enabled ? 'good' : undefined, title: o.label, run: () => (before(), env.act(sim.npcOption(npc.id, o.id), 'good'), after()) });
     }
     const chat = talk.options.find((o) => o.id === 'charlar');
-    if (chat) out.push({ id: 'charlar', label: 'Charlar', glyph: 'smile', enabled: chat.enabled, title: chat.enabled ? '' : 'Está durmiendo', run: () => (before(), env.act(sim.npcOption(npc.id, 'charlar'), 'good'), after()) });
+    if (chat)
+      out.push({
+        id: 'charlar',
+        label: 'Charlar',
+        glyph: 'chat',
+        enabled: chat.enabled,
+        title: chat.enabled ? '' : 'Está durmiendo',
+        run: () => {
+          // Abre los temas de conversación (sin gastar la charla todavía).
+          if (!st) return;
+          st.topics = true;
+          st.cursor = 0;
+          uiSfx(env, 'ui_tab', tabPitch(1));
+          env.refresh();
+        },
+      });
     out.push({
       id: 'dar',
       label: 'Dar objeto',
@@ -334,7 +388,7 @@ export function dialogOptions(env: UiEnv, npc: NpcState): DialogOption[] {
   }
   out.push({
     id: 'ficha',
-    label: 'Ficha',
+    label: `Sobre ${npc.name}`,
     glyph: 'book',
     enabled: true,
     run: () => {
@@ -353,8 +407,17 @@ function choose(env: UiEnv, o: DialogOption): void {
     uiSfx(env, 'ui_error');
     return;
   }
-  if (o.id !== 'ficha') uiSfx(env, 'ui_ok');
+  if (o.id !== 'ficha' && o.id !== 'charlar' && o.id !== 'volver') uiSfx(env, 'ui_ok');
   o.run();
+}
+
+/** Cierra los temas de «Charlar» y vuelve a las opciones de siempre (cursor en «Charlar»). */
+function closeTopics(env: UiEnv, st: DialogState | undefined): void {
+  if (!st) return;
+  st.topics = false;
+  st.cursor = 0;
+  uiSfx(env, 'ui_tab', tabPitch(-1));
+  env.refresh();
 }
 
 /* ------------------------------------------------------------------ */
@@ -485,6 +548,11 @@ export function dialogKey(env: UiEnv, npcId: string, code: string): boolean {
   }
   if (env.hover && /^Digit/.test(code)) return false;
   const st = dialogState(env, npc);
+  // Con los temas de «Charlar» abiertos, Esc vuelve a las opciones de siempre.
+  if ((code === 'Escape' || code === 'Backspace') && st.topics) {
+    closeTopics(env, st);
+    return true;
+  }
   const opts = dialogOptions(env, npc);
   const digit = /^(?:Digit|Numpad)([1-9])$/.exec(code);
   if (digit) {
@@ -809,9 +877,10 @@ export function renderNpc(env: UiEnv, npcId: string): PanelView | null {
 
   // Línea en la caja: la respuesta a lo último que hizo el jugador (npc.say) manda; si no, lo que
   // dijo al abrir, una frase tras otra. Lo que comenta por su cuenta no interrumpe la caja.
-  if (!st.lines.length) st.lines = dialogLines(env, npc);
+  if (!st.lines.length) st.lines = openingLines(env, npc, st);
   const lines = st.lines;
-  if (npc.say && npc.say.until !== st.sayUntil) {
+  // El «!» de aviso (bocadillo) no es una respuesta.
+  if (npc.say && npc.say.until !== st.sayUntil && npc.say.text !== CALLOUT) {
     st.sayUntil = npc.say.until;
     if (st.expect && sim.state.time < npc.say.until) {
       st.reply = npc.say.text;
@@ -869,11 +938,152 @@ export function renderNpc(env: UiEnv, npcId: string): PanelView | null {
       : null;
   const options = h(
     'div',
-    { key: 'opts', class: cx('dlg-opts', opts.length > 4 && 'many') },
+    { key: st.topics ? 'opts-t' : st.welcome ? 'opts-w' : 'opts', class: cx('dlg-opts', opts.length > 4 && 'many', st.topics && 'topics', st.welcome && 'welcome') },
     opts.map((o, i) => optionButton(env, st, o, i)),
   );
-  const body = h('div', { class: 'dlg-wrap' }, questSection(env, npc, away), giving, box, away ? h('div', { key: 'away', class: 'dlg-away' }, gl('ship'), 'De expedición') : null, options);
+  // Bienvenida: cinta «¡A bordo!» sobre la caja; primer encuentro: «¡Nuevo amigo!».
+  const ribbon = st.welcome
+    ? h('div', { key: 'rib-w', class: 'dlg-ribbon' }, gl('anchor'), h('span', null, '¡A bordo!'))
+    : st.firstMeet
+      ? h('div', { key: 'rib-m', class: 'dlg-ribbon meet' }, gl('heart'), h('span', null, '¡Nuevo amigo!'))
+      : null;
+  const body = h(
+    'div',
+    { class: cx('dlg-wrap', st.welcome && 'is-welcome') },
+    questSection(env, npc, away),
+    giving,
+    ribbon,
+    box,
+    away ? h('div', { key: 'away', class: 'dlg-away' }, gl('ship'), 'De expedición') : null,
+    options,
+  );
   return { title: npc.name, glyph: 'person', body, cls: 'pn-wide pn-dlg' };
+}
+
+/**
+ * Lo que dice al abrir la charla (una vez): la bienvenida de Marina, su presentación la primera
+ * vez, las gracias que te debía y lo que te pide con su «!» (`sim.startTalk`, que lo apunta); y,
+ * si no hay nada de eso, lo de siempre (`dialogLines`). Con algo que contar, solo añade el encargo.
+ */
+function openingLines(env: UiEnv, npc: NpcState, st: DialogState): string[] {
+  const sim = env.ctx.sim;
+  let open: { lines: string[]; welcome: boolean } = { lines: [], welcome: false };
+  try {
+    open = sim.startTalk(npc.id);
+  } catch {
+    open = { lines: [], welcome: false };
+  }
+  if (!open.lines.length) return dialogLines(env, npc);
+  st.welcome = open.welcome;
+  // Primer encuentro (sin la bienvenida): «¡Nuevo amigo!» sobre la caja.
+  st.firstMeet = !open.welcome && open.lines[0] !== undefined && /^(?:¡Hola!|Soy |Ho-hola)/.test(open.lines[0]);
+  let asks: string | null = null;
+  if (!open.welcome) {
+    try {
+      asks = sim.quests().find((x) => x.npcId === npc.id && !x.ready)?.say ?? null;
+    } catch {
+      asks = null;
+    }
+  }
+  return [...open.lines, ...(asks ? [asks] : [])].slice(0, 5);
+}
+
+/* ------------------------------------------------------------------ */
+/* Bienvenida: la charla se abre sola al empezar partida                */
+/* ------------------------------------------------------------------ */
+
+/** Lo que necesita `welcomeTick` de la interfaz (UI.ts). */
+export interface WelcomeHost {
+  readonly panelOpen: boolean;
+  readonly menuOpen: boolean;
+  readonly transitioning: boolean;
+  openPanel(p: { kind: 'npc'; npcId: string }): void;
+}
+
+/** Segundos quieto (con Marina al lado) antes de que la bienvenida se abra sola. */
+export const WELCOME_BEAT = 0.7;
+/** Metros que puedes moverte antes de que la bienvenida deje de abrirse sola (te espera con su «!»). */
+const WELCOME_MOVE = 0.6;
+
+const welcomeRun = { sim: null as unknown, beat: 0, from: null as { x: number; z: number } | null, gaveUp: false, staged: false, thanksT: 0 };
+
+/**
+ * ¿Se abre sola la bienvenida? Sí al empezar desde el menú (con o sin intro); con `?autostart`
+ * (escenas y pruebas automáticas) solo si la URL pide `bienvenida`: allí Marina espera en su sitio
+ * con su «!» y te recibe cuando hablas con ella.
+ */
+export function autoWelcomeAllowed(search: string): boolean {
+  const q = new URLSearchParams(search.startsWith('?') ? search.slice(1) : search);
+  return !q.has('autostart') || q.has('bienvenida');
+}
+
+/**
+ * Cada frame (UI.update). Al empezar partida (tras la intro), Marina espera a tu lado mirándote
+ * (`sim.beginWelcome`) y, tras un instante quieto, la charla de bienvenida se abre sola; si echas a
+ * andar antes, no insiste: te espera con su «!». Además, quien te debe las gracias por un paso del
+ * tutorial te las dice en voz alta al pasar cerca (`sim.deliverThanks`). Devuelve true si abre.
+ */
+export function welcomeTick(host: WelcomeHost, ctx: { sim: UiEnv['ctx']['sim']; mode: string; paused: boolean }, dt: number, search = typeof location !== 'undefined' ? location.search : ''): boolean {
+  const sim = ctx.sim;
+  if (welcomeRun.sim !== sim) {
+    welcomeRun.sim = sim;
+    welcomeRun.beat = 0;
+    welcomeRun.from = null;
+    welcomeRun.gaveUp = false;
+    welcomeRun.staged = false;
+    welcomeRun.thanksT = 0;
+  }
+  const playing = ctx.mode === 'play' && !ctx.paused && !host.menuOpen;
+  // Gracias en voz alta (cada medio segundo).
+  welcomeRun.thanksT += Math.max(0, dt);
+  if (playing && welcomeRun.thanksT >= 0.5) {
+    welcomeRun.thanksT = 0;
+    try {
+      sim.deliverThanks();
+    } catch {
+      /* simulación sin bienvenida */
+    }
+  }
+  if (welcomeRun.gaveUp) return false;
+  if (!autoWelcomeAllowed(search)) {
+    welcomeRun.gaveUp = true;
+    return false;
+  }
+  if (ctx.mode !== 'play' || host.menuOpen) {
+    welcomeRun.beat = 0;
+    return false;
+  }
+  // Primer frame de juego (bajo el fundido de la intro): Marina se pone a tu lado.
+  if (!welcomeRun.staged) {
+    welcomeRun.staged = true;
+    try {
+      sim.beginWelcome();
+    } catch {
+      /* simulación sin bienvenida */
+    }
+  }
+  let id: string | null = null;
+  try {
+    id = sim.welcomeCall();
+  } catch {
+    id = null;
+  }
+  if (!id) return false;
+  if (ctx.paused || host.transitioning || host.panelOpen) {
+    welcomeRun.beat = 0;
+    return false;
+  }
+  const p = sim.state.player.pos;
+  if (!welcomeRun.from) welcomeRun.from = { x: p.x, z: p.z };
+  if (Math.hypot(p.x - welcomeRun.from.x, p.z - welcomeRun.from.z) > WELCOME_MOVE) {
+    welcomeRun.gaveUp = true;
+    return false;
+  }
+  welcomeRun.beat += Math.max(0, dt);
+  if (welcomeRun.beat < WELCOME_BEAT) return false;
+  welcomeRun.gaveUp = true;
+  host.openPanel({ kind: 'npc', npcId: id });
+  return true;
 }
 
 /** Tono y glifo de una afinidad (−100..100). */

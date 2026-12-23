@@ -78,7 +78,11 @@ export class Ripples {
       const t = Math.min(1, r.age / RIPPLE_LIFE);
       const s = 0.2 + (r.r1 - 0.2) * (1 - (1 - t) * (1 - t));
       r.mesh.visible = t < 1;
-      r.mesh.position.set(r.x, water(r.x, r.z) + 0.04, r.z);
+      // sobre la ola (algo por encima: la malla del mar es poligonal) e inclinado con ella
+      r.mesh.position.set(r.x, water(r.x, r.z) + 0.07, r.z);
+      const sx = (water(r.x + 0.8, r.z) - water(r.x - 0.8, r.z)) / 1.6;
+      const sz = (water(r.x, r.z + 0.8) - water(r.x, r.z - 0.8)) / 1.6;
+      r.mesh.rotation.set(-Math.atan(sz), 0, Math.atan(sx), 'YXZ');
       r.mesh.scale.set(s, 1, s);
       r.mat.opacity = 0.85 * (1 - t);
     }

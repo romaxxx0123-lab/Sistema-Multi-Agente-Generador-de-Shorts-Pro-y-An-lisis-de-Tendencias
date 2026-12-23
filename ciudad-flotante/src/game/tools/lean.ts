@@ -88,7 +88,13 @@ export function leanOffset(eye: V3, k: number, inp: Pick<LeanInput, 'edgeDist' |
  * Brazo de tercera persona al asomarse: más corto, con el pivote más alto y algo más al hombro,
  * para que se vean el gatito y el agua de delante (corcho o garfio).
  */
-export function leanArm(k: number): { length: number; lift: number; shoulder: number; pitchBias: number } {
+export function leanArm(k: number, inp?: Pick<LeanInput, 'edgeDist' | 'nx' | 'nz'>): { length: number; lift: number; shoulder: number; pitchBias: number; shift: { x: number; z: number } } {
   const kk = Math.max(0, Math.min(1, Number.isFinite(k) ? k : 0));
-  return { length: 1 - 0.22 * kk, lift: 0.35 * kk, shoulder: 1 + 0.45 * kk, pitchBias: -0.12 * kk };
+  // El pivote se acerca a la borda: la cámara mira por encima de la barandilla hacia el agua de
+  // delante (si no, la barandilla tapa el corcho, que cae a pocos metros del casco).
+  const fwd = inp && Number.isFinite(inp.edgeDist) ? Math.max(0, Math.min(LEAN_ARM_SHIFT, inp.edgeDist - 0.35)) * kk : 0;
+  return { length: 1 - 0.2 * kk, lift: 0.55 * kk, shoulder: 1 + 0.35 * kk, pitchBias: -0.28 * kk, shift: { x: (inp?.nx ?? 0) * fwd, z: (inp?.nz ?? 0) * fwd } };
 }
+
+/** Cuánto se adelanta como mucho el pivote de la tercera persona hacia la borda (m). */
+export const LEAN_ARM_SHIFT = 1.1;

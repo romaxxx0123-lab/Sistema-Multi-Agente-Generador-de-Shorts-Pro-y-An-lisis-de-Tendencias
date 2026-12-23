@@ -34,7 +34,8 @@ import { approachVelocity, NPC_RADIUS, NpcCollider, steerAround, stepAssist, typ
 import { ARM_INDOOR, ARM_LENGTH, computeArm, THIRD_PITCH_MAX, THIRD_PITCH_MIN, verticalLimits } from './tools/cameraRig';
 import { LEAN_TILT, leanAmount, leanArm, leanOffset } from './tools/lean';
 import { cameraBoxes, canHookFrom, railFacing } from './tools/targets';
-import { FocusDriver, focusKey, focusShot, type CamPose, type FocusShot } from './tools/focus';
+import { FocusDriver, focusKey, focusShot, rewardShot, type CamPose, type FocusShot } from './tools/focus';
+import { REWARD_SWOOP, REWARD_TIME, RewardDirector, RewardWatch, trophyModel } from './tools/reward';
 
 /** Velocidades (m/s). */
 export const WALK_SPEED = 3.4;
@@ -112,6 +113,31 @@ export function edgeFactor(pos: number, size: number, band = EDGE_BAND, minBand 
 
 const _v = new THREE.Vector3();
 
+/** Segundos tras despertar sin avisos desactivados en el HUD. */
+export const WAKE_QUIET = 4;
+/** Segundos jugando en primera persona antes del consejo de la tecla V. */
+export const V_TIP_AFTER = 40;
+const V_TIP_KEY = 'cf-consejo-v';
+
+/**
+ * Yaw para mirar hacia la puerta más cercana de la sala en la que se está (mismo nivel, a menos de
+ * 9 m); null si no hay ninguna (cubierta abierta).
+ */
+export function doorFacingYaw(layout: { doors: readonly { level: number; x: number; y: number; z: number }[] }, pos: { x: number; y: number; z: number }): number | null {
+  let best: { x: number; z: number } | null = null;
+  let bd = 9;
+  for (const d of layout.doors) {
+    if (Math.abs(d.y - pos.y) > 1.2) continue;
+    const dist = Math.hypot(d.x - pos.x, d.z - pos.z);
+    if (dist < bd && dist > 0.3) {
+      bd = dist;
+      best = d;
+    }
+  }
+  if (!best) return null;
+  return Math.atan2(-(best.x - pos.x), -(best.z - pos.z));
+}
+
 /** ¿Es el delta de ratón un múltiplo (1–4) de menos la posición del cursor (salto del navegador)? */
 export function cursorSpike(dx: number, dy: number, cx: number, cy: number): boolean {
   if (!(Math.abs(cx) + Math.abs(cy) > 2)) return false;
@@ -180,6 +206,19 @@ export class PlayerController {
   leanK = 0;
   /** Largo del brazo según el sitio (más corto en interiores), suavizado. */
   private armRoom = ARM_LENGTH;
+  /** Momentos de recompensa (tools/reward.ts): cola, reloj y escucha del bus. */
+  readonly rewards = new RewardDirector();
+  private readonly rewardWatch: RewardWatch;
+  /** El foco actual (o su vuelta) es de un momento de recompensa: desliza con REWARD_SWOOP. */
+  private rewardFocus = false;
+  /** Última fanfarria oída (s de este reloj): no se repite en el mismo momento. */
+  private lastFanfare = -Infinity;
+  /** Dormía el frame anterior (para notar el despertar) y cuándo se despertó (s de este reloj). */
+  private wasSleeping = false;
+  private wokeAt = -Infinity;
+  /** Segundos jugando en primera persona (para el consejo de la tecla V, una sola vez). */
+  private firstPersonTime = 0;
+  private vTipDone = false;
 
   /** Fase de los pasos (π por pisada) para el cabeceo y el modelo en mano. */
   bobPhase = 0;
@@ -201,6 +240,102 @@ export class PlayerController {
     this.camera.rotation.order = 'YXZ';
     this.fovCur = ctx.settings.fov;
     this.perspective = ctx.settings.perspective;
+    this.rewardWatch = new RewardWatch(ctx, this.rewards);
+    const bus = ctx.bus as { on?: (t: 'sfx', fn: (p: { name: string }) => void) => unknown } | undefined;
+    if (bus && typeof bus.on === 'function')
+      bus.on('sfx', (e) => {
+        if (e?.name === 'fanfarria' || e?.name === 'logo_fanfarria') this.lastFanfare = this.time;
+      });
+  }
+
+  /** Recién despierto (unos segundos): el HUD no insiste con avisos desactivados («E Dormir»). */
+  get justWoke(): boolean {
+    return this.time - this.wokeAt < WAKE_QUIET;
+  }
+
+  /** De pie mirando a la puerta más cercana de la sala (o como estaba si no hay ninguna). */
+  private onWake(): void {
+    const st = this.ctx.sim.state.player;
+    this.wokeAt = this.time;
+    const yaw = doorFacingYaw(this.ctx.sim.layout, st.pos);
+    if (yaw !== null) st.yaw = yaw;
+    st.pitch = -0.06;
+    this.lookGrace = LOOK_GRACE_FRAMES;
+    this.lookGraceT = LOOK_GRACE_TIME;
+  }
+
+  /**
+   * Consejo de la tecla V, una sola vez (se recuerda en el navegador): tras un rato jugando en
+   * primera persona, «V · Ver a tu gatito».
+   */
+  private updateViewTip(dt: number, canControl: boolean): void {
+    if (this.vTipDone) return;
+    if (this.perspective !== 'first' || !canControl) return;
+    this.firstPersonTime += dt;
+    if (this.firstPersonTime < V_TIP_AFTER) return;
+    this.vTipDone = true;
+    try {
+      if (typeof localStorage !== 'undefined') {
+        if (localStorage.getItem(V_TIP_KEY)) return;
+        localStorage.setItem(V_TIP_KEY, '1');
+      }
+    } catch {
+      /* sin almacenamiento: se enseña igual */
+    }
+    this.ctx.ui?.toast?.('Pulsa V para ver a tu gatito', 'info');
+  }
+
+  /** ¿Hay un momento de recompensa en pantalla? (sin control mientras dura). */
+  get rewardActive(): boolean {
+    return this.rewards.active;
+  }
+
+  /**
+   * Momentos de recompensa: mira si hay algo nuevo que celebrar, y empieza o termina el momento
+   * cuando toca (solo jugando, sin panel, menú, transición ni sueño). Un clic, E o Espacio lo acortan.
+   */
+  private updateRewards(dt: number): void {
+    const ctx = this.ctx;
+    const st = ctx.sim.state.player;
+    this.rewardWatch.update();
+    const ui = ctx.ui as (GameContext['ui'] & { menuOpen?: boolean; transitioning?: boolean; introPlaying?: boolean }) | undefined;
+    const free = ctx.mode === 'play' && !ctx.paused && st.alive && !st.sleeping && !ui?.panelOpen && !ui?.menuOpen && !ui?.transitioning && !ui?.introPlaying;
+    if (this.rewards.active && ctx.input.enabled && (ctx.input.pressed('Mouse0') || ctx.input.pressed('KeyE') || ctx.input.pressed('Space'))) {
+      if (this.rewards.skip()) {
+        ctx.input.consume('Mouse0');
+        ctx.input.consume('KeyE');
+        ctx.input.consume('Space');
+      }
+    }
+    const ev = this.rewards.update(dt, free);
+    if (ev === 'start') this.startReward();
+    else if (ev === 'end') this.avatar.celebrate(false);
+  }
+
+  private startReward(): void {
+    const ctx = this.ctx;
+    const m = this.rewards.current;
+    if (!m) return;
+    let obj: THREE.Object3D | null = null;
+    try {
+      obj = trophyModel(m);
+    } catch {
+      obj = null;
+    }
+    this.avatar.celebrate(true, obj);
+    this.vel.x = 0;
+    this.vel.z = 0;
+    // Fanfarria corta (si no ha sonado ya otra en este mismo momento: tarjeta de pez rara, rango…).
+    if (this.time - this.lastFanfare > 1.2) ctx.bus?.emit?.('sfx', { name: 'fanfarria' });
+    // El carril de avisos se queda quieto mientras dura (si la interfaz sabe hacerlo).
+    (ctx.ui as { holdToasts?: (s: number) => void } | undefined)?.holdToasts?.(REWARD_TIME);
+    // Chispas doradas alrededor del gatito.
+    const fx = (ctx.interaction as Partial<GameContext['interaction']> | undefined)?.fx;
+    const p = ctx.sim.state.player.pos;
+    if (fx?.particles && ctx.renderer?.shipRoot) {
+      const at = ctx.renderer.shipRoot.localToWorld(new THREE.Vector3(p.x, p.y + 1.55, p.z));
+      fx.particles.burst(at, { count: 26, color: '#ffe070', color2: '#fff6c8', speed: 2.1, up: 2.6, life: 0.9, size: 0.06, gravity: 2.5 });
+    }
   }
 
   /**
@@ -303,10 +438,15 @@ export class PlayerController {
     if (this.written && Math.hypot(st.pos.x - this.written.x, st.pos.y - this.written.y, st.pos.z - this.written.z) > 0.05) this.reset();
     const body = this.body!;
     if (this.camera.parent !== ctx.renderer.shipRoot) ctx.renderer.shipRoot.add(this.camera);
-    const canControl = input.enabled && ctx.mode === 'play' && !ctx.ui.panelOpen && st.alive;
+    this.updateRewards(dt);
+    const canControl = input.enabled && ctx.mode === 'play' && !ctx.ui.panelOpen && st.alive && !this.rewards.active;
     // Fuera del modo de juego (construcción) la mano no se dibuja: la cámara del jugador sigue en la escena.
     if (ctx.mode !== 'play') ctx.interaction?.hideViewModel();
 
+    // Al despertar: de pie y mirando hacia la puerta del camarote (el día empieza hacia fuera).
+    const sleepingNow = !!st.sleeping;
+    if (this.wasSleeping && !sleepingNow && st.alive) this.onWake();
+    this.wasSleeping = sleepingNow;
     if (st.sleeping) {
       this.focus.reset();
       ctx.npcView?.setTalking?.(null);
@@ -316,6 +456,7 @@ export class PlayerController {
     }
     this.floorYaw = null;
 
+    this.updateViewTip(dt, canControl);
     // --- Mirada ---
     this.applyLook(canControl, dt);
 
@@ -462,6 +603,7 @@ export class PlayerController {
     const req = ctx.mode === 'play' && st.alive && !st.sleeping ? (ctx.ui?.currentPanel ?? null) : null;
     const eye: CamPose = { x: cam.position.x, y: cam.position.y, z: cam.position.z, yaw: cam.rotation.y, pitch: cam.rotation.x, fov: cam.fov };
     let shot: FocusShot | null = null;
+    const motion = ctx.settings.cameraMotion ?? 1;
     if (req) {
       try {
         const viewWidth = typeof window !== 'undefined' && Number.isFinite(window.innerWidth) ? window.innerWidth : 1280;
@@ -469,8 +611,16 @@ export class PlayerController {
       } catch {
         shot = null;
       }
+    } else if (this.rewards.active && motion > 0.001 && st.alive && !st.sleeping && ctx.mode === 'play') {
+      // Momento de recompensa: de frente a tu gatito con el objeto en alto (sin giro con cameraMotion 0).
+      try {
+        shot = this.focus.shot?.reward && this.focus.t > 0 ? this.focus.shot : rewardShot({ state: ctx.sim.state, layout: ctx.sim.layout, eye, fov: ctx.settings.fov, aspect: cam.aspect || 16 / 9, obstacles: this.npcCameraBoxes() });
+      } catch {
+        shot = null;
+      }
     }
-    const motion = ctx.settings.cameraMotion ?? 1;
+    if (shot) this.rewardFocus = !!shot.reward;
+    else if (this.focus.t <= 0) this.rewardFocus = false;
     // Sin balanceo (cameraMotion = 0) el foco no se desliza: el corte se hace tras un parpadeo
     // corto (transición 'parpadeo', ~0,2 s), con la pantalla tapada. Mientras se tapa, la cámara
     // se queda como estaba.
@@ -492,7 +642,7 @@ export class PlayerController {
       this.cutKey = focusKey(shot);
       this.cutPending = false;
     }
-    if (!hold) this.focus.update(dt, shot, motion);
+    if (!hold) this.focus.update(dt, shot, motion, this.rewardFocus ? REWARD_SWOOP : undefined);
     const talking = req?.kind === 'npc' && this.focus.shot?.npcId ? this.focus.shot.npcId : null;
     ctx.npcView?.setTalking?.(talking, st.pos, this.focus.age);
     if (!this.focus.active) return;
@@ -760,9 +910,9 @@ export class PlayerController {
     }
     // Asomado con la caña o el gancho: brazo más corto, pivote más alto y más al hombro (el gatito
     // y el agua de delante a la vez).
-    const la = leanArm(lean);
+    const la = leanArm(lean, this.leanRail);
     const pitch = Math.max(THIRD_PITCH_MIN, Math.min(THIRD_PITCH_MAX, st.pitch + la.pitchBias));
-    const res = computeArm({ layout: this.ctx.sim.layout, feet: st.pos, yaw: st.yaw, pitch, length: this.armFree * la.length, shoulder: la.shoulder, lift: la.lift, obstacles: this.npcCameraBoxes() });
+    const res = computeArm({ layout: this.ctx.sim.layout, feet: st.pos, yaw: st.yaw, pitch, length: this.armFree * la.length, shoulder: la.shoulder, lift: la.lift, shift: la.shift, obstacles: this.npcCameraBoxes() });
     // Acorta al instante al chocar; se alarga despacio cuando se libera.
     if (res.length < this.arm) this.arm = res.length;
     else this.arm += (res.length - this.arm) * damp(4, dt);

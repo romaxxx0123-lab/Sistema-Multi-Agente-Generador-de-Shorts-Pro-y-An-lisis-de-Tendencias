@@ -11,7 +11,7 @@
  * abre el panel con el resto de opciones (`propQuick`, `crateQuick`).
  */
 import { HULL_EXPANSION, moduleDef, type InteractKind } from '../../data/modules';
-import { SLEEP_NIGHT_FROM, sleepBlocker } from '../../sim/actions';
+import { sleepBlocker } from '../../sim/actions';
 import { WATER_PER_DRINK } from '../../sim/constants';
 import { findModule } from '../../sim/helpers';
 import { viveroStatus } from '../../sim/stations';
@@ -276,11 +276,11 @@ export function sitePrompt(sim: Simulation, moduleId: number, hasHammer: boolean
 }
 
 /**
- * Motivo para no dormir, en corto para el aviso del HUD (el juego habla poco): «Sin sueño · desde
- * las 21:00» en vez del párrafo de la simulación; los demás, hasta el primer paréntesis o punto.
+ * Motivo para no dormir, en corto para el aviso del HUD (el juego habla poco): «Aún no tienes sueño»
+ * en vez del párrafo de la simulación; los demás, hasta el primer paréntesis o punto.
  */
 export function sleepShort(why: string): string {
-  if (/^No tienes sueño/.test(why)) return `Sin sueño · desde las ${SLEEP_NIGHT_FROM}:00`;
+  if (/^No tienes sueño/.test(why)) return 'Aún no tienes sueño';
   const cut = why.search(/ \(|\. /);
   return cut > 0 ? why.slice(0, cut) : why;
 }

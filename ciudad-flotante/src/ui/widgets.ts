@@ -141,6 +141,51 @@ export interface SlotOpts {
   noDrag?: boolean;
   /** Texto de ayuda de la ranura vacía. */
   emptyTitle?: string;
+  /**
+   * Mantener pulsado (sin arrastrar): se repite cada poco mientras dure (p. ej. coger de una en
+   * una). Sustituye a los atajos de escritorio Ctrl/Mayús+clic. El clic que suelta no cuenta.
+   */
+  onHold?: () => void;
+}
+
+/** Tras cuánto se empieza a repetir al mantener pulsado (ms) y cada cuánto se repite. */
+export const HOLD_DELAY_MS = 420;
+export const HOLD_REPEAT_MS = 150;
+
+/** Pulsación larga en curso sobre una ranura. */
+let holdState: { el: Element; timer: number; fired: boolean } | null = null;
+
+function stopHold(): void {
+  if (holdState && typeof window !== 'undefined') window.clearTimeout(holdState.timer);
+  if (holdState) holdState.timer = 0;
+}
+
+function startHold(env: UiEnv, el: Element, fn: () => void): void {
+  if (typeof window === 'undefined') return;
+  stopHold();
+  const st = { el, timer: 0, fired: false };
+  holdState = st;
+  const tick = (): void => {
+    if (holdState !== st) return;
+    // Si se ha empezado a arrastrar, no es una pulsación larga.
+    if (env.drag.active) {
+      stopHold();
+      return;
+    }
+    st.fired = true;
+    fn();
+    st.timer = window.setTimeout(tick, HOLD_REPEAT_MS);
+  };
+  st.timer = window.setTimeout(tick, HOLD_DELAY_MS);
+  window.addEventListener('mouseup', stopHold, { once: true });
+}
+
+/** ¿El clic que acaba de llegar viene de soltar una pulsación larga? (entonces no cuenta) */
+function holdSwallows(el: Element | null): boolean {
+  const st = holdState;
+  if (!st || st.el !== el || !st.fired) return false;
+  holdState = null;
+  return true;
 }
 
 export function slot(env: UiEnv, o: SlotOpts): VNode {
@@ -155,8 +200,11 @@ export function slot(env: UiEnv, o: SlotOpts): VNode {
       'data-slot': o.index,
       onmousedown: (e: MouseEvent) => {
         if (!o.noDrag) env.drag.begin(e, o.ref, o.index, s);
+        if (o.onHold && s && e.button === 0) startHold(env, e.currentTarget as Element, o.onHold);
       },
+      onmouseup: () => stopHold(),
       onclick: (e: MouseEvent) => {
+        if (holdSwallows(e.currentTarget as Element)) return;
         if (env.drag.swallowClick) return;
         o.onClick?.(e);
       },

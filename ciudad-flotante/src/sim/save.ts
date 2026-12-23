@@ -38,6 +38,7 @@ import { maxTier, moduleStat } from './moduleStats';
 import { createNewGame, makeNpc } from './newGame';
 import { sanitizeQuests } from './quests';
 import { sanitizeProgress } from './progress';
+import { legacyWelcome, sanitizeWelcome } from './tutorial';
 import { sanitizeCollection } from './collection';
 import { instantiateModule } from './ship';
 import { dayOf } from './time';
@@ -332,6 +333,8 @@ export function restoreState(raw: unknown): GameState {
   migrate(raw);
   // Partida anterior a la ronda de contenido 2 (mejoras, relaciones, hilo narrativo).
   const preStory = !isObj(raw['story']);
+  // Bienvenida (ola 2): una partida sin ella es anterior (no la ve: se da por hecha al cargar).
+  const rawWelcome = raw['welcome'];
   const def = createNewGame(isNum(raw['seed']) ? (raw['seed'] as number) : 12345);
   const s = fillDefaults(raw, def) as GameState;
 
@@ -471,6 +474,10 @@ export function restoreState(raw: unknown): GameState {
     if (pr) s.progress = pr;
     else delete s.progress;
   }
+
+  // --- Bienvenida (opcional): validada; las partidas anteriores la reciben ya hecha y con toda la
+  // tripulación presentada (sin bienvenida ni presentaciones repetidas).
+  s.welcome = sanitizeWelcome(rawWelcome, s.npcs.map((n) => n.id)) ?? legacyWelcome(s.npcs.map((n) => n.id));
 
   // --- Pecera (opcional): especies conocidas con capturas y récord, pez enganchado y tesoros.
   if ('collection' in s) {

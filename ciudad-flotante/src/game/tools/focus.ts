@@ -126,6 +126,21 @@ export function screenOffsetYaw(fovDeg: number, aspect: number, sx = FOCUS_SCREE
   return Math.atan(ndc * Math.tan(halfH));
 }
 
+/** La rueda del timón del puente más cercano al jugador (null si no hay ninguna). */
+function helmWheel<T extends { kind: string; x: number; y: number; z: number; yaw: number; moduleId: number }>(props: readonly T[], pl: V3): T | null {
+  let best: T | null = null;
+  let bd = Infinity;
+  for (const p of props) {
+    if (p.kind !== 'timon' || !Number.isFinite(p.yaw)) continue;
+    const d = Math.hypot(p.x - pl.x, p.z - pl.z);
+    if (d < bd) {
+      bd = d;
+      best = p;
+    }
+  }
+  return best;
+}
+
 /** Qué se encuadra con cada panel (null: el panel no tiene foco o su objeto ya no existe). */
 function framingFor(inp: FocusInput): Framing | null {
   const { req, state, layout } = inp;
@@ -151,6 +166,16 @@ function framingFor(inp: FocusInput): Framing | null {
       let point: V3;
       let size = 0.6;
       let yaw: number | null = null;
+      const wheel = req.kind === 'helm' ? helmWheel(props, pl) : null;
+      if (wheel) {
+        // La rueda del timón, desde el sitio del timonel (su frente) en tres cuartos hacia el lado del
+        // jugador: la rueda delante y, detrás, las ventanas del puente y el mar.
+        point = { x: wheel.x, y: wheel.y + 1.0, z: wheel.z };
+        const front = wrap(wheel.yaw + Math.PI);
+        const side = wrap(yawTo(eye, point) - front);
+        const yawW = front + (side >= 0 ? 0.5 : -0.5);
+        return { ...base, point, dist: 2.05, pitch: -0.2, yaw: yawW, tries: [0, side >= 0 ? -1 : 1, 0.3, -0.3, 0.8, -0.8], fovK: 0.85 };
+      }
       if (req.kind === 'helm' && props.length > 1) {
         // Entre la rueda y la mesa de cartas (las dos del mismo puente, la más cercana al jugador).
         const near = props.reduce((a, b) => (Math.hypot(a.x - pl.x, a.z - pl.z) <= Math.hypot(b.x - pl.x, b.z - pl.z) ? a : b));

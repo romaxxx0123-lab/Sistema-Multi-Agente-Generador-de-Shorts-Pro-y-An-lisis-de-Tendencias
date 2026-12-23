@@ -28,6 +28,8 @@ export interface PanelState {
   diary?: 'log' | 'cuaderno';
   /** Cuaderno: hoja abierta. */
   page?: number | null;
+  /** Estaciones: pliegue «Más» abierto (cola, nivel, estado y fogón completo). */
+  more?: boolean;
 }
 
 /** Entorno que reciben los renderizadores de paneles. */

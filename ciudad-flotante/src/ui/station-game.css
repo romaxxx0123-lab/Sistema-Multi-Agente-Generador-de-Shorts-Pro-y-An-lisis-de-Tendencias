@@ -1,0 +1,501 @@
+/*
+ * Estaciones de fabricar (banco, taller, cocina, ahumadero), ola 2: vista rápida.
+ * Panel estrecho (el mueble respira a la izquierda), carrusel de recetas grandes, la elegida con lo
+ * que pide y un único botón grande. Lo que está en marcha y lo terminado, en tiras de una línea; cola,
+ * nivel, estado y fogón completo, en el pliegue «Más».
+ */
+
+@media (min-width: 1000px) {
+  :is(.ui-panels, .ui-panels-out) .pn.pn-quick {
+    width: min(46%, 580px);
+  }
+}
+
+:is(.ui-panels, .ui-panels-out) .station-quick {
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+  min-height: 0;
+}
+
+/* ---------- Carrusel de recetas ---------- */
+
+:is(.ui-panels, .ui-panels-out) .pn-quick .rc-carousel {
+  display: flex;
+  flex-direction: row;
+  flex: none;
+  gap: 10px;
+  max-height: none;
+  padding: 11px 12px 12px;
+  overflow-x: auto;
+  overflow-y: hidden;
+  border: 3px solid var(--line);
+  border-radius: 16px;
+  background:
+    repeating-linear-gradient(90deg, rgba(0, 0, 0, 0) 0 118px, rgba(60, 30, 8, 0.32) 118px 120px),
+    linear-gradient(180deg, #b77840, #9a5f2c);
+  box-shadow: inset 0 3px 0 rgba(255, 255, 255, 0.18), 0 4px 0 rgba(4, 16, 32, 0.4);
+  scroll-snap-type: x proximity;
+}
+
+/* La cocina: tablero de corcho. */
+:is(.ui-panels, .ui-panels-out) .st-cocina .pn-quick .rc-carousel,
+:is(.ui-panels, .ui-panels-out) .pn-quick.st-cocina .rc-carousel {
+  background:
+    radial-gradient(circle at 20% 30%, rgba(90, 50, 20, 0.35) 0 1.5px, transparent 2px) 0 0 / 13px 11px,
+    radial-gradient(circle at 70% 60%, rgba(255, 230, 190, 0.3) 0 1.2px, transparent 1.8px) 0 0 / 9px 12px,
+    linear-gradient(180deg, #c99a62, #b5824a);
+  box-shadow: inset 0 0 0 5px #7a4a22, inset 0 0 0 7px var(--line), 0 4px 0 rgba(4, 16, 32, 0.4);
+}
+
+/* Cada receta, una ficha grande: dibujo arriba y nombre debajo. */
+:is(.ui-panels, .ui-panels-out) .pn-quick .rc-carousel .rc-row {
+  position: relative;
+  flex: none;
+  flex-direction: column;
+  justify-content: flex-start;
+  width: 98px;
+  min-height: 104px;
+  gap: 3px;
+  padding: 8px 6px 7px;
+  border: 3px solid var(--line);
+  border-radius: 14px;
+  background: linear-gradient(180deg, #fffaf0, #f3e4c2);
+  color: var(--th-paper-ink);
+  box-shadow: 0 4px 0 rgba(60, 30, 8, 0.5);
+  text-align: center;
+  scroll-snap-align: start;
+  transform: none;
+}
+
+:is(.ui-panels, .ui-panels-out) .pn-quick .rc-carousel .rc-row:nth-child(odd) {
+  transform: rotate(-1.4deg);
+}
+
+:is(.ui-panels, .ui-panels-out) .pn-quick .rc-carousel .rc-row:nth-child(even) {
+  transform: rotate(1.2deg);
+}
+
+:is(.ui-panels, .ui-panels-out) .pn-quick .rc-carousel .rc-row:hover {
+  transform: translateY(-4px) rotate(0deg);
+}
+
+:is(.ui-panels, .ui-panels-out) .pn-quick .rc-carousel .rc-row.sel {
+  background: linear-gradient(180deg, #fff6c8, #ffd970);
+  box-shadow:
+    0 0 0 3px var(--brass-hi),
+    0 6px 0 rgba(60, 30, 8, 0.5);
+  transform: translateY(-5px) scale(1.04);
+}
+
+:is(.ui-panels, .ui-panels-out) .pn-quick .rc-carousel .rc-row .rc-ico {
+  width: 48px !important;
+  height: 48px !important;
+  margin: 0 auto;
+}
+
+:is(.ui-panels, .ui-panels-out) .pn-quick .rc-carousel .rc-row.sel .rc-ico {
+  animation: pg-float 2.4s ease-in-out infinite;
+}
+
+:is(.ui-panels, .ui-panels-out) .pn-quick .rc-carousel .rc-name {
+  display: block;
+  min-width: 0;
+  width: 100%;
+}
+
+:is(.ui-panels, .ui-panels-out) .pn-quick .rc-carousel .rc-name b {
+  display: -webkit-box;
+  -webkit-box-orient: vertical;
+  -webkit-line-clamp: 2;
+  line-clamp: 2;
+  overflow: hidden;
+  color: var(--th-paper-ink);
+  font-size: 13.5px;
+  line-height: 1.15;
+  text-shadow: none;
+  white-space: normal;
+}
+
+:is(.ui-panels, .ui-panels-out) .pn-quick .rc-carousel .rc-time,
+:is(.ui-panels, .ui-panels-out) .pn-quick .rc-carousel .rc-qty {
+  display: none;
+}
+
+/* Estado de la receta: chapita en la esquina (candado, falta algo, lista). */
+:is(.ui-panels, .ui-panels-out) .pn-quick .rc-carousel .rc-state {
+  position: absolute;
+  top: -8px;
+  right: -8px;
+  width: 24px;
+  height: 24px;
+  padding: 3px;
+  border: 2.5px solid var(--line);
+  border-radius: 50%;
+  background: #fffaf0;
+}
+
+:is(.ui-panels, .ui-panels-out) .pn-quick .rc-carousel .st-ok .rc-state {
+  background: var(--candy-green-hi);
+  color: #10300a;
+}
+
+:is(.ui-panels, .ui-panels-out) .pn-quick .rc-carousel .st-locked {
+  filter: saturate(0.25) brightness(0.92);
+}
+
+:is(.ui-panels, .ui-panels-out) .pn-quick .rc-carousel .st-missing .rc-ico,
+:is(.ui-panels, .ui-panels-out) .pn-quick .rc-carousel .st-locked .rc-ico {
+  opacity: 0.6;
+}
+
+/* ---------- La elegida y su botón grande ---------- */
+
+:is(.ui-panels, .ui-panels-out) .pn-quick .st-detail {
+  flex: none;
+  overflow: visible;
+  padding: 10px 14px 12px;
+}
+
+/* Dibujo y nombre a la izquierda, lo que pide a la derecha; el botón, debajo y centrado. */
+:is(.ui-panels, .ui-panels-out) .pn-quick .rc-detail {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px 14px;
+}
+
+:is(.ui-panels, .ui-panels-out) .pn-quick .rc-detail .rd-head {
+  flex: 1 1 200px;
+  min-width: 0;
+}
+
+:is(.ui-panels, .ui-panels-out) .pn-quick .rc-detail .rd-ings {
+  flex: 0 1 auto;
+  margin: 0;
+}
+
+:is(.ui-panels, .ui-panels-out) .pn-quick .rc-detail :is(.rd-reason, .rd-note, .rd-actions) {
+  flex: 1 1 100%;
+}
+
+:is(.ui-panels, .ui-panels-out) .pn-quick .rd-hero,
+:is(.ui-panels, .ui-panels-out) .pn-quick .rd-hero .rd-ico {
+  width: 64px !important;
+  height: 64px !important;
+}
+
+:is(.ui-panels, .ui-panels-out) .pn-quick .rd-name {
+  font-size: 22px;
+}
+
+:is(.ui-panels, .ui-panels-out) .pn-quick .rd-ings .ing {
+  width: 64px;
+  padding: 5px 3px 3px;
+}
+
+:is(.ui-panels, .ui-panels-out) .pn-quick .rd-ings .ing-ico {
+  width: 34px !important;
+  height: 34px !important;
+}
+
+:is(.ui-panels, .ui-panels-out) .pn-quick .st-tut {
+  margin-bottom: 8px;
+  padding-top: 3px;
+  padding-bottom: 3px;
+}
+
+:is(.ui-panels, .ui-panels-out) .pn-quick .rd-actions {
+  justify-content: center;
+}
+
+:is(.ui-panels, .ui-panels-out) .pn-quick .rd-actions .btn.st-go {
+  min-width: 220px;
+  padding: 9px 30px 11px;
+  border-radius: 20px;
+  font-size: 22px;
+  letter-spacing: 0.01em;
+}
+
+:is(.ui-panels, .ui-panels-out) .pn-quick .rd-actions .btn.st-go:not(:disabled) {
+  animation: st-go-glow 2.2s ease-in-out infinite;
+}
+
+@keyframes st-go-glow {
+  0%,
+  100% {
+    filter: none;
+  }
+  50% {
+    filter: brightness(1.08) drop-shadow(0 0 6px rgba(255, 224, 112, 0.75));
+  }
+}
+
+/* ---------- En marcha ---------- */
+
+:is(.ui-panels, .ui-panels-out) .st-now {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  padding: 6px 12px 6px 6px;
+  border: 3px solid var(--line);
+  border-radius: 999px;
+  background: linear-gradient(180deg, var(--sea-hi), var(--sea-lo));
+  box-shadow: 0 3px 0 var(--line-soft);
+  animation: th-pop-in 0.35s var(--bounce);
+}
+
+:is(.ui-panels, .ui-panels-out) .st-now .st-now-ico {
+  display: inline-flex;
+  padding: 3px;
+  border: 2.5px solid var(--line);
+  border-radius: 50%;
+  background: #fffaf0;
+}
+
+:is(.ui-panels, .ui-panels-out) .st-now.on .st-now-ico {
+  animation: st-work 0.9s ease-in-out infinite;
+}
+
+@keyframes st-work {
+  0%,
+  100% {
+    transform: rotate(-6deg);
+  }
+  50% {
+    transform: rotate(6deg) translateY(-2px);
+  }
+}
+
+:is(.ui-panels, .ui-panels-out) .st-now .q-main {
+  flex: 1;
+  min-width: 0;
+}
+
+:is(.ui-panels, .ui-panels-out) .st-now .q-name {
+  overflow: hidden;
+  font-family: var(--font-game);
+  font-weight: 600;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+:is(.ui-panels, .ui-panels-out) .st-now .q-eta {
+  font-family: var(--font-game);
+  font-weight: 700;
+  white-space: nowrap;
+}
+
+:is(.ui-panels, .ui-panels-out) .st-now.stopped .q-eta {
+  color: var(--warn);
+}
+
+:is(.ui-panels, .ui-panels-out) .st-now .st-more-n {
+  padding: 1px 8px;
+  border: 2px solid var(--line);
+  border-radius: 999px;
+  background: var(--brass);
+  color: #3b1f00;
+  font-family: var(--font-game);
+  font-weight: 700;
+  font-size: 13px;
+}
+
+/* ---------- ¡Listo! (lo terminado, para recoger) ---------- */
+
+:is(.ui-panels, .ui-panels-out) .st-ready {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  padding: 6px 10px;
+  border: 3px solid var(--line);
+  border-radius: 16px;
+  background: linear-gradient(180deg, #b8f08f, #6fc14f);
+  box-shadow: 0 4px 0 var(--line-soft);
+  color: #10300a;
+  animation: st-ready-in 0.5s var(--bounce);
+}
+
+:is(.ui-panels, .ui-panels-out) .st-ready.pantry {
+  background: linear-gradient(180deg, #fffaf0, #f1dfb6);
+  color: var(--th-paper-ink);
+  animation: none;
+}
+
+@keyframes st-ready-in {
+  0% {
+    transform: scale(0.6) rotate(-3deg);
+    opacity: 0;
+  }
+  60% {
+    transform: scale(1.06) rotate(1deg);
+    opacity: 1;
+  }
+}
+
+:is(.ui-panels, .ui-panels-out) .st-ready .st-ready-t {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  font-family: var(--font-game);
+  font-weight: 700;
+  font-size: 17px;
+  white-space: nowrap;
+}
+
+:is(.ui-panels, .ui-panels-out) .st-ready .tray {
+  flex: 1;
+  min-width: 0;
+}
+
+:is(.ui-panels, .ui-panels-out) .st-ready .tray .slot-grid {
+  grid-template-columns: repeat(6, 42px);
+  gap: 5px;
+}
+
+:is(.ui-panels, .ui-panels-out) .st-ready .tray .inv-slot {
+  width: 42px;
+  height: 42px;
+}
+
+:is(.ui-panels, .ui-panels-out) .st-ready:not(.pantry) .tray .inv-slot:not(.empty) {
+  animation: th-hop 1.4s ease-in-out infinite;
+}
+
+:is(.ui-panels, .ui-panels-out) .st-ready .tray .inv-slot.empty {
+  display: none;
+}
+
+/* ---------- Fogón en una línea ---------- */
+
+:is(.ui-panels, .ui-panels-out) .st-fuel {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  padding: 5px 10px 5px 6px;
+  border: 3px solid var(--line);
+  border-radius: 14px;
+  background: linear-gradient(180deg, #4a4f58, #2c3038);
+  box-shadow: inset 0 3px 0 rgba(255, 255, 255, 0.15), 0 3px 0 rgba(4, 16, 32, 0.45);
+  color: #fff6e2;
+}
+
+:is(.ui-panels, .ui-panels-out) .st-fuel .st-fuel-art {
+  position: relative;
+  flex: none;
+  width: 44px;
+  height: 36px;
+  border: 2.5px solid var(--line);
+  border-radius: 20px 20px 5px 5px;
+  background: radial-gradient(ellipse at 50% 100%, #3a1a0c, #140a06 70%);
+  overflow: hidden;
+}
+
+:is(.ui-panels, .ui-panels-out) .st-fuel .st-fuel-art svg {
+  position: absolute;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+}
+
+:is(.ui-panels, .ui-panels-out) .st-fuel:not(.lit) .fa-flame {
+  opacity: 0;
+}
+
+:is(.ui-panels, .ui-panels-out) .st-fuel.lit .fa-flame {
+  transform-origin: 50% 90%;
+  animation: st-flame 0.6s ease-in-out infinite alternate;
+}
+
+@keyframes st-flame {
+  to {
+    transform: scaleY(1.12) scaleX(0.94);
+  }
+}
+
+:is(.ui-panels, .ui-panels-out) .st-fuel .st-fuel-t {
+  font-family: var(--font-game);
+  font-weight: 700;
+  font-size: 17px;
+}
+
+:is(.ui-panels, .ui-panels-out) .st-fuel .st-fuel-t.warn {
+  color: var(--warn);
+}
+
+:is(.ui-panels, .ui-panels-out) .st-fuel .btn {
+  margin-left: auto;
+}
+
+:is(.ui-panels, .ui-panels-out) .st-fuel .st-fuel-none {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  margin-left: auto;
+  color: #ffd9a8;
+  font-family: var(--font-game);
+  font-weight: 600;
+  font-size: 14px;
+}
+
+/* ---------- Pliegue «Más» ---------- */
+
+:is(.ui-panels, .ui-panels-out) .st-fold {
+  display: flex;
+  flex-direction: column;
+  align-items: flex-end;
+  gap: 8px;
+}
+
+:is(.ui-panels, .ui-panels-out) .st-fold .st-more {
+  opacity: 0.85;
+}
+
+:is(.ui-panels, .ui-panels-out) .st-fold .st-more.open {
+  opacity: 1;
+}
+
+:is(.ui-panels, .ui-panels-out) .st-fold-body {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  align-items: start;
+  gap: 10px 12px;
+  width: 100%;
+  padding: 10px;
+  border: 3px dashed rgba(255, 246, 226, 0.4);
+  border-radius: 14px;
+  background: rgba(8, 24, 44, 0.28);
+  animation: th-pop-in 0.3s var(--bounce);
+}
+
+:is(.ui-panels, .ui-panels-out) .st-fold-body > .sec:first-child {
+  grid-column: 1 / -1;
+}
+
+:is(.ui-panels, .ui-panels-out) .st-fold-body .sec-row {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 6px;
+}
+
+/* La vista rápida cabe sin barra de desplazamiento a 1280×720 (con el pliegue abierto, se desplaza). */
+:is(.ui-panels, .ui-panels-out) .pn-quick .pn-body {
+  overflow-y: auto;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  :is(.ui-panels, .ui-panels-out) .pn-quick .rd-actions .btn.st-go,
+  :is(.ui-panels, .ui-panels-out) .st-now.on .st-now-ico,
+  :is(.ui-panels, .ui-panels-out) .st-ready .tray .inv-slot,
+  :is(.ui-panels, .ui-panels-out) .st-fuel.lit .fa-flame {
+    animation: none !important;
+  }
+}
+
+/* La chapita «×1» del botón grande, pequeña y en latón. */
+:is(.ui-panels, .ui-panels-out) .pn-quick .btn.st-go .st-go-n {
+  margin-left: 4px;
+  font-size: 15px;
+  opacity: 0.75;
+}
