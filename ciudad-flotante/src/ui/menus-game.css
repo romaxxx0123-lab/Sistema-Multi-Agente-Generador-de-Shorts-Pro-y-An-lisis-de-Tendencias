@@ -500,6 +500,39 @@
   }
 }
 
+/* Sello «¡Guardado!» sobre la ranura recién guardada. */
+.ui-root .gm-stamp {
+  position: absolute;
+  right: 16px;
+  top: 50%;
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  padding: 2px 10px 2px 7px;
+  border: 3px solid #c8412b;
+  border-radius: 10px;
+  color: #c8412b;
+  background: rgba(255, 248, 228, 0.85);
+  font-family: var(--font-game);
+  font-weight: 700;
+  font-size: 18px;
+  transform: translateY(-50%) rotate(-8deg);
+  pointer-events: none;
+  animation: gm-stamp-in 0.45s cubic-bezier(0.2, 1.5, 0.4, 1) backwards;
+}
+
+.ui-root .gm-stamp .gl {
+  width: 18px;
+  height: 18px;
+}
+
+@keyframes gm-stamp-in {
+  from {
+    opacity: 0;
+    transform: translateY(-50%) rotate(-22deg) scale(2.3);
+  }
+}
+
 /* Pista de teclas al pie (menú y pausa). */
 .ui-root .gm-keys {
   position: absolute;

@@ -99,6 +99,8 @@ export class Menus {
    */
   private snap: string | null = null;
   private snapWanted = false;
+  /** Ranura recién guardada (sello «¡Guardado!» en su fila hasta cerrar el tablero). */
+  private justSaved: { slot: string; n: number } | null = null;
   hooks: MenuHooks;
 
   constructor(
@@ -797,6 +799,7 @@ export class Menus {
   private openSub(sub: Sub, sound = true): void {
     this.sub = sub;
     this.confirm = null;
+    this.justSaved = null;
     if (sound) this.sfx('ui_swoosh');
     this.sel = this.selBy.get(this.screenKey()) ?? -1;
     this.refresh(true);
@@ -845,7 +848,10 @@ export class Menus {
               body: [
                 gl(info ? 'save' : 'plus', 'gl gm-save-ico'),
                 h('div', { class: 'gm-save-info' }, h('b', null, slotName(slot)), h('small', null, info ? `${info.label} · ${realDate(info.savedAt)}` : 'Vacía')),
-                h('span', { class: 'gm-row-act' }, info ? 'Sobrescribir' : 'Guardar'),
+                // Recién guardada: el sello ocupa el sitio de la acción.
+                this.justSaved?.slot === slot
+                  ? h('span', { key: `stamp-${this.justSaved.n}`, class: 'gm-stamp' }, gl('check', 'gl'), '¡Guardado!')
+                  : h('span', { key: 'act', class: 'gm-row-act' }, info ? 'Sobrescribir' : 'Guardar'),
               ],
             };
           }),
@@ -857,6 +863,7 @@ export class Menus {
 
   private doSave(slot: string): void {
     this.ctx.saveGame(slot);
+    this.justSaved = { slot, n: (this.justSaved?.n ?? 0) + 1 };
     this.confirm = null;
     this.sfx('ui_pop');
     this.refresh(true);

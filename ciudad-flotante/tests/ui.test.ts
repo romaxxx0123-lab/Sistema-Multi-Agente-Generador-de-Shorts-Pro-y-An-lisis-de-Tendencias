@@ -1439,6 +1439,28 @@ describe('c2-ui: lector de hojas y menús (con un mini-DOM)', () => {
     expect(menus.screen).toBe('main');
   });
 
+  it('guardar desde la pausa: Intro en una ranura vacía guarda en ella y la sella con «¡Guardado!»', () => {
+    const slots: string[] = [];
+    const { menus, key, layer, sounds } = menusFor({ saveGame: (slot: string) => slots.push(slot) });
+    menus.showPause();
+    key('ArrowDown');
+    expect(menus.selected).toBe('Guardar partida');
+    key('Enter');
+    expect(menus.screen).toBe('pause/save');
+    expect(menus.options.length).toBe(3);
+    const text0 = (layer as unknown as { textContent: string }).textContent;
+    expect(text0).not.toContain('¡Guardado!');
+    key('Enter');
+    expect(slots.length).toBe(1);
+    expect(sounds).toContain('ui_pop');
+    expect((layer as unknown as { textContent: string }).textContent).toContain('¡Guardado!');
+    // Al volver a abrir el tablero, el sello ya no está.
+    key('Escape');
+    key('Enter');
+    expect(menus.screen).toBe('pause/save');
+    expect((layer as unknown as { textContent: string }).textContent).not.toContain('¡Guardado!');
+  });
+
   it('ajuste de Música (lengüeta Sonido): ←/→ lo cambian en pasos del 5 %, dentro de 0..1, y se guarda', () => {
     const { menus, ctx, key, saves, sounds } = menusFor();
     menus.showPause();
@@ -2051,6 +2073,19 @@ describe('paneles de juego: cursor, fichas y materiales', () => {
     expect(String(lit.props['class'])).toContain('lit');
     const ban = mod(sim, 'banco_trabajo');
     expect(renderStation(env, ban.id)!.cls).toContain('st-banco_trabajo');
+  });
+
+  it('almacén: la «?» de los controles va junto a «Guardar todo», no suelta al pie del panel', () => {
+    const sim = newSim();
+    const { env } = fakeEnv(sim);
+    const alm = mod(sim, 'almacen');
+    const view = renderStation(env, alm.id)!;
+    expect(findByClass(view, 'help-line').length).toBe(0);
+    const rows = findByClass(view, 'xfer-actions');
+    const store = rows.find((r) => vtext(r).includes('Guardar todo'))!;
+    expect(store).toBeTruthy();
+    const tip = findByClass(store, 'help-tip')[0]!;
+    expect(String(tip.props['title'])).toContain('Clic der.');
   });
 });
 

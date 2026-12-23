@@ -16,7 +16,7 @@
  * `build.css` (base) y `build-game.css` (aspecto de juego; UI.ts la importa después de theme.css).
  */
 import './build.css';
-import type { ModuleCategory } from '../data/modules';
+import { MODULES, type ModuleCategory } from '../data/modules';
 import { glyph, itemIcon, MODULE_GLYPH } from '../ui/icons';
 import {
   blueprintItemId,
@@ -24,7 +24,6 @@ import {
   fmtNum,
   LEVEL_SHORT,
   levelName,
-  MODULE_SHORT,
   shortModuleName,
   tierRoman,
   UPGRADE_STALL_HINT,
@@ -58,8 +57,8 @@ export interface HudActions {
   pickUpgrade(moduleId: number): void;
   /** El puntero pasa por la ficha de mejora de un módulo (null = la deja). */
   hoverUpgrade(moduleId: number | null): void;
-  /** Sonido de interfaz (ui_hover, ui_tab…), por el bus. */
-  sfx?(name: string): void;
+  /** Sonido de interfaz (ui_hover, ui_tab…), por el bus; `pitch` opcional (1 = normal). */
+  sfx?(name: string, pitch?: number): void;
 }
 
 export interface PaletteModel {
@@ -328,7 +327,8 @@ export function upgradeTileHtml(u: UpgradePreview, index: number): string {
   else foot = `<span class="bm-card-cost">${u.cost.map(costChipHtml).join('')}</span>`;
   const lock = u.state === 'blocked' ? `<span class="bm-tile-lock" aria-label="${esc(u.reason ?? 'No se puede mejorar')}">${gl('lock', 'bm-gl bm-lock-gl')}</span>` : '';
   // Nombre corto del tipo (el de su nivel va en la ficha; las placas dicen el nivel).
-  const upName = MODULE_SHORT[u.type] ?? u.name;
+  const base = MODULES[u.type];
+  const upName = base ? shortModuleName(base) : u.name;
   return (
     `<div class="${cls}" role="button" data-act="upmod" data-v="${u.id}" data-upid="${u.id}" data-tile="u:${u.id}" aria-label="${esc(`Mejorar ${u.name}`)}" style="--i:${index}">` +
     key +
@@ -525,7 +525,11 @@ export class BuildHud {
     this.root.addEventListener('mouseover', (e) => {
       const t = (e.target as HTMLElement).closest<HTMLElement>('[data-act]');
       const from = (e.relatedTarget as HTMLElement | null)?.closest?.('[data-act]');
-      if (t && t !== from && !t.classList.contains('off')) this.hoverSfx();
+      if (t && t !== from && !t.classList.contains('off')) {
+        // Las piezas suenan como teclas de xilófono, de izquierda a derecha.
+        const i = Number(t.style.getPropertyValue('--i') || NaN);
+        this.hoverSfx(Number.isFinite(i) ? 0.94 + (i % 6) * 0.035 : undefined);
+      }
     });
     // Ficha flotante de la pieza señalada.
     this.cards.addEventListener('mouseover', (e) => {
@@ -584,11 +588,11 @@ export class BuildHud {
     }
   }
 
-  private hoverSfx(): void {
+  private hoverSfx(pitch?: number): void {
     const now = performance.now();
     if (now - this.lastHoverSfx < HOVER_SFX_GAP) return;
     this.lastHoverSfx = now;
-    this.actions.sfx?.('ui_hover');
+    this.actions.sfx?.('ui_hover', pitch);
   }
 
   get visible(): boolean {
@@ -648,6 +652,8 @@ export class BuildHud {
   /** Mide la paleta (solo tras repintarla o cambiar el tamaño: evita forzar maquetación cada frame). */
   private measurePalette(): void {
     if (!this.visible) return;
+    // Mientras sube con su rebote, su caja no es la final: se mide en el siguiente repintado.
+    if (this.palette.getAnimations?.().some((an) => an.playState === 'running')) return;
     const r = this.palette.getBoundingClientRect();
     this.palH = Math.max(0, window.innerHeight - r.top);
   }
@@ -659,10 +665,11 @@ export class BuildHud {
       if (e.target === this.modal) this.actions.cancel();
       return;
     }
-    // Aplastamiento al pulsar (se relanza en cada clic).
-    t.classList.remove('bm-press');
+    // Aplastamiento al pulsar (se relanza en cada clic); bloqueada, dice que no con la cabeza.
+    const fx = t.classList.contains('locked') ? 'bm-shake' : 'bm-press';
+    t.classList.remove('bm-press', 'bm-shake');
     void t.offsetWidth;
-    t.classList.add('bm-press');
+    t.classList.add(fx);
     const v = t.dataset.v ?? '';
     switch (t.dataset.act) {
       case 'cat':

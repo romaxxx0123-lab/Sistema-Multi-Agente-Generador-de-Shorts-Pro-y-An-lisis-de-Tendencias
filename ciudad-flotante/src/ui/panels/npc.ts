@@ -176,6 +176,8 @@ export interface DialogState {
   skip: boolean;
   /** Opción bajo el cursor de selección. */
   cursor: number;
+  /** Ficha: elemento bajo el cursor (clave de `fichaKeys`). */
+  fsel: string | null;
   /** Fin de la última frase (`npc.say`) ya mostrada: una nueva pasa a la caja de diálogo. */
   sayUntil: number;
   /** Frase dicha en respuesta (charlar, dar, entregar…), si la hay. */
@@ -194,7 +196,7 @@ const STATES = new WeakMap<object, DialogState>();
 export function dialogState(env: UiEnv, npc: NpcState): DialogState {
   let st = STATES.get(env.ps);
   if (!st || st.npcId !== npc.id) {
-    st = { npcId: npc.id, line: 0, text: '', start: clock(), skip: false, cursor: 0, sayUntil: npc.say?.until ?? -1, reply: null, lines: [], expect: false, spoken: 0 };
+    st = { npcId: npc.id, line: 0, text: '', start: clock(), skip: false, cursor: 0, fsel: null, sayUntil: npc.say?.until ?? -1, reply: null, lines: [], expect: false, spoken: 0 };
     STATES.set(env.ps, st);
   }
   return st;
@@ -409,6 +411,43 @@ export function moveCursor(cur: number, n: number, code: string, cols = 2): numb
   return next;
 }
 
+/** Lo que se puede elegir en la Ficha, en orden: volver, puestos, relaciones y Adiós. */
+export function fichaKeys(env: UiEnv, npc: NpcState): string[] {
+  let rels: { id: string }[] = [];
+  try {
+    rels = env.ctx.sim.npcRelations(npc.id);
+  } catch {
+    rels = [];
+  }
+  const away = npc.awayUntil !== null;
+  return ['back', ...(away ? [] : (Object.keys(ROLES) as NpcRole[]).map((r) => `role:${r}`)), ...rels.map((r) => `rel:${r.id}`), 'bye'];
+}
+
+/** Ejecuta un elemento de la Ficha (teclado o clic). */
+function fichaRun(env: UiEnv, npc: NpcState, key: string): void {
+  const sim = env.ctx.sim;
+  if (key === 'back') {
+    env.ps.tab = undefined;
+    uiSfx(env, 'ui_tab');
+    env.refresh();
+  } else if (key === 'bye') {
+    env.close();
+  } else if (key.startsWith('role:')) {
+    const r = key.slice(5) as NpcRole;
+    if (npc.role === r) {
+      uiSfx(env, 'ui_error');
+      return;
+    }
+    uiSfx(env, 'ui_ok');
+    env.act(sim.setNpcRole(npc.id, r), 'good');
+  } else if (key.startsWith('rel:')) {
+    env.open({ kind: 'npc', npcId: key.slice(4) });
+    env.ps.tab = 'ficha';
+    uiSfx(env, 'ui_tab');
+    env.refresh();
+  }
+}
+
 /** Tecla en la conversación: devuelve true si la usa. */
 export function dialogKey(env: UiEnv, npcId: string, code: string): boolean {
   const sim = env.ctx.sim;
@@ -416,9 +455,22 @@ export function dialogKey(env: UiEnv, npcId: string, code: string): boolean {
   if (!npc) return false;
   if (env.ps.tab === 'ficha') {
     if (code === 'Escape' || code === 'Backspace' || code === 'KeyQ') {
-      env.ps.tab = undefined;
-      uiSfx(env, 'ui_tab');
+      fichaRun(env, npc, 'back');
+      return true;
+    }
+    // Flechas/WASD recorren volver, puestos, relaciones y Adiós; Intro/Espacio lo elige.
+    const st = dialogState(env, npc);
+    const keys = fichaKeys(env, npc);
+    if (/^Arrow|^Key[WASD]$/.test(code)) {
+      const i = st.fsel ? keys.indexOf(st.fsel) : -1;
+      const back = code === 'ArrowLeft' || code === 'ArrowUp' || code === 'KeyA' || code === 'KeyW';
+      st.fsel = keys[i < 0 ? (back ? keys.length - 1 : 0) : (i + (back ? keys.length - 1 : 1)) % keys.length] ?? null;
+      uiSfx(env, 'ui_hover');
       env.refresh();
+      return true;
+    }
+    if ((code === 'Enter' || code === 'NumpadEnter' || code === 'Space') && st.fsel && keys.includes(st.fsel)) {
+      fichaRun(env, npc, st.fsel);
       return true;
     }
     return false;
@@ -561,15 +613,14 @@ export function questSection(env: UiEnv, npc: NpcState, _away: boolean): VNode |
 }
 
 /** «Adiós»: cierra la conversación (como Esc o E), en una lengüeta sobre la caja. */
-function byeButton(env: UiEnv, nav = false): VNode {
+function byeButton(env: UiEnv, sel = false): VNode {
   return h(
     'button',
     {
       key: 'bye',
       type: 'button',
-      class: 'dlg-bye',
-      // En la charla, el cursor de las opciones es el propio (▶); en la Ficha, el común de los paneles.
-      'data-nav': nav ? '' : false,
+      class: cx('dlg-bye', sel && 'sel'),
+      onmouseenter: () => hoverSfx(env),
       title: 'Terminar la charla (Esc o E)',
       onclick: (e: MouseEvent) => {
         e?.stopPropagation?.();
@@ -616,6 +667,22 @@ function optionButton(env: UiEnv, st: DialogState, o: DialogOption, i: number): 
 /** Ficha de tripulante (carné con polaroid y sellos): necesidades, ánimo, relaciones y puesto. */
 function fichaView(env: UiEnv, npc: NpcState): VNode {
   const sim = env.ctx.sim;
+  const fst = dialogState(env, npc);
+  /** Props comunes de lo elegible en la Ficha: sonido al pasar (y cursor) y clic. */
+  const pick = (key: string): Record<string, unknown> => ({
+    onmouseenter: () => {
+      if (fst.fsel !== key) {
+        fst.fsel = key;
+        hoverSfx(env);
+        env.refresh();
+      }
+    },
+    onclick: (e: MouseEvent) => {
+      e?.stopPropagation?.();
+      fst.fsel = key;
+      fichaRun(env, npc, key);
+    },
+  });
   const trait = TRAITS[npc.trait];
   const away = npc.awayUntil !== null;
   let factors: { label: string; value: number }[] = [];
@@ -688,16 +755,10 @@ function fichaView(env: UiEnv, npc: NpcState): VNode {
           {
             key: r,
             type: 'button',
-            class: cx('role', npc.role === r && 'active'),
+            class: cx('role', npc.role === r && 'active', fst.fsel === `role:${r}` && 'sel'),
             title: ROLES[r].desc,
             disabled: away,
-            'data-nav': '',
-            onclick: () => {
-              if (npc.role !== r) {
-                uiSfx(env, 'ui_ok');
-                env.act(sim.setNpcRole(npc.id, r), 'good');
-              }
-            },
+            ...pick(`role:${r}`),
           },
           h('b', null, npcRoleName(npc, r)),
         ),
@@ -709,20 +770,15 @@ function fichaView(env: UiEnv, npc: NpcState): VNode {
     {
       key: 'back',
       type: 'button',
-      class: 'dlg-back',
+      class: cx('dlg-back', fst.fsel === 'back' && 'sel'),
       title: 'Volver a la charla (Esc)',
-      'data-nav': '',
-      onclick: () => {
-        env.ps.tab = undefined;
-        uiSfx(env, 'ui_tab');
-        env.refresh();
-      },
+      ...pick('back'),
     },
     gl('back'),
     h('span', null, 'Charla'),
     h('kbd', { class: 'kbd' }, 'Esc'),
   );
-  return h('div', { key: 'ficha', class: 'dlg-ficha' }, h('div', { class: 'dlg-ficha-top' }, back, byeButton(env, true)), card, h('div', { class: 'id-cols' }, why, relationsSection(env, npc)), roles);
+  return h('div', { key: 'ficha', class: 'dlg-ficha' }, h('div', { class: 'dlg-ficha-top' }, back, byeButton(env, fst.fsel === 'bye')), card, h('div', { class: 'id-cols' }, why, relationsSection(env, npc)), roles);
 }
 
 export function renderNpc(env: UiEnv, npcId: string): PanelView | null {
@@ -823,6 +879,7 @@ export function relationTone(value: number): { tone: 'good' | 'warn' | 'danger';
  */
 function relationsSection(env: UiEnv, npc: NpcState): VNode {
   const sim = env.ctx.sim;
+  const fst = dialogState(env, npc);
   let rels: { id: string; name: string; value: number; label: string }[] = [];
   try {
     rels = sim.npcRelations(npc.id);
@@ -849,13 +906,18 @@ function relationsSection(env: UiEnv, npc: NpcState): VNode {
                 'button',
                 {
                   type: 'button',
-                  class: 'rel-name',
-                  'data-nav': '',
+                  class: cx('rel-name', fst.fsel === `rel:${r.id}` && 'sel'),
                   title: `Ver la ficha de ${r.name}`,
-                  onclick: () => {
-                    env.open({ kind: 'npc', npcId: r.id });
-                    env.ps.tab = 'ficha';
-                    env.refresh();
+                  onmouseenter: () => {
+                    if (fst.fsel !== `rel:${r.id}`) {
+                      fst.fsel = `rel:${r.id}`;
+                      hoverSfx(env);
+                      env.refresh();
+                    }
+                  },
+                  onclick: (e: MouseEvent) => {
+                    e?.stopPropagation?.();
+                    fichaRun(env, npc, `rel:${r.id}`);
                   },
                 },
                 r.name,

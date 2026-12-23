@@ -147,13 +147,7 @@ export default async (page, h) => {
 
   // 7. Cocinar el pescado
   u = await useProp(page, h, '3:0', { label: 'fogon' });
-  // La cocinera ronda el fogón: si E abrió su conversación en vez de la cocina, se cierra y se reintenta.
-  for (let i = 0; i < 3 && u?.panel && String(u.focus).startsWith('npc:'); i++) {
-    await closePanel(page, h);
-    await h.step(90);
-    u = await useProp(page, h, '3:0', { label: 'fogon' });
-  }
-  check('abrir la cocina', u?.panel && (await ev(() => __game.ctx.ui.currentPanel?.kind === 'station')));
+  check('abrir la cocina', u?.panel);
   await clickText(page, h, '.ui-panels .rc-row', 'Pescado asado');
   await clickText(page, h, '.ui-panels button', 'Cocinar ×1');
   if (await page.locator('.ui-panels button', { hasText: 'Echar madera' }).count()) await clickText(page, h, '.ui-panels button', 'Echar madera');

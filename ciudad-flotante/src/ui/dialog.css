@@ -976,3 +976,25 @@
   padding-bottom: 5px;
   box-shadow: 0 4px 0 var(--line);
 }
+
+/* Cursor de teclado en la Ficha (volver, puestos, relaciones y Adiós). */
+.dlg-back.sel,
+.dlg-bye.sel,
+.id-sheet .role.sel {
+  outline: 4px solid var(--brass);
+  outline-offset: 2px;
+  animation: dlg-wiggle-s 1.6s ease-in-out infinite;
+}
+.id-sheet .rel-name.sel {
+  color: #c9301f;
+  text-decoration: underline solid;
+}
+@keyframes dlg-wiggle-s {
+  0%,
+  100% {
+    transform: rotate(-1.5deg) scale(1.04);
+  }
+  50% {
+    transform: rotate(1.5deg) scale(1.04);
+  }
+}

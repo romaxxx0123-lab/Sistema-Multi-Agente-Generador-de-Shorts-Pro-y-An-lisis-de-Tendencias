@@ -106,6 +106,29 @@
   animation: bm-squash 0.3s var(--bounce);
 }
 
+.bm-root .bm-shake {
+  animation: bm-shake 0.42s ease-in-out;
+}
+
+@keyframes bm-shake {
+  0%,
+  100% {
+    translate: 0;
+  }
+  20% {
+    translate: -7px 0;
+  }
+  40% {
+    translate: 6px 0;
+  }
+  60% {
+    translate: -4px 0;
+  }
+  80% {
+    translate: 2px 0;
+  }
+}
+
 @keyframes bm-squash {
   0% {
     scale: 1;

@@ -1176,7 +1176,7 @@ export class BuildMode {
       hoverUpgrade: (id) => {
         this.upgradeCardHover = id;
       },
-      sfx: (name) => this.ctx.bus.emit('sfx', { name }),
+      sfx: (name, pitch) => this.ctx.bus.emit('sfx', pitch !== undefined ? { name, pitch } : { name }),
     };
   }
 

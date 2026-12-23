@@ -17,8 +17,11 @@ import { type RandFn } from './dsp';
 import { compose, dampExtra, pieceLength, secondsPerBeat, type MusicMood, type MusicSink, type Piece, type StingerName } from './music';
 import { INSTRUMENTS, instRate, noteKey, renderNote, type InstName } from './musicSynth';
 
-/** Cuánto se adelanta la programación de notas (s). */
-export const LOOKAHEAD = 0.35;
+/**
+ * Cuánto se adelanta la programación de notas (s). Holgado: los fundidos y el ducking van por
+ * ganancias (inmediatos) y así un tirón del hilo principal (abrir un panel, el recolector) no corta notas.
+ */
+export const LOOKAHEAD = 0.8;
 /** Nivel de la banda sonora en la mezcla con el volumen de música al máximo. */
 export const MUSIC_LEVEL = 2.1;
 /** Prerender de búferes por delante de la programación (s) y como mucho cuántos por frame. */

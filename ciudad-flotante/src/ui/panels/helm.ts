@@ -125,6 +125,8 @@ function noticeNode(n: HelmNotice): VNode {
 /** Estado local de la carta: región señalada (ficha abierta) y si la eligió el jugador. */
 interface ChartState {
   sel: string | null;
+  /** Botón de una nota bajo el cursor de teclado (`ev:<id>:<opción>` o `trade`). */
+  btn: string | null;
   /** El jugador ya movió la selección (si no, con rumbo pendiente se señala la primera opción). */
   touched: boolean;
 }
@@ -132,7 +134,7 @@ const CHART = new WeakMap<object, ChartState>();
 function chartState(env: UiEnv): ChartState {
   let st = CHART.get(env.ps);
   if (!st) {
-    st = { sel: null, touched: false };
+    st = { sel: null, btn: null, touched: false };
     CHART.set(env.ps, st);
   }
   return st;
@@ -151,7 +153,50 @@ export function chartSelection(env: UiEnv): string | null {
 export function selectRegion(env: UiEnv, id: string | null): void {
   const st = chartState(env);
   st.sel = id;
+  st.btn = null;
   st.touched = true;
+}
+
+/** Lo que recorre el teclado en la carta: los rumbos posibles y los botones de las notas. */
+export function helmItems(env: UiEnv): string[] {
+  const sim = env.ctx.sim;
+  const st = sim.state;
+  const out = routeOptions(sim).map((o) => `reg:${o.id}`);
+  for (const ev of st.events.active) for (const c of ev.choices) if (c.enabled) out.push(`ev:${ev.id}:${c.id}`);
+  if (st.events.active.some((e) => e.type === 'mercante')) out.push('trade');
+  return out;
+}
+
+/** Elige la opción de una decisión (el mercante abre su comercio). */
+function runChoice(env: UiEnv, ev: ActiveEvent, choiceId: string): void {
+  const sim = env.ctx.sim;
+  const res = sim.eventChoice(ev.id, choiceId);
+  if (ev.type === 'mercante' && choiceId === 'comerciar' && res.ok) {
+    uiSfx(env, 'ui_ok');
+    env.open({ kind: 'trade', eventId: ev.id });
+    return;
+  }
+  if (res.ok) uiSfx(env, 'ui_ok');
+  env.act(res, 'good');
+}
+
+/** Ejecuta un elemento de la carta elegido con el teclado. */
+function runItem(env: UiEnv, key: string): boolean {
+  const sim = env.ctx.sim;
+  if (key === 'trade') {
+    const m = sim.state.events.active.find((e) => e.type === 'mercante');
+    if (!m) return false;
+    uiSfx(env, 'ui_ok');
+    env.open({ kind: 'trade', eventId: m.id });
+    return true;
+  }
+  const m = /^ev:(\d+):(.+)$/.exec(key);
+  if (!m) return false;
+  const ev = sim.state.events.active.find((e) => e.id === Number(m[1]));
+  if (!ev) return false;
+  runChoice(env, ev, m[2]!);
+  chartState(env).btn = null;
+  return true;
 }
 
 /** Tecla en la carta: flechas/WASD recorren los rumbos posibles, Intro fija el señalado, Esc cierra la ficha. */
@@ -159,16 +204,25 @@ export function helmKey(env: UiEnv, code: string): boolean {
   const sim = env.ctx.sim;
   const opts = routeOptions(sim);
   const cur = chartSelection(env);
+  const cst = chartState(env);
   if (/^Arrow|^Key[WASD]$/.test(code)) {
-    if (!opts.length) return false;
-    const i = cur ? opts.findIndex((o) => o.id === cur) : -1;
+    const items = helmItems(env);
+    if (!items.length) return false;
+    const at = cst.btn ?? (cur ? `reg:${cur}` : null);
+    const i = at ? items.indexOf(at) : -1;
     const back = code === 'ArrowLeft' || code === 'ArrowUp' || code === 'KeyA' || code === 'KeyW';
-    const next = i < 0 ? 0 : (i + (back ? opts.length - 1 : 1)) % opts.length;
-    selectRegion(env, opts[next]!.id);
+    const next = items[i < 0 ? 0 : (i + (back ? items.length - 1 : 1)) % items.length]!;
+    if (next.startsWith('reg:')) selectRegion(env, next.slice(4));
+    else {
+      cst.sel = null;
+      cst.btn = next;
+      cst.touched = true;
+    }
     uiSfx(env, 'ui_hover');
     env.refresh();
     return true;
   }
+  if ((code === 'Enter' || code === 'NumpadEnter' || code === 'Space') && cst.btn) return runItem(env, cst.btn);
   if ((code === 'Enter' || code === 'NumpadEnter' || code === 'Space') && cur) {
     const o = opts.find((r) => r.id === cur);
     if (!o) return false;
@@ -486,21 +540,25 @@ function decisionNote(env: UiEnv, ev: ActiveEvent, i: number): VNode {
     h(
       'div',
       { class: 'ev-choices' },
-      ev.choices.map((c) =>
-        btn(
-          c.label,
-          () => {
-            const res = sim.eventChoice(ev.id, c.id);
-            if (isMerchant && c.id === 'comerciar' && res.ok) {
-              uiSfx(env, 'ui_ok');
-              env.open({ kind: 'trade', eventId: ev.id });
-              return;
-            }
-            env.act(res, 'good');
+      ev.choices.map((c) => {
+        const key = `ev:${ev.id}:${c.id}`;
+        return h(
+          'button',
+          {
+            key: c.id,
+            type: 'button',
+            class: cx('btn', 'small', c.enabled && ev.choices[0]?.id === c.id && 'primary', chartState(env).btn === key && 'sel'),
+            disabled: !c.enabled,
+            title: c.reason ?? false,
+            onmouseenter: () => hoverSfx(env),
+            onclick: (e: MouseEvent) => {
+              e?.stopPropagation?.();
+              if (c.enabled) runChoice(env, ev, c.id);
+            },
           },
-          { key: c.id, small: true, primary: c.enabled && ev.choices[0]?.id === c.id, disabled: !c.enabled, title: c.reason ?? '' },
-        ),
-      ),
+          c.label,
+        );
+      }),
     ),
   );
 }

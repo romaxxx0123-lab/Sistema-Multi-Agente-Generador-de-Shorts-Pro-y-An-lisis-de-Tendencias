@@ -767,8 +767,14 @@ export class UI {
     this.sfx('ui_hover');
   }
 
+  /** Conversación y timón llevan su propio cursor y teclado (área «foco»): ahí no se pinta el aro. */
+  private ownKeys(): boolean {
+    const k = this.panel?.kind;
+    return k === 'npc' || k === 'helm';
+  }
+
   private onPanelHover(e: MouseEvent): void {
-    if (!this.panel || this.drag.active) return;
+    if (!this.panel || this.drag.active || this.ownKeys()) return;
     const t = e.target as Element | null;
     const over = t?.closest?.(PANEL_HOVER_SEL) ?? null;
     if (over !== this.lastHoverEl) {
@@ -801,6 +807,17 @@ export class UI {
     this.cursor.classList.add('hop');
     // Con el teclado se comporta como pasar el ratón: descripción emergente y 1-8 a la barra rápida.
     if (byKey) el.dispatchEvent(new MouseEvent('mouseenter'));
+    // En «Objetos», mover el cursor ya elige (como en consola): cambia la ficha de la derecha y no
+    // sale el bocadillo encima de la rejilla.
+    if (byKey && this.panel?.kind === 'inventory' && (this.ps.tab ?? 'objetos') === 'objetos' && el.matches('.inv-slot[data-inv="player"]')) {
+      this.tip.hide();
+      const i = Number((el as HTMLElement).dataset['slot']);
+      const sel = el.classList.contains('empty') ? null : i;
+      if (Number.isInteger(i) && (this.ps.sel ?? null) !== sel) {
+        this.ps.sel = sel;
+        this.renderPanelNow();
+      }
+    }
   }
 
   /** Opciones visibles del panel abierto. */
@@ -861,9 +878,22 @@ export class UI {
       const main = this.panelLayer.querySelector('.rd-actions .btn.primary');
       if (main) target = main;
     } else if (el.matches('.inv-slot.sel') && this.panel?.kind === 'inventory') {
-      // La ranura ya elegida se usa (como el doble clic).
-      el.dispatchEvent(new MouseEvent('dblclick', { bubbles: true }));
-      this.pressFx(el);
+      // La ranura ya elegida: su acción principal (comer, beber, llevar en la mano…); si no tiene,
+      // el cursor salta a los botones de la ficha (barra rápida, dejar en el suelo).
+      const use = this.panelLayer.querySelector('.it-actions .btn.primary:not(:disabled)');
+      if (use) {
+        this.pressFx(el);
+        (use as HTMLElement).click();
+        return;
+      }
+      const first = this.panelLayer.querySelector('.it-actions .btn:not(:disabled)');
+      if (first) {
+        this.setNav(first, true);
+        this.hoverSfx();
+        return;
+      }
+      this.sfx('ui_error');
+      this.pressFx(el, true);
       return;
     }
     if (target.matches(':disabled')) {
@@ -897,6 +927,7 @@ export class UI {
 
   /** Teclas con un panel abierto. Devuelve true si la tecla era del panel (no llega al juego). */
   private panelKey(e: KeyboardEvent): boolean {
+    if (this.ownKeys()) return false;
     const tgt = e.target as HTMLElement | null;
     if (tgt && (tgt.tagName === 'INPUT' || tgt.tagName === 'TEXTAREA' || tgt.isContentEditable)) return false;
     if (e.ctrlKey || e.altKey || e.metaKey) return false;
@@ -953,7 +984,7 @@ export class UI {
   /** Coloca el aro de latón sobre la opción elegida (cada frame: sigue el desplazamiento de las listas). */
   private placeCursor(): void {
     const el = this.navEl;
-    if (!this.panel || !el) {
+    if (!this.panel || !el || this.ownKeys()) {
       if (this.cursor.classList.contains('on')) this.cursor.classList.remove('on');
       return;
     }
@@ -1082,9 +1113,9 @@ export class UI {
     if (swapped && idx >= 0 && this.tabIdx >= 0 && idx !== this.tabIdx) pn.dataset['dir'] = idx > this.tabIdx ? 'next' : 'prev';
     this.tabIdx = idx;
     // Recién abierto: espera a que el marco y las ranuras aterricen; al cambiar de pestaña, menos.
-    this.cursorHold = performance.now() + (swapped ? 220 : 420);
+    this.cursorHold = performance.now() + (swapped ? 200 : 340);
     this.navEl = null;
-    this.setNav(this.preferredNav());
+    this.setNav(this.ownKeys() ? null : this.preferredNav());
   }
 
   private onKey(e: KeyboardEvent): void {
