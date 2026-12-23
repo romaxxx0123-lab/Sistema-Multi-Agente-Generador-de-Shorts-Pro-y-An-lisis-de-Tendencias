@@ -2157,10 +2157,11 @@ describe('paneles de juego: cursor, fichas y materiales', () => {
 });
 
 describe('foco: conversación con un habitante y carta náutica del timón', () => {
-  /** Primer habitante a bordo y despierto. */
+  /** Primer habitante a bordo y despierto (con la bienvenida de Marina ya dada: ver tests/bienvenida.test.ts). */
   const awakeNpc = (sim: Simulation) => {
     const n = sim.state.npcs.find((x) => x.awayUntil === null)!;
     n.activity = 'idle';
+    if (sim.state.welcome) sim.state.welcome.stage = 'hecha';
     return n;
   };
 
@@ -2175,7 +2176,8 @@ describe('foco: conversación con un habitante y carta náutica del timón', () 
       let view = renderNpc(env, npc.id)!;
       expect(view.cls).toContain('pn-dlg');
       const labels = findByClass(view, 'dlg-lbl').map((n) => vtext(n));
-      expect(labels).toEqual(expect.arrayContaining(['Charlar', 'Dar objeto', 'Ficha']));
+      // «Ficha» pasa a «Sobre <nombre>» (sigue siendo la última opción).
+      expect(labels).toEqual(expect.arrayContaining(['Charlar', 'Dar objeto', `Sobre ${npc.name}`]));
       // Cada opción lleva su número y la primera tiene el cursor de selección.
       expect(findByClass(view, 'dlg-num').map((n) => vtext(n))).toEqual(labels.map((_, i) => String(i + 1)));
       expect(String(findByClass(view, 'dlg-opt')[0]!.props['class'])).toContain('sel');
@@ -2250,8 +2252,13 @@ describe('foco: conversación con un habitante y carta náutica del timón', () 
     renderNpc(env, npc.id);
     expect(st.text).toBe(first);
     const chat = npcMod.dialogOptions(env, npc).findIndex((o) => o.id === 'charlar');
+    // «Charlar» abre los temas (qué necesita, el mundo y su oficio) y «Volver»; elegir uno es charlar.
     expect(npcMod.dialogKey(env, npc.id, `Digit${chat + 1}`)).toBe(true);
-    expect(toasts.at(-1)?.text).toMatch(/^Charlas/);
+    expect(st.topics).toBe(true);
+    const topics = npcMod.dialogOptions(env, npc);
+    expect(topics.map((o) => o.id)).toEqual(['tema:necesitas', 'tema:mundo', 'tema:oficio', 'volver']);
+    expect(npcMod.dialogKey(env, npc.id, 'Digit3')).toBe(true);
+    expect(toasts.at(-1)?.text).toMatch(/se anima con la charla/);
     const view = renderNpc(env, npc.id)!;
     expect(st.reply).toBe(npc.say!.text);
     expect(st.text).toBe(npc.say!.text);

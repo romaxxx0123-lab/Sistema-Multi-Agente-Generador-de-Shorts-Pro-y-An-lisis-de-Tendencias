@@ -29,6 +29,7 @@ import { Menus } from './menus';
 import { Transition, type TransitionKind } from './transition';
 import { listPitch, tabPitch } from './pitch';
 import { renderPanel } from './panels/index';
+import { groupSpot, stageCats, unstageCats, type StagedCats } from './stage';
 import { newPages, PageReader, pageDestination } from './story';
 import { ProgressUi } from './progress';
 import { Tooltip } from './tooltip';
@@ -291,6 +292,8 @@ export class UI {
   private lastHoverEl: Element | null = null;
   /** Pestaña activa del panel montado (para el sentido del deslizamiento al cambiar). */
   private tabIdx = -1;
+  /** Portada: la tripulación junta en cubierta (y su sitio de antes) y el punto del corro. */
+  private titleCats: { sim: Simulation; staged: StagedCats; spot: { x: number; y: number; z: number }; dir: { x: number; z: number } } | null = null;
   /** Paneles abiertos (persistente): las leyendas de teclas salen en los primeros. */
   private legendUses = readLegendUses();
   /** Leyendas de teclas pedidas con «?». */
@@ -754,7 +757,46 @@ export class UI {
     const title = this.menus.screen === 'title' ? 1 : 0;
     this.titleBlend += (title - this.titleBlend) * Math.min(1, Math.max(0, dt) * 1.8);
     const b = this.titleBlend;
-    this.placeCamera({ pos: { x: cx + Math.cos(a) * r, y: 10.5 + Math.sin(this.menuTime * 0.21) * 1.1, z: Math.sin(a) * r }, target: { x: cx, y: 3.2 + b * 6, z: 0 }, turn: 0.26 + b * 0.06 });
+    const far = { pos: { x: cx + Math.cos(a) * r, y: 10.5 + Math.sin(this.menuTime * 0.21) * 1.1, z: Math.sin(a) * r }, target: { x: cx, y: 3.2 + b * 6, z: 0 }, turn: 0.26 + b * 0.06 };
+    // Portada: los gatitos, juntos en cubierta y en primer plano (con el logotipo encima); al pulsar
+    // una tecla la cámara se aleja hasta el barco entero del menú.
+    const tc = this.titleCatsFor(title === 1);
+    if (!tc || b < 0.002) {
+      this.placeCamera(far);
+      return;
+    }
+    const sway = Math.sin(this.menuTime * 0.16) * 0.18;
+    const dx = tc.dir.x * Math.cos(sway) - tc.dir.z * Math.sin(sway);
+    const dz = tc.dir.x * Math.sin(sway) + tc.dir.z * Math.cos(sway);
+    const near = {
+      pos: { x: tc.spot.x + dx * 6.4, y: tc.spot.y + 2.2 + Math.sin(this.menuTime * 0.4) * 0.08, z: tc.spot.z + dz * 6.4 },
+      target: { x: tc.spot.x, y: tc.spot.y + 1.85, z: tc.spot.z },
+      turn: 0,
+    };
+    const k = b * b * (3 - 2 * b);
+    const mix = (p: { x: number; y: number; z: number }, q: { x: number; y: number; z: number }) => ({ x: p.x + (q.x - p.x) * k, y: p.y + (q.y - p.y) * k, z: p.z + (q.z - p.z) * k });
+    this.placeCamera({ pos: mix(far.pos, near.pos), target: mix(far.target, near.target), turn: far.turn * (1 - k) });
+  }
+
+  /**
+   * Corro de gatitos de la portada (solo en la portada del arranque, con la partida de fondo quieta).
+   * Fuera de la portada, cada uno vuelve a su sitio.
+   */
+  private titleCatsFor(onTitle: boolean): { spot: { x: number; y: number; z: number }; dir: { x: number; z: number } } | null {
+    const sim = this.ctx.sim;
+    const tc = this.titleCats;
+    if (tc && (tc.sim !== sim || (!onTitle && this.titleBlend < 0.01))) {
+      if (tc.sim === sim) unstageCats(tc.staged);
+      this.titleCats = null;
+      return null;
+    }
+    if (tc) return tc;
+    if (!onTitle || this.ctx.mode !== 'menu') return null;
+    const g = groupSpot(sim, 7);
+    if (!g) return null;
+    const staged = stageCats(sim, g.spot, { x: g.spot.x + g.dir.x * 6.4, z: g.spot.z + g.dir.z * 6.4 });
+    this.titleCats = { sim, staged, spot: g.spot, dir: g.dir };
+    return this.titleCats;
   }
 
   /**

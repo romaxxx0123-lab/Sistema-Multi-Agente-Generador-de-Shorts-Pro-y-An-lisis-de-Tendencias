@@ -6,6 +6,10 @@
  *
  * La partida ya existe y está en pausa: la cámara del jugador la mueve esta clase (`place`) y, al
  * acabar, el controlador del jugador la recupera. Avanza con `update(dt)` desde el bucle de la UI.
+ *
+ * Lo que se ve casa con lo que se dice (`stage.ts`): cielo gris y lluvia que amaina al principio
+ * (se devuelve el tiempo real al acabar), la tripulación junta en cubierta mirando a cámara en «unos
+ * gatitos sin hogar» (y de vuelta a su sitio después) y el cuaderno en tus patas al final.
  */
 import { CELL, SHIP_ORIGIN_X } from '../sim/constants';
 import { cellAtPoint } from '../sim/ship';
@@ -13,6 +17,11 @@ import type { Simulation } from '../sim/Simulation';
 import { h, patch, type VNode } from './vdom';
 import { gl, kbd } from './widgets';
 import { logo } from './menus';
+import { applyWeatherLook, groupSpot, introWeather, stageCats, unstageCats, weatherLook, type StagedCats, type WeatherLook } from './stage';
+
+/** Plano de la tripulación (índice en `introShots`) y del cuaderno. */
+export const INTRO_CREW_SHOT = 2;
+export const INTRO_BOOK_SHOT = 3;
 
 /** Plano de cámara (coordenadas del barco): posición, punto al que mira y giro final (rad). */
 export interface CamPose {
@@ -63,9 +72,16 @@ export function introShots(sim: Simulation): IntroShot[] {
   const bow = len - SHIP_ORIGIN_X;
   const cx = (stern + bow) / 2;
   const half = beam / 2;
-  // La tripulación: un gatito al aire libre, con la cámara por el lado despejado (sin paredes entre
-  // la cámara y él). Si no hay ninguno, su camarote desde fuera del casco.
-  const crew = crewShot(sim, half);
+  // La tripulación: el corro de gatitos en cubierta (la intro los junta ahí durante el plano), con
+  // la cámara por el lado despejado; si no hay sitio, un gatito al aire libre o su camarote.
+  const g = groupSpot(sim, 6);
+  const crew = g
+    ? {
+        from: { pos: v(g.spot.x + g.dir.x * 6, g.spot.y + 2.8, g.spot.z + g.dir.z * 6), target: v(g.spot.x, g.spot.y + 0.9, g.spot.z), turn: 0 },
+        to: { pos: v(g.spot.x + g.dir.x * 4.3, g.spot.y + 1.9, g.spot.z + g.dir.z * 4.3), target: v(g.spot.x, g.spot.y + 0.8, g.spot.z), turn: 0 },
+        dur: 4.2,
+      }
+    : crewShot(sim, half);
   const shots: Omit<IntroShot, 'text' | 'glyph'>[] = [
     // 1. Cielo despejado tras la tormenta: la cámara baja del cielo al barco, pequeño en el mar.
     { from: { pos: v(stern - 70, 34, -56), target: v(cx, 70, 0), turn: 0 }, to: { pos: v(stern - 62, 20, -48), target: v(cx, 3, 0), turn: 0 }, dur: 4.6 },
@@ -125,6 +141,22 @@ function crewShot(sim: Simulation, half: number): Omit<IntroShot, 'text' | 'glyp
   };
 }
 
+/** El cuaderno del Albatros sujeto por dos patitas (dibujo de la intro). */
+const NOTEBOOK_SVG =
+  '<svg viewBox="0 0 240 150">' +
+  '<g stroke="#12233a" stroke-width="4" stroke-linejoin="round">' +
+  '<path d="M30 28 120 18v118l-90 10z" fill="#8a4b25"/><path d="M210 28 120 18v118l90 10z" fill="#9c5a2e"/>' +
+  '<path d="M40 34 116 26v104l-76 8z" fill="#fff3d6"/><path d="M200 34 124 26v104l76 8z" fill="#fbe9c4"/>' +
+  '</g>' +
+  '<g stroke="#2b3a5c" stroke-width="2.2" stroke-linecap="round" fill="none" opacity=".75">' +
+  '<path d="M52 52q12-4 24 0t28-2M52 66q14-3 30 0t20-1M52 80q10-3 26 1t24-2M52 94q16-4 34 0"/>' +
+  '<path d="M136 50q12 3 26 0t26 2M136 64q14 3 28 0t22 1M136 78q12 3 24 0"/>' +
+  '<path d="M150 96l14 12 18-20" stroke="#b0473a" stroke-width="3"/>' +
+  '</g>' +
+  '<g stroke="#12233a" stroke-width="4"><ellipse cx="38" cy="118" rx="26" ry="20" fill="#f4a64a"/><ellipse cx="202" cy="118" rx="26" ry="20" fill="#f4a64a"/></g>' +
+  '<g fill="#ffd2a1"><circle cx="30" cy="112" r="5"/><circle cx="44" cy="110" r="5"/><circle cx="196" cy="110" r="5"/><circle cx="210" cy="112" r="5"/></g>' +
+  '</svg>';
+
 /** Suavizado del movimiento de cámara. */
 function smooth(t: number): number {
   const x = Math.max(0, Math.min(1, t));
@@ -151,6 +183,10 @@ export class Intro {
   private active = false;
   private mounted = false;
   private logoShown = false;
+  /** Partida de la intro, su tiempo real (para devolverlo) y el corro de gatitos del plano 3. */
+  private sim: Simulation | null = null;
+  private realLook: WeatherLook | null = null;
+  private staged: StagedCats | null = null;
 
   constructor(
     parent: HTMLElement,
@@ -187,12 +223,45 @@ export class Intro {
     this.active = true;
     this.mounted = false;
     this.logoShown = false;
+    this.sim = sim;
+    this.realLook = weatherLook(sim.state.weather);
+    this.staged = null;
+    this.setScene();
     this.place(shotPose(this.shots[0]!, 0));
     this.paint();
   }
 
+  /**
+   * Clima y tripulación del plano en curso: tormenta que amaina al principio y, en el plano de la
+   * tripulación, los gatitos juntos en cubierta mirando a cámara (después, de vuelta a su sitio).
+   */
+  private setScene(): void {
+    const sim = this.sim;
+    if (!sim || !this.realLook) return;
+    const shot = this.shots[this.idx];
+    if (!shot) return;
+    applyWeatherLook(sim.state.weather, introWeather(this.idx, this.t / shot.dur, this.realLook));
+    if (this.idx === INTRO_CREW_SHOT && !this.staged) {
+      const g = groupSpot(sim, 6);
+      if (g) this.staged = stageCats(sim, g.spot, { x: g.spot.x + g.dir.x * 5, z: g.spot.z + g.dir.z * 5 });
+    } else if (this.idx !== INTRO_CREW_SHOT && this.staged) {
+      unstageCats(this.staged);
+      this.staged = null;
+    }
+  }
+
+  /** Devuelve el tiempo y la tripulación como estaban antes de la intro. */
+  private restoreScene(): void {
+    unstageCats(this.staged);
+    this.staged = null;
+    if (this.sim && this.realLook) applyWeatherLook(this.sim.state.weather, this.realLook);
+    this.realLook = null;
+    this.sim = null;
+  }
+
   /** Corta la intro sin avisar (UI ya la está cerrando). */
   stop(): void {
+    this.restoreScene();
     this.active = false;
     this.onDone = null;
     this.mounted = false;
@@ -221,6 +290,7 @@ export class Intro {
         const done = this.onDone;
         this.onDone = null;
         this.active = false;
+        this.restoreScene();
         // La pantalla queda en negro (último fundido): UI la destapa sobre la partida.
         done?.();
         return;
@@ -242,6 +312,7 @@ export class Intro {
       // Golpe de título: fanfarria corta con el gancho del leitmotiv.
       this.sfx('logo_fanfarria');
     }
+    this.setScene();
     this.place(shotPose(shot, this.t));
     this.paint();
   }
@@ -278,6 +349,8 @@ export class Intro {
         h('span', { class: 'intro-text', 'aria-label': shot.text }, text, h('i', { class: 'intro-caret' })),
       ),
       this.logoShown ? h('div', { key: 'logo', class: 'intro-logo', style: { opacity: (1 - dipOut).toFixed(3) } }, logo()) : null,
+      // El cuaderno de la capitana, en tus patas: sube en su plano y se queda hasta el final.
+      this.idx >= INTRO_BOOK_SHOT ? h('div', { key: 'book', class: 'intro-book', 'aria-hidden': 'true', html: NOTEBOOK_SVG }) : null,
       h('div', { key: 'dots', class: 'intro-dots' }, this.shots.map((_, i) => h('i', { key: `d${i}`, class: i < this.idx ? 'done' : i === this.idx ? 'now' : '' }))),
       h('div', { key: 'skip', class: 'intro-skip' }, kbd('Esc'), h('span', null, 'Saltar')),
       h('div', { key: 'dip', class: 'intro-dip', style: { opacity: dip.toFixed(3) } }),

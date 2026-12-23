@@ -366,7 +366,8 @@ export class Interaction implements ToolEnv {
     this.fx.setMarker(mark ? mark.at : null, !!mark?.ok, mark ? mark.radius / 0.9 : 1);
 
     // --- Aviso y resaltado ---
-    if (ctx.ui.panelOpen) this.publish(null, this.focusHighlight(this.focus));
+    // Con el panel abierto y la cámara encuadrando el mueble, sin brillo de resaltado (lo lavaba).
+    if (ctx.ui.panelOpen) this.publish(null, ctx.player?.focus?.active ? null : this.focusHighlight(this.focus));
     else this.composePrompt(heldId, tool);
     this.updateViewModel(dt, heldId);
   }

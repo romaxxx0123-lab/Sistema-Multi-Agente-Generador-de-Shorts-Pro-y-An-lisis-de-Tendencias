@@ -6,6 +6,7 @@
  * delante de la cámara, a media distancia. Pocas cintas de unos cientos de triángulos.
  */
 import * as THREE from 'three';
+import { outlineUniforms } from '../outline';
 
 /** Líneas a la vez (en calidad baja, la mitad). */
 export const WIND_LINES_MAX = 6;
@@ -70,6 +71,7 @@ attribute vec3 aTan;
 attribute float aSide;
 attribute float aU;
 uniform float uWidth;
+uniform float uViewH;
 varying float vU;
 varying float vNear;
 #include <fog_pars_vertex>
@@ -81,7 +83,9 @@ void main() {
   vec3 sd = cross(t, v);
   float l = length(sd);
   sd = l > 1e-4 ? sd / l : vec3(0.0, 1.0, 0.0);
-  mvPosition.xyz += sd * aSide * uWidth * 0.5;
+  // grosor en metros, pero nunca menos de ~3 px (de lejos siguen leyéndose)
+  float mPerPx = 2.0 * max(-mvPosition.z, 0.1) / (projectionMatrix[1][1] * max(uViewH, 1.0));
+  mvPosition.xyz += sd * aSide * max(uWidth, 3.0 * mPerPx) * 0.5;
   // nada de líneas pegadas a la cara
   vNear = smoothstep(4.0, 9.0, -mvPosition.z);
   gl_Position = projectionMatrix * mvPosition;
@@ -131,7 +135,7 @@ export class WindLines {
   constructor() {
     this.group.name = 'lineas-viento';
     for (let i = 0; i < WIND_LINES_MAX; i++) {
-      const u = { uHead: { value: 0 }, uAlpha: { value: 0 }, uColor: { value: new THREE.Color('#ffffff') }, uWidth: { value: 0.1 } };
+      const u = { uHead: { value: 0 }, uAlpha: { value: 0 }, uColor: { value: new THREE.Color('#ffffff') }, uWidth: { value: 0.2 }, uViewH: outlineUniforms.uViewH };
       const mat = new THREE.ShaderMaterial({
         vertexShader: VERT,
         fragmentShader: FRAG,
@@ -173,36 +177,49 @@ export class WindLines {
    */
   static visibility(day: number, wind: number): number {
     const w = THREE.MathUtils.smoothstep(wind, 0.12, 0.6);
-    return (0.25 + 0.75 * day) * (0.3 + 0.7 * w);
+    return (0.25 + 0.75 * day) * (0.55 + 0.45 * w);
   }
 
   /**
    * Intenta sacar una línea delante de la cámara (`cam`, mirando hacia el acimut `viewAz`), a
-   * favor del viento (`windDir`), sin que pase por encima del barco. Devuelve si salió.
+   * favor del viento (`windDir`), sin que pase por encima del barco en toda su vida (viaja con el
+   * aire y se queda atrás a la velocidad del barco, `shipSpeed`). Devuelve si salió.
    */
-  spawn(cam: THREE.Vector3, viewAz: number, windDir: number, windSpeed: number, waterY: number, overShip: OverShip | null): boolean {
+  spawn(cam: THREE.Vector3, viewAz: number, windDir: number, windSpeed: number, waterY: number, overShip: OverShip | null, shipSpeed = 0): boolean {
     const free = this.lines.find((l, i) => i < this.max && l.age >= WIND_LINE_LIFE);
     if (!free) return false;
     for (let tries = 0; tries < 4; tries++) {
-      const az = viewAz + (this.rnd() - 0.5) * 1.6;
-      const d = 13 + this.rnd() * 22;
+      // dentro del campo de visión (±30°)
+      const az = viewAz + (this.rnd() - 0.5) * 1.05;
+      const d = 10 + this.rnd() * 20;
       const dx = Math.cos(windDir);
       const dz = Math.sin(windDir);
       // la línea arranca un poco antes del punto elegido para quedar centrada en él
       const x0 = cam.x + Math.cos(az) * d - dx * WIND_LINE_LEN * 0.5;
       const z0 = cam.z + Math.sin(az) * d - dz * WIND_LINE_LEN * 0.5;
-      const x1 = x0 + dx * (WIND_LINE_LEN + 4);
-      const z1 = z0 + dz * (WIND_LINE_LEN + 4);
-      if (overShip && (overShip(x0, z0) || overShip(x1, z1) || overShip((x0 + x1) / 2, (z0 + z1) / 2))) continue;
+      const vx = dx * windSpeed * 0.6;
+      const vz = dz * windSpeed * 0.6;
+      if (overShip) {
+        // el cuerpo de la línea a lo largo de toda su vida (unos metros entre muestras)
+        let hit = false;
+        for (let a = 0; a <= 4 && !hit; a++) {
+          const tt = (a / 4) * WIND_LINE_LIFE;
+          for (let b = 0; b <= 3 && !hit; b++) {
+            const k = (b / 3) * WIND_LINE_LEN * 1.5;
+            hit = overShip(x0 + (vx - shipSpeed) * tt + dx * k, z0 + vz * tt + dz * k);
+          }
+        }
+        if (hit) continue;
+      }
       const m = free.mesh;
       m.position.set(x0, waterY + 1.4 + this.rnd() * 4.5, z0);
       // +x local = hacia donde sopla el viento
       m.rotation.set(0, -windDir, 0);
-      const s = 0.8 + this.rnd() * 0.45;
+      const s = 1 + this.rnd() * 0.5;
       m.scale.set(s, s * (this.rnd() < 0.5 ? 1 : -1) * (0.8 + this.rnd() * 0.3), s);
       free.age = 0;
-      free.vx = dx * windSpeed * 0.6;
-      free.vz = dz * windSpeed * 0.6;
+      free.vx = vx;
+      free.vz = vz;
       this.spawned++;
       return true;
     }
@@ -227,10 +244,10 @@ export class WindLines {
   ): void {
     const vis = WindLines.visibility(day, wind);
     const windSpeed = 2 + wind * 9;
-    if (viewAz !== null && vis > 0.08 && dt > 0) {
+    if (viewAz !== null && vis > 0.2 && dt > 0) {
       this.wait -= dt;
       if (this.wait <= 0) {
-        this.spawn(cam, viewAz, windDir, windSpeed, waterY, overShip);
+        this.spawn(cam, viewAz, windDir, windSpeed, waterY, overShip, ds / dt);
         this.wait = (0.45 + this.rnd() * 1.1) / (0.45 + vis);
       }
     }
@@ -244,7 +261,7 @@ export class WindLines {
       // la cabeza recorre la línea con un empujón al principio; la cola la sigue hasta borrarla
       const e = 1 - (1 - t) * (1 - t);
       l.u.uHead.value = e * (1 + TAIL + 0.05);
-      l.u.uAlpha.value = 0.8 * vis * Math.min(1, t * 6) * Math.min(1, (1 - t) * 4);
+      l.u.uAlpha.value = 0.95 * vis * Math.min(1, t * 6) * Math.min(1, (1 - t) * 4);
       l.u.uColor.value.copy(color);
       l.mesh.position.x += l.vx * dt - ds;
       l.mesh.position.z += l.vz * dt;

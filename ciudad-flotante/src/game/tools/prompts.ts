@@ -232,7 +232,7 @@ export function propPrompt(sim: Simulation, prop: PropInstance): PromptInfo | nu
     }
     case 'vivero': {
       const vs = viveroStatus(sim, m.id);
-      const stock = vs && vs.stock > 0 ? `🐟 ×${vs.stock}` : null;
+      const stock = vs && vs.stock > 0 ? `${vs.stock} ${vs.stock === 1 ? 'pez' : 'peces'}` : null;
       return { key: 'E', text: VERB.vivero, sub: join(warn, blockingStatus(vs?.status), stock) };
     }
     case 'grua': {
@@ -270,7 +270,7 @@ export function sitePrompt(sim: Simulation, moduleId: number, hasHammer: boolean
   const pct = Math.floor(cs.progress * 100);
   const name = moduleId === -1 ? HULL_EXPANSION.name : cs.name;
   const what = cs.toTier !== undefined ? 'Mejora' : 'Obra';
-  const helpers = cs.builders > 0 ? `🔨 ×${cs.builders}` : undefined;
+  const helpers = cs.builders > 0 ? `${cs.builders} ${cs.builders === 1 ? 'ayuda' : 'ayudan'}` : undefined;
   const sub = hasHammer ? (working ? `Martilleando… ${helpers ?? ''}`.trim() : helpers) : 'Falta martillo';
   return { key: 'Mantén E', text: `${what}: ${name} ${pct} %`, sub, progress: cs.progress, disabled: !hasHammer };
 }

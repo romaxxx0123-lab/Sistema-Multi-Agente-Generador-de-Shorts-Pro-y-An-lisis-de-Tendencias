@@ -2048,3 +2048,230 @@ describe('[foco] cámara que encuadra lo que se usa (paneles ligados al mundo)',
     expect(talkPose(base, me, 1.2)).toBe(base);
   });
 });
+
+describe('[ola2 cámara] asomarse a la borda, recompensa, gatitos que te miran, timón y despertar', async () => {
+  const lean = await import('../src/game/tools/lean');
+  const reward = await import('../src/game/tools/reward');
+  const focus = await import('../src/game/tools/focus');
+  const targets = await import('../src/game/tools/targets');
+  const { cameraInsideNpc, NPC_NEAR_HIDE } = await import('../src/render/NpcView');
+  const { doorFacingYaw, WAKE_QUIET } = await import('../src/game/PlayerController');
+  const { sweep, CAMERA_RADIUS } = await import('../src/game/tools/cameraRig');
+  const newSim = (seed = 7): Simulation => new Simulation(createNewGame(seed));
+  const base = { tool: 'cana', busy: false, deckOk: true, edgeDist: 1.2, nx: 0, nz: 1, yaw: Math.PI, pitch: -0.4 };
+
+  it('se asoma con la caña o el gancho junto a la borda mirando al agua; nada con otra cosa, lejos o mirando dentro', () => {
+    expect(lean.leanAmount(base)).toBeGreaterThan(0.95);
+    expect(lean.leanAmount({ ...base, tool: 'gancho' })).toBeGreaterThan(0.95);
+    expect(lean.leanAmount({ ...base, tool: 'martillo' })).toBe(0);
+    expect(lean.leanAmount({ ...base, tool: null })).toBe(0);
+    expect(lean.leanAmount({ ...base, deckOk: false })).toBe(0);
+    expect(lean.leanAmount({ ...base, edgeDist: lean.LEAN_START_DIST + 0.1 })).toBe(0);
+    // De espaldas a la borda (mirando hacia dentro del barco) o al cielo, no.
+    expect(lean.leanAmount({ ...base, yaw: 0 })).toBe(0);
+    expect(lean.leanAmount({ ...base, pitch: 0.8 })).toBe(0);
+    // Con el sedal en el agua se mantiene asomado aunque gire la vista.
+    expect(lean.leanAmount({ ...base, yaw: 0, busy: true })).toBeGreaterThan(0.8);
+    expect(lean.leanAmount({ ...base, edgeDist: NaN })).toBe(0);
+  });
+
+  it('al asomarse la cámara sube y avanza hasta la barandilla sin pasarla, y una pared la frena', () => {
+    const eye = { x: 0, y: 4.8, z: 6.8 };
+    const off = lean.leanOffset(eye, 1, { edgeDist: 1.2, nx: 0, nz: 1 }, []);
+    expect(off.y).toBeCloseTo(lean.LEAN_UP, 5);
+    expect(off.z).toBeGreaterThan(0.9);
+    expect(off.z).toBeLessThanOrEqual(1.2 - lean.LEAN_EDGE_GAP + 1e-9);
+    expect(off.x).toBeCloseTo(0, 9);
+    // A medias: la mitad.
+    const half = lean.leanOffset(eye, 0.5, { edgeDist: 1.2, nx: 0, nz: 1 }, []);
+    expect(half.y).toBeCloseTo(lean.LEAN_UP / 2, 5);
+    // Pared delante: se recorta.
+    const wall = { minX: -2, maxX: 2, minY: 3, maxY: 7, minZ: 7.2, maxZ: 7.4 };
+    const blocked = lean.leanOffset(eye, 1, { edgeDist: 1.2, nx: 0, nz: 1 }, [wall]);
+    expect(eye.z + blocked.z).toBeLessThan(7.2 - lean.LEAN_RADIUS + 0.01);
+    expect(lean.leanOffset(eye, 0, { edgeDist: 1.2, nx: 0, nz: 1 }, [])).toEqual({ x: 0, y: 0, z: 0 });
+  });
+
+  it('en tercera persona, asomado, el pivote se acerca a la borda y sube; la cámara mira más abajo', () => {
+    const a = lean.leanArm(1, { edgeDist: 1.3, nx: 0, nz: 1 });
+    expect(a.lift).toBeGreaterThan(0.3);
+    expect(a.pitchBias).toBeLessThan(-0.1);
+    expect(a.shift.z).toBeGreaterThan(0.5);
+    expect(a.shift.z).toBeLessThanOrEqual(lean.LEAN_ARM_SHIFT);
+    const zero = lean.leanArm(0, { edgeDist: 1.3, nx: 0, nz: 1 });
+    expect(zero).toEqual({ length: 1, lift: 0, shoulder: 1, pitchBias: -0, shift: { x: 0, z: 0 } });
+    // computeArm aplica la subida y el desplazamiento del pivote.
+    const sim = newSim();
+    const feet = { ...sim.state.player.pos };
+    const plain = computeArm({ layout: sim.layout, feet, yaw: 0, pitch: -0.3, length: ARM_LENGTH });
+    const lifted = computeArm({ layout: sim.layout, feet, yaw: 0, pitch: -0.3, length: ARM_LENGTH, lift: 0.5, shift: { x: 0.4, z: 0 } });
+    expect(lifted.pivot.y).toBeGreaterThan(plain.pivot.y + 0.2);
+    expect(lifted.pivot.x).toBeGreaterThan(plain.pivot.x + 0.1);
+  });
+
+  it('el director de recompensas: espera, no repite, enfría entre momentos y caduca', () => {
+    const d = new reward.RewardDirector();
+    expect(d.push({ kind: 'pez', item: 'sardina', key: 'pez:sardina' })).toBe(true);
+    expect(d.push({ kind: 'pez', item: 'sardina', key: 'pez:sardina' })).toBe(false);
+    // Con un panel abierto (no libre) espera.
+    for (let i = 0; i < 4; i++) expect(d.update(0.25, false)).toBeNull();
+    expect(d.active).toBe(false);
+    expect(d.update(0.1, true)).toBe('start');
+    expect(d.current?.item).toBe('sardina');
+    expect(d.played).toBe(1);
+    // El salto con clic no vale nada más empezar; luego sí.
+    expect(d.skip()).toBe(false);
+    d.update(0.5, true);
+    let ev: string | null = null;
+    for (let i = 0; i < 40 && ev !== 'end'; i++) ev = d.update(0.1, true);
+    expect(ev).toBe('end');
+    // Otro justo después espera al enfriamiento.
+    d.push({ kind: 'objeto', item: 'cana', key: 'objeto:cana' });
+    expect(d.update(1, true)).toBeNull();
+    let started = false;
+    for (let t = 0; t < reward.REWARD_COOLDOWN + 2 && !started; t += 0.25) started = d.update(0.25, true) === 'start';
+    expect(started).toBe(true);
+    // Lo que espera demasiado se descarta; la cola es corta y el rango se cuela.
+    const q = new reward.RewardDirector();
+    q.push({ kind: 'pez', item: 'a', key: 'a' });
+    q.push({ kind: 'pez', item: 'b', key: 'b' });
+    q.push({ kind: 'rango', item: null, key: 'r' });
+    expect(q.pending).toBe(reward.REWARD_QUEUE);
+    for (let i = 0; i < 4 && !q.active; i++) q.update(0.25, true);
+    expect(q.current?.kind).toBe('rango');
+    const old = new reward.RewardDirector();
+    old.push({ kind: 'pez', item: 'a', key: 'a' });
+    for (let t = 0; t < reward.REWARD_MAX_WAIT + 1; t += 0.25) old.update(0.25, false);
+    expect(old.pending).toBe(0);
+    // Desactivado (escenas): no acepta nada.
+    const off = new reward.RewardDirector();
+    off.enabled = false;
+    expect(off.push({ kind: 'pez', item: 'a', key: 'a' })).toBe(false);
+  });
+
+  it('la Pecera: especie nueva o récord merecen el momento; la primera herramienta de un tipo, también', () => {
+    const before = new Map([['sardina', { n: 2, best: 18 }]]);
+    expect(reward.fishNews(before, new Map([...before, ['dorada', { n: 1, best: 30 }]]))).toEqual({ id: 'dorada', isNew: true });
+    expect(reward.fishNews(before, new Map([['sardina', { n: 3, best: 21 }]]))).toEqual({ id: 'sardina', isNew: false });
+    expect(reward.fishNews(before, new Map([['sardina', { n: 3, best: 18 }]]))).toBeNull();
+    expect(reward.rewardWorthy('cana')).toBe(true);
+    expect(reward.rewardWorthy('martillo')).toBe(true);
+    expect(reward.rewardWorthy('madera')).toBe(false);
+    expect(reward.rewardWorthy('nada')).toBe(false);
+    // La escucha del bus: itemGained de una herramienta nueva empuja un momento; repetida, no.
+    const sim = newSim();
+    const d = new reward.RewardDirector();
+    const w = new reward.RewardWatch({ sim, bus: sim.bus }, d);
+    const inv = sim.state.player.inventory;
+    for (let i = 0; i < inv.slots.length; i++) if (inv.slots[i]?.id === 'cana') inv.slots[i] = null;
+    addItem(inv, 'cana', 1);
+    sim.bus.emit('itemGained', { id: 'cana', qty: 1 });
+    expect(d.pending).toBe(1);
+    sim.bus.emit('itemGained', { id: 'cana', qty: 1 });
+    sim.bus.emit('itemGained', { id: 'madera', qty: 3 });
+    expect(d.pending).toBe(1);
+    // Un pez nuevo en la Pecera.
+    w.update();
+    sim.state.collection = { fish: { caballa: { n: 1, best: 30, first: 0 } }, seq: 0 };
+    w.update();
+    expect(d.pending).toBe(2);
+    w.dispose();
+  });
+
+  it('encuadre de la recompensa: de frente a tu gatito, centrado, sin atravesar paredes', () => {
+    const sim = newSim();
+    const p = sim.state.player;
+    p.yaw = 0.4;
+    const eye = { x: p.pos.x, y: p.pos.y + EYE_HEIGHT, z: p.pos.z, yaw: p.yaw, pitch: 0, fov: 72 };
+    const shot = focus.rewardShot({ state: sim.state, layout: sim.layout, eye, fov: 72, aspect: 16 / 9 });
+    expect(shot).not.toBeNull();
+    expect(shot!.reward).toBe(true);
+    expect(shot!.avatar).toBe(true);
+    expect(focus.focusKey(shot)).toContain('premio');
+    // Delante del gatito (en el sentido de su mirada).
+    const f = lookDir(p.yaw, 0);
+    expect((shot!.pose.x - p.pos.x) * f.x + (shot!.pose.z - p.pos.z) * f.z).toBeGreaterThan(0.5);
+    // Centrado: mira derecho al gatito.
+    const yawTo = Math.atan2(-(shot!.target.x - shot!.pose.x), -(shot!.target.z - shot!.pose.z));
+    expect(Math.abs(wrapAngle(yawTo - shot!.pose.yaw))).toBeLessThan(0.02);
+    expect(sweep(shot!.target, shot!.pose, targets.cameraBoxes(sim.layout), CAMERA_RADIUS * 0.9)).toBeGreaterThan(0.999);
+    // La vuelta del conductor del foco con un deslizamiento propio, más corto.
+    const drv = new focus.FocusDriver();
+    drv.update(reward.REWARD_SWOOP / 2, shot, 1, reward.REWARD_SWOOP);
+    expect(drv.t).toBeCloseTo(0.5, 5);
+  });
+
+  it('timón: el foco enseña la rueda desde el sitio del timonel', () => {
+    const sim = newSim();
+    const wheel = sim.layout.props.find((pp) => pp.kind === 'timon')!;
+    expect(wheel).toBeTruthy();
+    const p = sim.state.player.pos;
+    p.x = wheel.x - Math.sin(wheel.yaw) * 1.2;
+    p.y = wheel.y;
+    p.z = wheel.z - Math.cos(wheel.yaw) * 1.2;
+    const eye = { x: p.x, y: p.y + EYE_HEIGHT, z: p.z, yaw: 0, pitch: 0, fov: 72 };
+    const shot = focus.focusShot({ req: { kind: 'helm' }, state: sim.state, layout: sim.layout, eye, fov: 72, aspect: 16 / 9, viewWidth: 1280 })!;
+    expect(shot).not.toBeNull();
+    expect(Math.hypot(shot.target.x - wheel.x, shot.target.z - wheel.z)).toBeLessThan(0.01);
+    // La cámara está del lado del frente de la rueda (−z local del mueble).
+    const fx = -Math.sin(wheel.yaw);
+    const fz = -Math.cos(wheel.yaw);
+    if (!shot.fallback) expect((shot.pose.x - wheel.x) * fx + (shot.pose.z - wheel.z) * fz).toBeGreaterThan(0.3);
+  });
+
+  it('un gatito al que miras de cerca te presta atención; lejos, detrás de una pared o dormido, no', () => {
+    const sim = newSim();
+    const npc = sim.state.npcs.find((n) => n.awayUntil === null)!;
+    npc.activity = 'walking';
+    const feet = { x: npc.pos.x + 2.2, y: npc.pos.y, z: npc.pos.z };
+    const head = { x: npc.pos.x, y: npc.pos.y + 0.85, z: npc.pos.z };
+    expect(targets.scanAttention(aimAt(sim, feet, head))?.id).toBe(npc.id);
+    // Mirando a otro lado, no.
+    expect(targets.scanAttention(aimDir(sim, feet, 0, 0))?.id ?? null).not.toBe(npc.id);
+    // Lejos, no.
+    const far = { x: npc.pos.x + targets.ATTENTION_RANGE + 0.6, y: npc.pos.y, z: npc.pos.z };
+    expect(targets.scanAttention(aimAt(sim, far, head))).toBeNull();
+    npc.activity = 'sleeping';
+    expect(targets.scanAttention(aimAt(sim, feet, head))).toBeNull();
+  });
+
+  it('la hoja abierta de una puerta tapa a un gatito («Hablar con…» exige verlo)', () => {
+    const sim = newSim();
+    const leaves = targets.doorLeafBoxes(sim.layout);
+    expect(leaves.length).toBe(sim.layout.doors.length);
+    for (const b of leaves) {
+      expect([b.minX, b.maxX, b.minY, b.maxY, b.minZ, b.maxZ].every(Number.isFinite)).toBe(true);
+      expect(b.maxY - b.minY).toBeGreaterThan(1.8);
+    }
+    // Un gatito justo detrás de la hoja: no se le ofrece hablar desde el otro lado.
+    const d = sim.layout.doors[0]!;
+    const leaf = targets.doorLeafBox(sim.layout, d)!;
+    const cx = (leaf.minX + leaf.maxX) / 2;
+    const cz = (leaf.minZ + leaf.maxZ) / 2;
+    // Normal de la hoja: el eje en el que es más delgada.
+    const thinX = leaf.maxX - leaf.minX < leaf.maxZ - leaf.minZ;
+    const npc = sim.state.npcs.find((n) => n.awayUntil === null)!;
+    npc.activity = 'idle';
+    npc.pos = { x: cx + (thinX ? 0.9 : 0), y: d.y, z: cz + (thinX ? 0 : 0.9) };
+    const feet = { x: cx - (thinX ? 1.1 : 0), y: d.y, z: cz - (thinX ? 1.1 : 0) };
+    const f = scanFocus(aimAt(sim, feet, { x: npc.pos.x, y: npc.pos.y + 0.8, z: npc.pos.z }));
+    expect(f?.kind === 'npc' && f.npc?.id === npc.id).toBe(false);
+    expect(targets.npcLosBoxes(sim.layout).length).toBe(targets.losBoxes(sim.layout).length + leaves.length);
+  });
+
+  it('la cámara metida en un gatito lo oculta (sin cabezota cortada por el plano cercano)', () => {
+    expect(cameraInsideNpc({ x: 0.3, y: 1, z: 0 }, 0, 0, 0, 1)).toBe(true);
+    expect(cameraInsideNpc({ x: NPC_NEAR_HIDE + 0.05, y: 1, z: 0 }, 0, 0, 0, 1)).toBe(false);
+    expect(cameraInsideNpc({ x: 0, y: 2.2, z: 0 }, 0, 0, 0, 1)).toBe(false);
+    expect(cameraInsideNpc({ x: 0.2, y: -0.3, z: 0 }, 0, 0, 0, 1)).toBe(true);
+  });
+
+  it('al despertar se mira hacia la puerta más cercana y los avisos desactivados callan un rato', () => {
+    const yaw = doorFacingYaw({ doors: [{ level: 1, x: 3, y: 3.2, z: 0 }, { level: 1, x: -8, y: 3.2, z: 0 }] }, { x: 0, y: 3.2, z: 0 });
+    // Mira hacia +x (la puerta de x = 3).
+    const f = lookDir(yaw!, 0);
+    expect(f.x).toBeCloseTo(1, 5);
+    expect(doorFacingYaw({ doors: [{ level: 2, x: 3, y: 6.4, z: 0 }] }, { x: 0, y: 3.2, z: 0 })).toBeNull();
+    expect(WAKE_QUIET).toBeGreaterThan(2);
+  });
+});

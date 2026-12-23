@@ -170,11 +170,11 @@ function framingFor(inp: FocusInput): Framing | null {
       if (wheel) {
         // La rueda del timón, desde el sitio del timonel (su frente) en tres cuartos hacia el lado del
         // jugador: la rueda delante y, detrás, las ventanas del puente y el mar.
-        point = { x: wheel.x, y: wheel.y + 1.0, z: wheel.z };
+        point = { x: wheel.x, y: wheel.y + 1.05, z: wheel.z };
         const front = wrap(wheel.yaw + Math.PI);
         const side = wrap(yawTo(eye, point) - front);
-        const yawW = front + (side >= 0 ? 0.5 : -0.5);
-        return { ...base, point, dist: 2.05, pitch: -0.2, yaw: yawW, tries: [0, side >= 0 ? -1 : 1, 0.3, -0.3, 0.8, -0.8], fovK: 0.85 };
+        const yawW = front + (side >= 0 ? 0.6 : -0.6);
+        return { ...base, point, dist: 2.7, pitch: -0.24, yaw: yawW, tries: [0, side >= 0 ? -1.2 : 1.2, 0.3, -0.3, 0.8, -0.8], fovK: 0.9 };
       }
       if (req.kind === 'helm' && props.length > 1) {
         // Entre la rueda y la mesa de cartas (las dos del mismo puente, la más cercana al jugador).

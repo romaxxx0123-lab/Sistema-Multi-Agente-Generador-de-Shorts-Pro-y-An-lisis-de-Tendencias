@@ -151,7 +151,7 @@ export class Renderer {
     const h = this.hull;
     if (x < h.xMin - 4 || x > h.xMax + 4) return false;
     const hw = hullHalfWidthAt(h, THREE.MathUtils.clamp(x, h.xMin, h.xMax));
-    return Math.abs(z) < Math.max(0, hw) + 3;
+    return Math.abs(z) < Math.max(0, hw) + 2;
   };
   /** Último sonido atendido (el mismo aviso puede llegar por dos suscripciones). */
   private lastSfx: object | null = null;

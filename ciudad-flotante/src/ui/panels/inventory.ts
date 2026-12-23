@@ -26,6 +26,8 @@ import { bedSummary, CATEGORY_NAMES, eventTone, foodSummary, itemEffects, module
 import { cx, h, type VInput, type VNode } from '../vdom';
 import { storyStatus } from '../../sim/actions';
 import { notebookView } from '../story';
+import { collectionPage } from '../collection';
+import { achievementCount, achievementsView, rankCard } from './achievements';
 import { bar, btn, chip, empty, gl, grid, icon, kbd, meter, section, type SlotOpts } from '../widgets';
 import type { PanelView } from './index';
 import { craftFeedback, mainOutput, STATION_GLYPH, STATION_LABEL, recipeDetail, recipeRow } from './crafting';
@@ -434,9 +436,10 @@ function craftTab(env: UiEnv): VNode {
 /* Diario                                                              */
 /* ================================================================== */
 
-/** Pestaña Diario: el diario de a bordo o el Cuaderno del Albatros. */
+/** Pestaña Diario: el diario de a bordo, el Cuaderno del Albatros o la Pecera (colección de peces). */
 function diaryTab(env: UiEnv): VNode {
-  const view = env.ps.diary ?? 'log';
+  const view: string = env.ps.diary ?? 'log';
+  const fish = typeof env.ctx.sim.fishCollection === 'function' ? env.ctx.sim.fishCollection() : null;
   let story: { read: number; total: number; aboard: boolean } = { read: 0, total: 0, aboard: false };
   try {
     const st = storyStatus(env.ctx.sim);
@@ -444,7 +447,8 @@ function diaryTab(env: UiEnv): VNode {
   } catch {
     /* partida sin hilo narrativo */
   }
-  const tab = (id: 'log' | 'cuaderno', glyphName: string, label: string, extra?: VInput): VNode =>
+  const ach = typeof env.ctx.sim.achievements === 'function' ? achievementCount(env.ctx.sim) : null;
+  const tab = (id: 'log' | 'cuaderno' | 'pecera' | 'logros', glyphName: string, label: string, extra?: VInput): VNode =>
     h(
       'button',
       {
@@ -452,7 +456,7 @@ function diaryTab(env: UiEnv): VNode {
         type: 'button',
         class: cx('seg-btn', view === id && 'active'),
         onclick: () => {
-          env.ps.diary = id;
+          (env.ps as { diary?: string }).diary = id;
           env.refresh();
         },
       },
@@ -468,9 +472,12 @@ function diaryTab(env: UiEnv): VNode {
       { class: 'seg' },
       tab('log', 'book', 'Diario de a bordo'),
       tab('cuaderno', 'quill', 'Cuaderno del Albatros', h('span', { class: cx('seg-n', story.aboard && 'pulse'), title: story.aboard ? 'Hay una hoja a bordo sin leer' : 'Hojas leídas' }, `${story.read}/${story.total}`)),
+      fish && tab('pecera', 'fish', 'Pecera', h('span', { class: 'seg-n', title: 'Especies pescadas' }, `${fish.caught}/${fish.total}`)),
+      ach && tab('logros', 'star', 'Logros', h('span', { class: 'seg-n', title: 'Logros conseguidos' }, `${ach.got}/${ach.total}`)),
     ),
   );
-  return h('div', { class: 'diary' }, seg, view === 'cuaderno' ? notebookView(env) : logTab(env));
+  const page = view === 'cuaderno' ? notebookView(env) : view === 'pecera' && fish ? collectionPage(env) : view === 'logros' && ach ? achievementsView(env) : logTab(env);
+  return h('div', { class: 'diary' }, seg, page);
 }
 
 /**
@@ -741,6 +748,7 @@ function shipTab(env: UiEnv): VNode {
       : h('div', { class: 'note good' }, gl('check'), 'Todo en orden'),
   );
 
-  return h('div', { class: 'ship-layout scroll' }, h('div', { class: 'ship-col' }, energy, water, status), h('div', { class: 'ship-col' }, crew, pantry));
+  const rank = typeof env.ctx.sim.rank === 'function' ? rankCard(env) : null;
+  return h('div', { class: 'ship-layout scroll' }, rank, h('div', { class: 'ship-col' }, energy, water, status), h('div', { class: 'ship-col' }, crew, pantry));
 }
 

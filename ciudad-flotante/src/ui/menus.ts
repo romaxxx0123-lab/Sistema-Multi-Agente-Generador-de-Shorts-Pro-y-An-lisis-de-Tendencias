@@ -29,6 +29,7 @@ import type { TransitionKind } from './transition';
 import { cx, h, patch, type VInput, type VNode } from './vdom';
 import { arrivalView } from './story';
 import { gl, kbd } from './widgets';
+import { rankPostal } from './panels/achievements';
 
 type Root = 'title' | 'main' | 'pause' | 'death' | 'arrival';
 type Sub = 'settings' | 'controls' | 'load' | 'save' | 'quit' | 'new';
@@ -465,7 +466,7 @@ export class Menus {
             onmouseenter: () => this.select(i),
             onclick: () => this.activate(i),
           },
-          gl(o.glyph, 'gl gm-ico'),
+          // Solo el texto: los medallones de color con icono parecían emojis (lo pidió la dueña).
           h('span', { class: 'gm-label' }, o.label),
           o.sub ? h('small', { class: 'gm-sub' }, o.sub) : null,
         );
@@ -680,6 +681,7 @@ export class Menus {
       h('div', { class: 'pc-stamp' }, gl('anchor', 'gl')),
       h('div', { class: 'pc-day' }, h('b', null, `Día ${dayOf(st.time)}`), h('span', { class: 'pc-clock' }, gl(wx, 'gl'), clockText(st.time))),
       region ? h('div', { class: 'pc-region' }, gl('compass', 'gl'), region) : null,
+      typeof sim.rank === 'function' ? rankPostal(sim) : null,
       h(
         'div',
         { class: 'pc-grid' },
@@ -1263,13 +1265,15 @@ export function logo(): VNode {
 
 /** Zarpa de gatito que señala la opción elegida (atigrada, con almohadillas rosas y puño de marinero). */
 export const PAW_SVG =
+  // Puntero de latón con contorno de tinta (el mismo material que el aro de los paneles y la flecha
+  // del modo construcción). Conserva el nombre por compatibilidad: antes era una zarpa con manga,
+  // que se leía como un emoji.
   '<svg viewBox="0 0 56 40" xmlns="http://www.w3.org/2000/svg" aria-hidden="true">' +
-  '<path d="M2 12 H17 V30 H2 Z" fill="#f6efe0" stroke="#12233a" stroke-width="2.6" stroke-linejoin="round"/>' +
-  '<path d="M2 17 H17 M2 23 H17" stroke="#2f6fae" stroke-width="3"/>' +
-  '<path d="M16 9 C24 4 38 5 44 11 C47 9 52 11 52 15 C55 17 55 23 52 25 C53 29 49 32 45 30 C39 36 24 36 16 31 Z" fill="#f6a04d" stroke="#12233a" stroke-width="2.6" stroke-linejoin="round"/>' +
-  '<path d="M22 13 L27 15 M21 27 L26 25 M30 10 L32 14" stroke="#c96a22" stroke-width="2.4" stroke-linecap="round"/>' +
-  '<ellipse cx="35" cy="20.5" rx="5.2" ry="6" fill="#ff9fb4"/>' +
-  '<circle cx="45.5" cy="13.6" r="2.4" fill="#ff9fb4"/><circle cx="48.6" cy="20" r="2.4" fill="#ff9fb4"/><circle cx="46" cy="26.6" r="2.4" fill="#ff9fb4"/>' +
+  '<defs><linearGradient id="gmPtrG" x1="0" y1="0" x2="0" y2="1"><stop offset="0" stop-color="#ffe28a"/><stop offset=".55" stop-color="#f4c242"/><stop offset="1" stop-color="#c98d1c"/></linearGradient></defs>' +
+  '<path d="M15 8.5 L47 20 L15 31.5 L21.5 20 Z" fill="#12233a" opacity=".45" transform="translate(1.5 3)"/>' +
+  '<path d="M15 8.5 L47 20 L15 31.5 L21.5 20 Z" fill="url(#gmPtrG)" stroke="#12233a" stroke-width="3" stroke-linejoin="round"/>' +
+  '<path d="M20 12.6 L37.5 19" stroke="#fff6cf" stroke-width="2.6" stroke-linecap="round" opacity=".9"/>' +
+  '<circle cx="21.5" cy="20" r="2.2" fill="#c98d1c" stroke="#12233a" stroke-width="1.4"/>' +
   '</svg>';
 
 /** Cuatro esquinas (ajuste «Pantalla completa»; no hay glifo propio). */

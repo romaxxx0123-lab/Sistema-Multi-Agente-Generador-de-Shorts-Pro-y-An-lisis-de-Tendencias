@@ -182,6 +182,8 @@ export interface DialogState {
   fsel: string | null;
   /** Fin de la última frase (`npc.say`) ya mostrada: una nueva pasa a la caja de diálogo. */
   sayUntil: number;
+  /** Texto de esa frase (una respuesta nueva puede acabar en el mismo minuto que la anterior). */
+  sayText: string | null;
   /** Frase dicha en respuesta (charlar, dar, entregar…), si la hay. */
   reply: string | null;
   /** Lo que dice al abrir la conversación (fijo: los cambios de la partida no reinician la caja). */
@@ -206,7 +208,7 @@ const STATES = new WeakMap<object, DialogState>();
 export function dialogState(env: UiEnv, npc: NpcState): DialogState {
   let st = STATES.get(env.ps);
   if (!st || st.npcId !== npc.id) {
-    st = { npcId: npc.id, line: 0, text: '', start: clock(), skip: false, cursor: 0, fsel: null, sayUntil: npc.say?.until ?? -1, reply: null, lines: [], expect: false, spoken: 0, welcome: false, topics: false, seen: [], firstMeet: false };
+    st = { npcId: npc.id, line: 0, text: '', start: clock(), skip: false, cursor: 0, fsel: null, sayUntil: npc.say?.until ?? -1, sayText: npc.say?.text ?? null, reply: null, lines: [], expect: false, spoken: 0, welcome: false, topics: false, seen: [], firstMeet: false };
     STATES.set(env.ps, st);
   }
   return st;
@@ -880,8 +882,9 @@ export function renderNpc(env: UiEnv, npcId: string): PanelView | null {
   if (!st.lines.length) st.lines = openingLines(env, npc, st);
   const lines = st.lines;
   // El «!» de aviso (bocadillo) no es una respuesta.
-  if (npc.say && npc.say.until !== st.sayUntil && npc.say.text !== CALLOUT) {
+  if (npc.say && (npc.say.until !== st.sayUntil || npc.say.text !== st.sayText) && npc.say.text !== CALLOUT) {
     st.sayUntil = npc.say.until;
+    st.sayText = npc.say.text;
     if (st.expect && sim.state.time < npc.say.until) {
       st.reply = npc.say.text;
       st.expect = false;

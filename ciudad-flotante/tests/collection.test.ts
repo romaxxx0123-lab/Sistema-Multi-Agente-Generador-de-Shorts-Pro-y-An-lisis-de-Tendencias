@@ -15,6 +15,7 @@ import type { RailInfo } from '../src/game/tools/targets';
 import type { ViewModel } from '../src/game/tools/viewmodel';
 import { cardDuration, cardStamp, catchCardHtml, collectionPage, fishHint, fishSvg, showCatchCard, treasureSvg } from '../src/ui/collection';
 import type { UiEnv } from '../src/ui/env';
+import { renderInventory } from '../src/ui/panels/inventory';
 import type { VNode } from '../src/ui/vdom';
 import { FISH, FISH_IDS, FISH_SPECIES, RARITY_STARS, REGION_SHORT, TREASURES } from '../src/data/fish';
 import { REGIONS } from '../src/data/regions';
@@ -607,5 +608,48 @@ describe('[pecera] dibujos, tarjeta y página', () => {
     }
     expect(toasts.some((t) => /^¡Pescas un pescado!/.test(t))).toBe(false);
     env.fx.dispose();
+  });
+});
+
+describe('[pecera] página del Diario', () => {
+  it('el Diario tiene la vista «Pecera» con su contador y abre la colección', () => {
+    const sim = fishing(70);
+    sim.state.collection = emptyCollection();
+    sim.state.collection.fish['sardina'] = { n: 2, best: 18, first: 0 };
+    const env = {
+      ctx: { sim, bus: sim.bus, settings: { tutorial: true } },
+      tip: { hide() {}, show() {} },
+      drag: { begin() {}, swallowClick: false, active: false },
+      ps: { tab: 'diario' },
+      hover: null,
+      toast() {},
+      act: () => true,
+      open() {},
+      close() {},
+      refresh() {},
+    } as unknown as UiEnv;
+    const nodes = (v: unknown, out: VNode[] = []): VNode[] => {
+      if (!v || typeof v !== 'object') return out;
+      if (Array.isArray(v)) {
+        v.forEach((c) => nodes(c, out));
+        return out;
+      }
+      const n = v as VNode;
+      if (n.tag !== undefined) {
+        out.push(n);
+        n.children.forEach((c) => nodes(c, out));
+      }
+      return out;
+    };
+    const txt = (n: VNode | string): string => (typeof n === 'string' ? n : n.children.map(txt).join(''));
+    let all = nodes(renderInventory(env).body);
+    const seg = all.find((n) => String(n.props['class'] ?? '').includes('seg-btn') && txt(n).includes('Pecera'))!;
+    expect(seg).toBeDefined();
+    expect(txt(seg)).toContain(`1/${FISH_SPECIES.length}`);
+    (seg.props['onclick'] as () => void)();
+    expect(env.ps.diary as string).toBe('pecera');
+    all = nodes(renderInventory(env).body);
+    expect(all.filter((n) => /(^|\s)pz-cell(\s|$)/.test(String(n.props['class'] ?? ''))).length).toBe(FISH_SPECIES.length);
+    expect(all.some((n) => String(n.props['class'] ?? '').includes('seg-btn active') && txt(n).includes('Pecera'))).toBe(true);
   });
 });

@@ -201,8 +201,8 @@ describe('líneas de viento', () => {
       expect(w.active).toBeLessThanOrEqual(WIND_LINES_MAX);
       for (const m of w.group.children) {
         if (!m.visible) continue;
-        // arranca fuera del barco y por encima del agua
-        expect(over(m.position.x, m.position.z)).toBe(false);
+        // nunca pasa sobre el barco (con el margen que deja el muestreo del camino) y va por el aire
+        expect(Math.abs(m.position.x) < 23.5 && Math.abs(m.position.z) < 7.5).toBe(false);
         expect(m.position.y).toBeGreaterThan(2);
       }
     }

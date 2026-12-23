@@ -433,7 +433,7 @@ function craftStation(env: UiEnv, m: ModuleInstance, _def: ModuleDef): { body: V
                   'li',
                   { key: `${j.index}-${j.recipe.id}`, class: cx(j.index === 0 && 'first') },
                   icon(Object.keys(j.recipe.outputs)[0] ?? '', 'ico ico-md'),
-                  h('div', { class: 'q-main' }, h('div', { class: 'q-name', title: j.byNpc ? 'Encargo de un habitante' : false }, j.recipe.name, j.byNpc ? h('small', { class: 'faint' }, ' 🐾') : null), bar(j.progress, 'var(--accent)', 'thin')),
+                  h('div', { class: 'q-main' }, h('div', { class: 'q-name', title: j.byNpc ? 'Encargo de un habitante' : false }, j.recipe.name, j.byNpc ? gl('person', 'gl faint') : null), bar(j.progress, 'var(--accent)', 'thin')),
                   h('span', { class: 'q-eta' }, j.etaMin === null ? '—' : duration(j.etaMin)),
                   j.byNpc ? null : h('button', { type: 'button', class: 'q-x', title: 'Cancelar y recuperar los ingredientes', onclick: () => env.act(sim.cancelCraft(m.id, j.index), 'info') }, gl('close')),
                 ),

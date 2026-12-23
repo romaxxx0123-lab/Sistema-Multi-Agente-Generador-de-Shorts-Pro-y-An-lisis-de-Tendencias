@@ -243,3 +243,51 @@
   transform: scale(0.66);
   transform-origin: 50% 0;
 }
+
+/* El cuaderno de la capitana en tus patas: sube desde abajo, se balancea y se queda hasta el final. */
+.ui-intro .intro-book {
+  position: absolute;
+  left: 50%;
+  bottom: 13%;
+  z-index: 2;
+  width: min(34vw, 360px);
+  margin-left: calc(min(34vw, 360px) / -2);
+  filter: drop-shadow(0 10px 0 rgba(6, 18, 36, 0.35));
+  pointer-events: none;
+  animation:
+    intro-book-in 0.9s cubic-bezier(0.25, 1.5, 0.45, 1) both,
+    intro-book-sway 3.2s ease-in-out 0.9s infinite;
+}
+
+.ui-intro .intro-book svg {
+  display: block;
+  width: 100%;
+  height: auto;
+}
+
+@keyframes intro-book-in {
+  0% {
+    opacity: 0;
+    transform: translateY(70%) rotate(-8deg) scale(0.8);
+  }
+  100% {
+    opacity: 1;
+    transform: none;
+  }
+}
+
+@keyframes intro-book-sway {
+  0%,
+  100% {
+    transform: rotate(-1.5deg);
+  }
+  50% {
+    transform: rotate(1.5deg) translateY(-4px);
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .ui-intro .intro-book {
+    animation: none;
+  }
+}

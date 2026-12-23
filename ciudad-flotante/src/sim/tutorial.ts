@@ -442,6 +442,8 @@ export const WELCOME_NPC = 'npc1';
 export const WELCOME_WINDOW_MIN = 4;
 /** Distancia (m) a la que la bienvenida se abre sola. */
 export const WELCOME_RANGE = 4.5;
+/** Minutos desde el arranque en que Marina aún te da la bienvenida al hablarle (la mañana del día 1). */
+export const WELCOME_DAY_MIN = 6 * 60;
 /** Distancia (m) a la que Marina se queda esperándote al empezar. */
 const WELCOME_WAIT_RANGE = 9;
 /** Bocadillo de aviso sobre la cabeza de quien te pide algo. */
@@ -563,7 +565,7 @@ export function tutorialCallout(sim: Simulation): { npcId: string; step: string 
   const st = sim.state;
   const w = st.welcome;
   if (!w || !st.player.alive || st.player.sleeping) return null;
-  if (w.stage === 'pendiente') {
+  if (w.stage === 'pendiente' && st.time < START_HOUR * 60 + WELCOME_DAY_MIN) {
     const g = welcomeGiver(sim);
     return g && g.activity !== 'sleeping' ? { npcId: g.id, step: 'bienvenida' } : null;
   }
