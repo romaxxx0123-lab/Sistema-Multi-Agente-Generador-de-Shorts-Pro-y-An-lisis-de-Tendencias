@@ -36,6 +36,13 @@ import './story.css';
 // La capa cartoon va la última (también detrás del CSS del modo construcción) para vestirlo todo.
 import '../build/build.css';
 import './theme.css';
+// Capas de la ronda «interfaz de juego» (después del tema: lo afinan por zonas).
+import './panels-game.css';
+import './dialog.css';
+import './chart.css';
+import './menus-game.css';
+import './intro.css';
+import '../build/build-game.css';
 
 /**
  * Segundos de celebración que se ven (despierto, sin pausa y al aire libre o en el puente) antes de
@@ -275,6 +282,11 @@ export class UI {
 
   get panelOpen(): boolean {
     return this.panel !== null;
+  }
+
+  /** Panel abierto (para el foco de cámara y el audio), o null. */
+  get currentPanel(): PanelRequest | null {
+    return this.panel;
   }
 
   /** true si hay un menú (principal, pausa, muerte) a pantalla completa. */

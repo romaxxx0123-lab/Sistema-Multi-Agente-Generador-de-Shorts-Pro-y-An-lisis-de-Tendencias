@@ -20,6 +20,8 @@ export interface Settings {
    * (0 = cámara quieta, para quien se marea).
    */
   cameraMotion: number;
+  /** Volumen de la música 0..1 (el general `volume` lo escala). */
+  musicVolume: number;
 }
 
 export const DEFAULT_SETTINGS: Settings = {
@@ -32,6 +34,7 @@ export const DEFAULT_SETTINGS: Settings = {
   volume: 0.7,
   showFps: false,
   cameraMotion: 1,
+  musicVolume: 0.6,
 };
 
 /** Paneles que la UI puede abrir. */

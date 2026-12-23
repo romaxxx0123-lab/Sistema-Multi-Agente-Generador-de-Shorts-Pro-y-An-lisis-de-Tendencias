@@ -18,7 +18,8 @@ export interface GameEvents {
   /** Se desbloqueó un plano/tecnología. */
   unlocked: { key: string; name: string };
   /** Sonido/efecto puntual para la capa de presentación. */
-  sfx: { name: string; x?: number; y?: number; z?: number };
+  /** `pitch`: multiplicador de tono opcional (p. ej. la voz de cada gatito en los diálogos). */
+  sfx: { name: string; x?: number; y?: number; z?: number; pitch?: number };
   /** El jugador murió. */
   playerDied: { cause: string };
   /** Se completó un paso del tutorial. */
