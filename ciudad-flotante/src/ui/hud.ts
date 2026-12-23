@@ -666,7 +666,9 @@ export class Hud {
       // Con un panel abierto, el HUD se aparta: los medidores se van (el panel ya enseña lo suyo).
       out.push(this.needs(opts.panelOpen || sleeping));
       if (mode === 'play' && !sleeping) {
-        if (!opts.panelOpen) out.push(this.crosshair(), this.promptNode());
+        // En el momento de recompensa la cámara enseña al gatito de frente: sin mira ni aviso encima.
+        const reward = !!(this.ctx.player as { rewardActive?: boolean } | undefined)?.rewardActive;
+        if (!opts.panelOpen && !reward) out.push(this.crosshair(), this.promptNode());
         if (this.awaitingClick && !opts.panelOpen && !opts.menuOpen) out.push(this.clickHint());
         if (!opts.panelOpen) out.push(this.hotbar());
         // Con un panel abierto, las fichas de sucesos y encargos se apartan: el panel ocupa su sitio.

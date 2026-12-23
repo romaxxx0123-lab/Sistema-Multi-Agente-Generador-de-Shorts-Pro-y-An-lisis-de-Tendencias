@@ -50,9 +50,11 @@ export class DebrisView {
   constructor(readonly worldRoot: THREE.Group) {
     const rg = new THREE.RingGeometry(0.6, 1, 32);
     rg.rotateX(-Math.PI / 2);
-    this.ring = new THREE.Mesh(rg, new THREE.MeshBasicMaterial({ color: '#ffd27d', transparent: true, opacity: 0.7, depthWrite: false, side: THREE.DoubleSide }));
+    // Sin prueba de profundidad: las crestas de las olas no lo tapan (en calidad baja, sin contorno
+    // de tinta, es lo que marca el resto apuntado).
+    this.ring = new THREE.Mesh(rg, new THREE.MeshBasicMaterial({ color: '#ffd27d', transparent: true, opacity: 0.7, depthWrite: false, depthTest: false, side: THREE.DoubleSide }));
     this.ring.visible = false;
-    this.ring.renderOrder = 5;
+    this.ring.renderOrder = 6;
     this.ring.name = 'aro-resaltado';
     const mg = new THREE.ConeGeometry(0.22, 0.45, 4);
     mg.rotateX(Math.PI);
