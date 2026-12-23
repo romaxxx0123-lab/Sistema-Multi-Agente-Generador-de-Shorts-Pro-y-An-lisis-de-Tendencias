@@ -1252,12 +1252,11 @@
   font-family: var(--font);
 }
 
-/* Tarjetas dentro de los paneles (habitante, carta de navegación, rumbos, comercio, bancales,
+/* Tarjetas dentro de los paneles (habitante, carta de navegación, rumbos, bancales,
    despensa, puestos, cifras del timón): marco grueso, esquinas redondas y sombra dura. */
 .pn .npc-card,
 .pn .chart-wrap,
 .pn .route,
-.pn .offer,
 .pn .plot,
 .pn .food-item,
 .pn .role,
@@ -1270,7 +1269,6 @@
 
 .pn .npc-card,
 .pn .route,
-.pn .offer,
 .pn .plot,
 .pn .role,
 .pn .hs,
@@ -1284,14 +1282,12 @@
 }
 
 .pn .route,
-.pn .role,
-.pn .offer {
+.pn .role {
   transition: transform 0.22s var(--bounce), box-shadow 0.12s, background 0.12s;
 }
 
 .pn .route:hover,
-.pn .role:hover,
-.pn .offer.can:hover {
+.pn .role:hover {
   transform: translateY(-3px);
   box-shadow: inset 0 2px 0 rgba(255, 255, 255, 0.14), 0 6px 0 rgba(8, 20, 38, 0.4);
 }

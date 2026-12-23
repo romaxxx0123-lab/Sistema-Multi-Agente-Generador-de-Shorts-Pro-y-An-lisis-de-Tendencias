@@ -47,6 +47,15 @@ export const INVENTORY_DIST = 2.9;
 /** Distancia mínima del plano del inventario (m): más cerca, el gatito taparía la izquierda. */
 export const INVENTORY_MIN_DIST = 1.55;
 
+/** Cabeceo de la charla (rad): casi horizontal, a la altura del gatito. */
+const TALK_PITCH = -0.07;
+/** Con una mesa en medio la cámara sube y mira por encima de las tazas (rad). */
+const TALK_PITCH_OVER = -0.38;
+/** Aire (m) que la mirada deja sobre el tablero de una mesa o encimera: caben tazas y jarras. */
+const TABLETOP_CLEAR = 0.24;
+/** De lo encuadrado (el pecho) a los ojos del gatito (m): lo que no puede quedar tapado es la cara. */
+export const TALK_FACE_UP = 0.2;
+
 /** Pose de cámara: posición, orientación y FOV vertical (grados). */
 export interface CamPose {
   x: number;
@@ -184,7 +193,7 @@ function framingFor(inp: FocusInput): Framing | null {
       const point: V3 = { x: n.pos.x, y: n.pos.y + (lying ? 0.55 : 0.8 * hgt), z: n.pos.z };
       // Tres cuartos: la cámara se aparta a la izquierda del gatito, que mira al jugador (hacia el panel).
       const yaw = yawTo(eye, point) - 0.38;
-      return { ...base, point, dist: 1.55, pitch: -0.07, yaw, tries: [0, 0.38, -0.4, 0.8, -0.8], fovK: 0.78, npcId: n.id };
+      return { ...base, point, dist: 1.55, pitch: TALK_PITCH, yaw, tries: [0, 0.38, -0.4, 0.8, -0.8], fovK: 0.78, npcId: n.id };
     }
     case 'station':
     case 'helm': {
@@ -310,6 +319,28 @@ export function rewardShot(inp: Omit<FocusInput, 'req' | 'viewWidth' | 'reward'>
 }
 
 /**
+ * ¿Pasa la mirada de la cámara a la cara rozando el tablero de una mesa o encimera? Ahí hay tazas,
+ * jarras y platos que taparían la cara (el tablero no estorba a la cámara: es más bajo que ella).
+ */
+export function tabletopBetween(layout: ShipLayout, cam: V3, face: V3): boolean {
+  for (const p of layout.props) {
+    const c = p.collider;
+    if (!c || !(p.height > 0.5 && p.height <= 1.2)) continue;
+    const top = c.minY + p.height;
+    if (Math.abs(top - face.y) > 1.2) continue;
+    // La cara se asoma por el borde de la mesa: los primeros centímetros junto a ella no cuentan.
+    for (let k = 3; k <= 20; k++) {
+      const t = k / 20;
+      const x = face.x + (cam.x - face.x) * t;
+      const z = face.z + (cam.z - face.z) * t;
+      if (x < c.minX || x > c.maxX || z < c.minZ || z > c.maxZ) continue;
+      if (face.y + (cam.y - face.y) * t < top + TABLETOP_CLEAR * Math.min(1, t * 2.2)) return true;
+    }
+  }
+  return false;
+}
+
+/**
  * Encuadre de un panel: pose de cámara que deja el objeto en el 40 % izquierdo de la pantalla sin
  * atravesar paredes ni techos. Null si el panel no tiene foco (o, en el inventario, si no cabe).
  */
@@ -336,23 +367,32 @@ export function focusShot(inp: FocusInput): FocusShot | null {
   if (f.fromEye) return shot(lookFrom(eyePt), false);
   const boxes = inp.obstacles && inp.obstacles.length ? [...cameraBoxes(inp.layout), ...inp.obstacles] : cameraBoxes(inp.layout);
   const feetY = inp.state.player.pos.y;
-  let best: { c: V3; d: number } | null = null;
   const minD = Math.max(FOCUS_MIN_DIST, f.strict ? f.minDist ?? 1.2 : 0);
-  for (let i = 0; i < f.tries.length; i++) {
-    // Ya hay un encuadre de frente o de perfil que cabe: no se gira hasta la espalda del gatito.
-    if (f.preferred !== undefined && i >= f.preferred && best && best.d >= minD) break;
-    const dir = lookDir(f.yaw + (f.tries[i] ?? 0), f.pitch);
-    const want: V3 = { x: P.x - dir.x * f.dist, y: P.y - dir.y * f.dist, z: P.z - dir.z * f.dist };
-    const t = sweep(P, want, boxes, CAMERA_RADIUS);
-    let d = f.dist * t;
-    if (t < 1) d = Math.max(0, d - 0.06);
-    const c: V3 = { x: P.x - dir.x * d, y: P.y - dir.y * d, z: P.z - dir.z * d };
-    // Techo de la habitación o bodega y suelo del nivel.
-    const lim = verticalLimits(inp.layout, { x: c.x, y: feetY, z: c.z });
-    if (c.y > lim.ceil - 0.05) c.y = lim.ceil - 0.05;
-    if (c.y < lim.floor) c.y = lim.floor;
-    if (!best || d > best.d + 0.05) best = { c, d };
-    if (d >= f.dist * 0.92) break;
+  const place = (pitch: number): { c: V3; d: number } | null => {
+    let found: { c: V3; d: number } | null = null;
+    for (let i = 0; i < f.tries.length; i++) {
+      // Ya hay un encuadre de frente o de perfil que cabe: no se gira hasta la espalda del gatito.
+      if (f.preferred !== undefined && i >= f.preferred && found && found.d >= minD) break;
+      const dir = lookDir(f.yaw + (f.tries[i] ?? 0), pitch);
+      const want: V3 = { x: P.x - dir.x * f.dist, y: P.y - dir.y * f.dist, z: P.z - dir.z * f.dist };
+      const t = sweep(P, want, boxes, CAMERA_RADIUS);
+      let d = f.dist * t;
+      if (t < 1) d = Math.max(0, d - 0.06);
+      const c: V3 = { x: P.x - dir.x * d, y: P.y - dir.y * d, z: P.z - dir.z * d };
+      // Techo de la habitación o bodega y suelo del nivel.
+      const lim = verticalLimits(inp.layout, { x: c.x, y: feetY, z: c.z });
+      if (c.y > lim.ceil - 0.05) c.y = lim.ceil - 0.05;
+      if (c.y < lim.floor) c.y = lim.floor;
+      if (!found || d > found.d + 0.05) found = { c, d };
+      if (d >= f.dist * 0.92) break;
+    }
+    return found;
+  };
+  let best = place(f.pitch);
+  // Charla con una mesa en medio: la cámara sube y mira por encima, para que una taza no tape la cara.
+  if (f.npcId && best && best.d >= minD && tabletopBetween(inp.layout, best.c, { x: P.x, y: P.y + TALK_FACE_UP, z: P.z })) {
+    const over = place(TALK_PITCH_OVER);
+    if (over && over.d >= minD) best = over;
   }
   if (best && best.d >= minD) {
     // Camarote estrecho: la cámara se quedó más cerca de lo ideal; se abre el FOV en proporción para

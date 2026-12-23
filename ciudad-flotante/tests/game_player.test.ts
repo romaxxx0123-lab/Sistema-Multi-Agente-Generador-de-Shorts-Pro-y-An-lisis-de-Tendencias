@@ -1965,6 +1965,38 @@ describe('[foco] cámara que encuadra lo que se usa (paneles ligados al mundo)',
     expect(focus.focusShot({ req: { kind: 'npc', npcId: npc.id }, state: sim.state, layout: sim.layout, eye, fov: 72, aspect: 16 / 9, viewWidth: 1280 })).toBeNull();
   });
 
+  it('charla con una mesa en medio: la cámara sube y mira por encima de las tazas', () => {
+    const sim = newSim();
+    const mesa = sim.layout.props.find((p) => p.kind === 'mesa')!;
+    expect(mesa).toBeTruthy();
+    const c = mesa.collider!;
+    const npc = sim.state.npcs.find((n) => n.awayUntil === null)!;
+    npc.activity = 'idle';
+    // El gatito a un lado de la mesa y el jugador al otro, como al sentarse a comer.
+    const cz = (c.minZ + c.maxZ) / 2;
+    const p = sim.state.player.pos;
+    let checked = 0;
+    for (const s of [-1, 1]) {
+      npc.pos.x = s < 0 ? c.minX - 0.3 : c.maxX + 0.3;
+      npc.pos.y = c.minY;
+      npc.pos.z = cz;
+      p.x = s < 0 ? c.maxX + 0.5 : c.minX - 0.5;
+      p.y = c.minY;
+      p.z = cz;
+      const face = { x: npc.pos.x, y: npc.pos.y + 0.8 * npc.appearance.height + focus.TALK_FACE_UP, z: npc.pos.z };
+      const shot = focus.focusShot({ req: { kind: 'npc', npcId: npc.id }, state: sim.state, layout: sim.layout, eye: eyeLooking(sim, face), fov: 72, aspect: 16 / 9, viewWidth: 1280 })!;
+      if (!shot || shot.fallback) continue;
+      checked++;
+      expect(focus.tabletopBetween(sim.layout, shot.pose, face)).toBe(false);
+      expect(shot.pose.pitch).toBeLessThan(-0.2);
+      expect(free(sim, shot.target, shot.pose)).toBe(true);
+    }
+    expect(checked).toBeGreaterThan(0);
+    // Con la cámara baja, la mesa sí estorbaba (la prueba mide algo de verdad).
+    const face = { x: c.minX - 0.3, y: c.minY + 0.8 + focus.TALK_FACE_UP, z: cz };
+    expect(focus.tabletopBetween(sim.layout, { x: c.minX + 1.2, y: c.minY + 0.91, z: cz }, face)).toBe(true);
+  });
+
   it('estaciones y timón: encuadran su mueble sin salir de la habitación ni atravesar el techo', () => {
     const sim = newSim();
     let checked = 0;

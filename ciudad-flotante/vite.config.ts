@@ -12,5 +12,8 @@ export default defineConfig({
   test: {
     environment: 'node',
     include: ['tests/**/*.test.ts'],
+    // Las partidas simuladas de varios días tardan 1-3 s; con la máquina ocupada (renders de Blender,
+    // navegadores) pasaban de los 5 s por defecto y fallaban sin motivo.
+    testTimeout: 20000,
   },
 } as Parameters<typeof defineConfig>[0]);

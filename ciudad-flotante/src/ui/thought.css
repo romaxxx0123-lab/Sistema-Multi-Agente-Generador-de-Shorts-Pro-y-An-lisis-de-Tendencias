@@ -22,41 +22,18 @@
 }
 .cf-thought .th-bub {
   position: absolute;
-  left: 18px;
-  bottom: 22px;
-  width: 78px;
-  height: 70px;
+  left: 9px;
+  bottom: 18px;
+  width: 98px;
+  height: 89px;
   display: grid;
   place-items: center;
-  background: #fff7e6;
-  border: 3.5px solid #1b2227;
-  border-radius: 52% 48% 50% 50% / 56% 54% 46% 44%;
-  box-shadow: 0 5px 0 rgba(27, 34, 39, 0.28), inset 0 -6px 0 rgba(222, 196, 150, 0.45);
+  /* Nube de un solo trazo: papel claro, contorno de tinta y la sombra del propio papel abajo. */
+  background: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 110 100'%3E%3Cdefs%3E%3CclipPath id='c'%3E%3Cpath d='M18.8 38.6A16.4 16.4 0 0 1 41.7 20.0A17.6 17.6 0 0 1 73.3 21.9A15.4 15.4 0 0 1 92.5 41.9A13.8 13.8 0 0 1 89.4 66.5A15.9 15.9 0 0 1 65.7 82.7A15.8 15.8 0 0 1 37.3 80.4A15.1 15.1 0 0 1 17.9 61.2A12.5 12.5 0 0 1 18.8 38.6Z'/%3E%3C/clipPath%3E%3C/defs%3E%3Cpath d='M18.8 38.6A16.4 16.4 0 0 1 41.7 20.0A17.6 17.6 0 0 1 73.3 21.9A15.4 15.4 0 0 1 92.5 41.9A13.8 13.8 0 0 1 89.4 66.5A15.9 15.9 0 0 1 65.7 82.7A15.8 15.8 0 0 1 37.3 80.4A15.1 15.1 0 0 1 17.9 61.2A12.5 12.5 0 0 1 18.8 38.6Z' fill='%23ecd9b4'/%3E%3Cg clip-path='url(%23c)'%3E%3Cpath d='M18.8 38.6A16.4 16.4 0 0 1 41.7 20.0A17.6 17.6 0 0 1 73.3 21.9A15.4 15.4 0 0 1 92.5 41.9A13.8 13.8 0 0 1 89.4 66.5A15.9 15.9 0 0 1 65.7 82.7A15.8 15.8 0 0 1 37.3 80.4A15.1 15.1 0 0 1 17.9 61.2A12.5 12.5 0 0 1 18.8 38.6Z' fill='%23fff9ec' transform='translate(0 -7)'/%3E%3C/g%3E%3Cpath d='M18.8 38.6A16.4 16.4 0 0 1 41.7 20.0A17.6 17.6 0 0 1 73.3 21.9A15.4 15.4 0 0 1 92.5 41.9A13.8 13.8 0 0 1 89.4 66.5A15.9 15.9 0 0 1 65.7 82.7A15.8 15.8 0 0 1 37.3 80.4A15.1 15.1 0 0 1 17.9 61.2A12.5 12.5 0 0 1 18.8 38.6Z' fill='none' stroke='%231b2227' stroke-width='4.6' stroke-linejoin='round'/%3E%3C/svg%3E") center / 100% 100% no-repeat;
+  filter: drop-shadow(0 5px 0 rgba(27, 34, 39, 0.28));
   transform-origin: 10% 100%;
   animation: th-pop 0.46s cubic-bezier(0.18, 1.7, 0.4, 1) both;
   scale: calc(1 - 0.35 * var(--th-out, 0));
-}
-/* Bultitos de nube encima (mismo papel; tapan el borde de dentro). */
-.cf-thought .th-bub::before,
-.cf-thought .th-bub::after {
-  content: '';
-  position: absolute;
-  background: #fff7e6;
-  border: 3.5px solid #1b2227;
-  border-radius: 50%;
-  z-index: -1;
-}
-.cf-thought .th-bub::before {
-  width: 30px;
-  height: 26px;
-  left: 8px;
-  top: -12px;
-}
-.cf-thought .th-bub::after {
-  width: 26px;
-  height: 22px;
-  right: 6px;
-  top: -9px;
 }
 .cf-thought .th-tail {
   position: absolute;
@@ -82,7 +59,7 @@
 }
 .cf-thought.th-left .th-bub {
   left: auto;
-  right: 18px;
+  right: 9px;
   transform-origin: 90% 100%;
 }
 .cf-thought.th-left .th-t1 {
@@ -95,8 +72,8 @@
 }
 .cf-thought .th-ico {
   display: block;
-  width: 50px;
-  height: 50px;
+  width: 56px;
+  height: 56px;
   position: relative;
   z-index: 1;
 }
@@ -111,7 +88,7 @@
 }
 .cf-thought .th-strike {
   position: absolute;
-  inset: 9px 12px 9px 12px;
+  inset: 16px 20px;
   z-index: 2;
   animation: th-strike 0.26s 0.2s cubic-bezier(0.3, 1.5, 0.5, 1) both;
 }
@@ -123,8 +100,8 @@
 }
 .cf-thought .th-badge {
   position: absolute;
-  right: -12px;
-  top: -12px;
+  right: -6px;
+  top: -8px;
   width: 30px;
   height: 30px;
   z-index: 3;

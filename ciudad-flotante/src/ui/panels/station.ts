@@ -736,14 +736,16 @@ function recipeHero(env: UiEnv, m: ModuleInstance, a: RecipeAvailability, o: Her
     {
       key: 'go',
       type: 'button',
-      class: cx('btn', 'primary', 'st-go', 'wb-go', o.busy && 'quiet', o.hint && can && 'hint'),
+      class: cx('btn', 'primary', 'st-go', 'wb-go', !can && 'off', o.busy && 'quiet', o.hint && can && 'hint'),
       'data-act': o.act,
-      disabled: !can,
+      // En gris, pero se puede pulsar: el clic (como la E) enseña lo que falta (`denyGo`).
+      'aria-disabled': can ? 'false' : 'true',
       // Sin «Faltan: 2× Madera…» al pasar el ratón: lo dicen las fichas en rojo (mostrar, no decir).
       title: a.reason && !/^Faltan/.test(a.reason) ? (o.note ? `${a.reason}. ${o.note}` : a.reason) : (o.note ?? false),
       onclick: (e: MouseEvent) => {
         e.stopPropagation();
         if (can) o.order(e, qty);
+        else denyGo(env, e.currentTarget as Element | null);
       },
       onwheel: (e: WheelEvent) => {
         if (!can || maxQ <= 1) return;
@@ -1147,6 +1149,18 @@ function missingFx(env: UiEnv | null, item: string): void {
   if (inter?.think?.(thoughtFor('falta', { item }))) hudReact('chip', item);
 }
 
+/**
+ * «Fabricar» o «Cocinar» en gris (clic o E): suena el «no», el botón se menea y, si es que falta
+ * material, el gatito lo piensa (la burbuja sale sobre su ficha) y la ficha tiembla en rojo.
+ */
+function denyGo(env: UiEnv | null, go: Element | null): void {
+  env?.ctx.bus.emit('sfx', { name: 'ui_error' });
+  if (!go || typeof go.closest !== 'function') return;
+  keyPressFx(go, true);
+  const miss = go.closest('.wb')?.querySelector('.wb-mat.short[data-item]')?.getAttribute('data-item');
+  if (miss) missingFx(env, miss);
+}
+
 /** Aplastamiento (o meneo, si no se puede) de lo pulsado con el teclado. */
 function keyPressFx(el: Element, denied: boolean): void {
   const cls = denied ? 'nav-deny' : 'nav-press';
@@ -1198,16 +1212,11 @@ function bindSkillKeys(env: UiEnv): void {
           return;
         }
         const go = wb.querySelector<HTMLButtonElement>('.wb-go');
-        if (go && !go.disabled) {
-          keyPressFx(go, false);
-          go.click();
-        } else {
+        if (go && go.getAttribute('aria-disabled') !== 'true') keyPressFx(go, false);
+        if (go) go.click();
+        else {
           skillKeyEnv?.ctx.bus.emit('sfx', { name: 'ui_error' });
-          const what = go ?? wb.querySelector('.wb-flip-wait') ?? wb;
-          keyPressFx(what, true);
-          // Falta material: el gatito lo piensa (la burbuja sale sobre su ficha) y la ficha tiembla en rojo.
-          const miss = go ? wb.querySelector('.wb-mat.short[data-item]')?.getAttribute('data-item') : null;
-          if (miss) missingFx(skillKeyEnv, miss);
+          keyPressFx(wb.querySelector('.wb-flip-wait') ?? wb, true);
         }
         return;
       }

@@ -10,6 +10,7 @@
 import * as THREE from 'three';
 import { PALETTE } from '../../render/palette';
 import { GeoBuilder } from '../../render/ship/geo';
+import { HookTarget } from './diana';
 import { buildBobber, buildFish, buildGrapnel } from './models';
 
 const _v = new THREE.Vector3();
@@ -264,7 +265,7 @@ export class Ripples {
   private readonly geo: THREE.RingGeometry;
 
   constructor(parent: THREE.Object3D, count = 6) {
-    this.geo = new THREE.RingGeometry(0.82, 1, 24);
+    this.geo = new THREE.RingGeometry(0.82, 1, 40);
     this.geo.rotateX(-Math.PI / 2);
     this.mat = new THREE.MeshBasicMaterial({ color: PALETTE.foam, transparent: true, opacity: 0.8, depthWrite: false, side: THREE.DoubleSide });
     for (let i = 0; i < count; i++) {
@@ -389,16 +390,14 @@ export class ToolEffects {
   readonly fish: THREE.Mesh;
   /** Bocadillo «!» sobre el corcho cuando pica (ver FishingTool.late). */
   readonly alert: THREE.Sprite;
-  /** Diana en el agua: dónde caerá el garfio (verde = lo engancha). */
-  readonly marker: THREE.Mesh<THREE.RingGeometry, THREE.MeshBasicMaterial>;
+  /** Diana en el agua: dónde caerá el garfio (verde = lo engancha). Ver tools/diana.ts. */
+  readonly marker: THREE.Mesh<THREE.BufferGeometry, THREE.MeshBasicMaterial>;
+  private readonly target = new HookTarget();
   /**
    * Aro tenue en el agua donde cae corto el garfio (resto fuera del alcance del cabo): marca hasta
    * dónde llega el cabo y se apaga en ~1 s (lo mueve `HookTool.late` con `setReach`).
    */
   readonly reach: THREE.Mesh<THREE.RingGeometry, THREE.MeshBasicMaterial>;
-  /** Flecha que flota sobre la diana (hija del aro). */
-  private markerPin: THREE.Mesh | null = null;
-  private markerT = 0;
   private readonly mat = new THREE.MeshLambertMaterial({ vertexColors: true });
 
   constructor(scene: THREE.Object3D) {
@@ -417,24 +416,7 @@ export class ToolEffects {
     this.alert.visible = false;
     this.alert.renderOrder = 5;
     this.root.add(this.grapnel, this.bobber, this.fish, this.alert);
-    // Diana: aro sobre el agua que se ve siempre (sin que lo tapen las crestas), con un punto en el
-    // centro y una flecha que flota encima señalando dónde caerá el garfio.
-    this.marker = new THREE.Mesh(new THREE.RingGeometry(0.55, 0.9, 32), new THREE.MeshBasicMaterial({ color: 0xffe070, transparent: true, opacity: 0.9, depthWrite: false, depthTest: false, side: THREE.DoubleSide, fog: false, toneMapped: false }));
-    this.marker.geometry.rotateX(-Math.PI / 2);
-    this.marker.name = 'diana-garfio';
-    this.marker.visible = false;
-    this.marker.renderOrder = 6;
-    const dot = new THREE.Mesh(new THREE.CircleGeometry(0.16, 16), this.marker.material);
-    dot.geometry.rotateX(-Math.PI / 2);
-    dot.name = 'diana-punto';
-    dot.renderOrder = 6;
-    const pin = new THREE.Mesh(new THREE.ConeGeometry(0.22, 0.5, 4), this.marker.material);
-    pin.geometry.rotateX(Math.PI);
-    pin.name = 'diana-flecha';
-    pin.position.y = 1.15;
-    pin.renderOrder = 6;
-    this.markerPin = pin;
-    this.marker.add(dot, pin);
+    this.marker = this.target.mesh;
     this.root.add(this.marker);
     // Con prueba de profundidad (como las ondas): las olas lo cortan un poco y nunca se ve a través del casco.
     this.reach = new THREE.Mesh(new THREE.RingGeometry(0.9, 1, 48), new THREE.MeshBasicMaterial({ color: PALETTE.foam, transparent: true, opacity: 0, depthWrite: false, side: THREE.DoubleSide, toneMapped: false }));
@@ -470,28 +452,11 @@ export class ToolEffects {
    * barco la tapa no se dibuja y si asoma a medias se atenúa (nunca se ve a través del casco).
    */
   setMarker(at: { x: number; y: number; z: number } | null, ok: boolean, size = 1, vis = 1): void {
-    const m = this.marker;
-    const k = Number.isFinite(vis) ? Math.max(0, Math.min(1, vis)) : 1;
-    if (!at || !Number.isFinite(at.x) || !Number.isFinite(at.y) || !Number.isFinite(at.z) || k <= 0.05) {
-      m.visible = false;
-      return;
-    }
-    m.visible = true;
-    m.position.set(at.x, at.y + 0.12, at.z);
-    const s = Math.max(0.5, Math.min(3, Number.isFinite(size) ? size : 1)) * (1 + 0.08 * Math.sin(this.markerT * 7));
-    m.scale.set(s, 1, s);
-    m.rotation.y = this.markerT * 0.8;
-    // La flecha no se estira con el aro y sube y baja un poco.
-    if (this.markerPin) {
-      this.markerPin.scale.set(1 / s, 1, 1 / s);
-      this.markerPin.position.y = 1.1 + Math.sin(this.markerT * 4) * 0.12;
-    }
-    m.material.color.set(ok ? 0x6fe04a : 0xff8a6e);
-    m.material.opacity = (ok ? 0.95 : 0.75) * k * k;
+    this.target.set(at, ok, size, vis);
   }
 
   update(dt: number): void {
-    if (Number.isFinite(dt)) this.markerT += dt;
+    this.target.update(dt);
     this.particles.update(dt);
     this.ripples.update(dt);
   }
@@ -521,10 +486,7 @@ export class ToolEffects {
     this.alert.material.map?.dispose();
     this.alert.material.dispose();
     this.alert.removeFromParent();
-    for (const c of this.marker.children) (c as THREE.Mesh).geometry?.dispose();
-    this.marker.geometry.dispose();
-    this.marker.material.dispose();
-    this.marker.removeFromParent();
+    this.target.dispose();
     this.reach.geometry.dispose();
     this.reach.material.dispose();
     this.reach.removeFromParent();

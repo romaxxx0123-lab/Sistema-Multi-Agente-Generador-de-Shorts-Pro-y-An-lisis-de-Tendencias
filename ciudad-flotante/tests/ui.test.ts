@@ -2235,7 +2235,10 @@ describe('paneles de juego: cursor, fichas y materiales', () => {
     env.ps.tab = 'objetos';
     let view = renderInventory(env);
     expect(view.cls).toContain('inv-tab-objetos');
-    expect(findByClass(view, 'it-none').length).toBe(1);
+    // Al abrir, la ficha enseña lo que llevas en la mano (nunca una hoja en blanco).
+    const inHand = sim.state.player.inventory.slots[sim.state.player.hotbar]!;
+    expect(findByClass(view, 'it-none').length).toBe(0);
+    expect(vtext(findByClass(view, 'it-detail')[0])).toContain(ITEMS[inHand.id]!.name);
     expect(findByClass(view, 'inv-bottom').length).toBe(1);
     const pills = findByClass(view, 'nt-row');
     expect(pills.length).toBe(5);
@@ -2265,6 +2268,30 @@ describe('paneles de juego: cursor, fichas y materiales', () => {
     expect(vtext(active[0])).toContain('A mano');
     for (const n of segs) expect(String(n.props['aria-label'])).toBeTruthy();
     expect(segs.filter((n) => vtext(n).includes('Banco de trabajo')).length).toBe(0);
+  });
+
+  it('banco: «Fabricar» sin material se puede pulsar, suena el «no» y no encarga nada (la burbuja enseña lo que falta)', () => {
+    const sim = newSim();
+    const { env } = fakeEnv(sim);
+    const banco = mod(sim, 'banco_trabajo');
+    for (const i of [sim.state.player.inventory, ...sim.state.ship.modules.map((m) => m.inventory)]) if (i) i.slots.fill(null);
+    const sfx: string[] = [];
+    sim.bus.on('sfx', (e: { name: string }) => void sfx.push(e.name));
+    const go = findByClass(renderStation(env, banco.id), 'wb-go')[0]!;
+    // Gris (clase y aria), pero no `disabled`: un botón apagado del navegador se tragaría el clic.
+    expect(String(go.props['class']).split(' ')).toContain('off');
+    expect(go.props['aria-disabled']).toBe('true');
+    expect(go.props['disabled']).toBeFalsy();
+    const before = banco.queue.length;
+    (go.props['onclick'] as (e: unknown) => void)({ stopPropagation() {}, currentTarget: null });
+    expect(sfx).toContain('ui_error');
+    expect(banco.queue.length).toBe(before);
+    // Con el material, el mismo botón fabrica.
+    addItem(sim.state.player.inventory, 'madera', 20);
+    addItem(sim.state.player.inventory, 'cuerda', 10);
+    const on = findByClass(renderStation(env, banco.id), 'wb-go')[0]!;
+    expect(on.props['aria-disabled']).toBe('false');
+    expect(String(on.props['class']).split(' ')).not.toContain('off');
   });
 
   it('estaciones: clase por tipo de módulo (material) y fogón dibujado que se enciende', () => {

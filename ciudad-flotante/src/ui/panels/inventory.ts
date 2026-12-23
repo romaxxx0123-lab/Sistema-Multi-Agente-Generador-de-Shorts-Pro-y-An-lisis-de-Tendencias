@@ -97,11 +97,20 @@ export function renderInventory(env: UiEnv): PanelView {
 /* Objetos                                                             */
 /* ================================================================== */
 
+/** Ranura que se enseña si no hay ninguna elegida: la de la mano o, si está vacía, la primera con algo. */
+export function shownSlot(slots: readonly ({ id: string } | null | undefined)[], hotbar: number): number | null {
+  if (slots[hotbar]) return hotbar;
+  const i = slots.findIndex((s) => !!s);
+  return i >= 0 ? i : null;
+}
+
 function itemsTab(env: UiEnv): VNode {
   const sim = env.ctx.sim;
   const p = sim.state.player;
   const inv = p.inventory;
-  const sel = env.ps.sel ?? null;
+  // Sin elegir nada, la ficha enseña lo que llevas en la mano (o lo primero que haya): nunca una
+  // hoja en blanco pidiendo que elijas.
+  const sel = env.ps.sel ?? shownSlot(inv.slots, p.hotbar);
   const selStack = sel !== null ? inv.slots[sel] : null;
   const player = { kind: 'player' as const };
 
@@ -225,7 +234,8 @@ function hotbarTarget(env: UiEnv): number {
 function detailSection(env: UiEnv, sel: number | null, stack: { id: string; qty: number } | null | undefined): VNode {
   const sim = env.ctx.sim;
   if (sel === null || !stack) {
-    return h('div', { class: 'it-detail it-none' }, h('div', { class: 'it-hero' }, gl('bag', 'gl it-ph')), h('div', { class: 'it-pick' }, gl('hand'), 'Elige un objeto'));
+    // Hueco vacío o mochila sin nada: solo la silueta de la mochila.
+    return h('div', { class: 'it-detail it-none' }, h('div', { class: 'it-hero' }, gl('bag', 'gl it-ph')));
   }
   const def = ITEMS[stack.id];
   if (!def) return h('div', { class: 'it-detail it-none' }, empty('Objeto desconocido'));

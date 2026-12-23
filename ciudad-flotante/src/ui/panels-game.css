@@ -456,6 +456,11 @@
   animation: pc-bob 0.7s ease-in-out infinite alternate;
 }
 
+/* En las rejillas basta el aro: la flechita tapaba el rótulo de encima («Barra rápida»). */
+.pn-cursor[data-shape='slot'] .pc-paw {
+  display: none;
+}
+
 .pn-cursor[data-shape='row'] .pc-paw,
 .pn-cursor[data-shape='btn'] .pc-paw {
   left: -16px;
@@ -932,14 +937,6 @@
   height: 84px !important;
   margin: 10px;
   color: rgba(61, 42, 26, 0.25);
-}
-
-:is(.ui-panels, .ui-panels-out) .it-detail .it-pick {
-  display: inline-flex;
-  align-items: center;
-  gap: 6px;
-  font-family: var(--font-game);
-  font-size: 17px;
 }
 
 /* Prenda y estado: fichas redondas en la franja de abajo. */
@@ -1693,8 +1690,8 @@
 /* ================================================================== */
 
 :is(.ui-panels, .ui-panels-out) .pn-trade .pn-body {
-  padding-top: 40px;
-  padding-bottom: 40px;
+  padding-top: 36px;
+  padding-bottom: 30px;
   background:
     linear-gradient(180deg, rgba(0, 0, 0, 0) 0 calc(100% - 26px), #7a4a22 calc(100% - 26px)),
     radial-gradient(130% 90% at 50% 0%, rgba(255, 220, 150, 0.12), rgba(0, 0, 0, 0) 70%);
@@ -1716,73 +1713,225 @@
   filter: drop-shadow(0 3px 0 var(--line));
 }
 
+/* Cada trato: tarjeta de papel sobre el mostrador. Fichas a la izquierda, premio en grande a la
+   derecha y un solo botón (panels/trade.ts). */
 :is(.ui-panels, .ui-panels-out) .pn-trade .trade {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(330px, 1fr));
+  gap: 13px 16px;
+}
+
+:is(.ui-panels, .ui-panels-out) .deal {
+  position: relative;
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) auto minmax(0, 1.15fr);
+  grid-template-rows: 1fr auto;
+  align-items: center;
+  gap: 2px 8px;
+  padding: 6px 14px 11px;
+  border: 3px solid var(--line);
+  border-radius: 18px;
+  background:
+    radial-gradient(90% 70% at 74% 34%, rgba(255, 255, 255, 0.75), rgba(255, 255, 255, 0) 70%),
+    linear-gradient(180deg, #fffaf0, #f0dcb0);
+  color: var(--th-paper-ink);
+  box-shadow: inset 0 -5px 0 rgba(150, 96, 40, 0.18), 0 5px 0 rgba(60, 30, 8, 0.5);
+  transition: transform 0.22s var(--bounce);
+}
+
+:is(.ui-panels, .ui-panels-out) .deal:nth-child(odd) {
+  transform: rotate(-0.6deg);
+}
+
+:is(.ui-panels, .ui-panels-out) .deal:nth-child(even) {
+  transform: rotate(0.6deg);
+}
+
+:is(.ui-panels, .ui-panels-out) .deal.can:hover {
+  transform: translateY(-4px) rotate(0deg);
+}
+
+:is(.ui-panels, .ui-panels-out) .deal-give {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: center;
+  gap: 8px;
+}
+
+/* En el puesto hay sitio: la ficha de lo que das, más grande que en el banco (con dos, algo menos). */
+:is(.ui-panels, .ui-panels-out) .deal-give .wb-mat-disc {
+  width: 88px;
+  height: 88px;
+}
+
+:is(.ui-panels, .ui-panels-out) .deal-give .wb-mat-disc .ico {
+  width: 66px !important;
+  height: 66px !important;
+}
+
+:is(.ui-panels, .ui-panels-out) .deal-give .wb-mat:not(:only-child) .wb-mat-disc {
+  width: 68px;
+  height: 68px;
+}
+
+:is(.ui-panels, .ui-panels-out) .deal-give .wb-mat:not(:only-child) .wb-mat-disc .ico {
+  width: 50px !important;
+  height: 50px !important;
+}
+
+:is(.ui-panels, .ui-panels-out) .deal-arrow {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  width: 40px;
+  height: 40px;
+  border: 3px solid var(--line);
+  border-radius: 50%;
+  background: linear-gradient(180deg, #ffd970, #f0a52b);
+  color: var(--line);
+  box-shadow: inset 0 2px 0 rgba(255, 255, 255, 0.6), 0 3px 0 rgba(60, 32, 8, 0.5);
+}
+
+:is(.ui-panels, .ui-panels-out) .deal-arrow .gl {
+  width: 24px;
+  height: 24px;
+  stroke-width: 3;
+}
+
+:is(.ui-panels, .ui-panels-out) .deal-get {
+  display: flex;
+  align-items: flex-end;
+  justify-content: center;
+  gap: 6px;
+}
+
+:is(.ui-panels, .ui-panels-out) .deal-prize {
   display: flex;
   flex-direction: column;
-  gap: 12px;
-}
-
-/* Cada trato: etiqueta de papel sobre el mostrador. */
-:is(.ui-panels, .ui-panels-out) .pn-trade .offer {
-  display: grid;
-  grid-template-columns: 1fr auto 1fr auto;
   align-items: center;
-  gap: 10px;
-  padding: 10px 12px;
-  border: 3px solid var(--line);
+  gap: 6px;
+  min-width: 0;
+}
+
+:is(.ui-panels, .ui-panels-out) .deal-stage {
+  position: relative;
+  display: flex;
+  align-items: flex-end;
+  justify-content: center;
+  width: 132px;
+  height: 106px;
+}
+
+:is(.ui-panels, .ui-panels-out) .deal-stage .wb-pedestal {
+  width: 104px;
+  height: 32px;
+  margin-left: -52px;
+}
+
+:is(.ui-panels, .ui-panels-out) .deal-art {
+  position: relative;
+  z-index: 1;
+  margin-bottom: 14px;
+}
+
+:is(.ui-panels, .ui-panels-out) .deal-art .ico {
+  display: block;
+  width: 92px !important;
+  height: 92px !important;
+  filter: drop-shadow(0 5px 0 rgba(40, 18, 0, 0.28));
+}
+
+:is(.ui-panels, .ui-panels-out) .deal.can .deal-art {
+  animation: wb-hover 2.4s ease-in-out infinite;
+}
+
+:is(.ui-panels, .ui-panels-out) .deal:nth-child(even) .deal-art {
+  animation-delay: -1.2s;
+}
+
+:is(.ui-panels, .ui-panels-out) .deal-n {
+  position: absolute;
+  z-index: 2;
+  right: 6px;
+  bottom: 14px;
+  color: #fff;
+  font-family: var(--font-game);
+  font-size: 25px;
+  font-weight: 700;
+  text-shadow: var(--stroke-3);
+}
+
+:is(.ui-panels, .ui-panels-out) .deal-name {
+  max-width: 170px;
+  color: var(--th-paper-ink);
+  font-family: var(--font-game);
+  font-size: 18px;
+  font-weight: 700;
+  line-height: 1.05;
+  text-align: center;
+  text-wrap: balance;
+}
+
+:is(.ui-panels, .ui-panels-out) .deal-go {
+  grid-column: 1 / -1;
+  justify-self: center;
+  min-width: 190px;
+  margin-top: 5px;
+  font-size: 21px;
+}
+
+:is(.ui-panels, .ui-panels-out) .deal-go .gl {
+  width: 24px;
+  height: 24px;
+}
+
+/* No llegas: apagado, pero se puede pulsar (el gatito piensa en lo que falta). */
+:is(.ui-panels, .ui-panels-out) :is(.deal-go.off, .deal-go.off:hover, .deal-go.off:active, .deal-go.off.nav-on) {
+  background: linear-gradient(180deg, #d3cabb, #b3a896);
+  color: #f6f1e7;
+  filter: none;
+  opacity: 0.8;
+}
+
+:is(.ui-panels, .ui-panels-out) .deal.cant .deal-art .ico {
+  filter: saturate(0.55) drop-shadow(0 5px 0 rgba(40, 18, 0, 0.2));
+}
+
+/* Trato hecho: la tarjeta se apaga y el sello cae encima. */
+:is(.ui-panels, .ui-panels-out) .deal.done > :not(.deal-stamp) {
+  opacity: 0.4;
+  filter: saturate(0.4);
+}
+
+:is(.ui-panels, .ui-panels-out) .deal-stamp {
+  grid-column: 1 / -1;
+  justify-self: center;
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+  margin: -34px 0 6px;
+  padding: 4px 20px;
+  border: 4px solid #2f8f3f;
   border-radius: 12px;
-  background: linear-gradient(180deg, #fffaf0, #f1dfb6);
-  color: var(--th-paper-ink);
-  box-shadow: 0 4px 0 rgba(60, 30, 8, 0.5);
-}
-
-:is(.ui-panels, .ui-panels-out) .pn-trade .offer:nth-child(odd) {
-  transform: rotate(-0.5deg);
-}
-
-:is(.ui-panels, .ui-panels-out) .pn-trade .offer:nth-child(even) {
-  transform: rotate(0.5deg);
-}
-
-:is(.ui-panels, .ui-panels-out) .pn-trade .offer.can:hover {
-  transform: translateY(-3px) rotate(0deg);
-}
-
-:is(.ui-panels, .ui-panels-out) .pn-trade .offer.done {
-  opacity: 0.6;
-  filter: saturate(0.5);
-}
-
-:is(.ui-panels, .ui-panels-out) .pn-trade .offer .faint.small {
-  color: #8a6a48;
+  background: rgba(240, 255, 232, 0.92);
+  color: #2f8f3f;
   font-family: var(--font-game);
-  font-size: 13px;
+  font-size: 26px;
+  font-weight: 700;
+  transform: rotate(-7deg);
+  animation: pg-stamp 0.45s cubic-bezier(0.3, 1.6, 0.5, 1) both;
 }
 
-:is(.ui-panels, .ui-panels-out) .pn-trade .offer .stk {
-  color: var(--th-paper-ink);
-  font-family: var(--font-game);
-  font-size: 15px;
+:is(.ui-panels, .ui-panels-out) .deal-stamp .gl {
+  width: 26px;
+  height: 26px;
 }
 
-:is(.ui-panels, .ui-panels-out) .pn-trade .offer .stk .ico {
-  width: 34px;
-  height: 34px;
-}
-
-:is(.ui-panels, .ui-panels-out) .pn-trade .offer .stk.short b {
-  color: #d8432f;
-}
-
-:is(.ui-panels, .ui-panels-out) .pn-trade .offer-arrow .gl {
-  width: 28px;
-  height: 28px;
-  color: #9a5a28;
-}
-
-:is(.ui-panels, .ui-panels-out) .pn-trade .offer .warn.small {
-  color: #c0392b;
-  font-weight: 800;
+@media (prefers-reduced-motion: reduce) {
+  :is(.ui-panels, .ui-panels-out) :is(.deal-art, .deal-stamp) {
+    animation: none !important;
+  }
 }
 
 /* ---------- Ajustes de maquetación del panel acoplado ---------- */
@@ -1966,11 +2115,7 @@
   outline: 0;
 }
 
-/* Trato hecho: la chapa cae como un sello. */
-:is(.ui-panels, .ui-panels-out) .pn-trade .offer.done .chip {
-  animation: pg-stamp 0.45s cubic-bezier(0.3, 1.6, 0.5, 1) both;
-}
-
+/* Trato hecho: el sello cae sobre la tarjeta (.deal-stamp). */
 @keyframes pg-stamp {
   0% {
     transform: scale(2.4) rotate(-18deg);

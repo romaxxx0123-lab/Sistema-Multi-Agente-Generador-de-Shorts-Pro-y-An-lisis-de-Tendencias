@@ -465,7 +465,8 @@ export class UI {
           // (Los menús ponen sus propios sonidos: aceptar, lengüeta, error.)
           if (!b.closest('.ui-menus')) {
             if (b.classList.contains('tab') && b.closest('.ui-panels')) this.sfx('ui_tab', this.tabPitch);
-            else this.sfx('ui_clic');
+            // En gris pero pulsable («Fabricar» sin material, un trato que no llegas a pagar): suena su «no».
+            else if (b.getAttribute('aria-disabled') !== 'true') this.sfx('ui_clic');
           }
         } else if (!this.quietClick && (e.target as Element | null)?.closest?.('.ui-panels .inv-slot:not(.empty), .ui-panels .rc-row')) {
           // Ranuras y recetas (no son botones): un «pop» al cogerlas o elegirlas.
@@ -1016,7 +1017,7 @@ export class UI {
   private preferredNav(): Element | null {
     const items = this.navItems();
     const pick = (sel: string): Element | undefined => items.find((el) => el.matches(sel));
-    return pick(SKILL_SEL) ?? pick('.rc-row.sel') ?? pick('.inv-slot.sel') ?? pick('.btn.primary:not(:disabled)') ?? pick('.inv-slot:not(.empty)') ?? items[0] ?? null;
+    return pick(SKILL_SEL) ?? pick('.rc-row.sel') ?? pick('.inv-slot.sel') ?? pick('.btn.primary:not(:disabled):not([aria-disabled="true"])') ?? pick('.inv-slot:not(.empty)') ?? items[0] ?? null;
   }
 
   private moveNav(dx: number, dy: number): void {
@@ -1087,7 +1088,7 @@ export class UI {
       this.pressFx(target, true);
       return;
     }
-    this.pressFx(target);
+    this.pressFx(target, target.getAttribute('aria-disabled') === 'true');
     (target as HTMLElement).click();
   }
 

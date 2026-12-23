@@ -536,10 +536,10 @@ export class ThoughtView {
       y = spot.y;
     }
     // Nunca cortada por el borde (la cabezota cerca del borde de arriba, el gatito desmayado visto
-    // desde arriba…): la burbuja ocupa ~100 px por encima del punto y ~100 px hacia su lado.
-    if (w > 220 && h > 160) {
-      y = Math.max(112, Math.min(h - 8, y));
-      x = side > 0 ? Math.max(8, Math.min(w - 100, x)) : Math.max(100, Math.min(w - 8, x));
+    // desde arriba…): la nube ocupa ~110 px por encima del punto y ~110 px hacia su lado (thought.css).
+    if (w > 240 && h > 180) {
+      y = Math.max(118, Math.min(h - 8, y));
+      x = side > 0 ? Math.max(8, Math.min(w - 112, x)) : Math.max(112, Math.min(w - 8, x));
     }
     // Se va con un encogimiento corto al final de su vida.
     const age = now - live.born;

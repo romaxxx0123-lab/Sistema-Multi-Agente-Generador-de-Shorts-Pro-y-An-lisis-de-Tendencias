@@ -202,6 +202,39 @@ describe('la diana y el aro no se ven a través del barco', () => {
     fx.dispose();
   });
 
+  it('la diana lleva contorno de tinta y se cierra sobre el resto cuando el garfio engancharía', () => {
+    const fx = new ToolEffects(new THREE.Group());
+    const at = { x: 1, y: 1, z: 12 };
+    const run = (ok: boolean): number => {
+      for (let i = 0; i < 60; i++) {
+        fx.setMarker(at, ok, 1, 1);
+        fx.update(1 / 60);
+      }
+      return fx.marker.scale.x;
+    };
+    const open = run(false);
+    const color = fx.marker.material.color.getHex();
+    const closed = run(true);
+    expect(closed).toBeLessThan(open * 0.9);
+    expect(fx.marker.material.color.getHex()).not.toBe(color);
+    // La tinta asoma alrededor de los arcos, del punto y de la flecha, y se atenúa con ellos.
+    const size = (n: string): THREE.Vector3 => {
+      const m = fx.marker.getObjectByName(n) as THREE.Mesh;
+      m.geometry.computeBoundingBox();
+      return m.geometry.boundingBox!.getSize(new THREE.Vector3()).multiply(m.scale);
+    };
+    fx.marker.geometry.computeBoundingBox();
+    expect(size('diana-tinta').x).toBeGreaterThan(fx.marker.geometry.boundingBox!.getSize(new THREE.Vector3()).x);
+    expect(size('diana-punto-tinta').x).toBeGreaterThan(size('diana-punto').x);
+    expect(size('diana-flecha-tinta').x).toBeGreaterThan(size('diana-flecha').x);
+    fx.setMarker(at, true, 1, 0.5);
+    fx.marker.traverse((o) => {
+      const m = (o as THREE.Mesh).material as THREE.MeshBasicMaterial | undefined;
+      if (m) expect([m.opacity, m.depthTest]).toEqual([fx.marker.material.opacity, false]);
+    });
+    fx.dispose();
+  });
+
   it('el aro del resto apuntado (DebrisView) obedece a la oclusión', () => {
     const root = new THREE.Group();
     const v = new DebrisView(root);
