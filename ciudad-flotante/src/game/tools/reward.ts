@@ -31,7 +31,7 @@ export const REWARD_SWOOP = 0.32;
 /** Separación mínima entre dos momentos (s): nunca en bucle. */
 export const REWARD_COOLDOWN = 8;
 /** Lo que espera más que esto (s) a que se cierre un panel ya no se celebra. */
-export const REWARD_MAX_WAIT = 25;
+export const REWARD_MAX_WAIT = 12;
 /** Como mucho tantos momentos en cola (los demás se descartan). */
 export const REWARD_QUEUE = 2;
 /** Espera tras el suceso antes de empezar (s): el pez llega a la zarpa, la tarjeta sale… */

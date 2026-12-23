@@ -314,8 +314,10 @@ export class PlayerController {
     // Para seguir basta con estar jugando sin panel ni menú (el parpadeo del corte con cameraMotion 0
     // es una transición y no debe cortarlo); para empezar, además, sin transición en curso.
     const keep = ctx.mode === 'play' && !ctx.paused && st.alive && !st.sleeping && !ui?.panelOpen && !ui?.menuOpen && !ui?.introPlaying;
-    const free = keep && !ui?.transitioning;
-    if (this.rewards.active && ctx.input.enabled && rewardInterrupted(ctx.input)) {
+    // Mientras anda o pulsa algo, el momento espera a que se pare (y si ya estaba, se corta).
+    const acting = !!ctx.input.enabled && rewardInterrupted(ctx.input);
+    const free = keep && !ui?.transitioning && !acting;
+    if (this.rewards.active && acting) {
       // El clic que lo cierra no lanza además la caña o el gancho; las teclas sí hacen lo suyo.
       if (ctx.input.pressed('Mouse0')) ctx.input.consume('Mouse0');
       this.rewards.cut();

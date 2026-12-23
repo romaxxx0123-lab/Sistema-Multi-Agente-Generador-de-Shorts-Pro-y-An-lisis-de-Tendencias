@@ -315,7 +315,8 @@ export class RankDecorView {
       }
       for (const s of p.swings) {
         const across = wind.dot(s.side);
-        s.push += (THREE.MathUtils.clamp(across * 0.05, -0.45, 0.45) - s.push) * Math.min(1, dt * 1.5);
+        // girar +ang lleva la guirnalda hacia -side: el viento de costado la empuja a sotavento
+        s.push += (THREE.MathUtils.clamp(-across * 0.05, -0.3, 0.3) - s.push) * Math.min(1, dt * 1.5);
         const ang = s.push + Math.sin(t * 1.15 + s.phase) * (0.05 + 0.09 * strength) + Math.sin(t * 2.7 + s.phase * 2) * 0.02;
         s.pivot.quaternion.setFromAxisAngle(s.axis, ang);
         if (s.tips) {
@@ -484,7 +485,7 @@ export class RankDecorView {
     const shroud = (s: number): THREE.Vector3 => {
       const a = new THREE.Vector3(m.x, crossY + 0.05, s * 1.25);
       const b = new THREE.Vector3(m.x + 1.4, DECK_Y + 0.6, s * (deckHalfWidthAt(m.x + 1.4, f.length, f.width) - 0.35));
-      return a.lerp(b, 0.42);
+      return a.lerp(b, 0.52);
     };
     this.garland(p, shroud(1), shroud(-1), 0.75, 4.4, 'banderines');
   }

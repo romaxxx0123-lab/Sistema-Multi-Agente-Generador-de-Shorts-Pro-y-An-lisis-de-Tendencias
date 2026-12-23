@@ -23,6 +23,8 @@ import { eventStatusText } from '../sim/events';
 import { onQuestEvent, QUEST_ACTION_GLYPH, type QuestEvent, type QuestView } from '../sim/quests';
 import { healthRatePerHour, playerConditions, warmthEnvironment, type PlayerCondition } from '../sim/needs';
 import { clockText, dayOf, isNight } from '../sim/time';
+import { RANKS } from '../data/ranks';
+import { rankBadge } from './progress';
 import { currentRegion, isAnchored, milesToRegionEnd } from '../sim/voyage';
 import { barometer, weatherName } from '../sim/weather';
 import { currentTutorial, type TutorialStep } from '../sim/tutorial';
@@ -713,6 +715,7 @@ export class Hud {
     const temp = Math.round(w.temperature);
     const harsh = temp <= 6 ? 'cold' : temp >= 34 ? 'hot' : null;
     const miles = num(milesToRegionEnd(sim), 0);
+    const rankIdx = Math.max(0, Math.min(RANKS.length - 1, st.progress?.rank ?? 0));
     const C = 2 * Math.PI * 9;
     return h(
       'div',
@@ -735,6 +738,8 @@ export class Hud {
           ),
           gl('compass'),
         ),
+        // Insignia del rango de la ciudad (la ficha completa está en la pestaña Barco).
+        rankIdx > 0 ? h('span', { class: 'tl-rank', title: `${RANKS[rankIdx]?.name ?? ''}` }, rankBadge(rankIdx, 'rk-hud')) : null,
       ),
       stormSoon ? h('div', { class: 'tl-chip danger', title: baro.text }, gl('storm'), '¡Tormenta!') : null,
       anchored ? h('div', { class: 'tl-chip', title: `Fondeados${v.anchorReason ? `: ${v.anchorReason}` : ''}` }, gl('anchor'), duration((v.anchoredUntil ?? st.time) - st.time)) : null,
