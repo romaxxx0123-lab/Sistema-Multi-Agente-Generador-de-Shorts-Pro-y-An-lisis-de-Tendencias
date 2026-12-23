@@ -381,7 +381,9 @@ export class HookTool {
     const sim = this.env.ctx.sim;
     const res = sim.collectDebris(id);
     if (res.ok) {
-      this.env.toast(res.msg ?? 'Recuperas el resto', 'good');
+      // Solo objetos: ya lo cuentan los «+N» de lo recogido (sin aviso repetido). Con náufragos,
+      // un resto vacío o la mochila llena (caja a tus pies), el aviso sí dice algo nuevo.
+      if (!quietPickup(res.msg)) this.env.toast(res.msg ?? 'Recuperas el resto', 'good');
       this.env.toolUsed('gancho', 'success');
       this.env.sfx('recoger', sim.state.player.pos);
       this.pullU = 0;
@@ -465,3 +467,8 @@ export function hookFlight(dist: number): number {
 
 /** Alcance máximo para mostrar un resto como objetivo (los más lejanos salen como "demasiado lejos"). */
 export const HOOK_SCAN_RANGE = HOOK_RANGE + 14;
+
+/** ¿El aviso de un resto recogido solo enumera objetos? (lo cuentan ya los «+N» del HUD). */
+export function quietPickup(msg: string | undefined): boolean {
+  return !!msg && /^Recuperas \d/.test(msg) && !/caja a tus pies/.test(msg);
+}

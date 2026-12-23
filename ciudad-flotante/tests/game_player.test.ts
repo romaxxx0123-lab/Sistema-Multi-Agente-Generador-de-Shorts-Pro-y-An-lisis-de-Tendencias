@@ -2427,3 +2427,14 @@ describe('corcho legible a distancia', () => {
     expect(bobberScale(Number.NaN)).toBe(1);
   });
 });
+
+describe('gancho: sin aviso repetido al recoger objetos', () => {
+  it('calla «Recuperas 2× Madera» pero avisa de náufragos, restos vacíos y mochila llena', async () => {
+    const { quietPickup } = await import('../src/game/tools/hook');
+    expect(quietPickup('Recuperas 2× Madera, 1× Chatarra')).toBe(true);
+    expect(quietPickup('Recuperas barril vacío')).toBe(false);
+    expect(quietPickup('¡Subes a bordo a Lía! También recuperas 1× Cuerda')).toBe(false);
+    expect(quietPickup('Recuperas 2× Madera (inventario lleno: está en una caja a tus pies)')).toBe(false);
+    expect(quietPickup(undefined)).toBe(false);
+  });
+});
