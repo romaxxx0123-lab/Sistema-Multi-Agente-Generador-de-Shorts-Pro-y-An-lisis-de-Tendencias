@@ -2050,3 +2050,16 @@
 :is(.ui-panels, .ui-panels-out) .pn.pn-dlg > .pn-prompts {
   display: none;
 }
+
+/* Las teclas Q/E de las lengüetas se pueden pulsar: botan al pasar y se aplastan al pulsar. */
+:is(.ui-panels, .ui-panels-out) .pn-tabkey .kbd {
+  transition: transform 0.14s cubic-bezier(0.3, 1.8, 0.5, 1);
+}
+
+:is(.ui-panels, .ui-panels-out) .pn-tabkey:hover .kbd {
+  transform: translateY(-2px) scale(1.08);
+}
+
+:is(.ui-panels, .ui-panels-out) .pn-tabkey:active .kbd {
+  transform: translateY(1px) scale(0.92, 0.84);
+}

@@ -113,6 +113,10 @@ export class Menus {
     layer.appendChild(this.el);
     // Con el ratón ya no se navega con el teclado (no se mueve el foco por sorpresa).
     this.el.addEventListener?.('mousedown', () => (this.kbNav = false), true);
+    // Salir de pantalla completa con Esc (lo hace el navegador): el interruptor se pone al día.
+    document.addEventListener?.('fullscreenchange', () => {
+      if (this.root) this.refresh();
+    });
     this.hooks = {
       transition: (_kind, mid) => mid(),
       newGame: () => this.ctx.newGame(),
@@ -970,6 +974,28 @@ export class Menus {
    * que el control «Cámara» y la cámara real no queden distintos; y, en pausa, los consejos ocultos
    * con la X o F1 vuelven a verse (el valor por defecto es verlos).
    */
+  /** ¿Está el juego a pantalla completa? (la del navegador con F11 no cuenta: no se puede quitar desde aquí) */
+  private fullscreenOn(): boolean {
+    return typeof document !== 'undefined' && !!document.fullscreenElement;
+  }
+
+  /** Pantalla completa de verdad (sin barras del navegador). Si el navegador no deja, suena el error. */
+  private setFullscreen(on: boolean): void {
+    if (typeof document === 'undefined') return;
+    const done = () => this.refresh();
+    const fail = () => {
+      this.sfx('ui_error');
+      this.refresh();
+    };
+    try {
+      const p = on ? document.documentElement.requestFullscreen?.() : document.fullscreenElement ? document.exitFullscreen?.() : undefined;
+      if (p) p.then(done, fail);
+      else if (on) fail();
+    } catch {
+      fail();
+    }
+  }
+
   resetSettings(): void {
     Object.assign(this.ctx.settings, DEFAULT_SETTINGS);
     if (this.ctx.player) this.ctx.player.perspective = this.ctx.settings.perspective;
@@ -1097,7 +1123,7 @@ export class Menus {
       return {
         opt: { key: label, label, act: flip, left: () => on && flip(), right: () => !on && flip() },
         body: [
-          h('span', { class: 'gm-set-label' }, gl(glyphName, 'gl'), label),
+          h('span', { class: 'gm-set-label' }, glyphName === 'full' ? h('span', { class: 'gl', html: FULL_SVG }) : gl(glyphName, 'gl'), label),
           h(
             'div',
             { class: 'gm-set-val' },
@@ -1147,6 +1173,7 @@ export class Menus {
           reload
             ? h('button', { type: 'button', class: 'gm-reload', title: this.root === 'pause' ? 'Guarda y recarga para el suavizado de bordes' : 'Recarga para el suavizado de bordes', onclick: () => this.reloadForQuality() }, gl('swap', 'gl'), 'Recargar')
             : null),
+        toggle('Pantalla completa', 'full', this.fullscreenOn(), (v) => this.setFullscreen(v)),
         slider('fov', 'Campo de visión', 'eye'),
         toggle('Mostrar FPS', 'speed', s.showFps, (v) => this.set('showFps', v)),
         reset,
@@ -1233,6 +1260,11 @@ export const PAW_SVG =
   '<ellipse cx="35" cy="20.5" rx="5.2" ry="6" fill="#ff9fb4"/>' +
   '<circle cx="45.5" cy="13.6" r="2.4" fill="#ff9fb4"/><circle cx="48.6" cy="20" r="2.4" fill="#ff9fb4"/><circle cx="46" cy="26.6" r="2.4" fill="#ff9fb4"/>' +
   '</svg>';
+
+/** Cuatro esquinas (ajuste «Pantalla completa»; no hay glifo propio). */
+const FULL_SVG =
+  '<svg viewBox="0 0 24 24" xmlns="http://www.w3.org/2000/svg" aria-hidden="true" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">' +
+  '<path d="M4 9 V4 H9 M15 4 H20 V9 M20 15 V20 H15 M9 20 H4 V15"/></svg>';
 
 /** Corchea (ajuste de Música; no hay glifo propio). */
 const NOTE_SVG =

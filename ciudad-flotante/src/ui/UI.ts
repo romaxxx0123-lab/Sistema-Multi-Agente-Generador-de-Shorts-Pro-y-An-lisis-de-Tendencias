@@ -1101,7 +1101,16 @@ export class UI {
             ),
           ),
           // Lengüetas de cuaderno con sus teclas Q/E a los lados.
-          view.tabs ? h('div', { class: 'pn-tabbar' }, h('span', { class: 'pn-tabkey', title: 'Pestaña anterior (Q)' }, kbd('Q')), view.tabs, h('span', { class: 'pn-tabkey', title: 'Pestaña siguiente (E)' }, kbd('E'))) : null,
+          view.tabs
+            ? h(
+                'div',
+                { class: 'pn-tabbar' },
+                // Las teclas de las lengüetas también se pulsan con el ratón.
+                h('span', { class: 'pn-tabkey', title: 'Pestaña anterior (Q)', onclick: () => this.switchTab(-1) }, kbd('Q')),
+                view.tabs,
+                h('span', { class: 'pn-tabkey', title: 'Pestaña siguiente (E)', onclick: () => this.switchTab(1) }, kbd('E')),
+              )
+            : null,
           h('div', { class: 'pn-body' }, view.body),
           view.foot ? h('footer', { class: 'pn-foot' }, view.foot) : null,
           // Botones de consola en el canto del marco: cómo se elige y se acepta, sin frases.
@@ -1110,6 +1119,7 @@ export class UI {
       ),
     );
     if (mounted) this.afterMount(swapped);
+    else if (!this.navEl && !this.ownKeys()) this.setNav(this.preferredNav());
   }
 
   /**
@@ -1215,7 +1225,8 @@ export class UI {
  */
 export function panelViewKey(req: PanelRequest, ps: PanelState): string {
   if (req.kind === 'inventory') return `${req.kind}:${ps.tab ?? 'objetos'}:${ps.tab === 'diario' ? (ps.diary ?? 'log') : ''}`;
-  // Estaciones con lengüetas (la cocina: Cocinar / Despensa y fogón): cada una se monta y se desliza.
-  if (req.kind === 'station') return ps.tab && ps.tab !== 'fabricar' ? `station:${ps.tab}` : 'station';
+  // Cada estación se monta aparte (pasar de la cocina al banco entra con su muelle) y, en las que
+  // tienen lengüetas (la cocina: Cocinar / Despensa y fogón), cada lengüeta se monta y se desliza.
+  if (req.kind === 'station') return `station:${req.moduleId}${ps.tab && ps.tab !== 'fabricar' ? `:${ps.tab}` : ''}`;
   return req.kind;
 }

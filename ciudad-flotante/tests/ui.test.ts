@@ -1252,12 +1252,13 @@ describe('c2-ui: lector de hojas y menús (con un mini-DOM)', () => {
     // La hoja abierta, el objeto seleccionado o la vista del Diario fuera de esa pestaña no cuentan.
     expect(panelViewKey(inv, { tab: 'diario', diary: 'cuaderno', page: 2 })).toBe(panelViewKey(inv, { tab: 'diario', diary: 'cuaderno', page: 5 }));
     expect(panelViewKey(inv, { tab: 'objetos', diary: 'cuaderno' })).toBe(panelViewKey(inv, { tab: 'objetos' }));
-    // Estaciones: sin lengüeta (o en la primera, Cocinar), la clave de siempre; la Despensa se monta aparte.
+    // Estaciones: una clave por módulo (cambiar de estación vuelve a montar el panel); sin lengüeta
+    // (o en la primera, Cocinar) la misma; la Despensa se monta aparte; la receta elegida no cuenta.
     const st = { kind: 'station', moduleId: 3 } as const;
-    expect(panelViewKey(st, {})).toBe('station');
-    expect(panelViewKey(st, { recipe: 'pescado_asado' })).toBe('station');
+    expect(panelViewKey(st, {})).toBe(panelViewKey(st, { recipe: 'pescado_asado' }));
     expect(panelViewKey(st, { tab: 'despensa' })).not.toBe(panelViewKey(st, {}));
     expect(panelViewKey(st, { tab: 'fabricar' })).toBe(panelViewKey(st, {}));
+    expect(panelViewKey({ kind: 'station', moduleId: 4 }, {})).not.toBe(panelViewKey(st, {}));
   });
 
   it('una hoja leída desde la mochila se abre en el Cuaderno; si no, en el lector (que nunca tapa un panel)', () => {
@@ -1484,8 +1485,11 @@ describe('c2-ui: lector de hojas y menús (con un mini-DOM)', () => {
     key('ArrowDown');
     key('Enter');
     expect(ctx.settings.musicVolume).toBe(DEFAULT_SETTINGS.musicVolume);
-    // Interruptores: Intro o ←/→ (lengüeta Juego, «Consejos»).
+    // Lengüeta Imagen: calidad, pantalla completa, campo de visión y FPS.
     key('KeyQ');
+    expect(menus.settingsTab).toBe('imagen');
+    expect(menus.options).toEqual(['Calidad', 'Pantalla completa', 'Campo de visión', 'Mostrar FPS', 'Valores por defecto']);
+    // Interruptores: Intro o ←/→ (lengüeta Juego, «Consejos»).
     key('KeyQ');
     expect(menus.settingsTab).toBe('juego');
     expect(menus.selected).toBe('Consejos');

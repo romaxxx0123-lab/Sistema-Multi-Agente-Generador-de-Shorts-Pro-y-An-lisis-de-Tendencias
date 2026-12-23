@@ -967,7 +967,8 @@
 .dlg-ficha-top {
   display: flex;
   align-items: flex-end;
-  justify-content: space-between;
+  justify-content: flex-start;
+  gap: 12px;
 }
 .dlg-ficha-top .dlg-bye {
   position: static;

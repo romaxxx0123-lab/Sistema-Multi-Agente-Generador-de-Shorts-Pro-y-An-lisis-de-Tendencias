@@ -258,6 +258,10 @@ export class FocusDriver {
   /** Segundos con el encuadre actual (gestos: saludar al abrir). */
   age = 0;
   private lastKey = '';
+  /** Pose de partida al pasar de un encuadre a otro (timón → comercio, un habitante → otro). */
+  private from: CamPose | null = null;
+  /** Última pose calculada (para enlazar encuadres sin saltos). */
+  private last: CamPose | null = null;
 
   /** Mezcla con curva (0..1). */
   get blend(): number {
@@ -277,26 +281,35 @@ export class FocusDriver {
     const step = Number.isFinite(dt) ? Math.max(0, dt) : 0;
     const key = shot ? `${shot.kind}:${shot.npcId ?? ''}` : '';
     if (shot) {
-      if (key !== this.lastKey) this.age = 0;
+      if (key !== this.lastKey) {
+        this.age = 0;
+        // Cambio de encuadre con otro puesto: se desliza desde donde está la cámara, sin corte.
+        if (this.lastKey && this.t > 0 && this.last) {
+          this.from = { ...this.last };
+          this.t = 0;
+        }
+      }
       this.age += step;
       this.shot = shot;
-    }
+    } else this.from = null;
     this.lastKey = key;
     const cut = !(motion > 0.001);
     const goal = shot ? 1 : 0;
     if (cut) this.t = goal;
     else if (this.t < goal) this.t = Math.min(goal, this.t + step / FOCUS_TIME);
     else if (this.t > goal) this.t = Math.max(goal, this.t - step / FOCUS_TIME);
-    if (this.t <= 0) {
+    if (this.t <= 0 && !shot) {
       this.shot = null;
       this.age = 0;
     }
+    if (this.t >= 1) this.from = null;
   }
 
   /** Pose de cámara de este frame a partir de la del jugador. */
   pose(player: CamPose): CamPose {
-    if (!this.shot || this.t <= 0) return player;
-    return mixPose(player, this.shot.pose, this.blend);
+    const out = !this.shot || (this.t <= 0 && !this.from) ? player : mixPose(this.from ?? player, this.shot.pose, this.blend);
+    this.last = out;
+    return out;
   }
 
   reset(): void {
@@ -304,5 +317,7 @@ export class FocusDriver {
     this.shot = null;
     this.age = 0;
     this.lastKey = '';
+    this.from = null;
+    this.last = null;
   }
 }

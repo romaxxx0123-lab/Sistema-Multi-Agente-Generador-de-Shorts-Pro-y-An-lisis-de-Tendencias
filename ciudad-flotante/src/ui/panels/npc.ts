@@ -791,6 +791,9 @@ export function renderNpc(env: UiEnv, npcId: string): PanelView | null {
   const favor = questFavor(sim, npc.id);
   const st = dialogState(env, npc);
   keyTarget = { env, npcId: npc.id, handle: (code) => dialogKey(env, npc.id, code) };
+  // Mientras dura la conversación el gatito espera (si la simulación sabe hacerlo: `holdNpc`).
+  const live = (env.ctx as unknown as { ui?: { currentPanel?: { kind: string; npcId?: string } | null } }).ui?.currentPanel;
+  if (live?.kind === 'npc' && live.npcId === npc.id) (sim as unknown as { holdNpc?: (id: string, minutes?: number) => unknown }).holdNpc?.(npc.id, 2);
 
   if (env.ps.tab === 'ficha') {
     return { title: npc.name, glyph: 'person', body: h('div', { class: 'dlg-wrap ficha' }, fichaView(env, npc)), cls: 'pn-wide pn-dlg pn-dlg-ficha' };

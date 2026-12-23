@@ -205,6 +205,8 @@ export function flyIcon(itemId: string, from: Element | null, to: Element | null
   if (typeof document === 'undefined' || !from || !to) return;
   const layer = document.querySelector('.ui-over') as HTMLElement | null;
   if (!layer) return;
+  // Con «reducir movimiento» del sistema, sin vuelo (el sonido y el pop de la ranura bastan).
+  if (typeof window.matchMedia === 'function' && window.matchMedia('(prefers-reduced-motion: reduce)').matches) return;
   const z = parseFloat(getComputedStyle(layer).zoom || '1') || 1;
   const a = from.getBoundingClientRect();
   const b = to.getBoundingClientRect();

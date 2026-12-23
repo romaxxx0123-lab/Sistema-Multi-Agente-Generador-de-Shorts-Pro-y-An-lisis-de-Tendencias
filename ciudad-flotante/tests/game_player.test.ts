@@ -1967,6 +1967,16 @@ describe('[foco] cámara que encuadra lo que se usa (paneles ligados al mundo)',
     expect(d.t).toBe(0);
     // Los ángulos van por el camino corto.
     expect(focus.mixPose({ ...player, yaw: 3.0 }, { ...player, yaw: -3.0 }, 0.5).yaw).toBeCloseTo(Math.PI, 3);
+    // Del encuadre de un panel al de otro (timón → comercio): se desliza desde donde estaba, sin corte.
+    const d2 = new focus.FocusDriver();
+    const other = { ...shot, kind: 'trade' as const, npcId: null, pose: { x: -4, y: 2, z: 1, yaw: -0.5, pitch: 0, fov: 66 } };
+    d2.update(focus.FOCUS_TIME, shot);
+    expect(d2.pose(player)).toEqual(shot.pose);
+    d2.update(0.01, other);
+    const p1 = d2.pose(player);
+    expect(Math.hypot(p1.x - shot.pose.x, p1.z - shot.pose.z)).toBeLessThan(0.05);
+    d2.update(focus.FOCUS_TIME, other);
+    expect(d2.pose(player)).toEqual(other.pose);
   });
 
   it('con el foco puesto no se dibuja la zarpa en primer plano', () => {

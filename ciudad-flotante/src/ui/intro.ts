@@ -75,8 +75,9 @@ export function introShots(sim: Simulation): IntroShot[] {
     crew,
     // 4. Grúa sobre la cubierta: el barco entero desde arriba.
     { from: { pos: v(cx - 8, 7, half + 9), target: v(cx, 3, 0), turn: 0 }, to: { pos: v(cx - 3, 24, half + 14), target: v(cx + 3, 2, 0), turn: 0 }, dur: 4.2 },
-    // 5. Se aleja: el barco y todo el horizonte por delante.
-    { from: { pos: v(bow + 16, 8, half + 20), target: v(cx, 3, 0), turn: 0 }, to: { pos: v(bow + 52, 26, half + 62), target: v(cx - 8, 2, 0), turn: 0 }, dur: 5 },
+    // 5. Se aleja: el barco y todo el horizonte por delante; la mirada sube para dejar el cielo
+    //    libre al logotipo que cae al final.
+    { from: { pos: v(bow + 16, 8, half + 20), target: v(cx, 4, 0), turn: 0 }, to: { pos: v(bow + 52, 26, half + 62), target: v(cx - 8, 16, 0), turn: 0 }, dur: 5 },
   ];
   return shots.map((s, i) => ({ ...s, text: INTRO_LINES[i]!, glyph: INTRO_GLYPHS[i]! }));
 }
