@@ -230,3 +230,16 @@
   border-radius: 50%;
   background: radial-gradient(circle, #fffbe0 0 34%, #ffd86b 52%, rgba(255, 190, 90, 0) 70%);
 }
+
+/* «Golpe de título»: el logotipo cae sobre el último plano de la intro (bajo la banda de arriba). */
+.ui-root .intro-logo {
+  position: absolute;
+  inset: 0;
+  pointer-events: none;
+}
+
+.ui-root .intro-logo .gm-logo {
+  top: 16%;
+  transform: scale(0.82);
+  transform-origin: 50% 0;
+}

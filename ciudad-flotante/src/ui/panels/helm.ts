@@ -529,7 +529,6 @@ function regionPop(env: UiEnv, id: string): VNode | null {
 function decisionNote(env: UiEnv, ev: ActiveEvent, i: number): VNode {
   const sim = env.ctx.sim;
   const sighting = sim.state.voyage.sightings.find((s) => s.eventId === ev.id);
-  const isMerchant = ev.type === 'mercante';
   return h(
     'div',
     { key: ev.id, class: cx('ch-note', `tone-${eventTone(ev.type)}`), style: { '--tilt': `${i % 2 ? 2.4 : -2}deg` }, title: ev.description },
@@ -609,9 +608,9 @@ export function renderHelm(env: UiEnv): PanelView {
     { key: 'notes', class: 'ch-notes' },
     decisions.map((e, i) => decisionNote(env, e, i)),
     merchant && !decisions.some((e) => e.id === merchant.id)
-      ? h('div', { key: 'trade', class: 'ch-note tone-good', style: { '--tilt': '1.5deg' } }, h('i', { class: 'pin' }), h('div', { class: 'ch-note-head' }, gl('merchant', 'gl ev-ico'), h('b', null, 'Mercante')), btn('Comerciar', () => env.open({ kind: 'trade', eventId: merchant.id }), { small: true, primary: true, glyph: 'swap' }))
+      ? h('div', { key: 'trade', class: 'ch-note tone-good', style: { '--tilt': '1.5deg' } }, h('i', { class: 'pin' }), h('div', { class: 'ch-note-head' }, gl('merchant', 'gl ev-ico'), h('b', null, 'Mercante')), btn('Comerciar', () => env.open({ kind: 'trade', eventId: merchant.id }), { small: true, primary: true, glyph: 'swap', cls: chartState(env).btn === 'trade' ? 'sel' : undefined }))
       : null,
-    merchant && decisions.some((e) => e.id === merchant.id) ? btn('Comerciar', () => env.open({ kind: 'trade', eventId: merchant.id }), { key: 'trade-btn', small: true, primary: true, glyph: 'swap', cls: 'ch-trade' }) : null,
+    merchant && decisions.some((e) => e.id === merchant.id) ? btn('Comerciar', () => env.open({ kind: 'trade', eventId: merchant.id }), { key: 'trade-btn', small: true, primary: true, glyph: 'swap', cls: cx('ch-trade', chartState(env).btn === 'trade' && 'sel') }) : null,
   );
   const paper = h(
     'div',

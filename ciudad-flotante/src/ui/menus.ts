@@ -1212,7 +1212,8 @@ function letters(text: string, base = 0): VNode[] {
 }
 
 /** Logotipo: barquito que se mece, «Ciudad Flotante» con letras que caen y olas que corren. */
-function logo(): VNode {
+/** Logotipo del juego (portada, menú y el «golpe de título» al final de la intro). */
+export function logo(): VNode {
   return h(
     'div',
     { key: 'logo', class: 'gm-logo', role: 'img', 'aria-label': 'Ciudad Flotante' },

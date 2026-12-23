@@ -12,6 +12,7 @@ import { cellAtPoint } from '../sim/ship';
 import type { Simulation } from '../sim/Simulation';
 import { h, patch, type VNode } from './vdom';
 import { gl, kbd } from './widgets';
+import { logo } from './menus';
 
 /** Plano de cámara (coordenadas del barco): posición, punto al que mira y giro final (rad). */
 export interface CamPose {
@@ -48,6 +49,8 @@ const INTRO_GLYPHS = ['storm', 'ship', 'people', 'book', 'flag'];
 export const INTRO_TYPE_SPEED = 24;
 /** Segundos de fundido a negro entre planos. */
 const DIP = 0.3;
+/** Segundos del último plano en los que cae el logotipo («golpe de título»). */
+const LOGO_AT = 1.7;
 
 const v = (x: number, y: number, z: number) => ({ x, y, z });
 
@@ -146,6 +149,7 @@ export class Intro {
   private onDone: (() => void) | null = null;
   private active = false;
   private mounted = false;
+  private logoShown = false;
 
   constructor(
     parent: HTMLElement,
@@ -181,6 +185,7 @@ export class Intro {
     this.onDone = onDone;
     this.active = true;
     this.mounted = false;
+    this.logoShown = false;
     this.place(shotPose(this.shots[0]!, 0));
     this.paint();
   }
@@ -230,8 +235,18 @@ export class Intro {
       for (let i = this.typed; i < want; i++) if (i % 3 === 0 && shot.text[i] !== ' ') this.sfx('voz_gato', 0.72 + ((i * 7) % 5) * 0.05);
       this.typed = want;
     }
+    // Último plano: cae el logotipo del juego.
+    if (!this.logoShown && this.idx === this.shots.length - 1 && this.t >= LOGO_AT) {
+      this.logoShown = true;
+      this.sfx('ui_ok');
+    }
     this.place(shotPose(shot, this.t));
     this.paint();
+  }
+
+  /** ¿Se ve ya el logotipo del final? (pruebas) */
+  get logoVisible(): boolean {
+    return this.active && this.logoShown;
   }
 
   /* ---------------- Pintado ---------------- */
@@ -260,6 +275,7 @@ export class Intro {
         gl(shot.glyph, 'gl intro-glyph'),
         h('span', { class: 'intro-text', 'aria-label': shot.text }, text, h('i', { class: 'intro-caret' })),
       ),
+      this.logoShown ? h('div', { key: 'logo', class: 'intro-logo', style: { opacity: (1 - dipOut).toFixed(3) } }, logo()) : null,
       h('div', { key: 'dots', class: 'intro-dots' }, this.shots.map((_, i) => h('i', { key: `d${i}`, class: i < this.idx ? 'done' : i === this.idx ? 'now' : '' }))),
       h('div', { key: 'skip', class: 'intro-skip' }, kbd('Esc'), h('span', null, 'Saltar')),
       h('div', { key: 'dip', class: 'intro-dip', style: { opacity: dip.toFixed(3) } }),

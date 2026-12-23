@@ -1577,6 +1577,12 @@ describe('c2-ui: lector de hojas y menús (con un mini-DOM)', () => {
     for (const code of ['Escape', 'Space', 'Enter']) expect(intro.onKey({ code, repeat: false, preventDefault() {} } as unknown as KeyboardEvent)).toBe(true);
     expect(intro.onKey({ code: 'KeyW', repeat: false, preventDefault() {} } as unknown as KeyboardEvent)).toBe(false);
     expect(skips).toBe(3);
+    // En el último plano cae el logotipo del juego («golpe de título»).
+    expect(intro.logoVisible).toBe(false);
+    for (let guard = 0; intro.playing && !intro.logoVisible && guard < 400; guard++) intro.update(0.1);
+    expect(intro.logoVisible).toBe(true);
+    expect(intro.shot.index).toBe(shots.length - 1);
+    expect(blips).toContain('ui_ok');
     // Sin saltarla, acaba sola tras todos los planos.
     for (let t = 0; t < total + 1; t += 0.1) intro.update(0.1);
     expect(done).toBe(1);
@@ -2252,5 +2258,50 @@ describe('foco: conversación con un habitante y carta náutica del timón', () 
     const t = vtext(notes);
     expect(t).toContain(ev!.title);
     expect(t).toMatch(/Detenerse a rescatar/);
+  });
+});
+
+describe('foco: todo con teclado en la Ficha y en la carta', () => {
+  it('Ficha: flechas recorren volver, puestos, relaciones y Adiós; Intro cambia el puesto', async () => {
+    const npcMod = await import('../src/ui/panels/npc');
+    const sim = newSim();
+    const npc = sim.state.npcs.find((x) => x.awayUntil === null)!;
+    const { env, toasts } = fakeEnv(sim);
+    env.ps.tab = 'ficha';
+    renderNpc(env, npc.id);
+    const keys = npcMod.fichaKeys(env, npc);
+    expect(keys[0]).toBe('back');
+    expect(keys.at(-1)).toBe('bye');
+    const other = keys.find((k) => k.startsWith('role:') && k !== `role:${npc.role}`)!;
+    let guard = 0;
+    while (npcMod.dialogState(env, npc).fsel !== other && guard++ < 40) expect(npcMod.dialogKey(env, npc.id, 'ArrowRight')).toBe(true);
+    const view = renderNpc(env, npc.id)!;
+    expect(findByClass(view, 'role').some((n) => String(n.props['class']).split(' ').includes('sel'))).toBe(true);
+    expect(npcMod.dialogKey(env, npc.id, 'Enter')).toBe(true);
+    expect(npc.role).toBe(other.slice(5));
+    expect(toasts.length).toBeGreaterThan(0);
+    // Esc vuelve a la charla.
+    expect(npcMod.dialogKey(env, npc.id, 'Escape')).toBe(true);
+    expect(env.ps.tab).toBeUndefined();
+  });
+
+  it('carta: las flechas pasan de los rumbos a los botones de las notas e Intro decide (Detenerse a rescatar)', async () => {
+    const helmMod = await import('../src/ui/panels/helm');
+    const sim = newSim();
+    const ev = startEvent(sim, 'naufragio')!;
+    const { env } = fakeEnv(sim);
+    renderHelm(env);
+    const items = helmMod.helmItems(env);
+    const want = `ev:${ev.id}:rescatar`;
+    expect(items).toContain(want);
+    let guard = 0;
+    while (guard++ < 30) {
+      helmMod.helmKey(env, 'ArrowRight');
+      const view = renderHelm(env);
+      if (findByClass(view, 'sel').some((n) => n.tag === 'button' && vtext(n).startsWith('Detenerse a rescatar'))) break;
+    }
+    expect(guard).toBeLessThan(30);
+    expect(helmMod.helmKey(env, 'Enter')).toBe(true);
+    expect(sim.state.voyage.anchoredUntil).not.toBeNull();
   });
 });

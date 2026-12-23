@@ -248,6 +248,8 @@ export class UI {
   private navEl: Element | null = null;
   /** Hasta cuándo esperar a que el contenido recién montado aterrice antes de mostrar el cursor. */
   private cursorHold = 0;
+  /** Clic hecho por el cursor de teclado al elegir (sin el «pop» del clic de ratón). */
+  private quietClick = false;
   /** La opción se eligió con el teclado (muestra su descripción emergente). */
   private navByKey = false;
   private cursorKey = '';
@@ -384,7 +386,7 @@ export class UI {
           // Las lengüetas de los paneles pasan página con su propio sonido.
           // (Los menús ponen sus propios sonidos: aceptar, lengüeta, error.)
           if (!b.closest('.ui-menus')) this.sfx(b.classList.contains('tab') && b.closest('.ui-panels') ? 'ui_tab' : 'ui_clic');
-        } else if ((e.target as Element | null)?.closest?.('.ui-panels .inv-slot:not(.empty), .ui-panels .rc-row')) {
+        } else if (!this.quietClick && (e.target as Element | null)?.closest?.('.ui-panels .inv-slot:not(.empty), .ui-panels .rc-row')) {
           // Ranuras y recetas (no son botones): un «pop» al cogerlas o elegirlas.
           this.sfx('ui_pop');
         }
@@ -816,6 +818,15 @@ export class UI {
       if (Number.isInteger(i) && (this.ps.sel ?? null) !== sel) {
         this.ps.sel = sel;
         this.renderPanelNow();
+      }
+    }
+    // En las listas de recetas, mover el cursor ya elige la receta: su ficha cambia al momento.
+    if (byKey && el.matches('.rc-row') && !el.classList.contains('sel')) {
+      this.quietClick = true;
+      try {
+        (el as HTMLElement).click();
+      } finally {
+        this.quietClick = false;
       }
     }
   }
