@@ -38,6 +38,8 @@ import { cellMin, getCell, levelOfY, levelY, moduleCells, type CellKind, type Pr
 import { daylight } from '../sim/time';
 import type { GameState, ModuleInstance } from '../sim/types';
 import { outlineMaterial, outlinesOn } from './outline';
+import { ShipHalos } from './ship/halos';
+import { sceneGlow } from './world/glow';
 import { bakeParts, type BakePart, type Baked } from './ship/bake';
 import { createDynamic, radarActive, type DynContext, type PropDynamic } from './ship/dynamic';
 import { Flag, nameTexture } from './ship/decor';
@@ -256,6 +258,8 @@ export class ShipView {
   private hullKey = '';
   private structKey = '';
   private tintKey = '';
+  /** Halos de lámparas y faroles (y su reflejo en el agua), de noche. */
+  readonly halos: ShipHalos;
   /** Contornos de tinta de los muebles visibles (cambia con la calidad). */
   private outlineOn = outlinesOn();
   private siteKey = '';
@@ -301,6 +305,8 @@ export class ShipView {
     this.fires = new FireView(this.group, this.mats);
     this.outfit = new ShipOutfit(this.mats);
     this.group.add(this.outfit.group);
+    this.halos = new ShipHalos(sceneGlow());
+    this.group.add(this.halos.group);
     const cg = new GeoBuilder();
     crateModel(cg, 0, 0, 0, 0.62, 0.5, 0.62, '#c8995f');
     cg.box(-0.33, 0.18, -0.06, 0.33, 0.22, 0.06, '#d6b97b');
@@ -480,6 +486,9 @@ export class ShipView {
     camera.getWorldPosition(_v);
     this.group.worldToLocal(_v);
     this.lightPool.update(lights, _v, maxLevel, dt);
+    // halos de lámparas y faroles (los del aparejo van con los techos)
+    this.halos.setSpots(this.lightSpots, this.outfit.lamps, this.hull ? this.hull.anchors.floodlight : null, layout.levels);
+    this.halos.update(night, maxLevel);
 
     // --- Resaltado ---
     this.updateHighlight(state, layout, opts.highlight, maxLevel);
@@ -1484,6 +1493,7 @@ export class ShipView {
     for (const u of this.upgrades.values()) disposeObject(u.group);
     for (const f of this.flags) f.dispose();
     this.outfit.dispose();
+    this.halos.dispose();
     this.particles.dispose();
     this.fires.dispose();
     this.lightPool.dispose();

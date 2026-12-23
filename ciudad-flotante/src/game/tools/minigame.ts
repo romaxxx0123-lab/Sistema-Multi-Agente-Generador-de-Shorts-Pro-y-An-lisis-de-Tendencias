@@ -10,7 +10,14 @@
  * - `ReelView`: la barra en pantalla (DOM propio con su <style>, estilo cartoon del HUD).
  *
  * Todo es determinista con el reloj (`dt`) y el `rng` que se inyectan: así se prueba sin navegador.
+ *
+ * Carácter del pez (`temper`, de su especie en data/fish.ts; sin él, la pelea de siempre):
+ * - tranquilo: la zona se mueve menos y más despacio;
+ * - rápido: la zona corre más;
+ * - nervioso: además de ondular, cambia de idea de golpe (acelerones cortos arriba y abajo);
+ * - tirones: cada 1,3–1,9 s da un tirón que sube la tensión de golpe (hay que aflojar a tiempo).
  */
+import type { FishRarity, FishTemper } from '../../data/fish';
 
 export type ReelResult = 'playing' | 'caught' | 'snapped' | 'escaped';
 
@@ -48,6 +55,27 @@ export function fishLabel(size: number): string {
   return size > 0.72 ? '¡Pez grande!' : size > 0.38 ? 'Pez mediano' : 'Pez pequeño';
 }
 
+/** Titular de la pelea según el carácter del pez (la especie no se ve hasta sacarlo). */
+export function fightLabel(temper: FishTemper | null, rarity: FishRarity | null, size: number): string {
+  if (rarity === 'legendaria') return '¡Algo brilla!';
+  switch (temper) {
+    case 'rapido':
+      return '¡Pez rápido!';
+    case 'tirones':
+      return '¡Da tirones!';
+    case 'nervioso':
+      return '¡Pez nervioso!';
+    case 'tranquilo':
+      return size > 0.72 ? '¡Pez grande!' : 'Pez tranquilo';
+    default:
+      return fishLabel(size);
+  }
+}
+
+/** Tirón de un pez con carácter «tirones»: subida de tensión (total) y su duración (s). */
+export const JERK_TENSION = 0.16;
+export const JERK_TIME = 0.16;
+
 export class ReelGame {
   tension = 0.22;
   progress = 0;
@@ -62,20 +90,57 @@ export class ReelGame {
   private readonly w2: number;
   private readonly p1: number;
   private readonly p2: number;
+  /** Acelerones del pez nervioso (frecuencia y fase). */
+  private readonly w3: number = 0;
+  private readonly p3: number = 0;
+  /** Tirones: siguiente (s), separación y lo que queda del actual. */
+  private nextJerk = Infinity;
+  private readonly jerkGap: number = 0;
+  private jerkLeft = 0;
+  /** Tirones dados (pruebas y vista). */
+  jerks = 0;
 
-  constructor(rng: () => number, readonly vivo: number) {
+  constructor(
+    rng: () => number,
+    readonly vivo: number,
+    readonly temper: FishTemper | null = null,
+  ) {
     const v = Number.isFinite(vivo) ? clamp(vivo, 0, 1) : 0;
     this.vivo = v;
     this.half = zoneHalf(v);
-    this.amp = 0.12 + 0.2 * v;
-    this.w1 = 1.0 + 1.5 * v;
-    this.w2 = 2.1 + 2.6 * v;
+    let amp = 0.12 + 0.2 * v;
+    let w1 = 1.0 + 1.5 * v;
+    let w2 = 2.1 + 2.6 * v;
+    if (temper === 'tranquilo') {
+      amp *= 0.75;
+      w1 *= 0.8;
+      w2 *= 0.8;
+    } else if (temper === 'rapido') {
+      amp *= 1.05;
+      w1 *= 1.7;
+      w2 *= 1.35;
+    }
+    this.amp = amp;
+    this.w1 = w1;
+    this.w2 = w2;
     const r = () => {
       const x = rng();
       return Number.isFinite(x) ? clamp(x, 0, 1) : 0.5;
     };
     this.p1 = r() * Math.PI * 2;
     this.p2 = r() * Math.PI * 2;
+    if (temper === 'nervioso') {
+      this.w3 = 2.4 + 1.6 * v;
+      this.p3 = r() * Math.PI * 2;
+    } else if (temper === 'tirones') {
+      this.jerkGap = 1.3 + r() * 0.6;
+      this.nextJerk = REEL_CALM + 0.5;
+    }
+  }
+
+  /** ¿Está dando un tirón ahora? (la vista tiembla y lo anuncia). */
+  get jerking(): boolean {
+    return this.jerkLeft > 0;
   }
 
   /** Centro de la zona verde en el instante `t` (se mantiene dentro de la barra, lejos de la rotura). */
@@ -84,7 +149,9 @@ export class ReelGame {
     const a = this.amp * ramp;
     const s1 = Math.sin(this.w1 * t + this.p1) - Math.sin(this.p1);
     const s2 = Math.sin(this.w2 * t + this.p2) - Math.sin(this.p2);
-    const c = 0.48 + a * (0.65 * s1 + 0.35 * s2) * 0.6;
+    let c = 0.48 + a * (0.65 * s1 + 0.35 * s2) * 0.6;
+    // Nervioso: cambia de idea de golpe (onda casi cuadrada y suave).
+    if (this.w3 > 0) c += ramp * (0.07 + 0.06 * this.vivo) * (Math.tanh(3.2 * Math.sin(this.w3 * t + this.p3)) - Math.tanh(3.2 * Math.sin(this.p3)));
     return clamp(c, this.half + 0.04, 0.9 - this.half);
   }
 
@@ -118,6 +185,17 @@ export class ReelGame {
       left -= h;
       this.t += h;
       this.tension = clamp(this.tension + (holding ? REEL_UP : -REEL_DOWN) * h, 0, 1);
+      // Tirones: el pez tira del sedal y la tensión sube de golpe.
+      if (this.t >= this.nextJerk) {
+        this.nextJerk += this.jerkGap;
+        this.jerkLeft = JERK_TIME;
+        this.jerks++;
+      }
+      if (this.jerkLeft > 0) {
+        const k = Math.min(h, this.jerkLeft);
+        this.jerkLeft -= k;
+        this.tension = clamp(this.tension + (JERK_TENSION / JERK_TIME) * k, 0, 1);
+      }
       if (this.inZone) {
         this.entered = true;
         this.progress = Math.min(1, this.progress + REEL_GAIN * h);

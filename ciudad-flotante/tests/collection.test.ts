@@ -24,7 +24,7 @@ import {
 import { LEVEL_H } from '../src/sim/constants';
 import * as debris from '../src/sim/debris';
 import * as events from '../src/sim/events';
-import { addItem, countItem } from '../src/sim/inventory';
+import { addItem } from '../src/sim/inventory';
 import { createNewGame } from '../src/sim/newGame';
 import { deserialize, serialize } from '../src/sim/save';
 import { Simulation } from '../src/sim/Simulation';
@@ -206,7 +206,7 @@ describe('[pecera] captura: nuevo, repetido y récord', () => {
 
   it('dormido o muerto no se engancha nada', () => {
     const sim = fishing(4);
-    sim.state.player.sleeping = true;
+    sim.state.player.sleeping = { moduleId: null, bed: 0, until: null };
     expect(hookFish(sim)).toBeNull();
   });
 

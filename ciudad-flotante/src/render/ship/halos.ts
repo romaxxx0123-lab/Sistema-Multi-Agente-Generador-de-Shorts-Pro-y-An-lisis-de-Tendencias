@@ -25,9 +25,9 @@ export const HALO_LOOK = {
 } as const;
 
 interface LevelHalos {
-  inner: GlowPoints;
-  outer: GlowPoints;
-  mirror: GlowPoints;
+  inner: GlowPoints | null;
+  outer: GlowPoints | null;
+  mirror: GlowPoints | null;
 }
 
 /** Halos de las luces del barco, por nivel (cuelgan del grupo del barco). */
@@ -42,7 +42,7 @@ export class ShipHalos {
 
   /** Puntos de cada nivel (para pruebas): interiores, exteriores. */
   counts(): { inner: number; outer: number }[] {
-    return this.levels.map((l) => ({ inner: l.inner.count, outer: l.outer.count }));
+    return this.levels.map((l) => ({ inner: l.inner?.count ?? 0, outer: l.outer?.count ?? 0 }));
   }
 
   /**
@@ -66,18 +66,22 @@ export class ShipHalos {
       }
       if (l === levels) for (const p of lamps) outer.push({ p: [p.x, p.y, p.z], color: HALO_LOOK.lantern.color, size: HALO_LOOK.lantern.size, flicker: HALO_LOOK.lantern.flicker });
       if (l === 1 && flood) outer.push({ p: [flood.x, flood.y, flood.z], color: HALO_LOOK.flood.color, size: HALO_LOOK.flood.size, flicker: 0 });
-      const mk = (list: GlowSpot[], mirror: boolean): GlowPoints => {
-        const g = new GlowPoints(this.shared, list, { minPx: 3, maxPx: 150, fogFloor: 0.4, mirror });
-        g.points.name = mirror ? `reflejos-faroles-${l}` : `halos-${l}`;
+      const mk = (list: GlowSpot[], name: string): GlowPoints | null => {
+        if (!list.length) return null;
+        const g = new GlowPoints(this.shared, list, { minPx: 3, maxPx: 150, fogFloor: 0.4 });
+        g.points.name = name;
         this.group.add(g.points);
         return g;
       };
-      const outerPts = mk(outer, false);
+      const outerPts = mk(outer, `halos-fuera-${l}`);
       // el reflejo comparte la geometría de los exteriores
-      const mirror = new GlowPoints(this.shared, outerPts.geometry, { minPx: 3, maxPx: 150, fogFloor: 0.4, mirror: true });
-      mirror.points.name = `reflejos-faroles-${l}`;
-      this.group.add(mirror.points);
-      this.levels.push({ inner: mk(inner, false), outer: outerPts, mirror });
+      let mirror: GlowPoints | null = null;
+      if (outerPts) {
+        mirror = new GlowPoints(this.shared, outerPts.geometry, { minPx: 3, maxPx: 150, fogFloor: 0.4, mirror: true });
+        mirror.points.name = `reflejos-faroles-${l}`;
+        this.group.add(mirror.points);
+      }
+      this.levels.push({ inner: mk(inner, `halos-dentro-${l}`), outer: outerPts, mirror });
     }
   }
 
@@ -91,17 +95,17 @@ export class ShipHalos {
     this.levels.forEach((h, l) => {
       const shown = l <= maxLevel;
       // bodega: faroles siempre algo encendidos; habitaciones: sobre todo de noche
-      h.inner.intensity = shown ? (l === 0 ? 0.35 + 0.45 * n : 0.15 + 0.55 * dusk) : 0;
-      h.outer.intensity = shown ? 0.95 * dusk : 0;
-      h.mirror.intensity = shown ? 0.8 * dusk : 0;
+      if (h.inner) h.inner.intensity = shown ? (l === 0 ? 0.35 + 0.45 * n : 0.15 + 0.55 * dusk) : 0;
+      if (h.outer) h.outer.intensity = shown ? 0.95 * dusk : 0;
+      if (h.mirror) h.mirror.intensity = shown ? 0.8 * dusk : 0;
     });
   }
 
   private clear(): void {
     for (const h of this.levels) {
-      h.mirror.dispose();
-      h.outer.dispose();
-      h.inner.dispose();
+      h.mirror?.dispose();
+      h.outer?.dispose();
+      h.inner?.dispose();
     }
     this.levels = [];
   }
