@@ -55,7 +55,11 @@
   border: none;
   border-radius: 0;
   box-shadow: none;
-  filter: drop-shadow(0 6px 0 rgba(18, 35, 58, 0.85)) drop-shadow(0 14px 18px rgba(8, 20, 38, 0.35));
+}
+/* Sombra dura del pergamino: una copia de su silueta desplazada (sin filtros, que repintarían toda
+   la carta con cada animación de dentro). */
+.chart .ch-paper-shadow {
+  fill: rgba(18, 35, 58, 0.85);
 }
 .chart .ch-paper {
   stroke: #6b4320;

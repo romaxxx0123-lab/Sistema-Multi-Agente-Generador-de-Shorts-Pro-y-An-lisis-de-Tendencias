@@ -264,6 +264,8 @@ export class AudioEngine {
     this.voices = new VoicePool(this.graph, Math.random);
     this.ambience = new Ambience(this.ctx, bank, this.graph.ext, this.graph.amb, this.graph.sfx);
     this.music = new MusicPlayer(this.ctx, this.graph.master, seededRandom((Math.random() * 1e9) | 0));
+    // Temporizador de la música (solo en el navegador; las pruebas avanzan el reloj a mano).
+    if (typeof window !== 'undefined') this.music.startTimer();
     return true;
   }
 

@@ -80,6 +80,7 @@ export class MusicPlayer implements MusicSink {
   notes = 0;
   /** Último nivel de ducking aplicado (depuración y pruebas). */
   duckNow = 1;
+  private timer: ReturnType<typeof setInterval> | null = null;
   /** Notas que fallaron al programarse; con demasiadas, la música se apaga sola (el resto del audio sigue). */
   private failures = 0;
   /** El navegador no acepta búferes a 11/22 kHz (WebKit antiguo): se renderiza a la frecuencia del contexto. */
@@ -239,7 +240,7 @@ export class MusicPlayer implements MusicSink {
     // Con frames lentos (equipo modesto, un tirón) se programa más por delante para no perder notas.
     const frame = this.lastNow >= 0 ? now - this.lastNow : 0;
     this.lastNow = now;
-    const ahead = Math.max(horizon, Math.min(1.2, frame * 1.6 + 0.05));
+    const ahead = Math.max(horizon, Math.min(3, frame * 1.6 + 0.05));
     const g = Number.isFinite(gain) ? clamp(gain, 0, 3) : 0;
     if (Math.abs(g - this.lastGain) > 1e-4) {
       this.bus.gain.setTargetAtTime(g, now, g < this.lastGain ? 0.08 : 0.25);
@@ -255,28 +256,13 @@ export class MusicPlayer implements MusicSink {
       this.duckNow = duck;
     }
     const silent = g <= 0.0005;
+    if (silent) {
+      // Sin volumen: se descarta lo pendiente (no se crean voces).
+      for (const s of this.slots) s.next = s.piece.notes.length;
+    } else this.scheduleAhead(now, ahead);
     for (const s of this.slots) {
-      if (silent) {
-        // Sin volumen: se descarta lo pendiente (no se crean voces).
-        s.next = s.piece.notes.length;
-        continue;
-      }
+      if (silent || s.stopAt !== null) continue;
       const notes = s.piece.notes;
-      while (s.next < notes.length) {
-        const n = notes[s.next]!;
-        const when = s.t0 + n.t * s.spb;
-        if (when > now + ahead) break;
-        s.next++;
-        if (s.stopAt !== null && when >= s.stopAt) continue;
-        // Una nota que llega tarde (un tirón) suena si es por poco; si no, se salta.
-        if (when < now - 0.12) continue;
-        try {
-          this.schedule(s, n, Math.max(now + 0.005, when));
-        } catch (err) {
-          if (++this.failures === 1) console.warn('[Música] no se pudo programar una nota', err);
-        }
-      }
-      if (s.stopAt !== null) continue;
       // Prerender de las notas siguientes (pocas por frame y con tope de tiempo).
       let budget = PREFETCH_PER_FRAME;
       const started = clockMs();
@@ -313,6 +299,46 @@ export class MusicPlayer implements MusicSink {
       this.disposeSlot(s);
       return false;
     });
+  }
+
+  /**
+   * Temporizador propio (además del frame del juego): programa las notas cercanas aunque el
+   * render vaya lento o dé un tirón. Solo en el navegador.
+   */
+  startTimer(ms = 90): void {
+    if (this.timer !== null || typeof setInterval !== 'function') return;
+    this.timer = setInterval(() => this.pump(), ms);
+    (this.timer as unknown as { unref?: () => void }).unref?.();
+  }
+
+  private pump(): void {
+    try {
+      if ((this.ctx as { state?: string }).state !== 'running' || this.lastGain <= 0.0005 || this.failures > 24) return;
+      this.scheduleAhead(this.ctx.currentTime, LOOKAHEAD);
+    } catch {
+      this.failures++;
+    }
+  }
+
+  /** Programa las notas de cada ranura que caen antes de `now + ahead`. */
+  private scheduleAhead(now: number, ahead: number): void {
+    for (const s of this.slots) {
+      const notes = s.piece.notes;
+      while (s.next < notes.length) {
+        const n = notes[s.next]!;
+        const when = s.t0 + n.t * s.spb;
+        if (when > now + ahead) break;
+        s.next++;
+        if (s.stopAt !== null && when >= s.stopAt) continue;
+        // Una nota que llega tarde (un tirón) suena si es por poco; si no, se salta.
+        if (when < now - 0.12) continue;
+        try {
+          this.schedule(s, n, Math.max(now + 0.005, when));
+        } catch (err) {
+          if (++this.failures === 1) console.warn('[Música] no se pudo programar una nota', err);
+        }
+      }
+    }
   }
 
   /* ---------------- Interno ---------------- */
@@ -437,6 +463,8 @@ export class MusicPlayer implements MusicSink {
   }
 
   dispose(): void {
+    if (this.timer !== null) clearInterval(this.timer);
+    this.timer = null;
     this.stopAll();
     for (const s of this.slots) this.disposeSlot(s);
     this.slots = [];

@@ -223,6 +223,8 @@ export class UI {
   private lastSize = '';
   /** Tiempo del plano orbital del menú principal. */
   private menuTime = 0;
+  /** 1 en la portada (barco más bajo, bajo el logo), 0 en el menú; se mezcla suave al pulsar. */
+  private titleBlend = 1;
   /** Tiempo del plano de cortesía de la pantalla de llegada (`arrivalShot`). */
   private arrivalShotTime = 0;
   /** Lector no bloqueante de las hojas del cuaderno. */
@@ -341,8 +343,10 @@ export class UI {
     bus.on('tutorialStep', () => this.hud.tutorialDone());
 
     bus.on('simReplaced', (e) => {
-      // Con intro, el «Día 1» sale al acabarla.
+      // Con intro, el «Día 1» sale al acabarla. Al cargar, el rótulo del día y la región (como un
+      // capítulo) sale mientras se abre el iris.
       if (e.reason === 'new' && !this.introNext) this.hud.newDay(1);
+      else if (e.reason === 'load') this.hud.newDay(Math.floor(this.ctx.sim.state.time / 1440) + 1);
     });
 
     // Depuración y pruebas automáticas: pantalla de menú actual y subpantallas.
@@ -687,7 +691,11 @@ export class UI {
     const cx = (ship.length * CELL) / 2 - SHIP_ORIGIN_X;
     const r = Math.max(44, ship.length * CELL * 1.1);
     const a = 0.75 + this.menuTime * 0.03;
-    this.placeCamera({ pos: { x: cx + Math.cos(a) * r, y: 10.5 + Math.sin(this.menuTime * 0.21) * 1.1, z: Math.sin(a) * r }, target: { x: cx, y: 3.2, z: 0 }, turn: 0.26 });
+    // En la portada la cámara mira algo más arriba: el barco baja y el logo queda sobre el cielo.
+    const title = this.menus.screen === 'title' ? 1 : 0;
+    this.titleBlend += (title - this.titleBlend) * Math.min(1, Math.max(0, dt) * 1.8);
+    const b = this.titleBlend;
+    this.placeCamera({ pos: { x: cx + Math.cos(a) * r, y: 10.5 + Math.sin(this.menuTime * 0.21) * 1.1, z: Math.sin(a) * r }, target: { x: cx, y: 3.2 + b * 6, z: 0 }, turn: 0.26 + b * 0.06 });
   }
 
   /**

@@ -118,7 +118,7 @@ export function esc(s: string): string {
 const gl = (name: string, cls = 'bm-gl'): string => `<i class="${cls}">${glyph(name)}</i>`;
 
 /** Glifos que usa la interfaz del modo construcción (los tests comprueban que existen). */
-export const HUD_GLYPHS = ['alert', 'arrow', 'battery', 'bed', 'box', 'check', 'clock', 'drop', 'exit', 'eye', 'fire', 'hammer', 'info', 'keyboard', 'lock', 'map', 'medical', 'people', 'power', 'ship', 'star', 'swap', 'trash'] as const;
+export const HUD_GLYPHS = ['alert', 'arrow', 'battery', 'bed', 'box', 'check', 'clock', 'drop', 'exit', 'eye', 'fire', 'hammer', 'info', 'keyboard', 'lock', 'map', 'medical', 'people', 'power', 'ship', 'star', 'swap', 'trash', 'wrench'] as const;
 const kbd = (k: string): string => `<span class="kbd">${esc(k)}</span>`;
 
 /** Estructura de un diálogo (lo que no se puede parchear sin repintarlo). */
@@ -906,7 +906,7 @@ export class BuildHud {
     }
     const glyphName = MODULE_GLYPH[m.type] ?? 'box';
     let html = `<div class="bm-info-head">${gl(glyphName)}<b>${esc(m.name)}</b><span class="bm-info-lvl">${esc(levelName(m.level))}</span></div>`;
-    if (m.maxTier > 1) html += `<div class="bm-info-tier">${tierPips(m.tier, m.maxTier, !!m.upgrade)}<span>Nivel ${m.tier} de ${m.maxTier}</span></div>`;
+    if (m.maxTier > 1) html += `<div class="bm-info-tier">${tierPips(m.tier, m.maxTier, !!m.upgrade)}</div>`;
     html += `<div class="bm-info-state ${m.tone}">${esc(m.state)}</div>`;
     if (m.progress !== null) html += `<div class="bm-bar work"><i style="width:${Math.round(m.progress * 100)}%"></i></div>`;
     // Mejora en obras (la ficha de la herramienta Mejorar la cuenta con más detalle).
@@ -918,7 +918,7 @@ export class BuildHud {
     }
     if (m.condition !== null) {
       const c = Math.round(m.condition);
-      html += `<div class="bm-info-cond"><span>Condición</span><div class="bm-bar ${c < 50 ? 'bad' : c < 80 ? 'warnb' : 'goodb'}"><i style="width:${c}%"></i></div><b>${c} %</b></div>`;
+      html += `<div class="bm-info-cond" aria-label="Condición">${gl('wrench')}<div class="bm-bar ${c < 50 ? 'bad' : c < 80 ? 'warnb' : 'goodb'}"><i style="width:${c}%"></i></div><b>${c} %</b></div>`;
     }
     for (const l of m.lines) html += `<div class="bm-info-line">${esc(l)}</div>`;
     if (demolish) {

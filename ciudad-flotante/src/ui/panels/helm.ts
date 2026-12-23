@@ -401,7 +401,8 @@ function chart(env: UiEnv, sel: string | null): VNode {
       h('radialGradient', { id: 'chPaper', cx: '50%', cy: '45%', r: '70%' }, h('stop', { offset: '0', 'stop-color': '#f8ebc8' }), h('stop', { offset: '0.7', 'stop-color': '#ecd39c' }), h('stop', { offset: '1', 'stop-color': '#c99a5a' })),
       h('radialGradient', { id: 'chSea', cx: '50%', cy: '50%', r: '60%' }, h('stop', { offset: '0', 'stop-color': '#bfe0dc', 'stop-opacity': 0.55 }), h('stop', { offset: '1', 'stop-color': '#8fc3c8', 'stop-opacity': 0 })),
     ),
-    h('path', { class: 'ch-paper', d: 'M6 9 L40 4 L92 8 L150 3 L210 7 L268 3 L322 8 L354 5 L356 40 L352 92 L357 150 L353 196 L355 214 L300 217 L240 213 L180 218 L120 214 L60 217 L8 214 L4 170 L8 120 L3 70 Z', fill: 'url(#chPaper)' }),
+    h('path', { class: 'ch-paper-shadow', d: PAPER_D, transform: 'translate(0 4)' }),
+    h('path', { class: 'ch-paper', d: PAPER_D, fill: 'url(#chPaper)' }),
     h('rect', { x: 14, y: 14, width: 332, height: 192, rx: 6, class: 'ch-frame' }),
     h('ellipse', { cx: 180, cy: 110, rx: 170, ry: 96, fill: 'url(#chSea)' }),
     h('path', { class: 'ch-rhumb', d: rhumbLines(300, 52, 260) }),
@@ -418,6 +419,9 @@ function chart(env: UiEnv, sel: string | null): VNode {
     captainOpt && fin ? h('g', { key: 'cap', class: 'captain-badge ch-cap', transform: `translate(${fin.x - 2} ${fin.y - 30})` }, h('rect', { x: -40, y: -8, width: 80, height: 13, rx: 3 }), h('text', { y: 2, 'text-anchor': 'middle' }, CAPTAIN_COURSE_LABEL)) : null,
   );
 }
+
+/** Silueta del pergamino (bordes irregulares, como quemados). */
+const PAPER_D = 'M6 9 L40 4 L92 8 L150 3 L210 7 L268 3 L322 8 L354 5 L356 40 L352 92 L357 150 L353 196 L355 214 L300 217 L240 213 L180 218 L120 214 L60 217 L8 214 L4 170 L8 120 L3 70 Z';
 
 /** Tinta de cada nivel de peligro (manchas de acuarela). */
 const REGION_TINT: Record<number, string> = { 1: '#cfe8b8', 2: '#dfe8a8', 3: '#f3dc96', 4: '#f2c08c', 5: '#eea48e' };

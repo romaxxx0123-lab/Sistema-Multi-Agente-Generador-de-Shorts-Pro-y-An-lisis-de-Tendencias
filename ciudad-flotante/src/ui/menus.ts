@@ -1095,7 +1095,7 @@ export class Menus {
             'div',
             { class: 'gm-set-val' },
             h('button', { type: 'button', class: cx('switch gm-switch', on && 'on'), role: 'switch', 'aria-checked': on ? 'true' : 'false', 'aria-label': label, onclick: flip }, h('i')),
-            h('span', { class: cx('gm-switch-t', on && 'on') }, on ? 'Sí' : 'No'),
+            h('span', { key: on ? 'si' : 'no', class: cx('gm-switch-t', on && 'on') }, on ? 'Sí' : 'No'),
           ),
         ],
       };
@@ -1120,7 +1120,8 @@ export class Menus {
             { class: 'gm-set-val gm-choice' },
             extra ?? null,
             h('button', { type: 'button', class: 'gm-chev', disabled: i === 0, 'aria-label': `${label}: anterior`, onclick: () => go(-1) }, '‹'),
-            h('b', { class: 'gm-choice-v' }, options[i]![1]),
+            // La clave cambia con el valor: el nuevo valor entra con un saltito.
+            h('b', { key: `v-${cur}`, class: 'gm-choice-v' }, options[i]![1]),
             h('span', { class: 'gm-dots' }, options.map(([v]) => h('i', { key: v, class: v === cur ? 'on' : '' }))),
             h('button', { type: 'button', class: 'gm-chev', disabled: i === options.length - 1, 'aria-label': `${label}: siguiente`, onclick: () => go(1) }, '›'),
           ),
@@ -1179,7 +1180,7 @@ export class Menus {
         row(keycap('Clic', true), 'hammer', 'Herramienta'),
         row([keycap('F'), keycap('Clic der.', true)], 'food', 'Comer · beber'),
         row(keycap('R'), 'wrench', 'Reparar'),
-        row([keycap('1'), keycap('8')], 'bag', 'Barra rápida'),
+        row([keycap('1 – 8')], 'bag', 'Barra rápida'),
       ]),
       group('Paneles', 'book', [
         row([keycap('Tab'), keycap('I')], 'bag', 'Mochila'),

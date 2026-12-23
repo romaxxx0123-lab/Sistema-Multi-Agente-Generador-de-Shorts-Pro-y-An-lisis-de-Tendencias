@@ -1867,6 +1867,25 @@ describe('[música] reproductor: lookahead, volumen 0 sin voces, ducking y encad
     expect(count(4)).toBeGreaterThanOrEqual(smooth * 0.95);
   });
 
+  it('el temporizador propio programa notas aunque no llegue ningún frame (render lento, tirón)', () => {
+    const ctx = new FakeContext(44100);
+    ctx.state = 'running';
+    const p = new MusicPlayer(asCtx(ctx), ctx.createGain() as unknown as AudioNode, seededRandom(6));
+    p.play('dia', 0);
+    ctx.currentTime += 0.05;
+    p.update(0.5);
+    const n0 = p.notes;
+    ctx.currentTime += 2;
+    (p as unknown as { pump(): void }).pump();
+    expect(p.notes).toBeGreaterThan(n0);
+    // Sin volumen, el temporizador no crea voces.
+    p.update(0);
+    const n1 = p.notes;
+    ctx.currentTime += 2;
+    (p as unknown as { pump(): void }).pump();
+    expect(p.notes).toBe(n1);
+  });
+
   it('un navegador que no admite búferes a 11/22 kHz (WebKit antiguo) también la toca, a su frecuencia', () => {
     class OldWebKit extends FakeContext {
       override createBuffer(ch: number, len: number, sr: number): FakeBuffer {

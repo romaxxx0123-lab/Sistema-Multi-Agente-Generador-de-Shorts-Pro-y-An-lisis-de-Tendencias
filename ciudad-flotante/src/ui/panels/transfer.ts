@@ -303,6 +303,8 @@ export function transferView(env: UiEnv, o: TransferOpts): VNode {
             { class: 'xfer-actions' },
             btn('Guardar todo', (e) => storeAll(env, o.ref, e.shiftKey), { small: true, glyph: 'arrow', title: 'Guarda todo lo de la mochila; la barra rápida (1-8) se queda contigo. Mayús+clic: también la barra, menos las herramientas' }),
             btn('Guardar también la barra', () => storeAll(env, o.ref, true), { small: true, title: 'Guarda la mochila y lo que no sea herramienta de la barra rápida (comida, agua, materiales…)' }),
+            // Los controles, en la «?» junto a los botones (no suelta al pie del panel).
+            helpTip(TRANSFER_HELP),
           )
         : null,
     ),
@@ -320,11 +322,9 @@ export function transferView(env: UiEnv, o: TransferOpts): VNode {
 }
 
 /** Línea de ayuda de controles de transferencia (una sola línea). */
-export function transferHelp(): VNode {
-  // Los controles, en la «?»: a la vista solo las rejillas y los botones.
-  return h(
-    'div',
-    { class: 'help-line' },
-    helpTip('Clic: la pila · Clic der.: la mitad · Ctrl+Clic: una · Mayús+Clic: todo lo de ese tipo · Arrastra para elegir la ranura · 1–8 encima: a la barra rápida'),
-  );
+const TRANSFER_HELP = 'Clic: la pila · Clic der.: la mitad · Ctrl+Clic: una · Mayús+Clic: todo lo de ese tipo · Arrastra para elegir la ranura · 1–8 encima: a la barra rápida';
+
+export function transferHelp(): VNode | null {
+  // Los controles van en la «?» de la fila «Guardar todo» (transferView); aquí no se pinta nada.
+  return null;
 }

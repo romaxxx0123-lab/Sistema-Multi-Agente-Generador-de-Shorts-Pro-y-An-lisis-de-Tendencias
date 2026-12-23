@@ -1481,6 +1481,18 @@
   padding: 0 4px;
 }
 
+.bm-root .bm-keys-title {
+  font-size: 16px;
+  letter-spacing: 0;
+  text-transform: none;
+}
+
+.bm-root .bm-key .t {
+  font-family: var(--font-game);
+  font-size: 13.5px;
+  font-weight: 500;
+}
+
 .bm-root .bm-keys.open {
   width: 262px;
   padding: 10px 12px;

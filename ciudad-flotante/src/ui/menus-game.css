@@ -487,6 +487,19 @@
   text-shadow: 0 2px 0 var(--line);
 }
 
+/* El valor nuevo de una opción o interruptor entra con un saltito (se monta de nuevo al cambiar). */
+.ui-root .gm-choice-v,
+.ui-root .gm-switch-t {
+  animation: gm-val-pop 0.32s cubic-bezier(0.3, 1.6, 0.5, 1) backwards;
+}
+
+@keyframes gm-val-pop {
+  from {
+    transform: scale(0.6) translateY(3px);
+    opacity: 0.2;
+  }
+}
+
 /* Pista de teclas al pie (menú y pausa). */
 .ui-root .gm-keys {
   position: absolute;
