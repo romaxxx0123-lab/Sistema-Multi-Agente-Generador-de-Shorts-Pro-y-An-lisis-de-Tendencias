@@ -153,6 +153,8 @@ export const EVENT_HEADLINE: Record<string, string> = {
 const HEADLINE_RULES: readonly [RegExp, string | ((m: RegExpExecArray) => string) | null, string?][] = [
   [/^¡Fuego en ([^!]{1,24})!/, (m) => `¡Fuego en ${m[1]}!`, 'fire'],
   [/^¡El fuego se extiende/, '¡El fuego se extiende!', 'fire'],
+  // Pesca sin pez: el titular dice qué ha salido del agua.
+  [/^Algo se ha enganchado en el anzuelo: (\d+)× ([^(]+?)\s*(?:\(|$)/, (m) => `+${m[1]} ${m[2]}`, 'fish'],
   [/^El fuego destruye/, '¡El fuego quema la carga!', 'fire'],
   [/calcinado/, '¡Destrozo por el fuego!', 'fire'],
   [/^Se ha apagado el fuego/, 'Fuego apagado', 'check'],

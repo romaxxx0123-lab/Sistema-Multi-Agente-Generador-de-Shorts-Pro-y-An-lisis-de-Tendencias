@@ -564,6 +564,8 @@ describe('paneles: pilas, combustible, guardar y avisos', () => {
     const words = (t: string): number => t.split(/\s+/).length;
     expect(toastHeadline('¡Fuego en la cocina! Llena un cubo de agua de mar en la borda y apágalo antes de que se extienda.')!.title).toBe('¡Fuego en la cocina!');
     expect(toastHeadline('Obra terminada: Taller')!.title).toBe('Obra terminada');
+    expect(toastHeadline('Algo se ha enganchado en el anzuelo: 1× Chatarra')).toEqual({ title: '+1 Chatarra', glyph: 'fish' });
+    expect(toastHeadline('Algo se ha enganchado en el anzuelo: 2× Bolsa de plástico (inventario lleno: está en una caja a tus pies)')!.title).toBe('+2 Bolsa de plástico');
     expect(toastHeadline('Almacén mejorado a Almacén con altillo')!.title).toBe('Mejora terminada');
     expect(toastHeadline('El radar detecta un frente de tormenta y el barómetro empieza a caer: llegará en unas dos horas. Prepara el barco y busca refugio')!.title).toBe('¡Tormenta en camino!');
     expect(toastHeadline('Dejamos atrás las Aguas Templadas. Entramos en el Mar de Niebla. Bancos de bruma.')).toBeNull();

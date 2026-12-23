@@ -4,8 +4,9 @@
  * de proa y el castillo de proa (con cada ampliación del casco se mueven hacia proa y `setFrame`
  * los recoloca).
  *
- *  - `banderines` (rango 1): tres guirnaldas de banderines triangulares en catenaria, de las
- *    crucetas del palo a la roda y a la regala del castillo de proa por cada banda.
+ *  - `banderines` (rango 1): guirnaldas de banderines triangulares en catenaria: de las crucetas
+ *    del palo a la roda y a la regala del castillo de proa por cada banda, y una de través entre
+ *    los obenques de proa (la que se ve de cara desde la cubierta).
  *  - `farolillos` (rango 2): farolillos de papel redondos colgados de dos cordeles, de la cofa a la
  *    regala de proa. De noche se encienden en su color y cada uno lleva un halo cálido
  *    (`GlowPoints` de world/glow.ts, el mismo sistema que los halos del barco: un solo dibujo).
@@ -29,7 +30,7 @@ import { PALETTE } from '../palette';
 import { GlowPoints, sceneGlow, type GlowShared, type GlowSpot } from '../world/glow';
 import { Flag } from './decor';
 import { GeoBuilder, shade } from './geo';
-import { BOW_LENGTH, BULWARK_H, DECK_Y, KEEL_Y, bowStartX, hullHalfWidth } from './hull';
+import { BOW_LENGTH, BULWARK_H, DECK_Y, KEEL_Y, bowStartX, deckHalfWidthAt, hullHalfWidth } from './hull';
 import type { Particles } from './particles';
 
 /** Adornos que este módulo sabe dibujar, en el orden de los rangos. */
@@ -479,6 +480,13 @@ export class RankDecorView {
     this.garland(p, new THREE.Vector3(m.x + 0.12, crossY - 0.1, 0), f.bowTip.clone().add(new THREE.Vector3(-0.12, -0.06, 0)), 0.85, 0, 'banderines');
     // bandas: de los penoles de las crucetas a la regala del castillo de proa
     for (const s of [1, -1]) this.garland(p, new THREE.Vector3(m.x + 0.05, crossY + 0.02, s * 1.22), bulwarkTie(f, 0.74, s), 0.7, s > 0 ? 1.7 : 3.1, 'banderines');
+    // de través, entre los obenques de proa por delante del palo: de cara desde la cubierta
+    const shroud = (s: number): THREE.Vector3 => {
+      const a = new THREE.Vector3(m.x, crossY + 0.05, s * 1.25);
+      const b = new THREE.Vector3(m.x + 1.4, DECK_Y + 0.6, s * (deckHalfWidthAt(m.x + 1.4, f.length, f.width) - 0.35));
+      return a.lerp(b, 0.42);
+    };
+    this.garland(p, shroud(1), shroud(-1), 0.75, 4.4, 'banderines');
   }
 
   private buildLanterns(p: Piece, f: RankDecorFrame): void {
@@ -502,7 +510,7 @@ export class RankDecorView {
     const g = new GeoBuilder();
     const top = this.topmast(g, m, !this.wanted.has('corona'));
     this.mesh(p, inner, g.build(), this.solid, 'mastelero', true);
-    const flag = new Flag(4.8, 0.5, ['#e04848', '#e04848', '#fff6e0', '#fff6e0', '#2f7fd6', '#2f7fd6'], true);
+    const flag = new Flag(4.8, 0.5, ['#1fa39a', '#1fa39a', '#fff3da', '#fff3da', '#e2564a', '#e2564a'], true);
     flag.mesh.name = 'gallardete';
     flag.mesh.position.set(m.x, top - 0.08, m.z);
     flag.mesh.rotation.y = Math.PI;
