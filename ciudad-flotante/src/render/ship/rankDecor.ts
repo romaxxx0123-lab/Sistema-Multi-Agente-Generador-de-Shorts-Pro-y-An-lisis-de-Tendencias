@@ -402,14 +402,15 @@ export class RankDecorView {
     if (side.lengthSq() < 1e-6) side.set(0, 0, 1);
     side.normalize();
     const swing: Swing = { pivot, axis, side, phase, push: 0, tips: null };
-    const cord = new GeoBuilder();
-    const N = Math.max(10, Math.round(len * 2.2));
-    let prev = catenaryPoint(a, b, sag, 0);
-    for (let i = 1; i <= N; i++) {
-      const cur = catenaryPoint(a, b, sag, i / N);
-      cord.cylinderBetween(prev.x, prev.y, prev.z, cur.x, cur.y, cur.z, 0.022, 4, CORD, { capTop: false, capBottom: false });
-      prev = cur;
-    }
+    const tube = (g: GeoBuilder): void => {
+      const N = Math.max(10, Math.round(len * 2.2));
+      let prev = catenaryPoint(a, b, sag, 0);
+      for (let i = 1; i <= N; i++) {
+        const cur = catenaryPoint(a, b, sag, i / N);
+        g.cylinderBetween(prev.x, prev.y, prev.z, cur.x, cur.y, cur.z, 0.022, 4, CORD, { capTop: false, capBottom: false });
+        prev = cur;
+      }
+    };
     const _a = new THREE.Vector3();
     const _b = new THREE.Vector3();
     const _c = new THREE.Vector3();
@@ -429,13 +430,15 @@ export class RankDecorView {
         tipIdx.push(k * 3 + 2);
         base.push(_c.x, _c.y, _c.z);
         cloth.tri(_a.x, _a.y, _a.z, _b.x, _b.y, _b.z, _c.x, _c.y, _c.z, color);
-        // nudo del banderín en el cordel
-        cord.sphere(_a.x, _a.y, _a.z, 0.035, shade(CORD, 0.85));
       }
+      // el cordel va en la misma malla, detrás de los banderines (un solo dibujo por guirnalda)
+      tube(cloth);
       const geo = cloth.build();
       this.mesh(p, inner, geo, this.cloth, 'banderines', false);
       swing.tips = { geo, idx: tipIdx, base: Float32Array.from(base) };
     } else {
+      const cord = new GeoBuilder();
+      tube(cord);
       const bodies = new GeoBuilder();
       const count = Math.max(3, Math.floor(len / 1.05));
       const spots: GlowSpot[] = [];
@@ -470,7 +473,8 @@ export class RankDecorView {
         p.extraGlows.push(glow);
       } else p.glow = glow;
     }
-    this.mesh(p, inner, cord.build(), this.solid, `cordel-${kind}`, false);
+      this.mesh(p, inner, cord.build(), this.solid, 'cordel-farolillos', false);
+    }
     p.swings.push(swing);
   }
 

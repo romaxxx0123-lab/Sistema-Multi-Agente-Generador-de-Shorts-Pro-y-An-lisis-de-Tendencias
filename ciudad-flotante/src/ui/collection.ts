@@ -501,6 +501,14 @@ function cardHtml(d: CardData): { html: string; cls: string; label: string; dur:
   };
 }
 
+/** Momento (performance.now) en que salió la tarjeta de una especie nueva. */
+let newSpeciesShownAt = -Infinity;
+
+/** ¿Acaba de salir una especie nueva? (J abre entonces el Diario por la Pecera, como dice la tarjeta). */
+export function recentNewSpecies(ms = 30000): boolean {
+  return typeof performance !== 'undefined' && performance.now() - newSpeciesShownAt < ms;
+}
+
 /** Congela el carril de avisos mientras se ve una tarjeta (lo engancha la interfaz). */
 let cardHold: ((seconds: number) => void) | null = null;
 
@@ -528,6 +536,7 @@ function nextCard(): void {
   el.setAttribute('aria-label', label);
   el.innerHTML = html;
   document.body.appendChild(el);
+  if (d.kind === 'pez' && d.c.isNew && typeof performance !== 'undefined') newSpeciesShownAt = performance.now();
   cardHold?.(dur + 0.4);
   cardBus?.emit('sfx', { name: sfx });
   if (el.querySelector('.cf-stamp')) window.setTimeout(() => cardBus?.emit('sfx', { name: 'ui_swoosh', pitch: 1.2 }), 420);
