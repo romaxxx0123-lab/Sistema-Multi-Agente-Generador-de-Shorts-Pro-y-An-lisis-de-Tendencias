@@ -610,3 +610,34 @@ Implementado en la simulación y probado. Las áreas de presentación deben cone
 - **Primer encuentro:** cada gatito se presenta una vez, en dos frases según su carácter, con la cinta «¡Nuevo amigo!».
 - **Charlar:** tres temas según el contexto (`npcTopics`/`topicReply`): «¿Qué necesitas?» (encargo, paso del tutorial o petición), una pregunta sobre el mundo que cambia con la historia del cuaderno, y su oficio («¿Estás bien?» si está herido, enfermo o de bajón). Las respuestas llevan la muletilla del carácter y no se repiten seguidas; charlar sube el ánimo +6 con enfriamiento. «Ficha» se llama ahora «Sobre <nombre>».
 - **Técnica:** frases elegidas por hash FNV, sin `sim.rng`. Campo opcional `state.welcome {stage, met, asked, thanks}` validado en save.ts; las partidas antiguas cargan con la bienvenida hecha y todos los gatitos conocidos. Con `?autostart` (o en un navegador automatizado) la bienvenida es pasiva; `&bienvenida` la fuerza en las capturas.
+
+## 23. Ajustes tras la segunda prueba de juego
+
+- **Adornos del barco por rango** (`render/ship/rankDecor.ts`):
+  - Banderines en guirnaldas del palo de proa, farolillos de papel que brillan de noche, gallardete en un mastelero, escudo con cabeza de gato y ancla en las amuras, y corona dorada en el tope.
+  - Aparecen con rebote y confeti al subir de rango y se recolocan al ampliar el casco.
+  - Se registran en `SHIP_DECOR_DRAWN`, así que la celebración los anuncia como premio.
+- **Recompensas sin pisarse:**
+  - La tarjeta del pez o del tesoro cuenta en tiempo de juego (`updateCatchCards`), se esconde en pausa o con un panel abierto (`dismissCatchCards`) y congela los avisos mientras se ve.
+  - El sello de logro, el rango y la tarjeta del día esperan a que se vaya, y también al revelado de lo fabricado.
+  - El nuevo rango sale con viñeta y sin la guía encima.
+  - La tarjeta del día sale en el primer despertar tranquilo tras medianoche, aunque te despierte la sed.
+  - El resumen concuerda en número («1 Encargo»).
+- **Pesca:**
+  - Una sola instrucción durante la pelea (la barra del minijuego).
+  - El corcho crece con la distancia (×1 hasta 4 m, ×2 desde 8 m).
+  - La pesca sin pez dice qué salió («+1 Chatarra»).
+  - Tras una especie nueva, J abre el Diario por la Pecera.
+- **Avisos:** el gancho no repite en un aviso lo que ya cuentan los «+N» (`quietPickup`); con náufragos, restos vacíos o la mochila llena, sí avisa.
+- **Cámara y gatitos:**
+  - Un gatito se oculta si la cámara queda a menos de 0,85 m de su eje a la altura del cuerpo: la cabezota chibi ya no llena la pantalla.
+  - Sin mira ni aviso durante el momento de recompensa.
+  - El aro del resto apuntado no se hunde bajo las olas.
+- **Orientación:**
+  - Insignia del rango en el reloj del HUD.
+  - La carta náutica marca con un pececito cuántas especies de la Pecera faltan en cada región conocida.
+  - Sin el aviso gris de la caña dentro del barco.
+- **Sin emojis:**
+  - Las opciones de los menús son solo texto, con un puntero de latón dibujado.
+  - Los avisos y las colas usan iconos SVG o texto.
+  - Los símbolos de texto (estrellas, marcas, flechas) pasan a glifos dibujados.
