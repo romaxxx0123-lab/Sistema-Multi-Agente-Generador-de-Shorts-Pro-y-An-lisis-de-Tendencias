@@ -11,6 +11,7 @@
  * caja envolvente exacta, de la que sale la esfera (contiene todos los vértices: recorte correcto).
  */
 import * as THREE from 'three';
+import { LEVEL_H } from '../../sim/constants';
 import { smoothNormals } from '../outline';
 
 export interface BakePart {
@@ -181,4 +182,41 @@ export function bakeParts(parts: readonly BakePart[], withTags = false, withOutl
   geo.boundingBox = new THREE.Box3(new THREE.Vector3(minX, minY, minZ), new THREE.Vector3(maxX, maxY, maxZ));
   geo.boundingSphere = geo.boundingBox.getBoundingSphere(new THREE.Sphere());
   return { geo, tags, vertices: n };
+}
+
+/** Altura de cada planta (m): las caras que arrancan de un múltiplo están "en el suelo". */
+const FLOOR_STEP = LEVEL_H;
+
+/**
+ * SOMBREADO DE PIE: las caras verticales que arrancan del suelo de una planta (paredes, postes de
+ * barandilla, el palo...) se oscurecen un poco hacia abajo (`k` en el pie, nada arriba), como la
+ * oclusión del suelo en los juegos de dibujos: asienta las paredes y quita el aspecto plano. Se
+ * hace una vez al hornear, sobre el color por vértice (geometría no indexada). Devuelve cuántos
+ * vértices se han oscurecido.
+ */
+export function groundShade(geo: THREE.BufferGeometry, k = 0.84): number {
+  const pos = geo.getAttribute('position');
+  const nor = geo.getAttribute('normal');
+  const col = geo.getAttribute('color');
+  if (!pos || !nor || !col || geo.index) return 0;
+  let n = 0;
+  for (let t = 0; t + 2 < pos.count; t += 3) {
+    const ny = (nor.getY(t) + nor.getY(t + 1) + nor.getY(t + 2)) / 3;
+    if (Math.abs(ny) > 0.5) continue;
+    const y0 = pos.getY(t);
+    const y1 = pos.getY(t + 1);
+    const y2 = pos.getY(t + 2);
+    const lo = Math.min(y0, y1, y2);
+    const hi = Math.max(y0, y1, y2);
+    // escalones y zócalos bajos, no
+    if (hi - lo < 0.25) continue;
+    if (Math.abs(lo - Math.round(lo / FLOOR_STEP) * FLOOR_STEP) > 0.03) continue;
+    for (let v = t; v < t + 3; v++) {
+      if (pos.getY(v) - lo > 0.02) continue;
+      col.setXYZ(v, col.getX(v) * k, col.getY(v) * k, col.getZ(v) * k);
+      n++;
+    }
+  }
+  if (n) col.needsUpdate = true;
+  return n;
 }

@@ -40,7 +40,7 @@ import type { GameState, ModuleInstance } from '../sim/types';
 import { OUTLINE, outlineMaterial, outlinesOn } from './outline';
 import { ShipHalos } from './ship/halos';
 import { sceneGlow } from './world/glow';
-import { bakeParts, type BakePart, type Baked } from './ship/bake';
+import { bakeParts, groundShade, type BakePart, type Baked } from './ship/bake';
 import { createDynamic, radarActive, type DynContext, type PropDynamic } from './ship/dynamic';
 import { Flag, nameTexture } from './ship/decor';
 import { FireView } from './ship/fire';
@@ -1634,6 +1634,8 @@ function bakeSolid(chunks: StructCache[]): { baked: Baked; ids: Map<number, numb
     chunks.map((c) => ({ geo: c.solid, tags: c.tags })),
     true,
   );
+  // paredes y postes algo más oscuros al pie (asientan la estructura)
+  if (baked.geo) groundShade(baked.geo);
   const ids = new Map<number, number>();
   for (const c of chunks) for (const id of c.tagIds) ids.set(id, 1);
   return { baked, ids };

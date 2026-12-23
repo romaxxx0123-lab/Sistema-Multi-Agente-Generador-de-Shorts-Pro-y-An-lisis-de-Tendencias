@@ -395,12 +395,12 @@ export class Interaction implements ToolEnv {
       if (f?.kind === 'npc' && f.npc && f.dist <= ATTENTION_RANGE) id = f.npc.id;
       else if (!f || f.kind !== 'prop') id = scanAttention(aim)?.id ?? null;
     }
-    // Se para quien pasea o está de charla (si el jugador no va andando: así no se le planta
-    // delante); quien trabaja, come o está sentado sigue con lo suyo (solo gira la cabeza).
+    // Se para quien pasea o está de charla (así se le puede hablar aunque fuera andando: B9);
+    // quien trabaja, come o está sentado sigue con lo suyo (solo gira la cabeza).
     const moving = (ctx.player?.speed ?? 0) > 1.0;
     const n = id ? ctx.sim.state.npcs.find((o) => o.id === id) : null;
     let holdId: string | null = null;
-    if (n && !moving && (n.activity === 'walking' || n.activity === 'idle' || n.activity === 'socializing' || n.path.length > 0)) {
+    if (n && (n.activity === 'walking' || n.activity === 'idle' || n.activity === 'socializing' || n.path.length > 0)) {
       if (ctx.sim.holdNpc?.(n.id, 0.6)) holdId = n.id;
     }
     if (panel?.kind !== 'npc') {

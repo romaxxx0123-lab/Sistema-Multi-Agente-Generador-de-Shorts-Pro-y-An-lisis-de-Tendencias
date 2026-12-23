@@ -84,8 +84,15 @@ export default async (page, h) => {
   await h.step(140);
   check('la recompensa termina sola', !(await j()).reward);
 
-  // 5) Un gatito al que miras de cerca se para y te mira.
-  const n = await ev(() => { const p = __game.state.player.pos; return __game.state.npcs.filter((n) => n.activity !== 'sleeping' && n.activity !== 'away').map((n) => ({ id: n.id, pos: { ...n.pos }, d: Math.hypot(n.pos.x - p.x, n.pos.z - p.z) })).sort((a, b) => a.d - b.d)[0]; });
+  // 5) Un gatito al que miras de cerca se para y te mira (se le trae a cubierta abierta, paseando).
+  const n = await ev(() => {
+    const w = __game.state.npcs.find((n) => n.awayUntil === null && n.activity !== 'sleeping');
+    if (!w) return null;
+    w.pos = { x: 2.4, y: 3.2, z: 1.2 };
+    w.path = [];
+    w.activity = 'idle';
+    return { id: w.id, pos: { ...w.pos } };
+  });
   if (n) {
     await ev((n) => { __game.cmd.teleport(n.pos.x + 1.9, n.pos.y, n.pos.z + 0.6); }, n);
     await h.step(4);

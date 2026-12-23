@@ -546,6 +546,33 @@ describe('[pecera] dibujos, tarjeta y página', () => {
     // Elegir una especie repinta.
     (cab.props['onclick'] as () => void)();
     expect(refreshed).toBe(1);
+    // Los tesoros de la vitrina también se eligen: ficha con su nombre (o «???» si falta).
+    const trs = all.filter((n) => /(^|\s)pz-tr(\s|$)/.test(cls(n)));
+    const coin = trs.find((n) => n.key === 'moneda')!;
+    (coin.props['onclick'] as () => void)();
+    expect(refreshed).toBe(2);
+    const det = (p: VNode): VNode => {
+      const out: VNode[] = [];
+      const w = (n: VNode | string): void => {
+        if (typeof n === 'string') return;
+        if (/(^|\s)pz-detail(\s|$)/.test(cls(n))) out.push(n);
+        n.children.forEach(w);
+      };
+      w(p);
+      return out[0]!;
+    };
+    const coinName = TREASURES.find((t) => t.id === 'moneda')!.name;
+    let d = det(collectionPage(env));
+    expect(cls(d)).toContain('is-treasure');
+    expect(text(d)).toContain(coinName);
+    expect(text(d)).toContain('×1');
+    (trs.find((n) => n.key === 'corona')!.props['onclick'] as () => void)();
+    d = det(collectionPage(env));
+    expect(text(d)).toContain('???');
+    expect(text(d)).not.toContain(TREASURES.find((t) => t.id === 'corona')!.name);
+    // Volver a una especie.
+    (cab.props['onclick'] as () => void)();
+    expect(text(det(collectionPage(env)))).toContain('Caballa');
   });
 
   it('la caña pelea con el pez enganchado (carácter y rareza) y lo suelta si se escapa', () => {

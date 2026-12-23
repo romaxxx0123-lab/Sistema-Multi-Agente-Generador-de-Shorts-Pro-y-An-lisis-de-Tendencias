@@ -604,7 +604,29 @@ function hintRow(sp: FishSpecies, full = false): VNode {
   );
 }
 
+/** Prefijo de `pick` cuando lo elegido es un tesoro de la vitrina. */
+const TREASURE_PICK = 'tesoro:';
+
+/** Ficha de un tesoro: su dibujo (o silueta), nombre y cuántos; salen de los cofres. */
+function treasureDetail(t: CollectionView['treasures'][number]): VNode {
+  const found = t.n > 0;
+  return h(
+    'div',
+    { class: cx('pz-detail', 'is-treasure', !found && 'is-unknown'), key: `det-t-${t.def.id}` },
+    h('div', { class: 'pz-det-ribbon' }, ico('chest'), 'Tesoro'),
+    h('div', { class: 'pz-det-pic', html: treasureSvg(t.def.id) }),
+    !found ? h('div', { class: 'pz-det-q' }, '?') : null,
+    h('div', { class: 'pz-det-name' }, found ? t.def.name : '???'),
+    found ? h('div', { class: 'pz-det-stats' }, h('span', { class: 'pz-stat', title: 'Encontrados' }, ico('chest'), h('b', null, `×${t.n}`))) : null,
+    h('span', { class: 'pz-hint' }, h('span', { class: 'pz-where' }, ico('map'), 'Cofres del mar')),
+  );
+}
+
 function detail(v: CollectionView): VNode {
+  if (pick?.startsWith(TREASURE_PICK)) {
+    const t = v.treasures.find((x) => x.def.id === pick!.slice(TREASURE_PICK.length));
+    if (t) return treasureDetail(t);
+  }
   const e = v.entries.find((x) => x.sp.id === pick) ?? v.entries.find((x) => x.now && !x.caught) ?? v.entries[0]!;
   const sp = e.sp;
   return h(
@@ -694,8 +716,20 @@ export function collectionPage(env: UiEnv): VNode {
       { class: 'pz-tr-row' },
       v.treasures.map((t) =>
         h(
-          'div',
-          { key: t.def.id, class: cx('pz-tr', t.n > 0 ? 'is-found' : 'is-unknown'), title: t.n > 0 ? `${t.def.name} ×${t.n}` : 'En algún cofre…', 'aria-label': t.n > 0 ? t.def.name : 'Tesoro sin encontrar' },
+          'button',
+          {
+            key: t.def.id,
+            type: 'button',
+            'data-nav': true,
+            class: cx('pz-tr', t.n > 0 ? 'is-found' : 'is-unknown', pick === `${TREASURE_PICK}${t.def.id}` && 'is-pick'),
+            title: t.n > 0 ? `${t.def.name} ×${t.n}` : 'En algún cofre…',
+            'aria-label': t.n > 0 ? t.def.name : 'Tesoro sin encontrar',
+            onclick: () => {
+              pick = `${TREASURE_PICK}${t.def.id}`;
+              env.ctx.bus.emit('sfx', { name: 'ui_tab' });
+              env.refresh();
+            },
+          },
           h('span', { class: 'pz-tr-pic', html: treasureSvg(t.def.id) }),
           t.n > 0 ? null : h('span', { class: 'pz-q small' }, '?'),
         ),

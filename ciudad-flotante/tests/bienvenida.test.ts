@@ -147,6 +147,8 @@ describe('bienvenida de Marina', () => {
     }
     expect(closed.n).toBe(1);
     expect(st.line).toBe(2);
+    // Y Marina te despide en su bocadillo.
+    expect(m.say?.text).toBe('¡Al agua, grumete! ¡Suerte!');
   });
 
   it('la bienvenida se abre sola tras un instante quieto (no con ?autostart, salvo ?bienvenida)', () => {
@@ -174,6 +176,24 @@ describe('bienvenida de Marina', () => {
       sim3.tick(0.1);
     }
     expect(open3).toBe(true);
+    // En un navegador automático (Playwright) Marina sale a tu encuentro, pero la charla no se abre
+    // sola (no tapa las escenas de regresión) salvo con ?bienvenida.
+    const sim4 = newSim();
+    const ctx4 = { sim: sim4, mode: 'play', paused: false };
+    let open4 = false;
+    for (let i = 0; i < 80; i++) {
+      open4 = npcMod.welcomeTick(host, ctx4, 0.1, '?seed=1', true) || open4;
+      sim4.tick(0.1);
+    }
+    expect(open4).toBe(false);
+    expect(sim4.welcomeCall()).toBe('npc1'); // ya a tu lado, esperando con su «!»
+    const sim5 = newSim();
+    let open5 = false;
+    for (let i = 0; i < 60 && !open5; i++) {
+      open5 = npcMod.welcomeTick(host, { sim: sim5, mode: 'play', paused: false }, 0.1, '?seed=1&bienvenida', true);
+      sim5.tick(0.1);
+    }
+    expect(open5).toBe(true);
   });
 
   it('si echas a andar antes, no insiste: Marina te espera con su «!»', () => {

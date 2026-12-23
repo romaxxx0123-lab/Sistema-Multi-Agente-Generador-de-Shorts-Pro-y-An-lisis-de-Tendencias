@@ -412,10 +412,10 @@ export function resumeTutorial(sim: Simulation): void {
 /* Bienvenida y gatitos que piden los pasos (ola 2)                    */
 /* ------------------------------------------------------------------ */
 /*
- * Al empezar partida, Marina te espera a tu lado mirándote (`holdNpc`) y te recibe con el diálogo:
- * se presenta y te encarga lo primero (rescatar restos con el gancho). La interfaz abre la charla
- * sola si no te has movido (`welcomeCall`); si no, Marina lleva un «!» encima hasta que hablas con
- * ella. Después, cada paso del tutorial lo pide un gatito (por oficio, `stepGiver`) con un «!»
+ * Al empezar partida, Marina sale a tu encuentro andando, te espera a tu lado mirándote (`holdNpc`)
+ * y te recibe con el diálogo: se presenta y te encarga lo primero (rescatar restos con el gancho).
+ * La interfaz abre la charla sola si no te has movido (`welcomeCall`); si no, Marina lleva un «!»
+ * encima hasta que hablas con ella. Al cerrar con «¡A la orden!» te despide (`welcomeSendOff`). Después, cada paso del tutorial lo pide un gatito (por oficio, `stepGiver`) con un «!»
  * sobre la cabeza (un bocadillo `CALLOUT`); al hablarle te lo pide y, al cumplirlo, te da las
  * gracias en voz alta si está cerca o cuando vuelvas a hablarle. La píldora del HUD sigue como
  * ayuda. Todo es determinista (frases por hash, sin `sim.rng`) y se guarda en `state.welcome`
@@ -682,6 +682,18 @@ export function deliverThanks(sim: Simulation): string | null {
 
 /** Partidas en las que Marina ya espera junto al jugador (lo pide la interfaz al empezar). */
 const staged = new WeakSet<Simulation>();
+
+/**
+ * «¡A la orden!» al cerrar la bienvenida: quien te recibió te despide con una frase corta en su
+ * bocadillo y vuelve a lo suyo (suelta la espera). Sin azar: no toca `sim.rng`.
+ */
+export function welcomeSendOff(sim: Simulation, npcId: string): void {
+  const npc = sim.state.npcs.find((n) => n.id === npcId);
+  if (!npc || npc.activity === 'sleeping' || sim.state.welcome?.stage !== 'hecha') return;
+  const line = sim.state.tutorial.done.includes('gancho') ? '¡Sigue así, grumete!' : '¡Al agua, grumete! ¡Suerte!';
+  npc.say = { text: line, until: sim.state.time + 3 };
+  holdNpc(sim, npcId, 0);
+}
 
 /**
  * Al empezar partida desde el menú (lo pide la interfaz): Marina se acerca andando hasta quedar a un

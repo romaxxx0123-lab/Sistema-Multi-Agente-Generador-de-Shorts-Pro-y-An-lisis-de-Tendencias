@@ -865,10 +865,50 @@
   box-sizing: border-box;
   width: 38px;
   height: 38px;
+  padding: 0;
   border: 3px solid var(--line, #12233a);
   border-radius: 12px;
   background: rgba(60, 30, 10, 0.35);
   box-shadow: inset 0 3px 0 rgba(0, 0, 0, 0.25);
+  font: inherit;
+  cursor: pointer;
+  appearance: none;
+  transition: transform 0.18s cubic-bezier(0.3, 1.6, 0.6, 1);
+}
+
+.pz-tr:hover,
+.pz-tr:focus-visible {
+  transform: translateY(-2px) scale(1.06);
+}
+
+.pz-tr.is-pick {
+  box-shadow:
+    inset 0 3px 0 rgba(0, 0, 0, 0.25),
+    0 0 0 3px #ffe070;
+}
+
+/* Ficha de un tesoro: cinta «Tesoro» y el dibujo sobre latón. */
+.pz-det-ribbon {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  font-size: 14px;
+  font-weight: 700;
+  color: #7a5a38;
+}
+
+.pz-det-ribbon svg {
+  width: 16px;
+  height: 16px;
+}
+
+.pz-detail.is-treasure .pz-det-pic {
+  background: radial-gradient(circle at 50% 40%, #fff2c4, #f4c242 70%, #c98d1c);
+}
+
+.pz-detail.is-treasure.is-unknown .pz-det-pic svg {
+  filter: brightness(0);
+  opacity: 0.45;
 }
 
 .pz-tr.is-found {

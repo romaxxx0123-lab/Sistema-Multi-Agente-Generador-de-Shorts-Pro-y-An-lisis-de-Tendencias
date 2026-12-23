@@ -108,6 +108,16 @@ const WEATHER_PRESETS: Record<WeatherKind, { cloudiness: number; rain: number; f
 const num = (v: number, d: number): number => (Number.isFinite(v) ? v : d);
 
 /** Salpicadura de un sonido del bus: grande (gancho), pequeña (corcho) o ninguna (null). */
+/**
+ * ¿Cae en el mar un sonido de chapoteo en (x, y, z)? No si suena muy por encima del agua (en
+ * cubierta) ni dentro de la eslora y la manga del casco.
+ */
+export function splashOnSea(x: number, y: number | undefined, z: number, hull: HullProfile): boolean {
+  if (y !== undefined && Number.isFinite(y) && y > WATERLINE_Y + 1.5) return false;
+  const hw = hullHalfWidthAt(hull, x);
+  return !(hw >= 0 && Math.abs(z) < hw);
+}
+
 export function sfxSplash(name: string): boolean | null {
   if (name === 'chapoteo') return true;
   if (name === 'chapoteo_corcho') return false;
@@ -282,6 +292,8 @@ export class Renderer {
     if (e.x === undefined || e.z === undefined || !Number.isFinite(e.x) || !Number.isFinite(e.z)) return false;
     const big = sfxSplash(e.name);
     if (big === null) return false;
+    // solo en el mar: un chapoteo en cubierta (el cubo que no apaga nada) no salpica el océano
+    if (!splashOnSea(e.x, e.y, e.z, this.hull)) return false;
     this.splash(e.x, e.z, big);
     return true;
   }

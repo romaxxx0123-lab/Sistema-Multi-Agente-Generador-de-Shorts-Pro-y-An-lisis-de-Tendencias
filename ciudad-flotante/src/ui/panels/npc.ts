@@ -304,7 +304,15 @@ export function dialogOptions(env: UiEnv, npc: NpcState): DialogOption[] {
   };
   // Bienvenida de Marina: una sola respuesta (Esc o E también la cierran).
   if (st?.welcome && talk && !away) {
-    return [{ id: 'orden', label: '¡A la orden!', glyph: 'check', enabled: true, tone: 'primary', cls: 'dlg-aye', run: () => env.close() }];
+    const aye = (): void => {
+      try {
+        env.ctx.sim.welcomeSendOff(npc.id);
+      } catch {
+        /* simulación sin bienvenida */
+      }
+      env.close();
+    };
+    return [{ id: 'orden', label: '¡A la orden!', glyph: 'check', enabled: true, tone: 'primary', cls: 'dlg-aye', run: aye }];
   }
   // «Charlar»: temas de conversación según el contexto y «Volver».
   if (st?.topics && talk && !away) {
@@ -1026,12 +1034,26 @@ export function autoWelcomeAllowed(search: string): boolean {
 }
 
 /**
+ * ¿Lo maneja un navegador automático (Playwright)? Allí Marina sale a tu encuentro igual, pero la
+ * charla no se abre sola (taparía los pasos de las escenas de regresión) salvo con `?bienvenida`.
+ */
+function automatedBrowser(): boolean {
+  return typeof navigator !== 'undefined' && (navigator as { webdriver?: boolean }).webdriver === true;
+}
+
+/**
  * Cada frame (UI.update). Al empezar partida (tras la intro), Marina espera a tu lado mirándote
  * (`sim.beginWelcome`) y, tras un instante quieto, la charla de bienvenida se abre sola; si echas a
  * andar antes, no insiste: te espera con su «!». Además, quien te debe las gracias por un paso del
  * tutorial te las dice en voz alta al pasar cerca (`sim.deliverThanks`). Devuelve true si abre.
  */
-export function welcomeTick(host: WelcomeHost, ctx: { sim: UiEnv['ctx']['sim']; mode: string; paused: boolean }, dt: number, search = typeof location !== 'undefined' ? location.search : ''): boolean {
+export function welcomeTick(
+  host: WelcomeHost,
+  ctx: { sim: UiEnv['ctx']['sim']; mode: string; paused: boolean },
+  dt: number,
+  search = typeof location !== 'undefined' ? location.search : '',
+  automated = automatedBrowser(),
+): boolean {
   const sim = ctx.sim;
   if (welcomeRun.sim !== sim) {
     welcomeRun.sim = sim;
@@ -1088,6 +1110,8 @@ export function welcomeTick(host: WelcomeHost, ctx: { sim: UiEnv['ctx']['sim']; 
     welcomeRun.beat = 0;
     return false;
   }
+  // En un navegador automático te espera con su «!» (E para hablar), salvo con `?bienvenida`.
+  if (automated && !new URLSearchParams(search.startsWith('?') ? search.slice(1) : search).has('bienvenida')) return false;
   welcomeRun.beat += Math.max(0, dt);
   if (welcomeRun.beat < WELCOME_BEAT) return false;
   welcomeRun.gaveUp = true;

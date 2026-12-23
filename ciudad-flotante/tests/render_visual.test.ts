@@ -7,7 +7,8 @@ import * as THREE from 'three';
 import { afterEach, beforeAll, describe, expect, it } from 'vitest';
 import { preloadModels } from '../src/render/assets';
 import { OUTLINE, outlineMaterial, outlinesOn, outlineUniforms, setOutlineQuality, setOutlineViewHeight, smoothNormals } from '../src/render/outline';
-import { gradeFor, sfxSplash } from '../src/render/Renderer';
+import { gradeFor, sfxSplash, splashOnSea } from '../src/render/Renderer';
+import { waterlineProfile } from '../src/render/world/hullProfile';
 import { ShipView } from '../src/render/ShipView';
 import { bakeParts } from '../src/render/ship/bake';
 import { CharacterRig, blobShadowsOn, lookFromAppearance, setBlobShadows, type CharacterLook, type RigState } from '../src/render/ship/character';
@@ -536,5 +537,13 @@ describe('partículas de juego', () => {
     expect(sfxSplash('chapoteo_corcho')).toBe(false);
     expect(sfxSplash('chapoteo')).toBe(true);
     expect(sfxSplash('martillo')).toBeNull();
+    // solo en el mar: ni en cubierta ni dentro del casco
+    const hull = waterlineProfile(10, 4);
+    const mid = (hull.xMin + hull.xMax) / 2;
+    expect(splashOnSea(mid, 1, 30, hull)).toBe(true);
+    expect(splashOnSea(hull.xMax + 6, 1, 0, hull)).toBe(true);
+    expect(splashOnSea(mid, 1, 0, hull)).toBe(false);
+    expect(splashOnSea(mid, 4.2, 30, hull)).toBe(false);
+    expect(splashOnSea(mid, undefined, 30, hull)).toBe(true);
   });
 });

@@ -353,6 +353,10 @@ export class Simulation {
   deliverThanks(): string | null {
     return tutorial.deliverThanks(this);
   }
+  /** «¡A la orden!» al cerrar la bienvenida: quien te recibió te despide y vuelve a lo suyo. */
+  welcomeSendOff(npcId: string): void {
+    tutorial.welcomeSendOff(this, npcId);
+  }
   talkTo(npcId: string): NpcTalk | null {
     return npc.talkTo(this, npcId);
   }

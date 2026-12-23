@@ -108,6 +108,16 @@ export default async (page, h) => {
     return { id: n.id, x: n.pos.x, y: n.pos.y, z: n.pos.z };
   });
   await goTo(page, h, m.x + 1.6, m.y, m.z, { label: 'junto a Marina', tol: 0.5 });
+  // Si ha seguido paseando mientras llegábamos, se la alcanza otra vez (como haría un jugador).
+  for (let i = 0; i < 3; i++) {
+    const far = await ev((id) => {
+      const n = __game.state.npcs.find((x) => x.id === id);
+      const p = __game.state.player.pos;
+      return Math.hypot(n.pos.x - p.x, n.pos.z - p.z) > 2.2 ? { x: n.pos.x, y: n.pos.y, z: n.pos.z } : null;
+    }, m.id);
+    if (!far) break;
+    await goTo(page, h, far.x + 1.4, far.y, far.z, { label: 'alcanzar a Marina', tol: 0.5 });
+  }
   const m2 = await ev((id) => {
     const n = __game.state.npcs.find((x) => x.id === id);
     return { x: n.pos.x, y: n.pos.y, z: n.pos.z };
