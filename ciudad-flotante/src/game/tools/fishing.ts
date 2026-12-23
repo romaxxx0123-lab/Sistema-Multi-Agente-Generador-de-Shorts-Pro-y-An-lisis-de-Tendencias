@@ -557,6 +557,8 @@ export class FishingTool {
     fx.bobber.visible = true;
     fx.fishLine.visible = true;
     fx.bobber.position.copy(this.bob);
+    // Lejos se ve diminuto: crece con la distancia (×1 hasta 4 m, ×2 desde 8 m) para que se lea.
+    fx.bobber.scale.setScalar(bobberScale(_a.distanceTo(this.bob)));
     const thrash = this.phase === 'bite' || this.phase === 'fight';
     fx.bobber.rotation.set(thrash ? Math.sin(this.t * 17) * 0.4 : 0, 0, thrash ? Math.cos(this.t * 13) * 0.4 : 0);
     let sag = 0.35;
@@ -597,4 +599,10 @@ export class FishingTool {
   static tooFar(rail: RailInfo): boolean {
     return !rail.posOk;
   }
+}
+
+/** Escala del corcho según su distancia a la punta de la caña: ×1 hasta 4 m y ×2 desde 8 m. */
+export function bobberScale(dist: number): number {
+  if (!Number.isFinite(dist)) return 1;
+  return 1 + Math.max(0, Math.min(1, (dist - 4) / 4));
 }

@@ -2415,3 +2415,15 @@ describe('[ola2 cámara] B10: un gatito en el marco de una puerta no deja atasca
     expect(idle.ghost).toBe(false);
   });
 });
+
+describe('corcho legible a distancia', () => {
+  it('crece con la distancia: ×1 cerca, ×2 desde 8 m', async () => {
+    const { bobberScale } = await import('../src/game/tools/fishing');
+    expect(bobberScale(2)).toBe(1);
+    expect(bobberScale(4)).toBe(1);
+    expect(bobberScale(6)).toBeCloseTo(1.5);
+    expect(bobberScale(8)).toBe(2);
+    expect(bobberScale(30)).toBe(2);
+    expect(bobberScale(Number.NaN)).toBe(1);
+  });
+});
