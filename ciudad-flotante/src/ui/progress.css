@@ -1,0 +1,889 @@
+/*
+ * PROGRESIÓN (área progresión): celebración de rango, sello de logro, tarjeta «Día N completado»,
+ * ficha de rango de la pestaña Barco, página Logros del Diario y rango de la postal de pausa.
+ * Mismo lenguaje que theme.css: Fredoka, contorno de tinta azul, latón, papel y muelles.
+ */
+
+.ui-root .pg-layer {
+  position: absolute;
+  inset: 0;
+  z-index: 25;
+  pointer-events: none;
+  font-family: var(--font-game);
+}
+
+.ui-root .pg-confetti {
+  position: absolute;
+  inset: 0;
+  z-index: 26;
+  overflow: hidden;
+  pointer-events: none;
+}
+
+.ui-root .pg-confetti i {
+  position: absolute;
+  top: -4%;
+  width: 11px;
+  height: 15px;
+  border: 2px solid var(--line);
+  border-radius: 3px;
+  animation: pg-fall 2s cubic-bezier(0.25, 0.6, 0.5, 1) both;
+}
+
+@keyframes pg-fall {
+  0% {
+    opacity: 0;
+    transform: translate(0, 0) rotate(0);
+  }
+  8% {
+    opacity: 1;
+  }
+  100% {
+    opacity: 0;
+    transform: translate(var(--dx), 92vh) rotate(var(--rot));
+  }
+}
+
+.ui-root .pg-hint {
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+  color: #6b4a2a;
+  font-weight: 700;
+  font-size: 17px;
+}
+
+/* ------------------------------------------------------------------ */
+/* Rango nuevo                                                          */
+/* ------------------------------------------------------------------ */
+
+.ui-root .pg-rank {
+  position: absolute;
+  left: 50%;
+  top: 7%;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  width: 560px;
+  margin-left: -280px;
+  pointer-events: auto;
+  cursor: pointer;
+  animation: pg-rank-out 0.45s ease-in 5.55s forwards;
+}
+
+@keyframes pg-rank-out {
+  to {
+    opacity: 0;
+    transform: translateY(-30px) scale(0.92);
+  }
+}
+
+.ui-root .pg-rank-rays {
+  position: absolute;
+  top: 6px;
+  left: 50%;
+  width: 380px;
+  height: 380px;
+  margin-left: -190px;
+  border-radius: 50%;
+  background:
+    radial-gradient(circle, rgba(255, 236, 160, 0.85) 0 18%, rgba(255, 236, 160, 0) 62%),
+    repeating-conic-gradient(from 0deg, rgba(255, 226, 138, 0.55) 0deg 9deg, rgba(255, 226, 138, 0) 9deg 22.5deg);
+  -webkit-mask: radial-gradient(circle, #000 32%, transparent 70%);
+  mask: radial-gradient(circle, #000 32%, transparent 70%);
+  animation:
+    pg-rays-in 0.6s ease-out 0.45s both,
+    pg-spin 14s linear infinite;
+}
+
+@keyframes pg-rays-in {
+  from {
+    opacity: 0;
+    scale: 0.3;
+  }
+}
+
+@keyframes pg-spin {
+  to {
+    rotate: 360deg;
+  }
+}
+
+.ui-root .pg-rank-ribbon {
+  position: relative;
+  z-index: 2;
+  padding: 6px 34px 8px;
+  border: 4px solid var(--line);
+  border-radius: 10px;
+  background: linear-gradient(180deg, var(--candy-red-hi), var(--candy-red-lo));
+  box-shadow: inset 0 3px 0 rgba(255, 255, 255, 0.35), 0 5px 0 var(--line);
+  color: #fff;
+  font-weight: 700;
+  font-size: 26px;
+  text-shadow: var(--stroke-2);
+  animation: pg-pop 0.5s var(--bounce) both;
+}
+
+.ui-root .pg-rank-ribbon::before,
+.ui-root .pg-rank-ribbon::after {
+  content: '';
+  position: absolute;
+  top: 10px;
+  z-index: -1;
+  width: 34px;
+  height: 100%;
+  border: 4px solid var(--line);
+  background: var(--candy-red-lo);
+}
+
+.ui-root .pg-rank-ribbon::before {
+  left: -26px;
+  clip-path: polygon(0 0, 100% 0, 100% 100%, 0 100%, 30% 50%);
+}
+
+.ui-root .pg-rank-ribbon::after {
+  right: -26px;
+  clip-path: polygon(0 0, 100% 0, 70% 50%, 100% 100%, 0 100%);
+}
+
+.ui-root .pg-rank-badge {
+  position: relative;
+  z-index: 1;
+  display: block;
+  width: 190px;
+  height: 213px;
+  margin-top: -6px;
+  filter: drop-shadow(0 8px 0 rgba(8, 20, 38, 0.45));
+  animation: pg-drop 1s cubic-bezier(0.3, 1.4, 0.45, 1) 0.15s both;
+}
+
+.ui-root .pg-rank-badge svg,
+.ui-root .rk-badge svg,
+.ui-root .pg-mini-badge svg {
+  display: block;
+  width: 100%;
+  height: 100%;
+}
+
+@keyframes pg-drop {
+  0% {
+    opacity: 0;
+    transform: translateY(-260px) rotate(-14deg) scale(0.7);
+  }
+  45% {
+    opacity: 1;
+    transform: translateY(14px) rotate(4deg) scale(1.06, 0.92);
+  }
+  65% {
+    transform: translateY(-16px) rotate(-2deg) scale(0.97, 1.04);
+  }
+  82% {
+    transform: translateY(4px) rotate(1deg);
+  }
+  100% {
+    transform: none;
+  }
+}
+
+@keyframes pg-pop {
+  0% {
+    opacity: 0;
+    transform: scale(0.4);
+  }
+  100% {
+    opacity: 1;
+    transform: none;
+  }
+}
+
+.ui-root .pg-rank-name {
+  position: relative;
+  z-index: 2;
+  margin-top: 4px;
+  color: #fff;
+  font-weight: 700;
+  font-size: 50px;
+  line-height: 1;
+  text-shadow: var(--stroke-3);
+  animation: pg-pop 0.5s var(--bounce) 0.75s both;
+}
+
+.ui-root .pg-rank-motto {
+  position: relative;
+  z-index: 2;
+  margin-top: 8px;
+  padding: 3px 14px;
+  border: 3px solid var(--line);
+  border-radius: 999px;
+  background: var(--th-paper);
+  color: var(--th-paper-ink);
+  font-weight: 600;
+  font-size: 18px;
+  animation: pg-pop 0.45s var(--bounce) 0.85s both;
+}
+
+.ui-root .pg-rank-gifts {
+  position: relative;
+  z-index: 2;
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: center;
+  gap: 8px;
+  margin: 14px 0 10px;
+}
+
+.ui-root .pg-gift {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  padding: 4px 12px 4px 6px;
+  border: 3px solid var(--line);
+  border-radius: 12px;
+  background: linear-gradient(180deg, #fffaf0, #f1dfb6);
+  box-shadow: 0 4px 0 var(--line);
+  color: var(--th-paper-ink);
+  font-weight: 700;
+  font-size: 17px;
+  animation: pg-pop 0.45s var(--bounce) var(--d, 0.9s) both;
+}
+
+.ui-root .pg-gift .ico {
+  width: 30px;
+  height: 30px;
+}
+
+.ui-root .pg-gift .ico svg {
+  width: 100%;
+  height: 100%;
+}
+
+.ui-root .pg-gift.decor {
+  background: linear-gradient(180deg, var(--brass-hi), var(--brass));
+}
+
+.ui-root .pg-gift .gl {
+  width: 24px;
+  height: 24px;
+  color: #c0392b;
+}
+
+.ui-root .pg-rank > .pg-hint {
+  position: relative;
+  z-index: 2;
+  padding: 3px 12px;
+  border-radius: 999px;
+  background: rgba(255, 250, 240, 0.85);
+  animation: pg-pop 0.4s ease-out 1.4s both;
+}
+
+/* ------------------------------------------------------------------ */
+/* Sello de logro                                                       */
+/* ------------------------------------------------------------------ */
+
+.ui-root .pg-stamp {
+  position: absolute;
+  right: 26px;
+  top: 30%;
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  min-width: 250px;
+  padding: 10px 20px 10px 12px;
+  border: 4px solid var(--line);
+  border-radius: 12px;
+  background:
+    radial-gradient(circle at 18% 30%, rgba(255, 255, 255, 0.6), rgba(255, 255, 255, 0) 40%),
+    linear-gradient(170deg, #fffaf0, #f4e3bd);
+  box-shadow: 0 6px 0 rgba(8, 20, 38, 0.5), 0 14px 26px rgba(0, 0, 0, 0.3);
+  pointer-events: auto;
+  cursor: pointer;
+  transform: rotate(-2deg);
+  animation:
+    pg-tag-in 0.4s var(--bounce) both,
+    pg-tag-out 0.35s ease-in 2.85s forwards;
+}
+
+/* Con un panel abierto (a la derecha), el sello sale a la izquierda. */
+.ui-root .pg-layer.pg-left .pg-stamp {
+  right: auto;
+  left: 26px;
+}
+
+@keyframes pg-tag-in {
+  from {
+    opacity: 0;
+    transform: translateX(80px) rotate(8deg);
+  }
+}
+
+@keyframes pg-tag-out {
+  to {
+    opacity: 0;
+    transform: translateY(-24px) rotate(-2deg);
+  }
+}
+
+.ui-root .pg-stamp-seal {
+  display: flex;
+  flex: none;
+  align-items: center;
+  justify-content: center;
+  width: 64px;
+  height: 64px;
+  border: 4px solid var(--c, #e0573f);
+  border-radius: 50%;
+  outline: 2px dashed var(--c, #e0573f);
+  outline-offset: -11px;
+  color: var(--c, #e0573f);
+  background: rgba(255, 255, 255, 0.35);
+  animation: pg-slam 0.42s cubic-bezier(0.5, 0, 0.75, 0) 0.18s both;
+}
+
+.ui-root .pg-stamp-seal svg {
+  width: 30px;
+  height: 30px;
+  stroke-width: 2.6;
+}
+
+@keyframes pg-slam {
+  0% {
+    opacity: 0;
+    transform: scale(2.6) rotate(-30deg);
+  }
+  70% {
+    opacity: 1;
+    transform: scale(0.92) rotate(-12deg);
+  }
+  100% {
+    transform: scale(1) rotate(-12deg);
+  }
+}
+
+.ui-root .pg-stamp-txt {
+  display: flex;
+  flex-direction: column;
+  line-height: 1.05;
+}
+
+.ui-root .pg-stamp-txt small {
+  color: #a0703a;
+  font-weight: 700;
+  font-size: 14px;
+  letter-spacing: 0.08em;
+  text-transform: uppercase;
+}
+
+.ui-root .pg-stamp-txt b {
+  color: #2c1a0b;
+  font-weight: 700;
+  font-size: 23px;
+}
+
+/* ------------------------------------------------------------------ */
+/* Día completado                                                       */
+/* ------------------------------------------------------------------ */
+
+.ui-root .pg-day {
+  position: absolute;
+  inset: 0;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  background: radial-gradient(ellipse at 50% 50%, rgba(7, 18, 34, 0.35), rgba(7, 18, 34, 0) 70%);
+  animation: fade-in 0.4s ease-out;
+}
+
+.ui-root .pg-day-card {
+  position: relative;
+  width: 520px;
+  padding: 22px 26px 18px;
+  border: 4px solid var(--line);
+  border-radius: 14px;
+  background: linear-gradient(160deg, #fffaf0, #f4e3bd 70%, #ead29c);
+  color: #4a2f17;
+  box-shadow: inset 0 0 0 6px #fffaf0, inset 0 0 0 9px #e2564a, inset 0 0 0 12px #fffaf0, inset 0 0 0 15px #2f6fae, 0 10px 0 rgba(8, 20, 38, 0.5), 0 26px 50px rgba(0, 0, 0, 0.45);
+  pointer-events: auto;
+  cursor: pointer;
+  transform: rotate(-1.5deg);
+  animation:
+    pg-card-in 0.7s var(--bounce) both,
+    pg-tag-out 0.4s ease-in 13.6s forwards;
+}
+
+@keyframes pg-card-in {
+  0% {
+    opacity: 0;
+    transform: translateY(120px) rotate(10deg) scale(0.8);
+  }
+  65% {
+    opacity: 1;
+    transform: translateY(-8px) rotate(-3deg);
+  }
+  100% {
+    transform: rotate(-1.5deg);
+  }
+}
+
+.ui-root .pg-day-sun {
+  position: absolute;
+  top: -30px;
+  right: 22px;
+  width: 74px;
+  height: 74px;
+  padding: 12px;
+  border: 4px solid var(--line);
+  border-radius: 50%;
+  background: radial-gradient(circle at 40% 35%, #fff1a8, #ffc83d 60%, #f5a524);
+  color: var(--line);
+  box-shadow: 0 5px 0 var(--line);
+  animation:
+    pg-pop 0.5s var(--bounce) 0.2s both,
+    pg-spin 18s linear infinite;
+}
+
+.ui-root .pg-day-sun svg {
+  width: 100%;
+  height: 100%;
+  stroke-width: 2.4;
+}
+
+.ui-root .pg-day-head {
+  display: flex;
+  align-items: baseline;
+  gap: 12px;
+  padding: 4px 4px 12px;
+}
+
+.ui-root .pg-day-head b {
+  color: #2c1a0b;
+  font-weight: 700;
+  font-size: 54px;
+  line-height: 1;
+}
+
+.ui-root .pg-day-head span {
+  color: #d1611f;
+  font-weight: 700;
+  font-size: 28px;
+}
+
+.ui-root .pg-day-grid {
+  display: grid;
+  grid-template-columns: repeat(3, 1fr);
+  gap: 10px;
+}
+
+.ui-root .pg-tile {
+  display: grid;
+  grid-template-columns: auto 1fr;
+  grid-template-rows: auto auto;
+  align-items: center;
+  column-gap: 8px;
+  padding: 8px 10px;
+  border: 3px solid #d8bf8c;
+  border-radius: 12px;
+  background: rgba(255, 252, 244, 0.85);
+  animation: pg-pop 0.4s var(--bounce) var(--d, 0.3s) both;
+}
+
+.ui-root .pg-tile .gl {
+  grid-row: span 2;
+  width: 32px;
+  height: 32px;
+  color: #2f6fae;
+}
+
+.ui-root .pg-tile b {
+  color: #2c1a0b;
+  font-weight: 700;
+  font-size: 30px;
+  line-height: 1;
+}
+
+.ui-root .pg-tile span:last-child {
+  color: #7a5532;
+  font-weight: 600;
+  font-size: 14px;
+}
+
+.ui-root .pg-day-rank {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  margin-top: 12px;
+  padding: 6px 12px;
+  border: 3px solid var(--line);
+  border-radius: 12px;
+  background: linear-gradient(180deg, var(--brass-hi), var(--brass));
+  animation: pg-pop 0.45s var(--bounce) var(--d, 1s) both;
+}
+
+.ui-root .pg-mini-badge {
+  display: block;
+  flex: none;
+  width: 44px;
+  height: 49px;
+}
+
+.ui-root .pg-day-rank span,
+.ui-root .pg-day-goal span {
+  display: flex;
+  flex-direction: column;
+  line-height: 1.05;
+}
+
+.ui-root .pg-day-rank small,
+.ui-root .pg-day-goal small {
+  color: #7a5532;
+  font-weight: 700;
+  font-size: 13px;
+  letter-spacing: 0.06em;
+  text-transform: uppercase;
+}
+
+.ui-root .pg-day-rank b,
+.ui-root .pg-day-goal b {
+  color: #2c1a0b;
+  font-weight: 700;
+  font-size: 22px;
+}
+
+.ui-root .pg-day-stamps {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px;
+  margin-top: 12px;
+}
+
+.ui-root .pg-mini-stamp {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  width: 46px;
+  height: 46px;
+  border: 3px solid var(--c, #e0573f);
+  border-radius: 50%;
+  outline: 2px dashed var(--c, #e0573f);
+  outline-offset: -8px;
+  color: var(--c, #e0573f);
+  animation: pg-slam 0.36s cubic-bezier(0.5, 0, 0.75, 0) var(--d, 0.6s) both;
+}
+
+.ui-root .pg-mini-stamp svg {
+  width: 22px;
+  height: 22px;
+  stroke-width: 2.6;
+}
+
+.ui-root .pg-more {
+  color: #7a5532;
+  font-weight: 700;
+  font-size: 18px;
+}
+
+.ui-root .pg-day-goal {
+  display: grid;
+  grid-template-columns: auto auto 1fr;
+  align-items: center;
+  gap: 10px;
+  margin-top: 14px;
+  padding: 8px 12px;
+  border: 3px dashed #c98d1c;
+  border-radius: 12px;
+  background: rgba(255, 233, 166, 0.55);
+}
+
+.ui-root .pg-day-goal > .gl {
+  width: 30px;
+  height: 30px;
+  color: #c0392b;
+}
+
+.ui-root .pg-day-goal em {
+  color: #2f6fae;
+  font-style: normal;
+  font-weight: 700;
+  font-size: 17px;
+  text-align: right;
+}
+
+.ui-root .pg-day-card > .pg-hint {
+  display: flex;
+  justify-content: flex-end;
+  margin-top: 12px;
+}
+
+/* ------------------------------------------------------------------ */
+/* Ficha de rango (pestaña Barco) y postal de pausa                     */
+/* ------------------------------------------------------------------ */
+
+.ui-root .rk-card {
+  display: grid;
+  grid-template-columns: auto 1fr;
+  gap: 4px 14px;
+  align-items: center;
+  margin-bottom: 12px;
+  padding: 10px 14px 12px 10px;
+  border: 3px solid var(--line);
+  border-radius: 14px;
+  background:
+    radial-gradient(circle at 12% 30%, rgba(255, 255, 255, 0.18), rgba(255, 255, 255, 0) 45%),
+    linear-gradient(180deg, rgba(10, 30, 56, 0.35), rgba(10, 30, 56, 0.55));
+  box-shadow: inset 0 0 0 2px rgba(255, 226, 150, 0.25);
+}
+
+.ui-root .rk-card .rk-badge {
+  display: block;
+  grid-row: span 3;
+  width: 86px;
+  height: 96px;
+  filter: drop-shadow(0 4px 0 rgba(8, 20, 38, 0.5));
+}
+
+.ui-root .rk-title {
+  display: flex;
+  flex-direction: column;
+  line-height: 1.05;
+}
+
+.ui-root .rk-title small {
+  color: var(--brass-hi);
+  font-family: var(--font-game);
+  font-weight: 700;
+  font-size: 13px;
+  letter-spacing: 0.08em;
+  text-transform: uppercase;
+}
+
+.ui-root .rk-title b {
+  color: #fff;
+  font-family: var(--font-game);
+  font-weight: 700;
+  font-size: 28px;
+  text-shadow: var(--stroke-2);
+}
+
+.ui-root .rk-next {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  color: var(--ink-dim);
+  font-family: var(--font-game);
+  font-weight: 600;
+  font-size: 15px;
+}
+
+.ui-root .rk-next b {
+  color: var(--brass-hi);
+}
+
+.ui-root .rk-next .bar {
+  flex: 1;
+}
+
+.ui-root .rk-reqs {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+}
+
+.ui-root .rk-req {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  padding: 2px 9px 2px 5px;
+  border: 2px solid var(--line);
+  border-radius: 999px;
+  background: rgba(255, 250, 240, 0.12);
+  color: var(--ink);
+  font-family: var(--font-game);
+  font-weight: 600;
+  font-size: 14px;
+}
+
+.ui-root .rk-req .gl {
+  width: 18px;
+  height: 18px;
+}
+
+.ui-root .rk-req.done {
+  border-color: #2c6e2a;
+  background: linear-gradient(180deg, var(--candy-green-hi), var(--candy-green-lo));
+  color: #0f2a0b;
+}
+
+.ui-root .rk-req em {
+  color: var(--brass-hi);
+  font-style: normal;
+}
+
+.ui-root .rk-req.done em {
+  color: #0f2a0b;
+}
+
+.ui-root .rk-max {
+  color: var(--brass-hi);
+  font-family: var(--font-game);
+  font-weight: 700;
+  font-size: 16px;
+}
+
+/* Postal de pausa: rango con su insignia y lo que falta. */
+.ui-root .pc-rank {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  margin: 8px 0 2px;
+  padding: 6px 10px 6px 6px;
+  border: 3px solid #d8bf8c;
+  border-radius: 12px;
+  background: rgba(255, 252, 244, 0.8);
+}
+
+.ui-root .pc-rank .rk-badge {
+  display: block;
+  flex: none;
+  width: 46px;
+  height: 52px;
+}
+
+.ui-root .pc-rank span {
+  display: flex;
+  flex-direction: column;
+  min-width: 0;
+  line-height: 1.1;
+}
+
+.ui-root .pc-rank b {
+  color: #2c1a0b;
+  font-weight: 700;
+  font-size: 20px;
+}
+
+.ui-root .pc-rank small {
+  overflow: hidden;
+  color: #2f6fae;
+  font-weight: 700;
+  font-size: 14px;
+  white-space: nowrap;
+  text-overflow: ellipsis;
+}
+
+/* ------------------------------------------------------------------ */
+/* Página Logros del Diario                                             */
+/* ------------------------------------------------------------------ */
+
+.ui-root .ach-page {
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+  min-height: 0;
+}
+
+.ui-root .ach-head {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  color: var(--ink);
+  font-family: var(--font-game);
+  font-weight: 700;
+  font-size: 18px;
+}
+
+.ui-root .ach-head .bar {
+  flex: 1;
+}
+
+.ui-root .ach-grid {
+  display: grid;
+  grid-template-columns: repeat(4, 1fr);
+  gap: 10px;
+  padding: 2px 4px 8px 2px;
+}
+
+.ui-root .ach {
+  position: relative;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 4px;
+  padding: 10px 6px 8px;
+  border: 3px solid var(--line);
+  border-radius: 14px;
+  background: linear-gradient(180deg, #fffaf0, #f1dfb6);
+  color: #2c1a0b;
+  font-family: var(--font-game);
+  text-align: center;
+  box-shadow: 0 4px 0 rgba(8, 20, 38, 0.45);
+}
+
+.ui-root .ach-seal {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  width: 54px;
+  height: 54px;
+  border: 3px solid var(--line);
+  border-radius: 50%;
+  background: radial-gradient(circle at 35% 30%, rgba(255, 255, 255, 0.55), rgba(255, 255, 255, 0) 45%), var(--c, #3f8fd0);
+  color: #fff;
+  box-shadow: inset 0 -4px 0 rgba(0, 0, 0, 0.18), 0 3px 0 var(--line);
+  transform: rotate(-8deg);
+}
+
+.ui-root .ach-seal svg {
+  width: 28px;
+  height: 28px;
+  stroke-width: 2.6;
+}
+
+.ui-root .ach b {
+  font-weight: 700;
+  font-size: 15px;
+  line-height: 1.1;
+}
+
+.ui-root .ach small {
+  color: #7a5532;
+  font-weight: 600;
+  font-size: 12px;
+  line-height: 1.1;
+}
+
+/* En silueta: gris, con contorno a trazos y la pista. */
+.ui-root .ach.locked {
+  border-style: dashed;
+  border-color: rgba(18, 35, 58, 0.6);
+  background: rgba(10, 30, 56, 0.4);
+  color: var(--ink-faint);
+  box-shadow: none;
+}
+
+.ui-root .ach.locked .ach-seal {
+  border-style: dashed;
+  border-color: rgba(157, 182, 207, 0.6);
+  background: rgba(10, 30, 56, 0.55);
+  color: rgba(157, 182, 207, 0.55);
+  box-shadow: none;
+  transform: none;
+}
+
+.ui-root .ach.locked small {
+  color: var(--ink-faint);
+}
+
+.ui-root .ach-prog {
+  width: 80%;
+  height: 7px;
+  overflow: hidden;
+  border: 2px solid rgba(18, 35, 58, 0.8);
+  border-radius: 999px;
+  background: rgba(10, 30, 56, 0.6);
+}
+
+.ui-root .ach-prog i {
+  display: block;
+  height: 100%;
+  background: var(--brass);
+}

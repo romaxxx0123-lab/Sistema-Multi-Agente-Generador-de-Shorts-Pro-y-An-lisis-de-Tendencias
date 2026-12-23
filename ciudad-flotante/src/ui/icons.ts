@@ -527,6 +527,10 @@ const GLYPHS: Record<string, string> = {
   rain: `<path ${G} d="M7 15h10.5a4 4 0 0 0 .3-8 6 6 0 0 0-11.4 1.4A3.3 3.3 0 0 0 7 15z"/><path ${G} d="M8.5 18l-1 2.5M12.5 18l-1 2.5M16.5 18l-1 2.5"/>`,
   storm: `<path ${G} d="M7 14.5h10.5a4 4 0 0 0 .3-8 6 6 0 0 0-11.4 1.4A3.3 3.3 0 0 0 7 14.5z"/><path ${F} d="M12.8 13.5 9.5 18h2.6l-1 4 3.6-5h-2.6z"/>`,
   fog: `<path ${G} d="M4 9h16M6 13h12M4 17h16M8 21h8"/>`,
+  // Pecera (coleccion): amanecer, cinta de medir y cofre del tesoro.
+  sunrise: `<path ${G} d="M3 18h18M6.5 18a5.5 5.5 0 0 1 11 0M12 5v3M4.6 9.6l1.8 1.6M19.4 9.6l-1.8 1.6M5 21.5h14"/>`,
+  ruler: `<rect ${G} x="2.5" y="8" width="19" height="8" rx="1.6"/><path ${G} d="M6.5 8v3M10 8v4.5M13.5 8v3M17 8v4.5"/>`,
+  chest: `<path ${G} d="M3.5 11h17v8.5h-17zM3.5 11V9a4 4 0 0 1 4-4h9a4 4 0 0 1 4 4v2"/><path ${F} d="M10.5 10h3v4h-3z"/>`,
   partly: `<path ${G} d="M8.5 4v1.5M3.5 9H5M4.9 5.4 6 6.5M12.2 5.4 11 6.5"/><path ${G} d="M5.6 11.2a3.5 3.5 0 0 1 6.3-3.1"/><path ${G} d="M9 19.5h8.5a3.3 3.3 0 0 0 .3-6.6 5 5 0 0 0-9.6 1.3A2.7 2.7 0 0 0 9 19.5z"/>`,
   wind: `<path ${G} d="M3 8h11a3 3 0 1 0-3-3M3 12h15a3 3 0 1 1-3 3M3 16h7"/>`,
   clock: `<circle ${G} cx="12" cy="12" r="9"/><path ${G} d="M12 7v5l3 2"/>`,

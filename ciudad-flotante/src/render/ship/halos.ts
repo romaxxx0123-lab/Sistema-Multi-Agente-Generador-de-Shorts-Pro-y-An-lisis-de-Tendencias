@@ -17,11 +17,11 @@ import type { LightSpot } from './structure';
 
 /** Aspecto de cada tipo de luz (colores sRGB, diámetro en metros, parpadeo). */
 export const HALO_LOOK = {
-  room: { color: '#ffd596', size: 0.95, flicker: 0.05 },
-  hold: { color: '#ffb85c', size: 1.05, flicker: 0.45 },
-  deck: { color: '#ffc46b', size: 1.25, flicker: 0.12 },
-  lantern: { color: '#ffbe5c', size: 1.35, flicker: 0.3 },
-  flood: { color: '#fff0cf', size: 2.4, flicker: 0 },
+  room: { color: '#ffd596', size: 1.1, flicker: 0.05 },
+  hold: { color: '#ffb85c', size: 1.2, flicker: 0.45 },
+  deck: { color: '#ffc46b', size: 1.7, flicker: 0.12 },
+  lantern: { color: '#ffbe5c', size: 1.8, flicker: 0.3 },
+  flood: { color: '#fff0cf', size: 3.0, flicker: 0 },
 } as const;
 
 interface LevelHalos {
@@ -35,6 +35,8 @@ export class ShipHalos {
   readonly group = new THREE.Group();
   private levels: LevelHalos[] = [];
   private key = '';
+  /** Últimas fuentes vistas (si son las mismas, ni se mira la firma). */
+  private src: [readonly LightSpot[] | null, readonly THREE.Vector3[] | null, THREE.Vector3 | null, number] = [null, null, null, -1];
 
   constructor(private readonly shared: GlowShared) {
     this.group.name = 'halos-barco';
@@ -50,6 +52,9 @@ export class ShipHalos {
    * faroles del aparejo, que van con los techos del nivel `levels`) y el foco del palo.
    */
   setSpots(spots: readonly LightSpot[], lamps: readonly THREE.Vector3[], flood: THREE.Vector3 | null, levels: number): void {
+    const src = this.src;
+    if (src[0] === spots && src[1] === lamps && src[2] === flood && src[3] === levels) return;
+    this.src = [spots, lamps, flood, levels];
     let key = `${levels}|${flood ? `${flood.x.toFixed(2)},${flood.y.toFixed(2)}` : '-'}|`;
     for (const s of spots) key += `${s.kind[0]}${s.level}:${s.x.toFixed(2)},${s.y.toFixed(2)},${s.z.toFixed(2)};`;
     for (const p of lamps) key += `f${p.x.toFixed(2)},${p.y.toFixed(2)},${p.z.toFixed(2)};`;

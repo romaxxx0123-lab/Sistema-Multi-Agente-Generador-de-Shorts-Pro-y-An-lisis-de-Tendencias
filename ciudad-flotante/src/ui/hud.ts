@@ -303,6 +303,11 @@ export class Hud {
   private lastRegion: string | null = null;
   /** El juego espera un clic para capturar el ratón (icono de ratón en el centro). */
   private awaitingClick = false;
+  /**
+   * Hay un menú a pantalla completa (portada, pausa, muerte, intro) o la llegada: los avisos que no
+   * son de peligro esperan sin caducar y sin verse (no salen encima de la postal de pausa).
+   */
+  private menuHold = false;
 
   constructor(
     layer: HTMLElement,
@@ -372,6 +377,8 @@ export class Hud {
   }
 
   private pushHeadline(title: string, kind: NotifyKind, glyph: string | null, detail: string, key?: string): number {
+    // Guardar desde el menú ya lo confirma el propio tablero: sin aviso repetido al volver al juego.
+    if (this.menuHold && kind !== 'danger' && /^Partida guardada/.test(title)) return -1;
     const entry: Omit<ToastEntry, 'count'> = { id: this.nextId++, text: title, kind, born: this.time, ttl: TOAST_TTL[kind] ?? 5 };
     if (key) entry.key = key;
     if (glyph) entry.glyph = glyph;
@@ -472,6 +479,12 @@ export class Hud {
     this.time += dt;
     if (dt > 0) this.fps += (1 / dt - this.fps) * Math.min(1, dt * 2);
     const now = this.time;
+    // Con un menú delante, los avisos que no son de peligro y los rótulos esperan (no caducan).
+    this.menuHold = !!(opts.menuOpen || opts.quiet);
+    if (this.menuHold && dt > 0) {
+      for (const t of this.toasts) if (t.kind !== 'danger') t.born += dt;
+      if (this.banners[0]) this.banners[0].born += dt;
+    }
     this.toasts = this.toasts.filter((t) => now - t.born < t.ttl);
     this.feed = this.feed.filter((f) => now - f.born < 3.4);
     while (this.banners.length && now - this.banners[0]!.born > this.banners[0]!.ttl) {
@@ -549,13 +562,17 @@ export class Hud {
         if (!opts.panelOpen) out.push(this.crosshair(), this.promptNode());
         if (this.awaitingClick && !opts.panelOpen && !opts.menuOpen) out.push(this.clickHint());
         if (!opts.panelOpen) out.push(this.hotbar());
-        out.push(this.events());
+        // Con un panel abierto, las fichas de sucesos y encargos se apartan: el panel ocupa su sitio.
+        if (!opts.panelOpen) out.push(this.events());
       }
       out.push(this.feedNode());
-      out.push(this.banner());
+      if (!opts.panelOpen) out.push(this.banner());
     }
     if (ctx.settings.showFps) out.push(h('div', { key: 'fps', class: 'hud-fps' }, `${Math.round(this.fps)} FPS`));
-    out.push(this.toastsNode(opts.panelOpen));
+    if (opts.panelOpen && playing && p.alive) {
+      // Panel acoplado a la derecha: rótulos y avisos, en una columna bajo el reloj (el 40 % izquierdo).
+      out.push(h('div', { key: 'side', class: 'hud-side' }, this.banner(), this.toastsNode(true, false)));
+    } else out.push(this.toastsNode(opts.panelOpen, this.menuHold));
     return out;
   }
 
@@ -926,9 +943,10 @@ export class Hud {
     );
   }
 
-  private toastsNode(compact: boolean): VNode {
-    // Con un panel abierto, solo el aviso más reciente (no tapa las pestañas).
-    const list = compact ? this.toasts.slice(-1) : this.toasts;
+  private toastsNode(compact: boolean, menu: boolean): VNode {
+    // Con un panel abierto, solo el aviso más reciente (no tapa las pestañas); con un menú, solo peligros.
+    const all = menu ? this.toasts.filter((t) => t.kind === 'danger') : this.toasts;
+    const list = compact ? all.slice(-1) : all;
     return h(
       'div',
       { key: 'toasts', class: cx('hud-toasts', compact && 'compact'), role: 'status', 'aria-live': 'polite' },

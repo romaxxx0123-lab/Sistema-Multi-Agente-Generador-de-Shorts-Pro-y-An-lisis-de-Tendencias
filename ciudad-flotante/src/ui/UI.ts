@@ -28,6 +28,7 @@ import { Menus } from './menus';
 import { Transition, type TransitionKind } from './transition';
 import { renderPanel } from './panels/index';
 import { newPages, PageReader, pageDestination } from './story';
+import { ProgressUi } from './progress';
 import { Tooltip } from './tooltip';
 import { cx, h, patch } from './vdom';
 import { gl, kbd } from './widgets';
@@ -229,6 +230,8 @@ export class UI {
   private arrivalShotTime = 0;
   /** Lector no bloqueante de las hojas del cuaderno. */
   private readonly reader: PageReader;
+  /** Rango nuevo, sellos de logro y tarjeta «Día N completado» (progress.ts). */
+  private readonly progress: ProgressUi;
   /** Hojas del cuaderno ya leídas la última vez que se miró (para abrir el lector con las nuevas). */
   private seenPages: number[] = [];
   /** ¿Se había llegado a Puerto Esperanza la última vez que se miró? */
@@ -287,6 +290,7 @@ export class UI {
     this.panelLayer.addEventListener('mouseover', (e) => this.onPanelHover(e));
 
     this.reader = new PageReader(this.layer);
+    this.progress = new ProgressUi(this.layer, ctx, (name, pitch) => this.ctx.bus.emit('sfx', pitch === undefined ? { name } : { name, pitch }));
 
     this.overLayer = document.createElement('div');
     this.overLayer.className = 'ui-layer ui-over';
@@ -574,6 +578,7 @@ export class UI {
     this.drag.cancel();
     this.reader.hide();
     this.syncStory();
+    this.progress.reset();
   }
 
   /**
@@ -672,6 +677,9 @@ export class UI {
       if (r.nudge) this.toast(ARRIVAL_NUDGE, 'good');
     }
     this.watchStory();
+    // Rango, logros y resumen del día: esperan a que no haya menú, transición ni modo construcción.
+    const pl = ctx.sim.state.player;
+    this.progress.update(dtReal, { blocked: this.menuOpen || this.fx.active || ctx.paused || ctx.mode !== 'play' || !pl.alive, sleeping: !!pl.sleeping, panelOpen: this.panelOpen });
     // La pantalla de llegada se ve sola, sobre la celebración: sin HUD ni avisos encima.
     this.hud.update(dtReal, { panelOpen: this.panelOpen, menuOpen: this.menuOpen, quiet: this.menus.screen === 'arrival' || this.intro.playing });
     this.reader.update(dtReal, { hidden: this.menuOpen || this.panelOpen || ctx.mode !== 'play' || !ctx.sim.state.player.alive });
@@ -717,6 +725,8 @@ export class UI {
     const sl = !!p.sleeping;
     if (sl === this.wasSleeping) return;
     this.wasSleeping = sl;
+    // Al despertar, la tarjeta del día (si pasó uno) sale tras el amanecer.
+    if (!sl) this.progress.onWake();
     if (!p.alive || (this.ctx.mode !== 'play' && this.ctx.mode !== 'build') || this.fx.active) return;
     this.fx.run(sl ? 'sueno' : 'amanecer');
   }

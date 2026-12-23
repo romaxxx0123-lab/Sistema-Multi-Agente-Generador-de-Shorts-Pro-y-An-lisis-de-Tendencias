@@ -239,6 +239,8 @@ export class ProgressUi {
    */
   update(dt: number, o: { blocked: boolean; sleeping: boolean; panelOpen: boolean }): void {
     const step = Number.isFinite(dt) ? Math.max(0, Math.min(0.25, dt)) : 0;
+    // Con un panel abierto (a la derecha) los sellos salen a la izquierda.
+    if (this.el.classList.contains('pg-left') !== o.panelOpen) this.el.classList.toggle('pg-left', o.panelOpen);
     if (this.cur) {
       // Un menú o una transición encima: se recoge sin perderla del todo (un logro vuelve a la cola).
       if (o.blocked || o.sleeping) {

@@ -80,3 +80,78 @@ export function toonMaterial(params: THREE.MeshLambertMaterialParameters = {}): 
   installToonShading();
   return new THREE.MeshLambertMaterial(params);
 }
+
+/* ------------------------------------------------------------------ */
+/* Gradación de color por hora (sin pasadas: dentro del tone mapping)  */
+/* ------------------------------------------------------------------ */
+
+/**
+ * Gradación de color de la escena, compartida por TODOS los materiales: `lo` tiñe las sombras y
+ * `hi` las luces (xyz: tinte multiplicativo relativo, 0 = sin cambio) y `lo.w` es la saturación
+ * extra. Todo a 0 = imagen sin tocar. El Renderer la rellena cada frame según la hora (cálida al
+ * atardecer, sombras azuladas de noche con las luces de los faroles cálidas).
+ *
+ * Cómo llega a todos sin pasada final: es un uniforme más en las plantillas de three.js
+ * (`ShaderLib`); al compilar, cada material clona esas plantillas, pero un `Float32Array` se copia
+ * por referencia, así que todos leen el mismo búfer. El código va al principio del tone mapping
+ * ACES (`tonemapping_pars_fragment`), que ya ejecutan todos los materiales: unas pocas operaciones
+ * por píxel. Los materiales propios (ShaderMaterial) que no lo declaran leen 0: sin cambio.
+ */
+export const GRADE = {
+  lo: new Float32Array(4),
+  hi: new Float32Array(4),
+};
+
+const ACES_HEAD = 'vec3 ACESFilmicToneMapping( vec3 color ) {';
+
+const GRADE_GLSL = /* glsl */ `
+uniform vec4 toonGradeLo;
+uniform vec4 toonGradeHi;
+// Gradación por hora (render/toon.ts): tinte de sombras y de luces y saturación.
+vec3 toonGrade( vec3 c ) {
+	float l = dot( c, vec3( 0.2126, 0.7152, 0.0722 ) );
+	c *= vec3( 1.0 ) + mix( toonGradeLo.xyz, toonGradeHi.xyz, smoothstep( 0.015, 0.45, l ) );
+	float l2 = dot( c, vec3( 0.2126, 0.7152, 0.0722 ) );
+	return max( vec3( 0.0 ), mix( vec3( l2 ), c, 1.0 + toonGradeLo.w ) );
+}
+`;
+
+let gradeInstalled = false;
+
+/** ¿Está activa la gradación? (falso si el trozo de three.js no es el esperado). */
+export function colorGradeActive(): boolean {
+  return gradeInstalled && THREE.ShaderChunk.tonemapping_pars_fragment.includes('toonGrade');
+}
+
+/**
+ * Instala la gradación en el tone mapping ACES y su uniforme en las plantillas de materiales.
+ * Idempotente; antes de compilar ningún material. Si three.js cambiase, no toca nada.
+ */
+export function installColorGrade(): boolean {
+  if (gradeInstalled) return colorGradeActive();
+  gradeInstalled = true;
+  const src = THREE.ShaderChunk.tonemapping_pars_fragment;
+  if (!src.includes(ACES_HEAD)) {
+    console.warn('[render] gradación de color desactivada: el tone mapping de three.js no es el esperado');
+    return false;
+  }
+  (THREE.ShaderChunk as Record<string, string>)['tonemapping_pars_fragment'] = src.replace(ACES_HEAD, `${GRADE_GLSL}\n${ACES_HEAD}\n\tcolor = toonGrade( color );`);
+  for (const lib of Object.values(THREE.ShaderLib) as { uniforms?: Record<string, THREE.IUniform> }[]) {
+    if (!lib.uniforms) continue;
+    lib.uniforms['toonGradeLo'] = { value: GRADE.lo };
+    lib.uniforms['toonGradeHi'] = { value: GRADE.hi };
+  }
+  return true;
+}
+
+/** Fija la gradación (sombras, luces y saturación extra). */
+export function setColorGrade(lo: readonly [number, number, number], hi: readonly [number, number, number], sat: number): void {
+  GRADE.lo[0] = lo[0];
+  GRADE.lo[1] = lo[1];
+  GRADE.lo[2] = lo[2];
+  GRADE.lo[3] = sat;
+  GRADE.hi[0] = hi[0];
+  GRADE.hi[1] = hi[1];
+  GRADE.hi[2] = hi[2];
+}
+

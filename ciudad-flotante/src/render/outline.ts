@@ -8,8 +8,8 @@
  * ni texturas: un vértice más por vértice y unos pocos píxeles de relleno.
  *
  *  - Grosor en píxeles de pantalla (CSS) según la distancia: más gruesa de cerca, fina de lejos y se
- *    desvanece del todo a ~45 m (de lejos solo ensuciaría). Así un gatito en primer plano tiene una
- *    línea clara y el barco visto desde fuera no se llena de rayas.
+ *    desvanece del todo a ~80 m (más lejos solo ensuciaría). Así un gatito en primer plano tiene una
+ *    línea clara y el barco visto desde fuera (construcción) conserva un trazo fino.
  *  - Mallas con normales lisas (los gatitos) usan su `normal`; las de facetas planas (muebles), un
  *    atributo `outlineNormal` con la normal media de cada esquina (`smoothNormals`): con la normal
  *    plana el contorno se abriría en las aristas.
@@ -35,9 +35,9 @@ export const OUTLINE = {
   farPx: 1.1,
   near: 2.5,
   far: 24,
-  /** La línea se desvanece entre estas distancias (m). */
-  fadeStart: 30,
-  fadeEnd: 46,
+  /** La línea se desvanece entre estas distancias (m): sigue en la vista de construcción (~40 m). */
+  fadeStart: 52,
+  fadeEnd: 78,
 } as const;
 
 /** Uniformes compartidos por todos los materiales de contorno (los rellena el Renderer). */

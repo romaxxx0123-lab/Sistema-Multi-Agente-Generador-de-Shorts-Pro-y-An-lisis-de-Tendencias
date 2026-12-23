@@ -2829,11 +2829,15 @@ describe('tutorial: primer día (ronda de pruebas 2)', () => {
     const settings = { ...DEFAULT_SETTINGS };
     const ctx = { sim, bus: sim.bus, settings, saveSettings() {}, renderer: { needsReloadFor: () => false }, listSaves: () => [] };
     const menus = new Menus({ appendChild() {} } as unknown as HTMLElement, ctx as never, {} as never);
-    const raw = menus as unknown as { root: string | null; refresh: () => void; settingsCard(): VNode };
+    // Ajustes es un tablero con lengüetas: «Consejos» va en la de Juego (la primera).
+    const raw = menus as unknown as { root: string | null; tab: string; opts: unknown[]; refresh: () => void; settingsBoard(): VNode };
     raw.refresh = () => {};
     raw.root = 'pause';
+    expect(raw.tab).toBe('juego');
     const tips = (): VNode => {
-      const row = vfind(raw.settingsCard(), (v) => String(v.props['class']).includes('set-row') && vtext(v).startsWith('Consejos'))[0]!;
+      raw.opts = [];
+      const row = vfind(raw.settingsBoard(), (v) => String(v.props['class']).includes('gm-row') && vtext(v).startsWith('Consejos'))[0]!;
+      expect(row, 'fila «Consejos» en la lengüeta Juego').toBeTruthy();
       return vfind(row, (v) => v.props['role'] === 'switch')[0]!;
     };
     const click = (v: VNode): void => (v.props['onclick'] as () => void)();

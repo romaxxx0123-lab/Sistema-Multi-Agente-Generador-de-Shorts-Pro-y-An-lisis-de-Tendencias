@@ -1287,6 +1287,99 @@
   font-variant-numeric: tabular-nums;
 }
 
+/* ---------- Con un panel abierto ---------- */
+
+/*
+ * Rótulos y avisos van juntos en una columna. Con el panel acoplado a la derecha (≥ 1000 px), la
+ * columna baja bajo el reloj, en el 40 % izquierdo (donde la cámara encuadra el objeto o al gatito):
+ * nada tapa el medallón, el título, la caja de diálogo ni la carta. Con el panel centrado (pantallas
+ * estrechas), cada uno conserva su sitio de siempre.
+ */
+.hud-side {
+  display: contents;
+}
+
+@media (min-width: 1000px) {
+  .hud-side {
+    position: absolute;
+    left: 16px;
+    top: 82px;
+    z-index: 40;
+    display: flex;
+    flex-direction: column;
+    align-items: flex-start;
+    gap: 10px;
+    width: min(calc(100% - min(60%, 880px) - 64px), 430px);
+    pointer-events: none;
+  }
+
+  /* Con una chapita de peligro bajo el reloj (tormenta, fondeo, rumbo), la columna baja un poco. */
+  .hud .hud-tl:has(.tl-chip) ~ .hud-side {
+    top: 122px;
+  }
+
+  .hud .hud-side > .hud-toasts,
+  .hud .hud-side > .hud-toasts.compact {
+    position: static;
+    left: auto;
+    top: auto;
+    width: 100%;
+    transform: none;
+    align-items: flex-start;
+  }
+
+  .hud .hud-side .toast {
+    max-width: 100%;
+    white-space: normal;
+  }
+
+  .hud .hud-side > .hud-banner {
+    position: static;
+    left: auto;
+    top: auto;
+    max-width: 100%;
+    transform: none;
+    transform-origin: 0 0;
+    text-align: left;
+    animation: th-pop-in 0.45s var(--bounce);
+  }
+
+  .hud .hud-side > .hud-banner.unlock {
+    gap: 10px;
+    padding: 8px 16px 8px 10px;
+  }
+
+  .hud .hud-side > .hud-banner.unlock .bn-ico {
+    width: 44px !important;
+    height: 44px !important;
+  }
+
+  .hud .hud-side > .hud-banner .bn-name {
+    font-size: 19px;
+  }
+
+  .hud .hud-side > .hud-banner.day {
+    padding: 0 0 0 4px;
+    background: none;
+  }
+
+  .hud .hud-side > .hud-banner.day .bn-title {
+    font-size: 34px;
+  }
+
+  .hud .hud-side > .hud-banner.day .bn-name {
+    font-size: 15px;
+  }
+
+  /* Lo recogido sube por la izquierda, sobre las necesidades (a la derecha está el panel). */
+  .hud.with-panel .hud-feed {
+    right: auto;
+    left: 16px;
+    bottom: 132px;
+    align-items: flex-start;
+  }
+}
+
 /* ---------- Movimiento reducido (accesibilidad) ---------- */
 
 @media (prefers-reduced-motion: reduce) {

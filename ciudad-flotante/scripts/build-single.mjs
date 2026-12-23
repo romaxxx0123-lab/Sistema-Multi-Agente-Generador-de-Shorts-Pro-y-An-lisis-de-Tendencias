@@ -90,13 +90,11 @@ const out = join(outDir, 'ciudad-flotante.html');
 writeFileSync(out, html);
 console.log(`Generado ${out} (${kb(html)})`);
 
-// Variante para publicar como página de claude.ai: el visor añade su propio esqueleto
-// (doctype, html, head, body), así que solo va el contenido: título, estilos, raíz y script.
-const title = html.match(/<title>[\s\S]*?<\/title>/)?.[0] ?? '<title>Ciudad Flotante</title>';
-const desc = html.match(/<meta name="description"[^>]*>/)?.[0] ?? '';
-const styles = [...html.matchAll(/<style>[\s\S]*?<\/style>/g)].map((m) => m[0]).join('\n');
-const scripts = [...html.matchAll(/<script type="module">[\s\S]*?<\/script>/g)].map((m) => m[0]).join('\n');
-const artifact = `${title}\n${desc}\n${styles}\n<div id="app"></div>\n${scripts}\n`;
+// Variante para publicar como página de claude.ai: el servidor de artefactos pide un documento HTML
+// completo que empiece por <!DOCTYPE html> (con su <title> y su <meta name="claude:search">).
+const artifact = html.replace(/^\s*<!doctype html>/i, '<!DOCTYPE html>');
+if (!/^<!DOCTYPE html>/.test(artifact)) throw new Error('La página publicada debe empezar por <!DOCTYPE html>');
+if (!/<meta name="claude:search"/.test(artifact)) throw new Error('Falta <meta name="claude:search"> en index.html');
 const outArtifact = join(outDir, 'ciudad-flotante.artifact.html');
 writeFileSync(outArtifact, artifact);
 console.log(`Generado ${outArtifact} (${kb(artifact)})`);

@@ -330,6 +330,17 @@ const CSS = `
 .mg-prog{position:relative;width:14px;height:190px;border-radius:8px;border:3px solid #12233a;background:rgba(18,35,58,.6);overflow:hidden}
 .mg-fill{position:absolute;left:0;right:0;bottom:0;background:linear-gradient(180deg,#ffe070,#f5a524)}
 .mg-fish{position:absolute;left:50%;width:30px;height:18px;margin:0 0 -9px -15px;transition:none}
+.mg-reel.r-rara .mg-fish svg path{fill:#c39bff}
+.mg-reel.r-legendaria .mg-fish svg path{fill:#ffd23f}
+.mg-reel.r-legendaria .mg-fish{filter:drop-shadow(0 0 6px #ffe070) drop-shadow(0 0 2px #fff)}
+.mg-reel.r-legendaria .mg-title{color:#ffe070}
+.mg-jerk{position:absolute;left:50%;top:-30px;transform:translateX(-50%) scale(0);font-weight:700;font-size:16px;color:#fff;
+  background:#d8432f;border:3px solid #12233a;border-radius:999px;padding:0 8px;box-shadow:0 3px 0 #12233a;white-space:nowrap;
+  transition:transform .12s var(--pop,cubic-bezier(.2,1.6,.4,1))}
+.mg-reel.jerk .mg-jerk{transform:translateX(-50%) scale(1) rotate(-6deg)}
+.mg-reel.jerk .mg-bar{animation:mg-shake .07s linear infinite}
+.mg-reel.calm.jerk .mg-bar{animation:none}
+.mg-col{position:relative}
 .mg-end{font-size:22px}
 .mg-end.good{color:#c9ff9c}
 .mg-end.bad{color:#ffb39f}
@@ -362,7 +373,7 @@ export class ReelView {
     const r = document.createElement('div');
     r.className = 'mg-reel';
     r.setAttribute('aria-hidden', 'true');
-    r.innerHTML = `<div class="mg-col"><div class="mg-title"></div><div class="mg-bar"><div class="mg-zone"></div><div class="mg-knob"></div></div><div class="mg-sub"><b>Clic</b>Mantén</div></div><div class="mg-prog"><div class="mg-fill"></div><div class="mg-fish">${FISH_SVG}</div></div>`;
+    r.innerHTML = `<div class="mg-col"><div class="mg-title"></div><div class="mg-bar"><div class="mg-zone"></div><div class="mg-knob"></div></div><div class="mg-sub"><b>Clic</b>Mantén</div><div class="mg-jerk">¡Tirón!</div></div><div class="mg-prog"><div class="mg-fill"></div><div class="mg-fish">${FISH_SVG}</div></div>`;
     document.body.appendChild(r);
     this.root = r;
     this.zone = r.querySelector('.mg-zone');
@@ -374,11 +385,13 @@ export class ReelView {
     return true;
   }
 
-  /** `calm`: sin temblores (ajuste «movimiento de cámara» a 0). */
-  show(label: string, calm = false): void {
+  /** `calm`: sin temblores (ajuste «movimiento de cámara» a 0). `rarity`: tiñe el pez de la barra (rara, legendaria). */
+  show(label: string, calm = false, rarity: FishRarity | null = null): void {
     if (!this.ensure() || !this.root) return;
     this.visible = true;
     this.root.classList.toggle('calm', calm);
+    this.root.classList.toggle('r-rara', rarity === 'rara');
+    this.root.classList.toggle('r-legendaria', rarity === 'legendaria');
     this.hideAt = 0;
     this.root.classList.remove('on');
     void this.root.offsetWidth;
@@ -406,6 +419,7 @@ export class ReelView {
       this.fish.style.transform = `rotate(${(-90 + wig).toFixed(1)}deg)`;
     }
     this.root.classList.toggle('danger', g.danger > 0.25);
+    this.root.classList.toggle('jerk', g.jerking);
   }
 
   /** Cartel final un instante y se oculta. */
@@ -415,7 +429,7 @@ export class ReelView {
       this.title.textContent = text;
       this.title.className = `mg-title mg-end ${good ? 'good' : 'bad'}`;
     }
-    this.root.classList.remove('danger');
+    this.root.classList.remove('danger', 'jerk');
     this.hideAt = this.clock + 0.7;
   }
 
@@ -429,6 +443,6 @@ export class ReelView {
   hide(): void {
     this.visible = false;
     this.hideAt = 0;
-    if (this.root) this.root.classList.remove('on', 'danger');
+    if (this.root) this.root.classList.remove('on', 'danger', 'jerk');
   }
 }

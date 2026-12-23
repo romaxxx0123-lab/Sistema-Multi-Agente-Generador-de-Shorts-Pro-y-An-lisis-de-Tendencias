@@ -56,10 +56,35 @@ import { Spray } from './world/spray';
 import { SightingsView } from './world/sightings';
 import { HULL_SAMPLES, hullHalfWidthAt, WaveField, type HullProfile } from './world/waves';
 import { setOutlineQuality, setOutlineViewHeight } from './outline';
-import { installToonShading } from './toon';
+import { installColorGrade, installToonShading, setColorGrade } from './toon';
 
-// Sombreado cartoon para todos los materiales Lambert: antes de compilar ningún shader.
+// Sombreado cartoon para todos los materiales Lambert y gradación de color por hora para todos:
+// antes de compilar ningún shader.
 installToonShading();
+installColorGrade();
+
+/**
+ * Gradación de color según la atmósfera (render/toon.ts): de día colores algo más vivos; al
+ * atardecer luces doradas y sombras malva; de noche sombras azul noche y las zonas que alumbran los
+ * faroles, cálidas; con tormenta, más apagado. Devuelve [sombras, luces, saturación extra].
+ */
+export function gradeFor(day: number, golden: number, storm: number, overcast: number): { lo: [number, number, number]; hi: [number, number, number]; sat: number } {
+  const night = clamp(1 - day, 0, 1);
+  const gold = clamp(golden, 0, 1) * (1 - 0.7 * clamp(overcast, 0, 1));
+  const clear = 1 - 0.8 * clamp(overcast, 0, 1);
+  const lo: [number, number, number] = [
+    -0.01 * clear - 0.03 * gold - 0.1 * night,
+    -0.035 * gold - 0.03 * night,
+    0.03 * clear + 0.07 * gold + 0.13 * night,
+  ];
+  const hi: [number, number, number] = [
+    0.015 * clear + 0.09 * gold + 0.07 * night,
+    0.008 * clear + 0.025 * gold + 0.015 * night,
+    -0.012 * clear - 0.08 * gold - 0.07 * night,
+  ];
+  const sat = 0.07 * clear * day + 0.08 * gold - 0.04 * night - 0.14 * clamp(storm, 0, 1);
+  return { lo, hi, sat };
+}
 
 /** Parámetros de cada nivel de calidad. */
 const QUALITY: Record<Quality, { pixelRatio: number; shadows: boolean; shadowMap: number }> = {
@@ -336,6 +361,8 @@ export class Renderer {
       this.atm,
     );
     const atm = this.atm;
+    const grade = gradeFor(atm.day, atm.golden, atm.storm, atm.overcast);
+    setColorGrade(grade.lo, grade.hi, grade.sat);
 
     // --- Barco sobre las olas ---
     if (newSim) this.motion.reset();
