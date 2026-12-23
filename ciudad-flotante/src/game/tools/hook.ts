@@ -14,10 +14,18 @@
  * tiempo del impulso y del vuelo (`driftAhead`). Así, con el barco a 6 nudos, apuntar encima basta.
  * Mientras siga abierto el paso «gancho» del tutorial engancha con `HOOK_LESSON_BONUS` m de margen.
  * El fallo dice solo «¡Casi!».
+ *
+ * Mostrar, no decir (ronda 9): un resto más allá del cabo (`HOOK_RANGE` < distancia ≤
+ * `HOOK_SCAN_RANGE`) no da texto. El garfio SE LANZA hacia él con el mismo impulso y el mismo vuelo y
+ * cae corto, a la distancia máxima del cabo y en la línea del resto (`shortLanding`, siempre fuera del
+ * casco): chapoteo, onda y sonido; el cabo se tensa en el aire con un tironcito (`taut`), queda un aro
+ * tenue en el agua que marca el alcance máximo y el garfio se recoge a la mano. Bajo techo o en la
+ * bodega (`throwDry`), tampoco hay texto: el garfio sale, da en la tabla de delante con un «toc» y vuelve.
  */
 import * as THREE from 'three';
 import { DEBRIS_NAMES, hullBounds } from '../../sim/debris';
 import { HOOK_RANGE, TIME_SCALE } from '../../sim/constants';
+import { type HullPlan, MARKER_HULL_GAP, outOfHull } from './hullView';
 import type { PromptInfo } from '../types';
 import { clamp01, easeInOutSine, easeOutCubic } from './aim';
 import { finiteVec } from './effects';
@@ -25,7 +33,8 @@ import type { ToolEnv } from './env';
 import type { DebrisTarget } from './targets';
 import { HaulRhythm, HEAVY_DEBRIS, HEAVY_PULL_TIME } from './minigame';
 
-export type HookPhase = 'idle' | 'windup' | 'flying' | 'pulling' | 'retract';
+/** `taut`: el garfio ha caído corto (resto fuera del alcance del cabo) y el cabo se tensa con un tironcito. */
+export type HookPhase = 'idle' | 'windup' | 'flying' | 'pulling' | 'taut' | 'retract';
 
 /** Duración del impulso antes de soltar el garfio (coincide con la animación 'throw'). */
 const WINDUP = 0.31;
@@ -33,6 +42,11 @@ const WINDUP = 0.31;
 export const PULL_TIME = 1.2;
 const RETRACT_TIME = 0.42;
 const MISS_DRAG_TIME = 0.55;
+/** Garfio corto: el cabo se tensa (s) y da el tironcito (s desde la caída); luego se recoge. */
+export const TAUT_TIME = 0.55;
+const TUG_AT = 0.24;
+/** Aro tenue del alcance máximo en el agua (radio en m; dura lo que el tirón y la recogida, ~1 s). */
+export const REACH_RING_R = 1.3;
 
 const _a = new THREE.Vector3();
 const _b = new THREE.Vector3();
@@ -71,6 +85,17 @@ export class HookTool {
   /** Avance visual suavizado del arrastre (el tirón se nota como un estirón, no un salto). */
   private visU = 0;
   private lastTaut = 0;
+  /** El lanzamiento en curso cae corto (el resto está más allá del cabo). */
+  private short = false;
+  /** Punto de caída del garfio corto (océano) y si ya dio el tironcito. */
+  private readonly shortAt = new THREE.Vector3();
+  private tugged = false;
+  /** Segundos desde que cayó el garfio corto (aro del alcance). */
+  private reachT = -1;
+  /** Lanzamiento en seco (bajo techo): punto de la tabla donde da el garfio (marco del barco). */
+  private dryAt: { x: number; y: number; z: number } | null = null;
+  /** Último lanzamiento corto: punto de caída y su distancia al jugador en planta (pruebas y depuración). */
+  lastShort: { x: number; z: number; dist: number } | null = null;
 
   constructor(private readonly env: ToolEnv) {}
 
@@ -86,7 +111,7 @@ export class HookTool {
   /** Pose del avatar en tercera persona. */
   get avatarAction(): string {
     if (this.phase === 'windup' || this.phase === 'flying') return 'throw';
-    if (this.phase === 'pulling' || this.phase === 'retract') return 'reel';
+    if (this.phase === 'pulling' || this.phase === 'taut' || this.phase === 'retract') return 'reel';
     return 'idle';
   }
 
@@ -94,12 +119,16 @@ export class HookTool {
     switch (this.phase) {
       case 'windup':
       case 'flying':
+        // El tiro corto (o en seco) no dice nada: lo cuenta el garfio al caer antes de llegar.
+        if (this.short || this.dryAt) return null;
         return { key: '', text: this.targetId !== null ? `Lanzando el gancho a: ${this.targetName}` : 'Lanzando el gancho…' };
       case 'pulling':
         if (this.haul) return { key: 'Clic', text: this.haul.combo > 1 ? `¡Tirón! ×${this.haul.combo}` : 'Clic al tensarse', progress: this.haul.u };
         return { key: '', text: 'Recogiendo…', progress: clamp01(this.t / PULL_TIME) };
+      case 'taut':
+        return null;
       case 'retract':
-        return { key: '', text: 'Recogiendo el cabo…' };
+        return this.short || this.dryAt ? null : { key: '', text: 'Recogiendo el cabo…' };
       default:
         return null;
     }
@@ -177,6 +206,49 @@ export class HookTool {
     }
   }
 
+  /** ¿El lanzamiento en curso cae corto? (resto más allá del cabo). */
+  get falling(): boolean {
+    return this.short && this.busy;
+  }
+
+  /**
+   * Resto más allá del cabo: el garfio se lanza hacia él igual que siempre (impulso y vuelo) y cae
+   * corto, a `HOOK_RANGE` m del jugador en la línea del resto y fuera del casco (`shortLanding`). No
+   * engancha nada ni dice nada. False (sin lanzar) si no hay un punto de caída válido.
+   */
+  throwShort(target: DebrisTarget): boolean {
+    if (this.busy) return false;
+    const sim = this.env.ctx.sim;
+    const p = sim.state.player.pos;
+    const at = shortLanding(hullBounds(sim), p, target.debris.pos);
+    if (!at) return false;
+    const y = this.env.waterHeight(at.x, at.z);
+    this.targetId = null;
+    this.targetName = '';
+    this.begin();
+    this.short = true;
+    this.to.set(at.x, Number.isFinite(y) ? y : 0, at.z);
+    this.shortAt.copy(this.to);
+    this.flightDur = hookFlight(Math.hypot(at.x - p.x, at.z - p.z));
+    this.lastShort = { x: at.x, z: at.z, dist: Math.hypot(at.x - p.x, at.z - p.z) };
+    return true;
+  }
+
+  /**
+   * Sin cielo ni agua delante (bajo techo, en la bodega): el garfio sale igual, da en la tabla en `at`
+   * (marco del barco: `dryCastPoint`) con un «toc» y vuelve a la mano. False si `at` no vale.
+   */
+  throwDry(at: { x: number; y: number; z: number }): boolean {
+    if (this.busy || ![at.x, at.y, at.z].every(Number.isFinite)) return false;
+    this.targetId = null;
+    this.targetName = '';
+    this.begin();
+    this.dryAt = { x: at.x, y: at.y, z: at.z };
+    this.env.shipToWorld(at.x, at.y, at.z, this.to);
+    this.flightDur = 0.3;
+    return true;
+  }
+
   /** Lanza el garfio al agua sin objetivo (punto en coordenadas de mundo). */
   throwMiss(point: THREE.Vector3): void {
     if (this.busy) return;
@@ -205,6 +277,10 @@ export class HookTool {
     this.haul = null;
     this.release = false;
     this.group = null;
+    this.short = false;
+    this.tugged = false;
+    this.reachT = -1;
+    this.dryAt = null;
     this.env.vm.play('throw');
     this.env.toolUsed('gancho', 'start');
     this.env.sfx('gancho_impulso', this.env.ctx.sim.state.player.pos);
@@ -244,9 +320,13 @@ export class HookTool {
     this.aimed = false;
     this.lead = false;
     this.haul = null;
+    this.short = false;
+    this.reachT = -1;
+    this.dryAt = null;
     const fx = this.env.fx;
     fx.grapnel.visible = false;
     fx.hookRope.visible = false;
+    fx.setReach(null);
     this.env.vm.setPart('garfio', true);
     this.env.vm.stop();
   }
@@ -319,15 +399,17 @@ export class HookTool {
             // Posición del resto corrupta: se suelta como si se hubiera perdido.
             this.targetId = null;
           } else {
-            // Se perdió el resto (lo recogió otro o se alejó): cae al agua.
+            // Se perdió el resto (lo recogió otro o se alejó): cae al agua y se recoge (se ve, sin aviso).
             this.targetId = null;
-            this.env.toast('El resto ya no está: recoges el gancho', 'info');
           }
         }
+        const dry = this.dryAt;
+        // En seco el punto va con el barco (se balancea) y el arco es bajo (hay techo).
+        if (dry) this.env.shipToWorld(dry.x, dry.y, dry.z, this.to);
         const u = clamp01(this.t / this.flightDur);
         const dist = this.from.distanceTo(this.to);
         _c.copy(this.from).add(this.to).multiplyScalar(0.5);
-        _c.y = Math.max(this.from.y, this.to.y) + 1.2 + dist * 0.16;
+        _c.y = Math.max(this.from.y, this.to.y) + (dry ? 0.3 : 1.2 + dist * 0.16);
         // Bézier cuadrática.
         const iu = 1 - u;
         this.grap.set(
@@ -341,8 +423,9 @@ export class HookTool {
       case 'pulling': {
         const pt = this.debrisPoint(_a);
         if (!pt) {
+          // El resto ya no está: el cabo vuelve flojo, sin aviso (se ve).
           this.startRetract(true);
-          this.env.toast('Se ha soltado: el resto ya no está', 'info');
+          this.env.toolUsed('gancho', 'fail');
           break;
         }
         const haul = this.haul;
@@ -372,6 +455,38 @@ export class HookTool {
         if (haul ? haul.finished && this.visU > 0.97 : this.t >= PULL_TIME) this.collect();
         break;
       }
+      case 'taut': {
+        // El garfio, corto, en el agua; el cabo se tensa y da un tironcito hacia ti (no llega).
+        const p = this.env.ctx.sim.state.player.pos;
+        const w = this.shortAt;
+        let back = 0;
+        if (this.t >= TUG_AT) {
+          if (!this.tugged) {
+            this.tugged = true;
+            this.env.sfx('tirar_cabo', p);
+            this.env.vm.kick(0.6);
+            _a.set(w.x, this.env.waterHeight(w.x, w.z) + 0.02, w.z);
+            fx.particles.burst(_a, { count: 7, color: '#e8f4f2', color2: '#9ed8e6', speed: 1.1, up: 1.8, life: 0.45, size: 0.06, gravity: 8, floor: _a.y - 0.12 });
+            fx.ripples.spawn(_a, 0.8, 0.6);
+          }
+          // Arrastrado medio metro hacia la borda, con un saltito, y se queda ahí tenso.
+          const k = clamp01((this.t - TUG_AT) / 0.16);
+          back = 0.55 * easeOutCubic(k);
+        }
+        const dx = p.x - w.x;
+        const dz = p.z - w.z;
+        const l = Math.hypot(dx, dz) || 1;
+        const x = w.x + (dx / l) * back;
+        const z = w.z + (dz / l) * back;
+        const lift = back > 0 ? Math.sin(clamp01((this.t - TUG_AT) / 0.16) * Math.PI) * 0.22 : 0;
+        this.grap.set(x, this.env.waterHeight(x, z) + 0.04 + lift, z);
+        if (!finiteVec(this.grap)) {
+          this.finish();
+          break;
+        }
+        if (this.t >= TAUT_TIME) this.startRetract(true);
+        break;
+      }
       case 'retract': {
         const u = clamp01(this.t / (this.targetId === null && this.release ? MISS_DRAG_TIME : RETRACT_TIME));
         if (this.release) this.pullU = Math.max(0, this.pullU - dt / 0.4);
@@ -395,10 +510,31 @@ export class HookTool {
   private land(): void {
     const fx = this.env.fx;
     const w = this.to;
+    if (this.dryAt) {
+      // Da en la madera: «toc», serrín, respingo de la mano y vuelve (sin agua ni aviso).
+      this.grap.copy(w);
+      fx.particles.burst(w, { count: 6, color: '#c9a36b', color2: '#e8d2a8', speed: 0.9, up: 1.5, life: 0.35, size: 0.04, gravity: 9, floor: w.y - 0.02 });
+      this.env.sfx('soltar', this.dryAt);
+      this.env.vm.kick(0.5);
+      this.env.toolUsed('gancho', 'fail');
+      this.startRetract(true);
+      return;
+    }
     _a.set(w.x, this.env.waterHeight(w.x, w.z) + 0.02, w.z);
     fx.particles.burst(_a, { count: 18, color: '#e8f4f2', color2: '#9ed8e6', speed: 1.8, up: 3.6, life: 0.7, size: 0.08, gravity: 9, floor: _a.y - 0.2 });
     fx.ripples.spawn(_a, 1.6, 1.1);
     this.env.sfx('chapoteo', { x: w.x, y: _a.y, z: w.z });
+    if (this.short) {
+      // Corto: el cabo no da más de sí. Se tensa (tironcito) y se recoge; el aro marca hasta dónde llega.
+      this.phase = 'taut';
+      this.t = 0;
+      this.tugged = false;
+      this.reachT = 0;
+      this.grap.copy(_a);
+      this.env.vm.play('pull');
+      this.env.toolUsed('gancho', 'fail');
+      return;
+    }
     if (this.targetId !== null && this.aimed) {
       // ¿Ha caído junto al resto? Si no, al agua (sin castigo: se recoge y se vuelve a lanzar).
       const d = this.env.ctx.sim.state.debris.find((x) => x.id === this.targetId);
@@ -442,7 +578,8 @@ export class HookTool {
       this.retractFrom.copy(this.hull);
       this.retractFrom.y += 1.2;
     } else {
-      this.env.toast(res.msg ?? 'No se ha podido recoger', 'warn');
+      // No se pudo subir (caso raro: dormido, sin gancho…): el resto se suelta y vuelve a su sitio
+      // mientras el cabo se recoge; se ve, sin aviso de texto.
       this.env.toolUsed('gancho', 'fail');
       this.startRetract(true);
     }
@@ -469,6 +606,14 @@ export class HookTool {
         this.grap.y += 0.35;
       }
     }
+    // Aro tenue del alcance máximo donde cayó el garfio corto: se apaga a lo largo del tirón y la recogida.
+    if (this.reachT >= 0) {
+      this.reachT += Number.isFinite(dtRender) ? Math.max(0, dtRender) : 0;
+      const w = this.shortAt;
+      const wy = this.env.waterHeight(w.x, w.z);
+      const k = 1 - clamp01(this.reachT / (TAUT_TIME + MISS_DRAG_TIME));
+      fx.setReach(k > 0 && Number.isFinite(wy) ? { x: w.x, y: wy, z: w.z } : null, REACH_RING_R, k);
+    }
     if (this.phase === 'windup') return;
     this.env.handWorld('mano', _c);
     if (!finiteVec(this.grap) || !finiteVec(_c)) {
@@ -491,6 +636,11 @@ export class HookTool {
       const taut = this.haul ? this.haul.taut : 1;
       sag = 0.08 + (1 - taut) * 0.3;
       wobble = 0.04 + taut * 0.05;
+    } else if (this.phase === 'taut') {
+      // Se tensa del todo: el cabo queda recto, con un temblor al dar el tirón.
+      const u = clamp01(this.t / TUG_AT);
+      sag = 0.28 * (1 - u) + 0.01;
+      wobble = this.tugged ? 0.05 * (1 - clamp01((this.t - TUG_AT) / 0.25)) : 0;
     } else if (this.phase === 'retract') sag = 0.35 * (1 - clamp01(this.t / RETRACT_TIME));
     fx.hookRope.set(_c, this.grap, sag, wobble, dtRender);
   }
@@ -517,6 +667,24 @@ export function hookFlight(dist: number): number {
 
 /** Alcance máximo para mostrar un resto como objetivo (los más lejanos salen como "demasiado lejos"). */
 export const HOOK_SCAN_RANGE = HOOK_RANGE + 14;
+
+/**
+ * Punto de caída del garfio corto: a `range` m de `from` (pies del jugador) en la recta hacia el resto
+ * `to`, en planta, y nunca dentro del casco (con el aro del alcance entero fuera). Null si no hay
+ * dirección (datos no finitos o el resto encima) o si para salir del casco habría que pasar del cabo.
+ */
+export function shortLanding(b: HullPlan, from: { x: number; z: number }, to: { x: number; z: number }, range: number = HOOK_RANGE): { x: number; z: number } | null {
+  if (![from.x, from.z, to.x, to.z, range].every(Number.isFinite) || range <= 0) return null;
+  const dx = to.x - from.x;
+  const dz = to.z - from.z;
+  const d = Math.hypot(dx, dz);
+  if (!(d > 1e-6)) return null;
+  const k = Math.min(1, range / d);
+  const q = outOfHull(b, { x: from.x + dx * k, z: from.z + dz * k }, to, MARKER_HULL_GAP + REACH_RING_R);
+  if (![q.x, q.z].every(Number.isFinite)) return null;
+  if (Math.hypot(q.x - from.x, q.z - from.z) > range + 0.5) return null;
+  return q;
+}
 
 /** Aviso del garfio que cae al agua sin enganchar (corto: se recoge y se vuelve a lanzar). */
 export const HOOK_MISS_TEXT = '¡Casi!';

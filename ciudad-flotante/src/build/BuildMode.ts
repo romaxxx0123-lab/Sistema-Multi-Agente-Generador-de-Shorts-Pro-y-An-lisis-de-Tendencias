@@ -41,6 +41,7 @@ import { CATEGORIES, cardInfo, demolishPreview, expansionInfo, fmtNum, moduleInf
 import { BoxMarker, Burst, GHOST_COLORS, GhostView, GridView, Pulse, ReachArc } from './ghost';
 import { cancelUpgradeConfirmModel, demolishConfirmModel, expandConfirmModel, refreshConfirm, upgradeConfirmModel, type ConfirmTarget } from './confirm';
 import { BuildHud, esc, type ConfirmModel, type HudActions, type TipModel } from './hud';
+import { thoughtForNotice, thoughtHtml } from '../game/thought';
 import { DEFAULT_PITCH, DEFAULT_YAW, fitDistance, OrbitRig, rescaleDistance } from './orbit';
 import { ThumbCache } from './thumbs';
 import { anchorFor, continuousCell, intersectLevel, moduleBox, pickModule, toShipLocalRay } from './picking';
@@ -756,10 +757,14 @@ export class BuildMode {
       }
       return { tone: 'ok', title: def.name, text, sub: keys };
     }
+    // La razón larga («Sin soporte: debe apoyarse…», «Faltan: 2× Madera») es un icono con su marca.
+    const reason = this.place.reason ?? 'No se puede construir aquí';
+    const th = thoughtForNotice(reason, 'warn');
     return {
       tone: this.place.costOnly ? 'warn' : 'bad',
       title: def.name,
-      text: this.place.reason ?? 'No se puede construir aquí',
+      text: reason,
+      ...(th ? { icon: `<span class="th-mini${th.mark ? ` th-m-${th.mark}` : ''}">${thoughtHtml(th)}</span>` } : {}),
       sub: this.place.hint ? esc(this.place.hint) : undefined,
     };
   }
@@ -1001,7 +1006,18 @@ export class BuildMode {
       this.placedMsg = 'Obra iniciada';
       this.hudDirty = true;
     } else {
-      sim.notify(shown ?? res.msg ?? 'No se puede construir aquí', 'warn');
+      // «No»: el fantasma rojo tiembla y sobre él sale la burbuja con lo que falta (o el icono de la
+      // razón); el texto entero va al Diario.
+      const why = shown ?? res.msg ?? 'No se puede construir aquí';
+      this.ghost?.shake();
+      const th = thoughtForNotice(why, 'warn');
+      if (th) {
+        const def = moduleDef(type);
+        const [fw, fd] = footprintSize(def, this.rot);
+        const o = cellMin(at.x, at.z, sim.state.ship.width);
+        this.ctx.interaction?.think?.(th, { x: o.x + (fw * CELL) / 2, y: levelY(at.level) + 2.4, z: o.z + (fd * CELL) / 2 });
+      }
+      sim.notify(why, 'warn');
       this.ctx.bus.emit('sfx', { name: 'ui_error' });
     }
   }

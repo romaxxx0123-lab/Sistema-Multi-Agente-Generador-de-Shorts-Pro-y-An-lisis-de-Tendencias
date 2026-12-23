@@ -758,6 +758,19 @@ function uiError(s: Synth, o: SfxOpts): number {
   );
 }
 
+/**
+ * Burbuja de pensamiento (game/thought.ts): un «mm-mm» amable con la boca cerrada (dos notas
+ * redondas que bajan) y un «bonk» blandito de madera al asomar la burbuja.
+ */
+function pensar(s: Synth, o: SfxOpts): number {
+  const p = pitchOf(o) * vary(s, 0.03);
+  return max(
+    knock(s, { freq: 520 * p, gain: 0.12, decay: 0.035, bright: 1.2 }),
+    tone(s, { at: 0.02, type: 'triangle', freq: 392 * p, freqTo: 370 * p, glide: 0.1, attack: 0.025, decay: 0.11, gain: 0.42, filter: [{ type: 'lowpass', freq: 1100 }] }),
+    tone(s, { at: 0.19, type: 'triangle', freq: 330 * p, freqTo: 294 * p, glide: 0.12, attack: 0.025, decay: 0.14, gain: 0.38, filter: [{ type: 'lowpass', freq: 1000 }] }),
+  );
+}
+
 /** Mover un objeto entre huecos: roce corto y toque de madera al soltarlo. */
 function uiMover(s: Synth, o: SfxOpts): number {
   const p = pitchOf(o);
@@ -1408,6 +1421,7 @@ export const SFX: Record<string, SfxDef> = {
   ui_abrir: def({ ...UI, play: uiAbrir, gain: 0.2, gap: 0.08 }),
   ui_cerrar: def({ ...UI, play: uiCerrar, gain: 0.2, gap: 0.08 }),
   ui_error: def({ ...UI, play: uiError, gain: 0.2, gap: 0.15 }),
+  pensar: def({ ...UI, play: pensar, gain: 0.22, gap: 0.3 }),
   ui_mover: def({ ...UI, play: uiMover, gain: 0.7 }),
   voz_gato: def({ ...UI, play: vozGato, gain: 0.13, gap: 0.055, priority: 1 }),
   aviso_info: def({ ...UI, play: avisoInfo, gain: 0.24, gap: 0.25, group: 'aviso' }),

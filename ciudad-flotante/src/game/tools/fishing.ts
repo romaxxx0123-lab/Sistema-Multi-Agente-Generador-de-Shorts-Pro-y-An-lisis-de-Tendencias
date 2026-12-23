@@ -16,10 +16,17 @@
  * Primer pez del juego (`firstFishPending`: ninguno en las estadísticas ni en la Pecera): pelea sin
  * carácter, zona verde un 30 % más ancha y la pista grande «Mantén» junto a la barra. Desde el
  * segundo, como siempre.
+ *
+ * Mostrar, no decir (ronda 9): un lanzamiento que no puede llegar al agua (lejos de la borda, mirando
+ * a cubierta, bajo techo) no da texto. La caña se lanza igual y el corcho cae en seco (`castDry`,
+ * `dryCastPoint`): rebota en la cubierta o en la regala con un «toc» y vuelve a la punta. El pez que
+ * se escapa lo cuentan el corcho que salta y la palabra de la barra, sin aviso en el carril.
  */
 import * as THREE from 'three';
 import type { PromptInfo } from '../types';
-import { clamp01, easeOutCubic, type V3 } from './aim';
+import { clamp01, easeOutCubic, segmentBlocked, type V3 } from './aim';
+import type { AABB } from '../../sim/ship';
+import { BULWARK_H } from '../../render/ship/hull';
 import { finiteVec } from './effects';
 import type { ToolEnv } from './env';
 import type { RailInfo } from './targets';
@@ -47,6 +54,9 @@ const CAST_RELEASE = 0.39;
 const FLIGHT_TIME = 0.62;
 const RETRACT_TIME = 0.45;
 const FISH_FLIGHT = 0.6;
+/** Lanzamiento en seco: hasta dónde llega el corcho por cubierta (m) y cuánto dura el bote (s). */
+export const DRY_REACH = 2.4;
+export const DRY_HOP = 0.26;
 
 /** Tamaño del bocadillo «!» de la picada (m: se lee bien a la distancia del corcho). */
 export const ALERT_SIZE = 0.85;
@@ -125,6 +135,15 @@ export class FishingTool {
   private hangOk = false;
   /** La pelea en curso es la del primer pez del juego (fácil: sin carácter, zona ancha y pista grande). */
   firstFight = false;
+  /**
+   * Lanzamiento en seco en curso: punto de cubierta o de la regala (marco del barco) donde cae el
+   * corcho, que rebota y vuelve. Null en un lanzamiento normal al agua.
+   */
+  private dry: { x: number; y: number; z: number; rail: boolean } | null = null;
+  /** Segundos desde que el corcho tocó cubierta (bote), -1 antes. */
+  private dryT = -1;
+  /** Último lanzamiento en seco (pruebas y depuración). */
+  lastDry: { x: number; y: number; z: number; rail: boolean } | null = null;
 
   constructor(
     private readonly env: ToolEnv,
@@ -186,10 +205,37 @@ export class FishingTool {
     this.sideZ = tz;
     this.castX = this.tx;
     this.castZ = this.tz;
+    this.dry = null;
+    this.dryT = -1;
     this.phase = 'casting';
     this.t = 0;
     this.env.vm.play('cast');
     this.env.toolUsed('cana', 'start');
+  }
+
+  /**
+   * Lanzamiento que no llega al agua: la caña se lanza igual y el corcho cae en `at` (marco del barco:
+   * cubierta, o la regala con `rail`), rebota y vuelve a la punta. Sin texto: se ve.
+   */
+  castDry(at: { x: number; y: number; z: number; rail: boolean }): void {
+    if (this.busy || ![at.x, at.y, at.z].every(Number.isFinite)) return;
+    this.dry = { ...at };
+    this.lastDry = { ...at };
+    this.dryT = -1;
+    const w = this.env.shipToWorld(at.x, at.y, at.z, _a);
+    this.tx = w.x;
+    this.tz = w.z;
+    this.castX = this.tx;
+    this.castZ = this.tz;
+    this.phase = 'casting';
+    this.t = 0;
+    this.env.vm.play('cast');
+    this.env.toolUsed('cana', 'start');
+  }
+
+  /** ¿El lanzamiento en curso es en seco? (rebota en cubierta y vuelve). */
+  get dryCast(): boolean {
+    return !!this.dry && this.busy;
   }
 
   /** Clic con la caña lanzada: recoger (si ha picado, captura). */
@@ -258,8 +304,8 @@ export class FishingTool {
     this.env.sfx(g.result === 'snapped' ? 'sedal_roto' : 'escapado', { x: this.tx, y: this.bob.y, z: this.tz });
     if (g.result === 'snapped') {
       // Sedal roto: el corcho vuelve suelto; hay que lanzar otra vez.
+      // La barra ya lo dice en dos palabras; sin repetirlo en el carril.
       this.view.end('¡Sedal roto!', false);
-      this.env.toast('¡Sedal roto!', 'warn');
       this.env.fx.particles.burst(this.bob, { count: 10, color: '#e8f4f2', speed: 1.4, up: 2, life: 0.45, size: 0.05, gravity: 8, floor: this.bob.y - 0.2 });
       this.startRetract();
     } else {
@@ -271,8 +317,9 @@ export class FishingTool {
         this.tx = this.castX + dx * f;
         this.tz = this.castZ + dz * f;
       }
+      // La barra lo dice en dos palabras y el corcho salpica; sin repetirlo en el carril.
       this.view.end('Se escapa', false);
-      this.env.toast('Se ha escapado', 'info');
+      this.env.fx.ripples.spawn(this.bob, 1.3, 0.7);
       this.startWaiting();
     }
   }
@@ -347,12 +394,15 @@ export class FishingTool {
     this.phase = 'retract';
     this.t = 0;
     this.retractFrom.copy(this.bob);
-    this.env.fx.particles.burst(this.bob, { count: 6, color: '#e8f4f2', speed: 0.8, up: 1.4, life: 0.4, size: 0.05, gravity: 7, floor: this.bob.y - 0.1 });
+    // Sale del agua con unas gotas (en seco, de la madera: sin gotas).
+    if (!this.dry) this.env.fx.particles.burst(this.bob, { count: 6, color: '#e8f4f2', speed: 0.8, up: 1.4, life: 0.4, size: 0.05, gravity: 7, floor: this.bob.y - 0.1 });
   }
 
   private finish(): void {
     this.phase = 'idle';
     this.t = 0;
+    this.dry = null;
+    this.dryT = -1;
     const fx = this.env.fx;
     fx.bobber.visible = false;
     fx.fishLine.visible = false;
@@ -414,7 +464,7 @@ export class FishingTool {
       this.env.fx.particles.burst(this.bob, { count: 16, color: '#e8f4f2', color2: '#9ed8e6', speed: 1.6, up: 3.2, life: 0.6, size: 0.07, gravity: 9, floor: this.bob.y - 0.2 });
       this.env.fx.ripples.spawn(this.bob, 1.2, 0.8);
     } else {
-      this.env.toast(res.msg ?? 'No has pescado nada', 'warn');
+      // La sim no dejó sacarlo (caso raro: sin caña, dormido…): el corcho vuelve vacío; se ve, sin aviso.
       this.env.toolUsed('cana', 'fail');
     }
     this.phase = 'reeling';
@@ -454,6 +504,10 @@ export class FishingTool {
         }
         break;
       case 'flying': {
+        if (this.dry) {
+          this.flyDry(dt);
+          break;
+        }
         const u = clamp01(this.t / FLIGHT_TIME);
         const wy = water(this.tx, this.tz);
         _c.set((this.from.x + this.tx) / 2, Math.max(this.from.y, wy) + 1.8, (this.from.z + this.tz) / 2);
@@ -540,7 +594,10 @@ export class FishingTool {
         if (this.t % 0.35 < dt) fx.ripples.spawn(this.bob, 0.7, 0.5);
         if (this.windowLeft <= 0) {
           this.releaseHooked();
-          this.env.toast('Se ha escapado', 'info');
+          // Se escapa: sin aviso. El corcho salta, salpica y vuelve a flotar (y suena «escapado»).
+          this.nibble = 0.35;
+          fx.ripples.spawn(this.bob, 1.3, 0.7);
+          fx.particles.burst(this.bob, { count: 12, color: '#e8f4f2', color2: '#9ed8e6', speed: 1.6, up: 3, life: 0.5, size: 0.06, gravity: 8, floor: this.bob.y - 0.2 });
           this.env.toolUsed('cana', 'fail');
           this.env.sfx('escapado', { x: this.tx, y: this.bob.y, z: this.tz });
           // El corcho vuelve a flotar: otra oportunidad.
@@ -587,6 +644,49 @@ export class FishingTool {
     this.publishLook();
   }
 
+  /**
+   * Vuelo del corcho en seco: arco corto hasta la cubierta o la regala (se mueve con el barco), «toc»
+   * al tocar, un bote y vuelta a la punta (fase `retract`).
+   */
+  private flyDry(dt: number): void {
+    const d = this.dry!;
+    const fx = this.env.fx;
+    const w = this.env.shipToWorld(d.x, d.y, d.z, _c);
+    if (!finiteVec(w)) {
+      this.finish();
+      return;
+    }
+    if (this.dryT < 0) {
+      const u = clamp01(this.t / (FLIGHT_TIME * 0.7));
+      const mx = (this.from.x + w.x) / 2;
+      const mz = (this.from.z + w.z) / 2;
+      const my = Math.max(this.from.y, w.y) + 0.7;
+      const iu = 1 - u;
+      this.bob.set(
+        iu * iu * this.from.x + 2 * iu * u * mx + u * u * w.x,
+        iu * iu * this.from.y + 2 * iu * u * my + u * u * w.y,
+        iu * iu * this.from.z + 2 * iu * u * mz + u * u * w.z,
+      );
+      if (u >= 1) {
+        // Toca madera: «toc», un poco de serrín y la caña da un respingo.
+        this.dryT = 0;
+        this.env.sfx('soltar', d);
+        this.env.vm.kick(0.35);
+        fx.particles.burst(w, { count: 6, color: '#c9a36b', color2: '#e8d2a8', speed: 0.9, up: 1.6, life: 0.35, size: 0.04, gravity: 9, floor: w.y - 0.02 });
+        this.env.toolUsed('cana', 'fail');
+      }
+      return;
+    }
+    // Bote: sube un palmo y vuelve a tocar; luego el sedal lo recoge.
+    this.dryT += dt;
+    const k = clamp01(this.dryT / DRY_HOP);
+    this.bob.set(w.x, w.y + Math.sin(k * Math.PI) * 0.32, w.z);
+    if (k >= 1) {
+      this.env.sfx('soltar', d);
+      this.startRetract();
+    }
+  }
+
   /** El gatito (si se juega en tercera persona); en primera, o sin él (pruebas), null. */
   private avatar3P(): RodAvatar | null {
     const ctx = this.env.ctx as { avatar?: RodAvatar; player?: { firstPersonView?: boolean } };
@@ -605,7 +705,8 @@ export class FishingTool {
     l.phase = this.phase;
     l.t = this.t;
     // Al lanzar, aún no hay corcho en el agua: el punto donde caerá.
-    if (this.phase === 'casting') l.target.set(this.tx, this.env.waterHeight(this.tx, this.tz), this.tz);
+    if (this.phase === 'casting' && this.dry) this.env.shipToWorld(this.dry.x, this.dry.y, this.dry.z, l.target);
+    else if (this.phase === 'casting') l.target.set(this.tx, this.env.waterHeight(this.tx, this.tz), this.tz);
     else l.target.copy(this.bob);
     if (!finiteVec(l.target)) l.target.set(Number.isFinite(this.tx) ? this.tx : 0, 0, Number.isFinite(this.tz) ? this.tz : 0);
     const g = this.game;
@@ -740,4 +841,40 @@ export function firstFishPending(state: { player?: { stats?: { fishCaught?: numb
 export function bobberScale(dist: number): number {
   if (!Number.isFinite(dist)) return 1;
   return 1 + Math.max(0, Math.min(1, (dist - 4) / 4));
+}
+
+/**
+ * Lanzamiento que no puede llegar al agua: dónde cae el corcho (marco del barco). Hacia la mirada en
+ * planta, `DRY_REACH` m como mucho: si la borda queda antes, en la tapa de la regala (`rail`); si no,
+ * en la cubierta (a los pies, `pos.y`). Con `walls`, nunca al otro lado de una pared (se acorta).
+ */
+export function dryCastPoint(pos: V3, look: V3, rail: Pick<RailInfo, 'nx' | 'nz' | 'edgeDist'> | null, walls?: readonly AABB[]): { x: number; y: number; z: number; rail: boolean } {
+  let hx = Number.isFinite(look.x) ? look.x : 0;
+  let hz = Number.isFinite(look.z) ? look.z : 0;
+  let hl = Math.hypot(hx, hz);
+  if (!(hl > 1e-3)) {
+    hx = rail && Number.isFinite(rail.nx) ? rail.nx : 0;
+    hz = rail && Number.isFinite(rail.nz) ? rail.nz : -1;
+    hl = Math.hypot(hx, hz) || 1;
+  }
+  hx /= hl;
+  hz /= hl;
+  const px = Number.isFinite(pos.x) ? pos.x : 0;
+  const py = Number.isFinite(pos.y) ? pos.y : 0;
+  const pz = Number.isFinite(pos.z) ? pos.z : 0;
+  // ¿La borda delante, a menos del alcance? Rebota en la regala, un pelín antes del canto.
+  const facing = rail ? hx * rail.nx + hz * rail.nz : 0;
+  if (rail && facing > 0.2 && Number.isFinite(rail.edgeDist)) {
+    const toRail = rail.edgeDist / facing;
+    if (toRail <= DRY_REACH + 0.3) {
+      const l = Math.max(0.5, toRail - 0.12);
+      const at = { x: px + hx * l, y: py + BULWARK_H + 0.04, z: pz + hz * l, rail: true };
+      if (!walls || !segmentBlocked({ x: px, y: py + 0.6, z: pz }, { x: at.x, y: py + 0.6, z: at.z }, walls)) return at;
+    }
+  }
+  for (const l of [DRY_REACH, 1.7, 1.1, 0.6]) {
+    const at = { x: px + hx * l, y: py + 0.03, z: pz + hz * l, rail: false };
+    if (!walls || !segmentBlocked({ x: px, y: py + 0.6, z: pz }, { x: at.x, y: py + 0.6, z: at.z }, walls)) return at;
+  }
+  return { x: px + hx * 0.45, y: py + 0.03, z: pz + hz * 0.45, rail: false };
 }

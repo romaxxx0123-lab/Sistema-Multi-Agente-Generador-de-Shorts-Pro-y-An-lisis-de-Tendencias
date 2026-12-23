@@ -291,6 +291,15 @@ export class GhostView {
     this.bt = 0;
   }
 
+  /** Tiempo desde el último «no» (no se puede construir ahí): el fantasma rojo tiembla. */
+  private st = Infinity;
+  private pivotX = 0;
+
+  /** «No»: el fantasma tiembla de lado a lado un momento (construir sin materiales o donde no cabe). */
+  shake(): void {
+    this.st = 0;
+  }
+
   /**
    * Escala y altura del rebote `t` segundos después de empezar: baja desde un poco más arriba
    * (0,07 s), se aplasta al tocar el suelo y se estira, amortiguado. En reposo, (1, 1, 0).
@@ -326,6 +335,7 @@ export class GhostView {
     const cx = bb ? (bb.min.x + bb.max.x) / 2 : 0;
     const cz = bb ? (bb.min.z + bb.max.z) / 2 : 0;
     this.body.position.set(cx, 0, cz);
+    this.pivotX = cx;
     for (const o of [this.fill, this.edges, this.markers]) o.position.set(-cx, 0, -cz);
   }
 
@@ -354,6 +364,10 @@ export class GhostView {
     const b = GhostView.bounceAt(this.bt);
     this.body.scale.set(b.sxz, b.sy, b.sxz);
     this.body.position.y = b.y;
+    this.st += dt;
+    const k = this.st < 0.45 ? 1 - this.st / 0.45 : 0;
+    this.body.position.x = this.pivotX + Math.sin(this.st * 52) * 0.12 * k;
+    if (k > 0) this.fillMat.opacity = Math.min(0.8, this.fillMat.opacity + 0.3 * k);
   }
 
   dispose(): void {

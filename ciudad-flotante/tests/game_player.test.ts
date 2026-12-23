@@ -1179,10 +1179,12 @@ describe('[fix3] martillo en las mejoras, aviso de la caña en interiores y hoja
     h.frame();
     expect(h.ui.prompt).toMatchObject({ key: 'Clic', text: 'Lanzar la caña' });
     expect(h.ui.prompt?.disabled).toBeFalsy();
-    // Junto a la borda mirando hacia dentro: aviso propio con el motivo.
+    // Junto a la borda mirando hacia dentro: el aviso en gris, sin el porqué (ronda 9: al lanzar, el
+    // corcho rebota en cubierta y vuelve; se ve).
     st.yaw = Math.PI;
     h.frame();
-    expect(h.ui.prompt).toMatchObject({ key: 'Clic', text: 'Lanzar la caña', sub: 'Mira hacia el agua', disabled: true });
+    expect(h.ui.prompt).toMatchObject({ key: 'Clic', text: 'Lanzar la caña', disabled: true });
+    expect(h.ui.prompt?.sub).toBeUndefined();
     // Con una caja delante y mirando al agua, la caña utilizable sigue como segunda acción.
     h.sim.state.crates.push({ id: 950, pos: { x: 6, y: LEVEL_H, z: -7.3 }, inventory: { slots: [{ id: 'madera', qty: 1 }] }, label: 'Restos' });
     const yp = yawPitchTo({ x: 6, y: LEVEL_H + EYE_HEIGHT, z: -6.6 }, { x: 6, y: LEVEL_H + 0.3, z: -7.3 });
@@ -1714,7 +1716,9 @@ describe('[habilidad] la caña con la pelea', () => {
     expect(t).toBeGreaterThan(BITE_WINDOW - 0.05);
     expect(t).toBeLessThan(BITE_WINDOW + 0.1);
     expect(caught()).toBe(0);
-    expect(toasts).toContain('Se ha escapado');
+    // Ronda 9 (mostrar, no decir): sin aviso en el carril; lo cuentan el corcho que salta y la onda.
+    expect(toasts).toEqual([]);
+    expect(env.fx.root.children.some((c) => c.name === 'onda' && c.visible)).toBe(true);
     expect(f.game).toBeNull();
   });
 
@@ -1765,7 +1769,8 @@ describe('[habilidad] la caña con la pelea', () => {
     runUntil(f, 'idle', 4);
     expect(f.phase).toBe('idle');
     expect(f.lastFight?.result).toBe('snapped');
-    expect(toasts).toContain('¡Sedal roto!');
+    // Ronda 9: «¡Sedal roto!» lo dice la barra de la pelea (dos palabras), no un aviso en el carril.
+    expect(toasts).not.toContain('¡Sedal roto!');
     expect(caught()).toBe(0);
     expect(env.fx.fishLine.line.geometry.getAttribute('position').array.every(Number.isFinite)).toBe(true);
   });

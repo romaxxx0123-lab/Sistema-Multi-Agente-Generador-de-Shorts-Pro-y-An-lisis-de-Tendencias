@@ -11,6 +11,7 @@
  * V (perspectiva), Tab/I (inventario), J (diario), C (fabricar a mano), 1-8 y rueda (barra rápida).
  * E, clics y herramientas los gestiona Interaction; WASD/ratón, PlayerController.
  */
+import * as THREE from 'three';
 import { EventBus } from '../core/EventBus';
 import { Audio } from '../audio/Audio';
 import { BuildMode } from '../build/BuildMode';
@@ -30,6 +31,8 @@ import { Interaction } from './Interaction';
 import { PlayerController } from './PlayerController';
 import { needJumps, PickupPopups } from './tools/popups';
 import { WorldGuide } from './guide';
+import { THOUGHT_HEAD_Y, ThoughtView } from './thought';
+import { hudReact } from '../ui/hud';
 import { DEFAULT_SETTINGS, migrateSettings, type GameMode, type HighlightTarget, type Settings } from './types';
 import { addItem } from '../sim/inventory';
 import { BLUEPRINT_ORDER } from '../data/loot';
@@ -226,6 +229,10 @@ export class Game implements GameContext {
   readonly popups: PickupPopups;
   /** Guía del tutorial en el mundo: flecha que bota sobre el objetivo y flecha al borde. */
   private readonly guide: WorldGuide;
+  /** Burbuja de pensamiento del gatito (fallos sin frase; la lógica vive en `interaction.thoughts`). */
+  readonly thoughtView: ThoughtView;
+  /** Última burbuja que ya hizo su gesto y su reacción. */
+  private thoughtSeen = 0;
   /** Necesidades del frame anterior (para que salte «+34 Sed» al beber). */
   private lastNeeds: Record<string, number> | null = null;
   /** Aviso de dispositivo (pantalla táctil o estrecha); se recalcula al cambiar el tamaño. */
@@ -255,6 +262,7 @@ export class Game implements GameContext {
     this.overlay = new CoreOverlay(container);
     this.popups = new PickupPopups(container);
     this.guide = new WorldGuide(this, container);
+    this.thoughtView = new ThoughtView(container);
     this.audio = new Audio(this);
     // Cada estallido de los fuegos de Puerto Esperanza suena en su posición (marco del océano ≈ local).
     this.renderer.onFirework = (x, y, z) => this.bus.emit('sfx', { name: 'fuego_artificial', x, y, z });
@@ -362,6 +370,9 @@ export class Game implements GameContext {
     this.build.reset();
     this.ui.reset();
     this.popups.reset();
+    const th = (this.interaction as { thoughts?: Interaction['thoughts'] }).thoughts;
+    if (th && typeof th.clear === 'function') th.clear();
+    this.thoughtView?.reset();
     this.lastNeeds = null;
     this.paused = false;
     this.autosaveClock = 0;
@@ -641,9 +652,51 @@ export class Game implements GameContext {
     if (this._mode === 'play') this.interaction.lateUpdate();
     this.popups.update(dt, camera, this.renderer.shipRoot, this._mode === 'play' && !this.paused && !ui.panelOpen && !ui.menuOpen);
     this.guide.update(dt, camera, playing && !this.paused && !ui.menuOpen);
+    this.updateThought(dt, camera, playing && !this.paused && !ui.menuOpen);
     this.renderer.render(camera);
     ui.update(dt);
     this.audio.update(dt);
+  }
+
+  /**
+   * Burbuja de pensamiento: sobre la cabezota del gatito en tercera persona (en primera, junto a la
+   * mira; en el modo construcción, sobre el fantasma). Una burbuja nueva dispara su gesto (el gatito
+   * niega, se encoge de hombros, jadea…; en primera persona la cámara dice «no» muy flojito) y la
+   * reacción del HUD (la mochila tiembla, el medidor late, la ficha del material tiembla en rojo).
+   */
+  private updateThought(dt: number, camera: THREE.Camera, show: boolean): void {
+    const th = (this.interaction as { thoughts?: Interaction['thoughts'] }).thoughts;
+    // Sin burbujas (pruebas con una interacción de mentira): nada que dibujar.
+    if (!th || typeof th.tick !== 'function' || !this.thoughtView) return;
+    th.tick(dt);
+    const live = th.live();
+    if (live && live.id !== this.thoughtSeen) {
+      this.thoughtSeen = live.id;
+      const t = live.thought;
+      if (t.gesture) {
+        if (this.player.firstPersonView || this._mode !== 'play') this.player.gestureNo?.(t.gesture);
+        else this.avatar.gesture(t.gesture);
+      }
+      if (t.react) hudReact(t.react, t.item ?? null);
+    }
+    let head: THREE.Vector3 | null = null;
+    if (live?.anchor) head = this.renderer.shipRoot.localToWorld(new THREE.Vector3(live.anchor.x, live.anchor.y, live.anchor.z));
+    else if (live && this._mode === 'play' && !this.player.firstPersonView && this.avatar.object.visible && !this.ui.panelOpen) {
+      head = this.avatar.object.localToWorld(new THREE.Vector3(0, THOUGHT_HEAD_Y, 0));
+    }
+    // Con el panel de una estación abierto, la burbuja sale junto a la ficha del material que falta.
+    let screen: { x: number; y: number } | null = null;
+    if (live && this.ui.panelOpen && typeof document !== 'undefined') {
+      const id = live.thought.item;
+      const chip = (id ? document.querySelector(`.wb-mat[data-item="${id}"]`) : null) ?? (live.thought.react === 'chip' ? document.querySelector('.wb-mat.short') : null);
+      if (chip) {
+        const r = chip.getBoundingClientRect();
+        const rr = this.thoughtView.root.getBoundingClientRect();
+        screen = { x: r.left - rr.left + r.width * 0.7, y: r.top - rr.top + 4 };
+      }
+    }
+    const el = this.renderer.canvas;
+    this.thoughtView.update(live, th.now, head, camera, el.clientWidth || window.innerWidth, el.clientHeight || window.innerHeight, show, screen);
   }
 
   /**

@@ -13,7 +13,8 @@
     "test:watch": "vitest",
     "smoke": "node scripts/smoke.mjs",
     "build:single": "npm run build && node scripts/build-single.mjs",
-    "models": "node scripts/blender/build.mjs"
+    "models": "node scripts/blender/build.mjs",
+    "icons": "node scripts/blender/icons/build.mjs"
   },
   "dependencies": {
     "three": "0.186.1"

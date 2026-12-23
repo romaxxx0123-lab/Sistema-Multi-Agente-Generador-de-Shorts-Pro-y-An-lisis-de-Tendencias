@@ -17,7 +17,7 @@
  */
 import * as THREE from 'three';
 import { ITEMS } from '../../data/items';
-import { glyph, itemIcon } from '../../ui/icons';
+import { glyph, itemIcon, itemIconUrl } from '../../ui/icons';
 
 /** Vida de un cartel (s). */
 export const POPUP_LIFE = 1.7;
@@ -147,7 +147,8 @@ export class PickupPopups {
     this.spawn(id, qty, ITEMS[id]!.name, () => {
       const img = document.createElement('img');
       img.alt = '';
-      img.src = 'data:image/svg+xml;charset=utf-8,' + encodeURIComponent(itemIcon(id));
+      // El render 3D va directo; un SVG cargado como <img> no cargaría su imagen de dentro.
+      img.src = itemIconUrl(id) ?? 'data:image/svg+xml;charset=utf-8,' + encodeURIComponent(itemIcon(id));
       return img;
     }, null, shipPoint, camera, shipRoot);
   }

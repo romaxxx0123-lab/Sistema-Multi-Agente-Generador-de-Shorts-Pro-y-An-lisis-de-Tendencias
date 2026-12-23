@@ -40,6 +40,7 @@ import { ingredientRows, moduleSubtitle, radioMessages, upgradeEffectsText } fro
 import { cx, h, type VInput, type VNode } from '../vdom';
 import { bar, btn, chip, empty, gl, icon, kbd, meter, section, slot } from '../widgets';
 import { craftFeedback, mainOutput } from './crafting';
+import { chipShaking } from '../hud';
 
 /** A dónde vuela lo encargado: al pedestal de la receta (donde se va a hacer). */
 const QUEUE_SEL = '.ui-panels .wb-stage';
@@ -707,7 +708,7 @@ function recipeHero(env: UiEnv, m: ModuleInstance, a: RecipeAvailability, o: Her
     const stored = row.have - row.carried;
     return h(
       'div',
-      { key: row.id, class: cx('wb-mat', ok ? 'ok' : 'short'), title: `${itemName(row.id)}: ${row.have}/${need}${stored > 0 ? ` (${stored} en almacenes)` : ''}` },
+      { key: row.id, class: cx('wb-mat', ok ? 'ok' : 'short', chipShaking(row.id, !ok) && 'th-chip-shake'), 'data-item': row.id, title: `${itemName(row.id)}: ${row.have}/${need}${stored > 0 ? ` (${stored} en almacenes)` : ''}` },
       h('span', { class: 'wb-mat-disc' }, icon(row.id, 'ico')),
       h('span', { key: `c${row.have}-${need}`, class: 'wb-mat-n' }, h('b', null, String(row.have)), h('i', null, '/'), String(need)),
     );
@@ -717,7 +718,7 @@ function recipeHero(env: UiEnv, m: ModuleInstance, a: RecipeAvailability, o: Her
     mats.push(
       h(
         'div',
-        { key: 'fuego', class: cx('wb-mat', 'wb-fire', o.fire ? 'ok' : 'short'), title: o.fire ? 'Fogón encendido' : 'Fogón apagado' },
+        { key: 'fuego', class: cx('wb-mat', 'wb-fire', o.fire ? 'ok' : 'short'), 'data-item': 'madera', title: o.fire ? 'Fogón encendido' : 'Fogón apagado' },
         h('span', { class: 'wb-mat-disc' }, gl('fire', 'gl wb-fire-gl')),
         h('span', { class: 'wb-mat-n' }, gl(o.fire ? 'check' : 'close')),
       ),

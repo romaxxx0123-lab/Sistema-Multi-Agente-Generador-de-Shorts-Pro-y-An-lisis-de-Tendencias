@@ -42,7 +42,7 @@ import { lookDir, wrapAngle, yawPitchTo } from './tools/aim';
 import { aimRayLimit } from './tools/cameraRig';
 import { ToolEffects } from './tools/effects';
 import type { ToolEnv } from './tools/env';
-import { FishingTool } from './tools/fishing';
+import { dryCastPoint, FishingTool } from './tools/fishing';
 import { HOOK_SCAN_RANGE, hookFlight, HookTool } from './tools/hook';
 import { finiteVec } from './tools/effects';
 import { MARKER_HULL_GAP, outOfHull, visibleFraction } from './tools/hullView';
@@ -67,6 +67,7 @@ import {
 } from './tools/targets';
 import { ViewModel } from './tools/viewmodel';
 import { shakeCrosshair } from '../ui/hud';
+import { Thoughts, thoughtForText, type Thought } from './thought';
 
 /** Acción con duración (reparar, llenar o volcar el cubo, comer…). */
 interface TimedAction {
@@ -150,6 +151,8 @@ export class Interaction implements ToolEnv {
   private clock = 0;
   /** Últimos avisos emergentes (depuración: `__game.cmd.jugador().toasts`). */
   readonly recentToasts: string[] = [];
+  /** Burbuja de pensamiento del gatito (fallos y bloqueos sin frase; ver thought.ts). */
+  readonly thoughts = new Thoughts();
 
   constructor(readonly ctx: GameContext) {
     this.fx = new ToolEffects(ctx.renderer.scene);
@@ -269,9 +272,26 @@ export class Interaction implements ToolEnv {
     if (this.clock - last < 1) return;
     this.toastAt.set(key, this.clock);
     if (this.toastAt.size > 40) this.toastAt.clear();
-    this.recentToasts.push(`[${kind}] ${text}`);
+    // Mostrar, no decir: un fallo del jugador es una burbuja con icono y un gesto, no una frase
+    // (thought.ts). Lo que no es un fallo reconocible sigue como aviso.
+    const th = kind === 'warn' || kind === 'info' ? thoughtForText(text) : null;
+    this.recentToasts.push(`[${th ? 'burbuja' : kind}] ${text}`);
     if (this.recentToasts.length > 8) this.recentToasts.shift();
+    if (th) {
+      this.think(th);
+      return;
+    }
     this.ctx.ui.toast(text, kind);
+  }
+
+  /**
+   * El gatito piensa una burbuja (icono + marca) y hace su gesto; la nueva sustituye a la anterior
+   * y la misma seguida no se repite antes de 2 s. `anchor` (barco): dónde se ancla si no es el gatito.
+   */
+  think(t: Thought, anchor: { x: number; y: number; z: number } | null = null): boolean {
+    if (!this.thoughts.show(t, this.thoughts.now, anchor)) return false;
+    this.sfx('pensar');
+    return true;
   }
 
   toolUsed(tool: string, phase: 'start' | 'hit' | 'success' | 'fail'): void {
@@ -359,7 +379,9 @@ export class Interaction implements ToolEnv {
       if (tool !== 'cana') this.fishing.cancel();
       else {
         const r = this.rail ?? railFacing(sim, p.pos, aim.dir);
-        if (FishingTool.tooFar(r)) this.fishing.cancel('Te alejas de la borda y recoges el sedal');
+        // Te alejas de la borda: el sedal se recoge solo (se ve), sin aviso. El lanzamiento en seco
+        // (lejos de la borda, bajo techo) ya vuelve solo: no se corta.
+        if (!this.fishing.dryCast && FishingTool.tooFar(r)) this.fishing.cancel();
       }
     }
     this.hook.update(dt);
@@ -825,13 +847,17 @@ export class Interaction implements ToolEnv {
       case 'gancho': {
         const why = canHookFrom(sim, p.pos);
         if (why) {
-          this.toast(why, 'warn');
+          // Bajo techo o en la bodega: sin texto. El garfio sale, da en la tabla de delante y vuelve
+          // (HookTool.throwDry). Solo si no hubiera dónde, el aviso de siempre.
+          if (!this.hook.throwDry(dryCastPoint(p.pos, aim.dir, null, losBoxes(sim.layout)))) this.toast(why, 'warn');
           return;
         }
         const t = this.debrisTarget;
         if (t && t.dist > HOOK_RANGE) {
-          // «Demasiado lejos»: no se lanza ni sale texto en el carril; la mira tiembla en rojo (hud.ts).
-          shakeCrosshair();
+          // Más allá del cabo: sin texto. El garfio se lanza hacia el resto y cae corto, a la distancia
+          // máxima (fuera del casco), el cabo se tensa con un tironcito y se recoge (HookTool.throwShort).
+          // Solo si no hay dónde caer (geometría rara) la mira tiembla en rojo.
+          if (!this.hook.throwShort(t)) shakeCrosshair();
           return;
         }
         if (t) {
@@ -843,7 +869,9 @@ export class Interaction implements ToolEnv {
       case 'cana': {
         const r = this.rail ?? railFacing(sim, p.pos, aim.dir);
         if (!r.ok) {
-          this.toast(r.reason ?? 'Acércate a la borda', 'warn');
+          // Sin agua delante (lejos de la borda, mirando a cubierta, bajo techo): sin texto. La caña se
+          // lanza igual y el corcho rebota en la cubierta o en la regala y vuelve (FishingTool.castDry).
+          this.fishing.castDry(dryCastPoint(p.pos, aim.dir, r, losBoxes(sim.layout)));
           return;
         }
         this.fishing.cast(r, aim.dir);
@@ -1184,8 +1212,10 @@ export class Interaction implements ToolEnv {
         if (!t) return null;
         const dist = Math.round(t.dist);
         const why = canHookFrom(sim, p.pos);
-        if (why) return { key: 'Clic', text: 'Lanzar', sub: why, disabled: true };
-        if (t.dist > HOOK_RANGE) return { key: 'Clic', text: 'Lanzar', sub: 'Muy lejos', disabled: true };
+        // Bajo techo: en gris, sin el porqué (al lanzar, el garfio da en la tabla y vuelve; se ve).
+        if (why) return { key: 'Clic', text: 'Lanzar', disabled: true };
+        // Más allá del cabo: «Lanzar» en gris, sin «Muy lejos» (al lanzar, el garfio cae corto y se ve).
+        if (t.dist > HOOK_RANGE) return { key: 'Clic', text: 'Lanzar', disabled: true };
         const extra = t.debris.survivors ? ' · ¡Hay náufragos!' : '';
         return { key: 'Clic', text: `Lanzar · ${dist} m`, sub: extra ? extra.replace(/^\s*[·,]\s*/, '') : undefined };
       }
@@ -1197,7 +1227,8 @@ export class Interaction implements ToolEnv {
         if (r.ok) return { key: 'Clic', text };
         // Solo se insiste en cubierta y cerca de la borda: dentro (camarotes, bodega) el aviso gris
         // tapaba lo que importa, como hablar con el gatito que tienes delante.
-        if (r.edgeDist <= 3.5 && r.reason && !/^(Sal|Sube) a cubierta/.test(r.reason)) return { key: 'Clic', text, sub: r.reason, disabled: true };
+        // La caña, en gris y sin el porqué: al lanzar, el corcho rebota en cubierta o en la regala y se ve.
+        if (r.edgeDist <= 3.5 && r.reason && !/^(Sal|Sube) a cubierta/.test(r.reason)) return { key: 'Clic', text, sub: tool === 'cana' ? undefined : r.reason, disabled: true };
         return null;
       }
       default:
@@ -1458,7 +1489,15 @@ export class Interaction implements ToolEnv {
       const t = this.debrisTarget;
       const a = t ? this.hookAim(t) : null;
       const mk = this.fx.marker;
-      return { phase: this.hook.phase, marker: { visible: mk.visible, color: mk.material.color.getHexString(), y: mk.position.y }, aim: a ? { ok: a.ok, radius: a.radius, vel: { ...t!.debris.vel }, pos: { ...t!.debris.pos }, at: a.at } : null, haul: h ? { u: h.u, taut: h.taut, inWindow: h.inWindow, combo: h.combo, hits: h.hits } : null };
+      return {
+        phase: this.hook.phase,
+        marker: { visible: mk.visible, color: mk.material.color.getHexString(), y: mk.position.y },
+        aim: a ? { ok: a.ok, radius: a.radius, vel: { ...t!.debris.vel }, pos: { ...t!.debris.pos }, at: a.at } : null,
+        haul: h ? { u: h.u, taut: h.taut, inWindow: h.inWindow, combo: h.combo, hits: h.hits } : null,
+        // Garfio corto (resto fuera de alcance): dónde cayó, si el tiro en curso lo es y el aro del alcance.
+        short: this.hook.lastShort ? { ...this.hook.lastShort, falling: this.hook.falling, reach: this.fx.reach.visible, grap: this.fx.grapnel.visible } : null,
+        dry: this.fishing.lastDry ? { ...this.fishing.lastDry, now: this.fishing.dryCast } : null,
+      };
     }) as never);
     // Hace que pique ya (para probar la pesca sin esperar).
     registerDebug('picarYa', (() => {

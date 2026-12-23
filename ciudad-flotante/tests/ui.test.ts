@@ -17,7 +17,7 @@ import type { ActiveEvent } from '../src/sim/types';
 import { WEATHER_KINDS } from '../src/sim/weather';
 import { parseRef, refKey } from '../src/ui/env';
 import { agoText, dayClock, duration, num, signed, stacksText } from '../src/ui/fmt';
-import { EVENT_GLYPH, glyph, GLYPH_NAMES, hasGlyph, hasItemIcon, itemIcon, MODULE_GLYPH, shade, WEATHER_GLYPH } from '../src/ui/icons';
+import { EVENT_GLYPH, glyph, GLYPH_NAMES, hasGlyph, hasItemIcon, hasPaintedIcon, hasRenderedIcon, itemIcon, itemIconUrl, MODULE_GLYPH, paintedItemIcon, setRenderedIcons, shade, WEATHER_GLYPH } from '../src/ui/icons';
 import {
   bedSummary,
   CHART_POS,
@@ -114,12 +114,94 @@ describe('iconos', () => {
     expect(planos.length).toBeGreaterThan(5);
     const bodies = new Set(planos.map((id) => itemIcon(id)));
     expect(bodies.size).toBe(planos.length);
+    // También en el respaldo pintado.
+    expect(new Set(planos.map((id) => paintedItemIcon(id))).size).toBe(planos.length);
   });
 
   it('un objeto desconocido no rompe la interfaz', () => {
     const svg = itemIcon('objeto_que_no_existe');
     expect(wellFormed(svg)).toBe(true);
     expect(svg).toContain('<text');
+    expect(hasRenderedIcon('objeto_que_no_existe')).toBe(false);
+    expect(itemIconUrl('objeto_que_no_existe')).toBeNull();
+  });
+
+  it('iconos 3D: todos los objetos tienen su render (src/assets/icons, `npm run icons`)', () => {
+    const missing = ITEM_IDS.filter((id) => !hasRenderedIcon(id));
+    expect(missing, `sin icono renderizado: ${missing.join(', ')}`).toEqual([]);
+    const urls = new Set<string>();
+    for (const id of ITEM_IDS) {
+      const url = itemIconUrl(id)!;
+      expect(url, id).toBeTruthy();
+      urls.add(url);
+      const svg = itemIcon(id);
+      expect(svg).toContain('viewBox="0 0 48 48"');
+      expect(svg).toContain(`<image href="${url}"`);
+      // Ocupa la celda entera, sin deformar, con reducción suave (256 px → 48-150 px).
+      expect(svg).toContain('width="48" height="48" preserveAspectRatio="xMidYMid meet"');
+      expect(svg).toContain('image-rendering="optimizeQuality"');
+    }
+    expect(urls.size).toBe(ITEM_IDS.length);
+  });
+
+  it('iconos 3D: la cadena es corta (blob URL hecho una vez, no KB de base64 en cada nodo)', () => {
+    for (const id of ITEM_IDS) {
+      const svg = itemIcon(id);
+      expect(svg.length, id).toBeLessThan(400);
+      expect(svg).not.toContain('base64');
+      expect(itemIcon(id)).toBe(svg); // cacheada: misma cadena en cada repintado
+    }
+  });
+
+  it('iconos 3D: el manifiesto dice de dónde sale cada uno y los WebP pesan poco', () => {
+    type Manifest = { size: number; items: Record<string, { fuente: string; bytes: number; vista_previa?: boolean }> };
+    const manifest = Object.values(import.meta.glob('../src/assets/icons/manifest.json', { import: 'default', eager: true }))[0] as Manifest;
+    const webp = import.meta.glob('../src/assets/icons/*.webp', { query: '?inline', import: 'default', eager: true }) as Record<string, string>;
+    expect(manifest, 'falta src/assets/icons/manifest.json (npm run icons)').toBeTruthy();
+    expect(manifest.size).toBeGreaterThanOrEqual(192);
+    let total = 0;
+    for (const id of ITEM_IDS) {
+      const e = manifest.items[id];
+      expect(e, `manifiesto sin ${id}`).toBeTruthy();
+      expect(e!.fuente).toMatch(/^(icons\/items\/|respaldo)/);
+      expect(e!.vista_previa, `${id} es una vista previa: regenera sin --preview`).toBeFalsy();
+      const url = webp[`../src/assets/icons/${id}.webp`];
+      expect(url, id).toMatch(/^data:image\/webp;base64,/);
+      const bytes = Math.floor(((url!.length - url!.indexOf(',') - 1) * 3) / 4);
+      expect(bytes, id).toBeLessThan(40 * 1024);
+      total += bytes;
+    }
+    // Todos juntos (van en base64 dentro del HTML de un solo archivo).
+    expect(total).toBeLessThan(900 * 1024);
+  });
+
+  it('el respaldo pintado sigue entero: cada objeto tiene su dibujo, bien formado y distinto', () => {
+    const seen = new Map<string, string>();
+    for (const id of ITEM_IDS) {
+      expect(hasPaintedIcon(id), `falta el dibujo de ${id}`).toBe(true);
+      const svg = paintedItemIcon(id);
+      expect(svg.startsWith('<svg')).toBe(true);
+      expect(svg).toContain('viewBox="0 0 48 48"');
+      expect(svg).not.toContain('<image');
+      expect(wellFormed(svg), `SVG mal formado: ${id}`).toBe(true);
+      expect(seen.has(svg), `${id} repite el dibujo de ${seen.get(svg)}`).toBe(false);
+      seen.set(svg, id);
+    }
+  });
+
+  it('sin render, itemIcon cae en el dibujo pintado (respaldo) y vuelve al render', () => {
+    const conRender = itemIcon('madera');
+    setRenderedIcons(false);
+    try {
+      for (const id of ITEM_IDS) {
+        expect(itemIcon(id)).toBe(paintedItemIcon(id));
+        expect(itemIconUrl(id)).toBeNull();
+      }
+    } finally {
+      setRenderedIcons(true);
+    }
+    expect(itemIcon('madera')).toBe(conRender);
+    expect(conRender).toContain('<image');
   });
 
   it('glifos: todos bien formados y cubren módulos, eventos y climas', () => {
@@ -829,10 +911,9 @@ describe('c2-ui: objetos, glifos y datos nuevos', () => {
     for (const id of ['pescado_ahumado', 'plano_acuicultura', 'plano_grua', 'plano_radar']) expect(hasItemIcon(id), id).toBe(true);
     const pages = [1, 2, 3, 4, 5, 6, 7].map((n) => itemIcon(`pagina_${n}`));
     expect(new Set(pages).size).toBe(7);
-    pages.forEach((svg, i) => {
-      expect(wellFormed(svg)).toBe(true);
-      expect(svg).toContain(`>${i + 1}</text>`);
-    });
+    pages.forEach((svg) => expect(wellFormed(svg)).toBe(true));
+    // El dibujo de respaldo lleva el número (el render lo lleva en relieve, en tinta).
+    [1, 2, 3, 4, 5, 6, 7].forEach((n) => expect(paintedItemIcon(`pagina_${n}`)).toContain(`>${n}</text>`));
     // El pescado ahumado no es el crudo ni el asado.
     expect(itemIcon('pescado_ahumado')).not.toBe(itemIcon('pescado_crudo'));
     expect(itemIcon('pescado_ahumado')).not.toBe(itemIcon('pescado_asado'));

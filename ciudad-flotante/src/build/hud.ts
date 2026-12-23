@@ -81,6 +81,8 @@ export interface TipModel {
   title: string;
   text: string;
   sub?: string;
+  /** Burbujita con icono (HTML de game/thought.ts) que sustituye al texto (la razón larga, en el tooltip). */
+  icon?: string;
 }
 
 export interface ConfirmModel {
@@ -961,7 +963,7 @@ export class BuildHud {
       this.tip.classList.remove('show');
       return;
     }
-    const html = `<div class="bm-tip-title">${m.tone === 'bad' || m.tone === 'warn' ? gl('alert') : m.tone === 'ok' ? gl('check') : gl('info')}<b>${esc(m.title)}</b></div>${m.text ? `<div class="bm-tip-text">${esc(m.text)}</div>` : ''}${m.sub ? `<div class="bm-tip-sub">${drawKeys(m.sub)}</div>` : ''}`;
+    const html = `<div class="bm-tip-title">${m.tone === 'bad' || m.tone === 'warn' ? gl('alert') : m.tone === 'ok' ? gl('check') : gl('info')}<b>${esc(m.title)}</b></div>${m.icon ? `<div class="bm-tip-text bm-tip-ico" title="${esc(m.text)}">${m.icon}</div>` : m.text ? `<div class="bm-tip-text">${esc(m.text)}</div>` : ''}${m.sub ? `<div class="bm-tip-sub">${drawKeys(m.sub)}</div>` : ''}`;
     setHtml(this.tip, html);
     this.tip.className = `bm-tip show ${m.tone}`;
     this.position(this.tip, x, y, true);

@@ -1,14 +1,18 @@
 /**
  * ICONOS SVG PROPIOS de la interfaz.
  *
- * - `itemIcon(id)`: ilustración a color (48×48, contorno oscuro y sombras planas, estilo low-poly)
- *   para CADA objeto de `data/items.ts`, con una silueta distinta y reconocible.
+ * - `itemIcon(id)`: icono a color (48×48) de CADA objeto de `data/items.ts`. Si el objeto tiene
+ *   render 3D (src/assets/icons/<id>.webp, `npm run icons`), la cadena es un SVG con esa imagen
+ *   (`<image>` con un blob URL corto); si no, el dibujo SVG pintado a mano (`paintedItemIcon`), con
+ *   contorno oscuro y sombras planas, que queda como respaldo. `itemIconUrl(id)` da la URL de la
+ *   imagen para `<img>` (un SVG cargado como imagen no puede cargar el blob de dentro).
  * - `glyph(name)`: pictogramas de línea monocromos (24×24, `currentColor`) para el HUD, los
  *   paneles y los menús.
  *
  * Todo se genera como texto (sin DOM) para poder probarlo en Node y cachearlo.
  */
 import { ITEMS } from '../data/items';
+import { registerDebug } from '../game/debug';
 
 /* ------------------------------------------------------------------ */
 /* Utilidades de color y trazo                                         */
@@ -487,24 +491,120 @@ function fallback(c: string, name: string): string {
   );
 }
 
-const itemCache = new Map<string, string>();
+/* ------------------------------------------------------------------ */
+/* Iconos 3D renderizados con Blender                                  */
+/* ------------------------------------------------------------------ */
 
-/** Icono SVG (cadena) de un objeto. */
-export function itemIcon(id: string): string {
-  const cached = itemCache.get(id);
+/**
+ * WebP de 256 px por objeto (src/assets/icons/<id>.webp, `npm run icons`: estudio «juguete» de
+ * scripts/blender/icons). Van incrustados en el paquete como data URL (la página es un solo HTML)
+ * y cada uno se convierte UNA vez, al cargar el módulo, en un blob URL corto: `itemIcon` se inserta
+ * en muchos nodos y la interfaz se repinta a menudo, así que la cadena SVG no carga KB de base64
+ * (y el navegador decodifica cada imagen una sola vez). Sin URL.createObjectURL se usa la URL tal cual.
+ */
+const RENDER_SOURCES = import.meta.glob('../assets/icons/*.webp', { query: '?inline', import: 'default', eager: true }) as Record<string, string>;
+
+function toBlobUrl(url: string): string {
+  if (!url.startsWith('data:') || typeof URL === 'undefined' || typeof URL.createObjectURL !== 'function' || typeof Blob === 'undefined' || typeof atob !== 'function') return url;
+  try {
+    const comma = url.indexOf(',');
+    const mime = url.slice(5, comma).split(';')[0] || 'image/webp';
+    const bin = atob(url.slice(comma + 1));
+    const bytes = new Uint8Array(bin.length);
+    for (let i = 0; i < bin.length; i++) bytes[i] = bin.charCodeAt(i);
+    return URL.createObjectURL(new Blob([bytes], { type: mime }));
+  } catch {
+    return url;
+  }
+}
+
+const itemCache = new Map<string, string>();
+const RENDERED = new Map<string, string>();
+const DATA_URLS = new Map<string, string>();
+for (const [path, url] of Object.entries(RENDER_SOURCES)) {
+  const id = path.slice(path.lastIndexOf('/') + 1, -'.webp'.length);
+  if (typeof url !== 'string' || !url) continue;
+  DATA_URLS.set(id, url);
+  RENDERED.set(id, toBlobUrl(url));
+}
+
+// Si la página no deja cargar imágenes blob: (una CSP estricta al publicarla), se vuelve a las
+// data URL: cadenas más largas, pero los iconos se ven. Se comprueba una vez, con la primera.
+{
+  const first = RENDERED.values().next().value;
+  if (first?.startsWith('blob:') && typeof Image !== 'undefined') {
+    const probe = new Image();
+    probe.onerror = () => {
+      for (const [id, url] of DATA_URLS) RENDERED.set(id, url);
+      itemCache.clear();
+    };
+    probe.src = first;
+  }
+}
+
+let renderedOn = true;
+
+/** URL (blob) de la imagen renderizada de un objeto, o null si no la tiene. Para `<img>` y
+ * texturas: una imagen SVG cargada como `<img>` no puede cargar el blob de dentro. */
+export function itemIconUrl(id: string): string | null {
+  return renderedOn ? (RENDERED.get(id) ?? null) : null;
+}
+
+/** ¿Tiene el objeto icono renderizado en 3D? */
+export function hasRenderedIcon(id: string): boolean {
+  return RENDERED.has(id);
+}
+
+/** La imagen ocupa los 48×48 (el render ya trae su margen, contorno y sombra). Se reduce con
+ * filtro suave (256 px → 48-150 px en pantalla) y sin deformarla. */
+const renderedSvg = (url: string): string =>
+  svg48(`<image href="${url}" x="0" y="0" width="48" height="48" preserveAspectRatio="xMidYMid meet" image-rendering="optimizeQuality"/>`);
+
+const paintedCache = new Map<string, string>();
+
+/** Dibujo SVG pintado a mano (48×48): el respaldo de los objetos sin render. */
+export function paintedItemIcon(id: string): string {
+  const cached = paintedCache.get(id);
   if (cached) return cached;
   const def = ITEMS[id];
   const color = def?.color ?? '#8a9399';
   const painter = P[id];
   const out = svg48(painter ? painter(color) : fallback(color, def?.name ?? id));
+  paintedCache.set(id, out);
+  return out;
+}
+
+/** Icono SVG (cadena 48×48) de un objeto: el render 3D si lo hay; si no, el dibujo pintado. */
+export function itemIcon(id: string): string {
+  const cached = itemCache.get(id);
+  if (cached) return cached;
+  const url = renderedOn ? RENDERED.get(id) : undefined;
+  const out = url ? renderedSvg(url) : paintedItemIcon(id);
   itemCache.set(id, out);
   return out;
 }
 
-/** ¿Tiene el objeto un dibujo propio? (para los tests). */
+/** ¿Tiene el objeto icono (render 3D o dibujo propio)? (para los tests). */
 export function hasItemIcon(id: string): boolean {
+  return RENDERED.has(id) || !!P[id];
+}
+
+/** ¿Tiene el objeto un dibujo pintado propio (el respaldo)? */
+export function hasPaintedIcon(id: string): boolean {
   return !!P[id];
 }
+
+/** Usa (o no) los renders 3D; sin ellos, todos los objetos salen con su dibujo pintado. */
+export function setRenderedIcons(on: boolean): void {
+  renderedOn = on;
+  itemCache.clear();
+}
+
+// Comparar en el juego: iconos3d(false) / iconos3d(true) (los paneles se repintan al cambiar).
+registerDebug('iconos3d', ((on = true) => {
+  setRenderedIcons(!!on);
+  return !!on;
+}) as never);
 
 /* ------------------------------------------------------------------ */
 /* Glifos de línea (24×24, currentColor)                               */

@@ -429,6 +429,9 @@ export function rodBow(u: number): number {
   return u - (u * u * (3 - u)) / 2;
 }
 
+/** Duración (s) de cada gesto del gatito (`PlayerAvatar.gesture`). */
+export const GESTURE_S: Record<string, number> = { no: 0.75, shrug: 0.9, pant: 1.6, belly: 1.2, lick: 1.0 };
+
 const _qs = new THREE.Quaternion();
 const _qi2 = new THREE.Quaternion();
 const _m3 = new THREE.Matrix4();
@@ -845,6 +848,13 @@ export class PlayerAvatar {
   private cheer = 0;
   private cheerOn = false;
   private cheerT = 0;
+  /** Gesto de la burbuja de pensamiento (`gesture`): niega, se encoge de hombros, jadea… */
+  private gest: { kind: string; t: number } | null = null;
+  /** Giros de los huesos antes del gesto (vuelven a ellos antes del clip del siguiente fotograma). */
+  private readonly gestSaved = new Map<THREE.Object3D, THREE.Quaternion>();
+  /** Gotitas de sudor (jadear) y lengüita (relamerse), creadas al primer uso. */
+  private sweat: THREE.Mesh[] = [];
+  private tongue: THREE.Mesh | null = null;
   /** Caña al hombro (0..1, suavizado) y la herramienta guardada por la charla. */
   private rodRest = 0;
   private toolObj: THREE.Object3D | null = null;
@@ -933,6 +943,7 @@ export class PlayerAvatar {
     this.rig.root.rotation.y = yaw;
     // La capa de la pesca toca huesos que algunos clips no mueven: vuelven a su reposo antes del clip.
     if (visible) this.rodPoser.restore();
+    this.restoreGesture();
     if (visible) this.rig.animate({ pose: rp, speed: cheering ? 0 : speed, tool: pose.sleeping || cheering ? null : (pose.tool as RigTool), blanket }, dt);
     if (visible) this.poseHeldTool(pose, rp, dt);
     this.rodLookAge += dt;
@@ -942,6 +953,7 @@ export class PlayerAvatar {
     }
     this.cheerT += dt;
     if (visible && cheering) this.raiseArms(this.cheer);
+    this.updateGesture(dt, visible && !cheering && !pose.sleeping && rp !== 'jump', x, y, z);
     if (this.trophy) {
       // Sobre la cabezota, con un saltito al aparecer y girando despacio.
       const pop = Math.min(1, this.cheerT / 0.25);
@@ -1012,6 +1024,153 @@ export class PlayerAvatar {
     }
   }
 
+  /**
+   * Gesto del gatito (burbujas de pensamiento, game/thought.ts) sobre el clip, sin cortar la caminata
+   * ni la pesca: 'no' niega con la cabezota, 'shrug' se encoge de hombros con las patitas abiertas,
+   * 'pant' jadea encorvado con gotitas de sudor, 'belly' se frota la tripa y 'lick' se relame.
+   */
+  gesture(kind: string): void {
+    if (!(kind in GESTURE_S)) return;
+    this.gest = { kind, t: 0 };
+  }
+
+  /** Gesto en curso (pruebas y escenas). */
+  get gesturing(): string | null {
+    return this.gest?.kind ?? null;
+  }
+
+  private restoreGesture(): void {
+    if (!this.gestSaved.size) return;
+    for (const [b, q] of this.gestSaved) b.quaternion.copy(q);
+    this.gestSaved.clear();
+  }
+
+  private updateGesture(dt: number, visible: boolean, x: number, y: number, z: number): void {
+    const g = this.gest;
+    if (g) g.t += dt;
+    const dur = g ? GESTURE_S[g.kind]! : 0;
+    if (g && g.t > dur) this.gest = null;
+    const on = !!this.gest && visible;
+    for (const d of this.sweat) d.visible = on && g!.kind === 'pant';
+    if (this.tongue) this.tongue.visible = on && g!.kind === 'lick' && g!.t > 0.15 && g!.t < dur - 0.2;
+    if (!on || !g) return;
+    const model = this.rig.model;
+    if (!model) return;
+    const o = model.object;
+    const bone = (n: string): THREE.Object3D | null => o.getObjectByName(n) ?? null;
+    const t = g.t;
+    // Entra y sale suave (sin tirones al empezar ni al acabar).
+    const w = Math.min(1, t / 0.12) * Math.min(1, (dur - t) / 0.2);
+    this.rig.root.updateMatrixWorld(true);
+    this.rig.root.getWorldQuaternion(_qw);
+    const up = _up.set(0, 1, 0).applyQuaternion(_qw);
+    const fwd = new THREE.Vector3(0, 0, -1).applyQuaternion(_qw);
+    const right = new THREE.Vector3(1, 0, 0).applyQuaternion(_qw);
+    const save = (b: THREE.Object3D | null): THREE.Object3D | null => {
+      if (b && !this.gestSaved.has(b)) this.gestSaved.set(b, b.quaternion.clone());
+      return b;
+    };
+    const head = save(bone('cabeza'));
+    const chest = save(bone('pecho'));
+    switch (g.kind) {
+      case 'no':
+        // Tres meneos de cabezota que se apagan.
+        if (head) turnBone(head, up, 0.5 * w * Math.sin(t * Math.PI * 2 * 2.6) * (1 - 0.5 * (t / dur)));
+        break;
+      case 'shrug': {
+        if (head) turnBone(head, fwd, 0.22 * w);
+        for (const [side, sx] of [['d', 1], ['i', -1]] as const) {
+          const arm = save(bone(`brazo_${side}`));
+          const fore = save(bone(`antebrazo_${side}`));
+          const hand = bone(`mano_${side}`);
+          if (!arm || !fore) continue;
+          // Codos pegados y las palmas hacia arriba, abiertas: «¿y yo qué sé?».
+          aimBone(arm, fore, new THREE.Vector3().copy(up).multiplyScalar(-0.75).addScaledVector(right, sx * 0.55).addScaledVector(fwd, 0.25).normalize(), w);
+          if (hand) aimBone(fore, hand, new THREE.Vector3().copy(up).multiplyScalar(0.35).addScaledVector(right, sx * 0.85).addScaledVector(fwd, 0.45).normalize(), w);
+        }
+        break;
+      }
+      case 'pant': {
+        // Encorvado y resoplando: el pecho sube y baja deprisa, la cabezota cae un poco.
+        const breath = 0.5 + 0.5 * Math.sin(t * Math.PI * 2 * 3.2);
+        if (chest) turnBone(chest, right, -(0.28 + 0.1 * breath) * w);
+        if (head) turnBone(head, right, -(0.12 + 0.08 * breath) * w);
+        this.placeSweat(x, y, z, t);
+        break;
+      }
+      case 'belly': {
+        if (head) turnBone(head, right, -0.3 * w);
+        const arm = save(bone('brazo_d'));
+        const fore = save(bone('antebrazo_d'));
+        const hand = bone('mano_d');
+        if (arm && fore) {
+          // La patita derecha a la tripa, en circulitos.
+          const c = t * Math.PI * 2 * 1.6;
+          aimBone(arm, fore, new THREE.Vector3().copy(up).multiplyScalar(-0.8).addScaledVector(fwd, 0.55).addScaledVector(right, 0.08).normalize(), w);
+          if (hand) aimBone(fore, hand, new THREE.Vector3().copy(right).multiplyScalar(-0.85 + 0.15 * Math.cos(c)).addScaledVector(fwd, 0.35).addScaledVector(up, 0.15 * Math.sin(c)).normalize(), w);
+        }
+        break;
+      }
+      case 'lick': {
+        // Cabezota arriba, relamiéndose (la lengüita asoma y se esconde).
+        if (head) turnBone(head, right, (0.22 + 0.06 * Math.sin(t * Math.PI * 2 * 3)) * w);
+        this.placeTongue(t);
+        break;
+      }
+    }
+  }
+
+  /** Frente y derecha del gatito en coordenadas del barco (donde viven las gotitas y la lengua). */
+  private localAxes(): { fx: number; fz: number; rx: number; rz: number } {
+    const yaw = this.rig.root.rotation.y;
+    return { fx: -Math.sin(yaw), fz: -Math.cos(yaw), rx: Math.cos(yaw), rz: -Math.sin(yaw) };
+  }
+
+  /** Gotitas de sudor que saltan de la cabezota hacia los lados y caen (jadear). */
+  private placeSweat(x: number, y: number, z: number, t: number): void {
+    if (!this.sweat.length) {
+      const geo = new THREE.SphereGeometry(0.045, 10, 8);
+      geo.scale(1, 1.45, 1);
+      const mat = new THREE.MeshBasicMaterial({ color: 0x8fdcff });
+      for (let i = 0; i < 3; i++) {
+        const m = new THREE.Mesh(geo, mat);
+        m.name = 'sudor';
+        m.renderOrder = 5;
+        this.root.add(m);
+        this.sweat.push(m);
+      }
+    }
+    const ax = this.localAxes();
+    this.sweat.forEach((d, i) => {
+      const u = (t * 1.6 + i / 3) % 1;
+      const side = i === 1 ? -1 : 1;
+      const out = side * (0.22 + 0.18 * u);
+      const ahead = i === 2 ? 0.1 : -0.05;
+      d.position.set(x + ax.rx * out + ax.fx * ahead, y + 1.42 + 0.22 * u - 0.6 * u * u, z + ax.rz * out + ax.fz * ahead);
+      d.scale.setScalar(Math.max(0.2, 1 - u * 0.6));
+    });
+  }
+
+  /** Lengüita rosa delante de la boca (relamerse). */
+  private placeTongue(t: number): void {
+    const head = this.rig.model?.object.getObjectByName('cabeza');
+    if (!head) return;
+    if (!this.tongue) {
+      const geo = new THREE.SphereGeometry(0.05, 10, 8);
+      geo.scale(1, 0.45, 0.8);
+      this.tongue = new THREE.Mesh(geo, new THREE.MeshBasicMaterial({ color: 0xff7f9c }));
+      this.tongue.name = 'lengua';
+      this.root.add(this.tongue);
+    }
+    head.getWorldPosition(_a);
+    this.root.worldToLocal(_a);
+    const peek = 0.5 + 0.5 * Math.sin(t * Math.PI * 2 * 3);
+    const ax = this.localAxes();
+    const ahead = 0.33 + 0.03 * peek;
+    this.tongue.position.set(_a.x + ax.fx * ahead, _a.y + 0.08, _a.z + ax.fz * ahead);
+    this.tongue.scale.setScalar(0.6 + 0.5 * peek);
+  }
+
   /** ¿Está celebrando (pruebas)? */
   get celebrating(): boolean {
     return this.cheerOn;
@@ -1052,6 +1211,14 @@ export class PlayerAvatar {
 
   dispose(): void {
     this.dropTrophy();
+    for (const m of [...this.sweat, this.tongue]) {
+      if (!m) continue;
+      m.removeFromParent();
+      m.geometry.dispose();
+      (m.material as THREE.Material).dispose();
+    }
+    this.sweat = [];
+    this.tongue = null;
     this.rodPoser.dispose();
     this.dither.dispose();
     this.rig.dispose();

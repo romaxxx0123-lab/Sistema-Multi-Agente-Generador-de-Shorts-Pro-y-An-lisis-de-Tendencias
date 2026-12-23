@@ -1,0 +1,210 @@
+{
+  "estilo": "juguete",
+  "size": 256,
+  "items": {
+    "madera": {
+      "fuente": "icons/items/materiales.py",
+      "bytes": 12858
+    },
+    "chatarra": {
+      "fuente": "icons/items/materiales.py",
+      "bytes": 9206
+    },
+    "placa_metal": {
+      "fuente": "icons/items/materiales.py",
+      "bytes": 8806
+    },
+    "tornillos": {
+      "fuente": "icons/items/materiales.py",
+      "bytes": 12020
+    },
+    "fibra": {
+      "fuente": "icons/items/materiales.py",
+      "bytes": 11514
+    },
+    "cuerda": {
+      "fuente": "icons/items/materiales.py",
+      "bytes": 12510
+    },
+    "tela": {
+      "fuente": "icons/items/materiales.py",
+      "bytes": 9824
+    },
+    "plastico": {
+      "fuente": "icons/items/materiales.py",
+      "bytes": 8858
+    },
+    "componentes": {
+      "fuente": "icons/items/materiales.py",
+      "bytes": 11390
+    },
+    "combustible": {
+      "fuente": "icons/items/materiales.py",
+      "bytes": 8772
+    },
+    "pieza_mecanica": {
+      "fuente": "icons/items/materiales.py",
+      "bytes": 11592
+    },
+    "kit_reparacion": {
+      "fuente": "icons/items/materiales.py",
+      "bytes": 11650
+    },
+    "celula_solar": {
+      "fuente": "icons/items/materiales.py",
+      "bytes": 11890
+    },
+    "pescado_crudo": {
+      "fuente": "icons/items/comida.py",
+      "bytes": 8490
+    },
+    "pescado_asado": {
+      "fuente": "icons/items/comida.py",
+      "bytes": 13250
+    },
+    "hortaliza": {
+      "fuente": "icons/items/comida.py",
+      "bytes": 12656
+    },
+    "fruta": {
+      "fuente": "icons/items/comida.py",
+      "bytes": 12660
+    },
+    "pescado_ahumado": {
+      "fuente": "icons/items/comida.py",
+      "bytes": 13154
+    },
+    "conserva": {
+      "fuente": "icons/items/comida.py",
+      "bytes": 11240
+    },
+    "sopa": {
+      "fuente": "icons/items/comida.py",
+      "bytes": 12210
+    },
+    "guiso": {
+      "fuente": "icons/items/comida.py",
+      "bytes": 12140
+    },
+    "agua_potable": {
+      "fuente": "icons/items/comida.py",
+      "bytes": 7118
+    },
+    "cubo_agua": {
+      "fuente": "icons/items/comida.py",
+      "bytes": 10638
+    },
+    "semilla_hortaliza": {
+      "fuente": "icons/items/equipo.py",
+      "bytes": 9318
+    },
+    "semilla_lino": {
+      "fuente": "icons/items/equipo.py",
+      "bytes": 9112
+    },
+    "vendaje": {
+      "fuente": "icons/items/equipo.py",
+      "bytes": 10758
+    },
+    "botiquin": {
+      "fuente": "icons/items/equipo.py",
+      "bytes": 9832
+    },
+    "martillo": {
+      "fuente": "icons/items/equipo.py",
+      "bytes": 8654
+    },
+    "llave_inglesa": {
+      "fuente": "icons/items/equipo.py",
+      "bytes": 8282
+    },
+    "gancho": {
+      "fuente": "icons/items/equipo.py",
+      "bytes": 12886
+    },
+    "cana": {
+      "fuente": "icons/items/equipo.py",
+      "bytes": 11310
+    },
+    "cubo": {
+      "fuente": "icons/items/equipo.py",
+      "bytes": 9166
+    },
+    "abrigo": {
+      "fuente": "icons/items/equipo.py",
+      "bytes": 10090
+    },
+    "plano_taller": {
+      "fuente": "icons/items/planos.py",
+      "bytes": 13074
+    },
+    "plano_energia": {
+      "fuente": "icons/items/planos.py",
+      "bytes": 12360
+    },
+    "plano_agua": {
+      "fuente": "icons/items/planos.py",
+      "bytes": 12386
+    },
+    "plano_solar": {
+      "fuente": "icons/items/planos.py",
+      "bytes": 13808
+    },
+    "plano_enfermeria": {
+      "fuente": "icons/items/planos.py",
+      "bytes": 12684
+    },
+    "plano_casco": {
+      "fuente": "icons/items/planos.py",
+      "bytes": 12690
+    },
+    "plano_invernadero": {
+      "fuente": "icons/items/planos.py",
+      "bytes": 12464
+    },
+    "plano_acuicultura": {
+      "fuente": "icons/items/planos.py",
+      "bytes": 12358
+    },
+    "plano_grua": {
+      "fuente": "icons/items/planos.py",
+      "bytes": 13360
+    },
+    "plano_radar": {
+      "fuente": "icons/items/planos.py",
+      "bytes": 13436
+    },
+    "plano_motor": {
+      "fuente": "icons/items/planos.py",
+      "bytes": 12126
+    },
+    "pagina_1": {
+      "fuente": "icons/items/planos.py",
+      "bytes": 11016
+    },
+    "pagina_2": {
+      "fuente": "icons/items/planos.py",
+      "bytes": 11186
+    },
+    "pagina_3": {
+      "fuente": "icons/items/planos.py",
+      "bytes": 11496
+    },
+    "pagina_4": {
+      "fuente": "icons/items/planos.py",
+      "bytes": 11088
+    },
+    "pagina_5": {
+      "fuente": "icons/items/planos.py",
+      "bytes": 11528
+    },
+    "pagina_6": {
+      "fuente": "icons/items/planos.py",
+      "bytes": 11530
+    },
+    "pagina_7": {
+      "fuente": "icons/items/planos.py",
+      "bytes": 11248
+    }
+  }
+}

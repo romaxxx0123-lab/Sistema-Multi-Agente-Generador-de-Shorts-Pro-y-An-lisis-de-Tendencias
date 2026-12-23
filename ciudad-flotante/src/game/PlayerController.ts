@@ -430,6 +430,35 @@ export class PlayerController {
     this.trauma = Math.min(1, this.trauma + amount);
   }
 
+  /** Gesto de la burbuja de pensamiento en primera persona (thought.ts): la cámara lo insinúa. */
+  private gest: { kind: string; t: number } | null = null;
+
+  /**
+   * Primera persona: la cámara hace el gesto del gatito muy flojito (un «no» de ~2°, un ladeo al
+   * encogerse de hombros, un cabeceo al jadear o al mirarse la tripa). Escala con `cameraMotion`.
+   */
+  gestureNo(kind: string): void {
+    this.gest = { kind, t: 0 };
+  }
+
+  /** Giro (rad) del gesto en curso, o null. */
+  private gestureAngles(): { x: number; y: number; z: number } | null {
+    const g = this.gest;
+    if (!g) return null;
+    const dur = g.kind === 'pant' ? 1.2 : g.kind === 'no' ? 0.6 : 0.55;
+    if (g.t >= dur) {
+      this.gest = null;
+      return null;
+    }
+    const m = Math.max(0, Math.min(1, this.ctx.settings.cameraMotion ?? 1));
+    const u = g.t / dur;
+    const bell = Math.sin(u * Math.PI);
+    if (g.kind === 'no') return { x: 0, y: 0.035 * m * Math.sin(u * Math.PI * 4) * (1 - u), z: 0 };
+    if (g.kind === 'shrug') return { x: -0.012 * m * bell, y: 0, z: 0.03 * m * bell };
+    if (g.kind === 'pant') return { x: 0.02 * m * Math.abs(Math.sin(u * Math.PI * 4)) * (1 - u * 0.5), y: 0, z: 0 };
+    return { x: 0.03 * m * bell, y: 0, z: 0 };
+  }
+
   /** Sacudida actual 0..1 (pruebas). */
   get shakeLevel(): number {
     return this.trauma;
@@ -911,6 +940,7 @@ export class PlayerController {
     this.landVel *= Math.exp(-dt * 9);
     this.trauma = Math.max(0, this.trauma - Math.max(0, dt) * SHAKE_DECAY);
     this.shakeT += Math.max(0, dt);
+    if (this.gest) this.gest.t += Math.max(0, Math.min(0.1, dt));
   }
 
   /** Golpe de aterrizaje 0..1 (lo que da `fallSpeed / 9`): empuja el muelle hacia abajo. */
@@ -938,12 +968,13 @@ export class PlayerController {
   /** Giro de la sacudida (rad): ruido suave con senos de frecuencias que no se repiten. */
   shakeAngles(): { x: number; y: number; z: number } {
     const k = this.trauma * this.trauma * Math.max(0, Math.min(1, this.ctx.settings.cameraMotion ?? 1));
-    if (k <= 0) return ZERO_SHAKE;
+    const g = this.gestureAngles();
+    if (k <= 0) return g ?? ZERO_SHAKE;
     const t = this.shakeT;
     return {
-      x: SHAKE_MAX.x * k * (Math.sin(t * 41.3) * 0.7 + Math.sin(t * 23.9 + 1.3) * 0.3),
-      y: SHAKE_MAX.y * k * (Math.sin(t * 37.1 + 0.4) * 0.7 + Math.sin(t * 19.7 + 2.1) * 0.3),
-      z: SHAKE_MAX.z * k * (Math.sin(t * 29.3 + 2.6) * 0.7 + Math.sin(t * 17.1 + 0.9) * 0.3),
+      x: SHAKE_MAX.x * k * (Math.sin(t * 41.3) * 0.7 + Math.sin(t * 23.9 + 1.3) * 0.3) + (g?.x ?? 0),
+      y: SHAKE_MAX.y * k * (Math.sin(t * 37.1 + 0.4) * 0.7 + Math.sin(t * 19.7 + 2.1) * 0.3) + (g?.y ?? 0),
+      z: SHAKE_MAX.z * k * (Math.sin(t * 29.3 + 2.6) * 0.7 + Math.sin(t * 17.1 + 0.9) * 0.3) + (g?.z ?? 0),
     };
   }
 

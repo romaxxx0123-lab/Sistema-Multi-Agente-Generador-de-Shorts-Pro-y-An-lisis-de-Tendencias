@@ -391,6 +391,11 @@ export class ToolEffects {
   readonly alert: THREE.Sprite;
   /** Diana en el agua: dónde caerá el garfio (verde = lo engancha). */
   readonly marker: THREE.Mesh<THREE.RingGeometry, THREE.MeshBasicMaterial>;
+  /**
+   * Aro tenue en el agua donde cae corto el garfio (resto fuera del alcance del cabo): marca hasta
+   * dónde llega el cabo y se apaga en ~1 s (lo mueve `HookTool.late` con `setReach`).
+   */
+  readonly reach: THREE.Mesh<THREE.RingGeometry, THREE.MeshBasicMaterial>;
   /** Flecha que flota sobre la diana (hija del aro). */
   private markerPin: THREE.Mesh | null = null;
   private markerT = 0;
@@ -431,6 +436,32 @@ export class ToolEffects {
     this.markerPin = pin;
     this.marker.add(dot, pin);
     this.root.add(this.marker);
+    // Con prueba de profundidad (como las ondas): las olas lo cortan un poco y nunca se ve a través del casco.
+    this.reach = new THREE.Mesh(new THREE.RingGeometry(0.9, 1, 48), new THREE.MeshBasicMaterial({ color: PALETTE.foam, transparent: true, opacity: 0, depthWrite: false, side: THREE.DoubleSide, toneMapped: false }));
+    this.reach.geometry.rotateX(-Math.PI / 2);
+    this.reach.name = 'alcance-garfio';
+    this.reach.visible = false;
+    this.reach.renderOrder = 4;
+    this.root.add(this.reach);
+  }
+
+  /**
+   * Aro del alcance máximo del garfio corto en `at` (agua, coordenadas del océano), de radio `radius`
+   * m y con intensidad `k` (0..1: se apaga con el tiempo). Null o k ≤ 0: oculto.
+   */
+  setReach(at: { x: number; y: number; z: number } | null, radius = 1.3, k = 1): void {
+    const m = this.reach;
+    const a = Number.isFinite(k) ? Math.max(0, Math.min(1, k)) : 0;
+    if (!at || !Number.isFinite(at.x) || !Number.isFinite(at.y) || !Number.isFinite(at.z) || a <= 0.02) {
+      m.visible = false;
+      return;
+    }
+    m.visible = true;
+    m.position.set(at.x, at.y + 0.06, at.z);
+    // Aparece de golpe y se abre un poco mientras se apaga.
+    const r = Math.max(0.3, Number.isFinite(radius) ? radius : 1.3) * (1 + 0.12 * (1 - a));
+    m.scale.set(r, 1, r);
+    m.material.opacity = 0.6 * a;
   }
 
   /**
@@ -474,6 +505,7 @@ export class ToolEffects {
     this.fish.visible = false;
     this.alert.visible = false;
     this.marker.visible = false;
+    this.reach.visible = false;
   }
 
   dispose(): void {
@@ -493,6 +525,9 @@ export class ToolEffects {
     this.marker.geometry.dispose();
     this.marker.material.dispose();
     this.marker.removeFromParent();
+    this.reach.geometry.dispose();
+    this.reach.material.dispose();
+    this.reach.removeFromParent();
     this.root.removeFromParent();
   }
 }

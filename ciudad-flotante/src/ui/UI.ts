@@ -53,6 +53,7 @@ import '../build/build-game.css';
 import './hud-game.css';
 import './station-game.css';
 import { dismissCatchCards, recentNewSpecies, setCardToastHold, updateCatchCards } from './collection';
+import { thoughtForNotice, thoughtForText } from '../game/thought';
 
 /**
  * Segundos de celebración que se ven (despierto, sin pausa y al aire libre o en el puente) antes de
@@ -396,6 +397,13 @@ export class UI {
     bus.on('notify', (e) => {
       // Mientras se duerme solo pasan los peligros: el resto se resume al despertar («Mientras dormías…»).
       if (this.ctx.sim.state.player.sleeping && e.kind !== 'danger') return;
+      // Fallos del jugador (mochila llena, la cocina sin leña, construir sin materiales o donde no se
+      // puede): burbuja con icono y gesto en vez de frase (game/thought.ts); el texto queda en el Diario.
+      const th = thoughtForNotice(e.text, e.kind);
+      if (th && this.ctx.interaction?.think) {
+        this.ctx.interaction.think(th);
+        return;
+      }
       // Titular corto; los de tipo info (y la charla) se quedan en el Diario.
       this.hud.notify(e.text, e.kind);
     });
@@ -618,6 +626,13 @@ export class UI {
   }
 
   toast(text: string, kind: 'info' | 'good' | 'warn' | 'danger' = 'info'): void {
+    // Mostrar, no decir: los fallos (paneles, estaciones, inventario) son una burbuja con icono, un
+    // gesto y la ficha que falta temblando, no una frase en el carril (game/thought.ts).
+    const th = kind === 'warn' ? thoughtForText(text) : null;
+    if (th && this.ctx.interaction?.think) {
+      this.ctx.interaction.think(th);
+      return;
+    }
     this.hud.toast(text, kind);
   }
 

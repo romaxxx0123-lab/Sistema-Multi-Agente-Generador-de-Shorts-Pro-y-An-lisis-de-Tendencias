@@ -34,6 +34,7 @@ import { eventTone, sortedEvents } from './model';
 import { cx, h, patch, type VNode } from './vdom';
 import { gl, icon, kbd } from './widgets';
 import { LANE_RANK, ToastLane, toastShape, type LaneOpts, type ToastEntry } from './lane';
+import { promptSubThought, thoughtFor, thoughtHtml } from '../game/thought';
 
 export { toastShape, type ToastEntry } from './lane';
 
@@ -351,6 +352,65 @@ let crossNoCount = 0;
  */
 export function shakeCrosshair(): void {
   crossNoCount++;
+}
+
+/** Reacciones pedidas por las burbujas de pensamiento (`hudReact`): cuántas, cuál y de qué objeto. */
+let reactCount = 0;
+let reactKind: string | null = null;
+/** Ficha del panel de estación que tiembla (null: las que no llegan) y hasta cuándo (ms). */
+let chipShake: { item: string | null; until: number } | null = null;
+
+/** ¿Tiembla ahora la ficha del material `id` del panel? (`short`: no llega lo que pide la receta). */
+export function chipShaking(id: string, short: boolean): boolean {
+  if (!chipShake || Date.now() > chipShake.until) return false;
+  return chipShake.item ? chipShake.item === id : short;
+}
+
+/**
+ * Reacción del HUD que acompaña a una burbuja (game/thought.ts): 'bag' (la mochila tiembla), 'thirst',
+ * 'hunger' o 'energy' (su medidor late y se ve) y 'chip' (en el panel de la estación, la ficha del
+ * material que falta tiembla en rojo; sin objeto, las que no llegan).
+ */
+export function hudReact(kind: string, item: string | null = null): void {
+  reactCount++;
+  reactKind = kind;
+  if (kind !== 'chip' || typeof document === 'undefined') return;
+  // También en el dibujo del panel (station.ts, `chipShaking`): si el panel se redibuja, sigue temblando.
+  chipShake = { item: item && document.querySelector(`.wb-mat[data-item="${item}"]`) ? item : null, until: Date.now() + 1200 };
+  const run = (): void => {
+    let els = item ? [...document.querySelectorAll(`.wb-mat[data-item="${item}"]`)] : [];
+    if (!els.length) els = [...document.querySelectorAll('.wb-mat.short')];
+    for (const el of els) {
+      el.classList.remove('th-chip-shake');
+      void (el as HTMLElement).offsetWidth;
+      el.classList.add('th-chip-shake');
+      // Marca duradera (escenas y depuración): qué ficha tembló por última vez.
+      el.setAttribute('data-th-shook', String(reactCount));
+      setTimeout(() => el.classList.remove('th-chip-shake'), 1200);
+    }
+  };
+  if (typeof requestAnimationFrame === 'function') requestAnimationFrame(run);
+  else run();
+}
+
+/** Cuánto dura la reacción del HUD a una burbuja (s). */
+const REACT_S = 0.9;
+
+/**
+ * Segunda línea del aviso de acción: lo que bloquea («Falta martillo», «Bebe antes», «Muy lejos»,
+ * «No cabe todo», «Sin combustible»…) es una burbujita con su icono y su marca, sin frase; el resto
+ * (nombres, «Martilleando…», «¡Elige rumbo!») sigue como texto corto. El texto entero, en el tooltip.
+ */
+export function promptSubNodes(sub: string | undefined): (VNode | null)[] {
+  if (!sub) return [null];
+  const icons: VNode[] = [];
+  const words: string[] = [];
+  for (const part of sub.split(' · ')) {
+    const t = promptSubThought(part);
+    if (t) icons.push(h('span', { key: `n${icons.length}`, class: cx('pr-need', t.mark && `th-m-${t.mark}`), title: part, html: thoughtHtml(t) }));
+    else words.push(part);
+  }
+  return [icons.length ? h('div', { class: 'pr-needs' }, icons) : null, words.length ? h('div', { class: 'pr-sub' }, words.join(' · ')) : null];
 }
 
 /** Cuánto dura el temblor rojo de la mira (s). */
@@ -846,7 +906,9 @@ export class Hud {
       const val = Math.max(0, Math.min(100, n[d.k] ?? 0));
       const crit = val < d.crit;
       const low = val < d.low;
-      const shown = this.needVisible(d.k, val) && !away;
+      // La burbuja de sed, hambre o cansancio hace latir su medidor (y lo saca a la vista).
+      const react = this.reacting(d.k);
+      const shown = (this.needVisible(d.k, val) || react !== null) && !away;
       let trend: string | null = null;
       if (d.k === 'health') trend = this.healthRate > 0.3 && val < 99.5 ? 'up' : this.healthRate < -0.3 ? 'down' : null;
       if (d.k === 'warmth') trend = this.warmthTarget > val + 4 ? 'up' : this.warmthTarget < val - 4 ? 'down' : null;
@@ -854,7 +916,7 @@ export class Hud {
         'div',
         // `--v` llena el anillo del medidor redondo (theme.css). Sin cifras: el valor, en el tooltip.
         // Lleno y quieto se esconde (`gone`); bajo, el icono tiembla; crítico, late en rojo.
-        { key: d.k, class: cx('need', `n-${d.k}`, low && 'low', crit && 'crit', !shown && 'gone'), title: `${d.label}: ${Math.round(val)} %`, style: { '--v': val.toFixed(1) } },
+        { key: react !== null ? `${d.k}-r${react}` : d.k, class: cx('need', `n-${d.k}`, low && 'low', crit && 'crit', !shown && 'gone', react !== null && 'th-react'), title: `${d.label}: ${Math.round(val)} %`, style: { '--v': val.toFixed(1) } },
         gl(d.glyph, 'gl need-ico'),
         h('div', { class: 'need-bar' }, h('i', { style: { width: `${val.toFixed(1)}%` } })),
         trend && shown ? h('span', { class: cx('need-trend', trend) }, trend === 'up' ? '▲' : '▼') : null,
@@ -867,8 +929,25 @@ export class Hud {
       .slice(0, 4)
       .map((c) => h('span', { key: c.id, class: cx('cond', `cond-${c.kind}`, c.kind !== 'danger' && 'cond-ico'), title: c.label }, gl(COND_GLYPH[c.id] ?? 'info'), c.kind === 'danger' ? h('span', null, c.label) : null));
     // Con el inventario lleno, lo que se consiga cae en cajas a los pies: conviene saberlo.
-    if (p.inventory.slots.every((sl) => !!sl)) list.push(h('span', { key: 'lleno', class: 'cond cond-warn cond-ico', title: 'Inventario lleno: lo que consigas irá a una caja a tus pies' }, gl('bag')));
+    const bagNo = this.reacting('bag');
+    if (p.inventory.slots.every((sl) => !!sl)) list.push(h('span', { key: bagNo !== null ? `lleno-r${bagNo}` : 'lleno', class: cx('cond cond-warn cond-ico', bagNo !== null && 'th-react-bag'), title: 'Inventario lleno: lo que consigas irá a una caja a tus pies' }, gl('bag')));
     return h('div', { key: 'needs', class: cx('hud-needs', away && 'away') }, list.length && !away ? h('div', { class: 'conds' }, list) : null, h('div', { class: 'need-list' }, rows));
+  }
+
+  private reactSeen = 0;
+  private reactAt = -Infinity;
+  private reactOn: string | null = null;
+
+  /** Reacción viva a la última burbuja si es de tipo `kind` (su número, para remontar y animar), o null. */
+  private reacting(kind: string): number | null {
+    if (reactCount !== this.reactSeen) {
+      this.reactSeen = reactCount;
+      this.reactAt = this.time;
+      this.reactOn = reactKind;
+      // El medidor que late se queda a la vista un rato aunque esté alto.
+      if (reactKind === 'thirst' || reactKind === 'hunger' || reactKind === 'energy') this.needShowUntil[reactKind] = this.time + NEED_SHOW_AFTER_CHANGE;
+    }
+    return this.reactOn === kind && this.time - this.reactAt < REACT_S ? this.reactSeen : null;
   }
 
   private crossNoSeen = 0;
@@ -942,7 +1021,7 @@ export class Hud {
         h('span', { class: 'pr-text' }, p.text),
       ),
       prog !== undefined && !short ? h('div', { class: 'pr-bar' }, h('i', { style: { width: `${Math.round(Math.max(0, Math.min(1, prog)) * 100)}%` } })) : null,
-      p.sub ? h('div', { class: 'pr-sub' }, p.sub) : null,
+      ...promptSubNodes(p.sub),
       p.alt ? h('div', { class: cx('pr-alt', p.alt.disabled && 'disabled') }, kbd(p.alt.key), h('span', null, p.alt.text)) : null,
     );
   }
@@ -958,9 +1037,11 @@ export class Hud {
     // un aviso de acción («Clic Lanzar · 8 m») o si es lo que pide la tarjeta del tutorial.
     // Mientras entra el cartel grande de un paso nuevo, tampoco: lo que se lee es el paso.
     const quietName = !!this.prompt || (p.hotbar === guide && guide >= 0) || this.time - this.heroAt < TUT_HERO_S;
+    // Mochila llena (burbuja de la mochila tachada): la barra tiembla un momento.
+    const bagShake = this.reacting('bag');
     return h(
       'div',
-      { key: 'hb', class: 'hud-hotbar' },
+      { key: bagShake !== null ? `hb-r${bagShake}` : 'hb', class: cx('hud-hotbar', bagShake !== null && 'th-react-bag') },
       h('div', { class: cx('hb-name', age < 2.2 && sel && !quietName && 'show') }, sel ? itemName(sel.id) : ''),
       h(
         'div',
@@ -1257,7 +1338,8 @@ export class Hud {
         h('div', { class: 'sl-title' }, fainted ? 'Desmayado…' : 'Durmiendo…'),
         h('div', { class: 'sl-clock' }, `Día ${dayOf(st.time)} · ${clockText(st.time)}`),
         h('div', { class: 'sl-energy' }, gl('energy'), h('div', { class: 'need-bar' }, h('i', { style: { width: `${e.toFixed(1)}%` } })), h('span', null, `${Math.round(e)} %`)),
-        h('div', { class: 'sl-hint' }, fainted ? 'Recuperando fuerzas…' : [kbd('E'), ' despertar']),
+        // Desmayado: sin frase, la burbujita del rayo con el reloj («espera, recuperando fuerzas»).
+        h('div', { class: 'sl-hint', title: fainted ? 'Recuperando fuerzas…' : undefined }, fainted ? h('span', { class: 'th-mini th-m-espera', html: thoughtHtml(thoughtFor('agotado')) }) : [kbd('E'), ' despertar']),
       ),
     );
   }
