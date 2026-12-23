@@ -16,7 +16,7 @@
  */
 import * as THREE from 'three';
 import { moduleDef } from '../data/modules';
-import { CELL, LEVEL_H } from '../sim/constants';
+import { CELL, HOOK_RANGE, LEVEL_H } from '../sim/constants';
 import { cellMin, localToShip } from '../sim/ship';
 import type { ModuleInstance } from '../sim/types';
 import { glyph } from '../ui/icons';
@@ -346,7 +346,15 @@ export class WorldGuide {
     if (ts.fishing === 'fight') return 'fight';
     const p = ctx.sim.state.player;
     const held = p.inventory.slots[p.hotbar]?.id;
-    if (held === 'gancho' && ts.hook === 'idle' && ctx.sim.state.debris.length > 0) return 'aim';
+    // «Apunta · Clic» solo cuando toca: con el paso del gancho en la tarjeta (o ya sin tutorial) y con
+    // algún resto a tiro. Con otro paso a la vista («Habla con Marina») o con los restos lejos, calla.
+    if (held === 'gancho' && ts.hook === 'idle') {
+      const step = this.step();
+      if (step !== null && step !== 'gancho') return null;
+      const pos = p.pos;
+      const near = ctx.sim.state.debris.some((d) => Math.hypot(d.pos.x - pos.x, d.pos.z - pos.z) <= HOOK_RANGE + 2);
+      if (near) return 'aim';
+    }
     return null;
   }
 }
