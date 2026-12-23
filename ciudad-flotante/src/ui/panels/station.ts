@@ -405,24 +405,32 @@ function craftStation(env: UiEnv, m: ModuleInstance, _def: ModuleDef): { body: V
     ? h(
         'div',
         { class: cx('st-now', ss?.working ? 'on' : 'stopped'), title: ss?.status ?? false },
-        h('span', { class: 'st-now-ico' }, icon(Object.keys(cur.recipe.outputs)[0] ?? '', 'ico ico-md')),
+        // El tiempo que queda es un aro que se llena alrededor del objeto (sin relojes en texto).
+        h(
+          'span',
+          { class: 'st-now-ring', style: `--p:${Math.round(Math.max(0, Math.min(1, cur.progress)) * 360)}deg`, title: cur.etaMin === null ? false : `≈ ${duration(cur.etaMin)}` },
+          h('span', { class: 'st-now-ico' }, icon(Object.keys(cur.recipe.outputs)[0] ?? '', 'ico ico-md')),
+        ),
         h('div', { class: 'q-main' }, h('div', { class: 'q-name' }, cur.recipe.name), bar(cur.progress, 'var(--accent)', 'thin')),
-        h('span', { class: 'q-eta' }, ss?.working ? (cur.etaMin === null ? '—' : duration(cur.etaMin)) : gl('alert')),
+        ss?.working ? null : h('span', { class: 'q-eta' }, gl('alert')),
         jobs.length > 1 ? h('span', { class: 'st-more-n', title: `${jobs.length - 1} más en cola` }, `+${jobs.length - 1}`) : null,
       )
     : null;
 
-  // Lo terminado espera en la bandeja (o en la despensa): solo se ve si hay algo que recoger.
+  // Lo tuyo va solo a tu mochila al terminar. En la bandeja (o la despensa) queda lo que no cupo y lo
+  // que hacen los gatitos: la tira solo sale si hay algo, con un único botón grande.
   const ref: InvRef = { kind: 'module', id: m.id, slot: 'inventory' };
   const used = m.inventory ? m.inventory.slots.filter((x) => !!x).length : 0;
   const ready =
     used > 0
       ? h(
           'div',
-          { class: cx('st-ready', isKitchen && 'pantry'), title: isKitchen ? 'Despensa de la cocina: clic para coger' : 'Lo fabricado espera aquí. Clic para cogerlo: las herramientas van a la barra rápida.' },
-          h('span', { class: 'st-ready-t' }, gl(isKitchen ? 'box' : 'check'), isKitchen ? 'Despensa' : '¡Listo!'),
+          { class: cx('st-ready', isKitchen && 'pantry'), title: isKitchen ? 'Despensa de la cocina' : 'Lo que no cupo en tu mochila y lo que hacen los gatitos' },
+          // La despensa es la comida de todos (los gatitos comen y cocinan de ahí): se coge de una en
+          // una con clic, sin un «Recoger» que la vacíe de golpe en tu mochila.
+          isKitchen ? h('span', { class: 'st-ready-t' }, gl('box'), 'Despensa') : null,
           trayRow(env, m, 6),
-          isKitchen ? null : btn('Tomar todo', () => takeAllFrom(env, ref), { small: true }),
+          isKitchen ? null : btn('Recoger', () => takeAllFrom(env, ref), { primary: true, cls: 'st-take', glyph: 'hand' }),
         )
       : null;
 
@@ -442,7 +450,6 @@ function craftStation(env: UiEnv, m: ModuleInstance, _def: ModuleDef): { body: V
                   { key: `${j.index}-${j.recipe.id}`, class: cx(j.index === 0 && 'first') },
                   icon(Object.keys(j.recipe.outputs)[0] ?? '', 'ico ico-md'),
                   h('div', { class: 'q-main' }, h('div', { class: 'q-name', title: j.byNpc ? 'Encargo de un habitante' : false }, j.recipe.name, j.byNpc ? gl('person', 'gl faint') : null), bar(j.progress, 'var(--accent)', 'thin')),
-                  h('span', { class: 'q-eta' }, j.etaMin === null ? '—' : duration(j.etaMin)),
                   j.byNpc ? null : h('button', { type: 'button', class: 'q-x', title: 'Cancelar y recuperar los ingredientes', onclick: () => env.act(sim.cancelCraft(m.id, j.index), 'info') }, gl('close')),
                 ),
               ),
@@ -515,19 +522,24 @@ function fuelQuick(env: UiEnv, m: ModuleInstance): VNode {
     'div',
     { class: cx('st-fuel', lit && 'lit', mins <= 0 && 'empty') },
     h('span', { class: 'st-fuel-art', 'aria-hidden': 'true', html: FUEL_ART }),
-    h('b', { class: cx('st-fuel-t', mins > 0 ? '' : 'warn'), title: 'Fuego que queda en el fogón' }, mins > 0 ? duration(mins) : 'Apagado'),
+    mins > 0
+      ? h('span', { class: 'st-fuel-bar', title: `Fuego en el fogón · ≈ ${duration(mins)}` }, bar(Math.min(1, mins / FUEL_BAR_MIN), 'var(--warn)', 'thin'))
+      : h('b', { class: 'st-fuel-t warn', title: 'Fuego que queda en el fogón' }, 'Apagado'),
     id
       ? btn(`Echar ${id === 'madera' ? 'madera' : 'un bidón'}`, () => addFuel(env, m, id, 1), { small: true, glyph: 'fire', title: `Echa 1 al fogón (llevas ${id === 'madera' ? wood : cans})` })
       : h('span', { class: 'st-fuel-none' }, gl('bag'), NO_WOOD_TEXT),
   );
 }
 
+/** Minutos de fuego con los que la barra del fogón se ve llena. */
+const FUEL_BAR_MIN = 180;
+
 /** Aviso del fogón sin leña en la mochila (antes «Sin madera ni bidones», que parecía hablar del fogón). */
 export const NO_WOOD_TEXT = 'Tu mochila no tiene madera';
 
 /** Pasos del tutorial que se hacen dentro de un panel de estación: receta que se preselecciona y consejo. */
 const STATION_TUTORIAL: Record<string, { step: string; recipe: string; text: string }> = {
-  banco_trabajo: { step: 'fabricar', recipe: 'cana', text: 'Fabricar ×1 · clic en la bandeja' },
+  banco_trabajo: { step: 'fabricar', recipe: 'cana', text: 'Fabricar ×1' },
   cocina: { step: 'cocinar', recipe: 'pescado_asado', text: 'Madera al fogón · Cocinar ×1' },
 };
 

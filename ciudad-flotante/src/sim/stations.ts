@@ -14,6 +14,8 @@
  *   cocina quemando combustible de su ranura (si se acaba, se pausa y avisa).
  *   La velocidad se multiplica por la mejora (`workSpeed`) y la cocina mejorada gasta menos
  *   combustible (`fuelEfficiency`, ver `runOnFuel`).
+ * - Lo que encarga el jugador va al terminar directo a su inventario (las herramientas, a la barra
+ *   rápida); lo que no cabe y lo de los habitantes (`by: 'npc'`) sigue el camino de siempre.
  * - Productos → bandeja de la estación → almacén → caja junto a la estación (nunca se pierden). Las
  *   cajas se dejan siempre en un punto transitable (`safeDropPoint`): nunca sobre el hueco de una
  *   escalera, en una rampa ni dentro de un mueble.
@@ -32,11 +34,11 @@ import { CROPS, cropForSeed, type CropDef } from '../data/crops';
 import { ITEMS } from '../data/items';
 import { moduleDef } from '../data/modules';
 import { RECIPES, recipesFor, type RecipeDef, type StationKind } from '../data/recipes';
-import { SHIP_ORIGIN_X } from './constants';
+import { HOTBAR_SLOTS, SHIP_ORIGIN_X } from './constants';
 import { NAV_RES } from './nav';
 import { forwardOf, STEP_HEIGHT } from './physics';
 import { depositToStorage, findModule, giveToPlayer, itemName, payInventories, spawnCrate, stacksText } from './helpers';
-import { addItem, consume, countItem, missingFor, spaceFor } from './inventory';
+import { addItem, addItemPreferring, consume, countItem, missingFor, spaceFor } from './inventory';
 import { moduleMult } from './moduleStats';
 import { halfWidthM, levelOfY, moduleCenter } from './ship';
 import type { ActionResult, Simulation } from './Simulation';
@@ -546,17 +548,54 @@ export function isStoveLit(m: ModuleInstance): boolean {
 /* Tick de estaciones                                                  */
 /* ------------------------------------------------------------------ */
 
+/** Lo recién hecho que va primero a la barra rápida (para empuñarlo o tomarlo con F), como «Recoger». */
+const HOTBAR_FIRST = new Set(['herramienta', 'ropa', 'medicina', 'comida', 'bebida']);
+
+/**
+ * Lo que encargó el jugador va directo a su inventario (herramientas, ropa, medicinas, comida y
+ * bebida, a la barra rápida; lo demás, a la mochila). Devuelve lo que no cupo y la ranura de la barra donde quedó el
+ * primer producto (-1 si fue a la mochila o no cupo nada). Sin azar: el reparto es determinista.
+ */
+function deliverToPlayer(sim: Simulation, outputs: ItemStack[]): { rest: ItemStack[]; got: number; hotbar: number } {
+  const inv = sim.state.player.inventory;
+  const rest: ItemStack[] = [];
+  let got = 0;
+  let hotbar = -1;
+  for (const s of outputs) {
+    const before = inv.slots.map((x) => (x && x.id === s.id ? x.qty : 0));
+    const bar = HOTBAR_FIRST.has(ITEMS[s.id]?.category ?? '');
+    const left = bar ? addItemPreferring(inv, s.id, s.qty, 0, HOTBAR_SLOTS) : addItemPreferring(inv, s.id, s.qty, HOTBAR_SLOTS, inv.slots.length);
+    if (s.qty - left > 0) {
+      if (got === 0) {
+        const at = inv.slots.findIndex((x, i) => !!x && x.id === s.id && x.qty > (before[i] ?? 0));
+        if (at >= 0 && at < HOTBAR_SLOTS) hotbar = at;
+      }
+      got += s.qty - left;
+    }
+    if (left > 0) rest.push({ id: s.id, qty: left });
+  }
+  return { rest, got, hotbar };
+}
+
 function finishJob(sim: Simulation, m: ModuleInstance, kind: StationKind, r: RecipeDef, job: Job): void {
   const outputs: ItemStack[] = Object.entries(r.outputs).map(([id, qty]) => ({ id, qty }));
-  const where = storeProducts(sim, m, outputs);
   sfxAt(sim, FOOD_STATIONS.has(kind) ? 'cocinado' : 'fabricado', m);
-  if (job.by === 'npc') return;
+  // Lo de los habitantes espera en la bandeja (o el almacén) para quien lo recoja.
+  if (job.by === 'npc') {
+    storeProducts(sim, m, outputs);
+    return;
+  }
+  const given = deliverToPlayer(sim, outputs);
+  const where = given.rest.length ? storeProducts(sim, m, given.rest) : null;
   sim.state.player.stats.itemsCrafted += units(r.outputs);
   markTutorial(sim, FOOD_STATIONS.has(kind) ? 'cocinar' : 'fabricar');
   const name = productName(r);
   let text = `${name} ${agree(name, 'listo')} en ${STATION_PLACE[kind]}`;
   if (where === 'almacen') text += ' (bandeja llena: se ha guardado en el almacén)';
   else if (where === 'caja') text += ' (sin sitio: en una caja junto a la estación)';
+  else if (where === 'bandeja') text += ` (mochila llena: en ${kind === 'cocina' ? 'la despensa' : 'la bandeja'})`;
+  else if (given.hotbar >= 0) text += ` (a la barra · ${given.hotbar + 1})`;
+  else text += ' (a la mochila)';
   sim.notify(text, 'good');
 }
 

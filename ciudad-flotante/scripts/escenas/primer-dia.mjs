@@ -118,6 +118,7 @@ export default async (page, h) => {
   await clickText(page, h, '.ui-panels button', 'Fabricar ×1');
   await stepUntil(page, `(g.state.ship.modules.find(m=>m.id===6).queue.length === 0)`, 1500, 0.1);
   await sh('04-banco.png');
+  // La caña va sola a la barra rápida al terminar; la bandeja solo guarda lo que no cupo.
   const tray = await invOf(page, { kind: 'module', id: 6, slot: 'inventory' });
   if (tray && tray.length) await slotClick(page, h, 'module:6:inventory', Number(tray[0].split(':')[0]));
   check('fabricar y recoger la caña', await ev(() => __game.state.player.inventory.slots.some((s) => s && s.id === 'cana')));

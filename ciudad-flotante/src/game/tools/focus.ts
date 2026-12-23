@@ -10,8 +10,9 @@
  *  - Habitante: primer plano de cabeza y torso a su altura (chibi de ~1,27 m), en tres cuartos para
  *    que el gatito mire hacia el panel.
  *  - Comercio: desde los ojos del jugador hacia el barco mercante.
- *  - Inventario: de frente a TU gatito (el avatar de tercera persona) a la izquierda; si no hay sitio
- *    (paredes), el mundo se queda como está.
+ *  - Inventario: de frente a TU gatito (el avatar de tercera persona), ENTERO y pequeño a la izquierda
+ *    del panel. En un camarote estrecho la cámara se acerca lo que dejan las paredes y abre el FOV
+ *    para que el gatito conserve su tamaño en pantalla; si ni así cabe, el mundo se queda como está.
  * Nada atraviesa paredes ni techos: si el encuadre ideal choca, la cámara se acerca, prueba otros
  * ángulos o se queda en el ángulo del jugador. Con `cameraMotion` = 0 no hay deslizamiento (corte).
  *
@@ -33,6 +34,12 @@ export const FOCUS_SCREEN_X = 0.2;
 export const FOCUS_NARROW_PX = 1000;
 /** Distancia mínima aceptable entre la cámara y lo encuadrado (m). */
 export const FOCUS_MIN_DIST = 0.75;
+/** FOV máximo (grados) al abrir el plano del inventario cuando la cámara tiene que acercarse. */
+export const FOCUS_MAX_FOV = 80;
+/** Distancia ideal del plano del inventario (m): el chibi de ~1,27 m ocupa ~40 % del alto. */
+export const INVENTORY_DIST = 2.9;
+/** Distancia mínima del plano del inventario (m): más cerca, el gatito taparía la izquierda. */
+export const INVENTORY_MIN_DIST = 1.55;
 
 /** Pose de cámara: posición, orientación y FOV vertical (grados). */
 export interface CamPose {
@@ -100,6 +107,15 @@ interface Framing {
   fromEye: boolean;
   /** Si el encuadre no cabe, no hay foco (inventario: el mundo se queda como está). */
   strict: boolean;
+  /** Distancia mínima aceptable (m) con `strict` (por defecto 1,2). */
+  minDist?: number;
+  /** Si la cámara tiene que acercarse, se abre el FOV para que lo encuadrado no crezca en pantalla. */
+  keepSize?: boolean;
+  /**
+   * Cuántos de los primeros `tries` se prefieren (de frente o de perfil): si alguno cabe a la
+   * distancia mínima, los demás (casi de espaldas) no se prueban aunque tengan más sitio.
+   */
+  preferred?: number;
 }
 
 /** Ángulo en (−π, π] (sin bucles: un valor no finito da 0). */
@@ -227,10 +243,24 @@ function framingFor(inp: FocusInput): Framing | null {
         const yaw = state.player.yaw + Math.PI + 0.26;
         return { ...base, point, dist: 2.45, pitch: 0.06, yaw, tries: [0, -0.52, 0.5, -1.0, 1.0, -1.5, 1.5], fovK: 0.86, avatar: true, strict: true };
       }
-      // De frente al gatito del jugador (mira hacia su yaw), en tres cuartos hacia el panel.
-      const point: V3 = { x: pl.x, y: pl.y + 0.78, z: pl.z };
+      // De frente al gatito del jugador (mira hacia su yaw), en tres cuartos hacia el panel: ENTERO
+      // (de las orejas a las patas, centro a media altura del chibi) y pequeño, a la izquierda.
+      const point: V3 = { x: pl.x, y: pl.y + 0.62, z: pl.z };
       const yaw = state.player.yaw + Math.PI + 0.32;
-      return { ...base, point, dist: 2.0, pitch: -0.1, yaw, tries: [0, -0.64, 0.5, -1.1, 1.0, -1.6, 1.6], fovK: 0.8, avatar: true, strict: true };
+      return {
+        ...base,
+        point,
+        dist: INVENTORY_DIST,
+        pitch: -0.12,
+        yaw,
+        tries: [0, -0.64, 0.5, -1.1, 1.0, -1.6, 1.6, 2.2, -2.2, Math.PI],
+        fovK: 0.9,
+        avatar: true,
+        strict: true,
+        minDist: INVENTORY_MIN_DIST,
+        keepSize: true,
+        preferred: 7,
+      };
     }
     default:
       return null;
@@ -257,13 +287,12 @@ export function focusShot(inp: FocusInput): FocusShot | null {
   if (!f) return null;
   const fov = Math.max(36, Math.min(inp.fov, inp.fov * f.fovK));
   const sx = inp.reward || (inp.viewWidth > 0 && inp.viewWidth < FOCUS_NARROW_PX) ? 0.5 : FOCUS_SCREEN_X;
-  const off = screenOffsetYaw(fov, inp.aspect, sx);
   const P = f.point;
-  const lookFrom = (c: V3): CamPose => {
+  const lookFrom = (c: V3, fv = fov): CamPose => {
     const yaw = yawTo(c, P);
     const hd = Math.hypot(P.x - c.x, P.z - c.z);
     const pitch = Math.atan2(P.y - c.y, Math.max(1e-3, hd));
-    return { x: c.x, y: c.y, z: c.z, yaw: wrap(yaw - off), pitch, fov };
+    return { x: c.x, y: c.y, z: c.z, yaw: wrap(yaw - screenOffsetYaw(fv, inp.aspect, sx)), pitch, fov: fv };
   };
   const shot = (pose: CamPose, fallback: boolean): FocusShot => ({ kind: inp.req!.kind, target: { ...P }, pose, avatar: f.avatar, npcId: f.npcId, fallback });
   const eyePt: V3 = { x: inp.eye.x, y: inp.eye.y, z: inp.eye.z };
@@ -271,8 +300,11 @@ export function focusShot(inp: FocusInput): FocusShot | null {
   const boxes = inp.obstacles && inp.obstacles.length ? [...cameraBoxes(inp.layout), ...inp.obstacles] : cameraBoxes(inp.layout);
   const feetY = inp.state.player.pos.y;
   let best: { c: V3; d: number } | null = null;
-  for (const dy of f.tries) {
-    const dir = lookDir(f.yaw + dy, f.pitch);
+  const minD = Math.max(FOCUS_MIN_DIST, f.strict ? f.minDist ?? 1.2 : 0);
+  for (let i = 0; i < f.tries.length; i++) {
+    // Ya hay un encuadre de frente o de perfil que cabe: no se gira hasta la espalda del gatito.
+    if (f.preferred !== undefined && i >= f.preferred && best && best.d >= minD) break;
+    const dir = lookDir(f.yaw + (f.tries[i] ?? 0), f.pitch);
     const want: V3 = { x: P.x - dir.x * f.dist, y: P.y - dir.y * f.dist, z: P.z - dir.z * f.dist };
     const t = sweep(P, want, boxes, CAMERA_RADIUS);
     let d = f.dist * t;
@@ -285,7 +317,16 @@ export function focusShot(inp: FocusInput): FocusShot | null {
     if (!best || d > best.d + 0.05) best = { c, d };
     if (d >= f.dist * 0.92) break;
   }
-  if (best && best.d >= Math.max(FOCUS_MIN_DIST, f.strict ? 1.2 : 0)) return shot(lookFrom(best.c), false);
+  if (best && best.d >= minD) {
+    // Camarote estrecho: la cámara se quedó más cerca de lo ideal; se abre el FOV en proporción para
+    // que el gatito conserve su tamaño en pantalla (entero, sin comerse la izquierda).
+    let fv = fov;
+    if (f.keepSize && best.d < f.dist) {
+      const half = Math.atan((Math.tan((fov * Math.PI) / 360) * f.dist) / Math.max(0.1, best.d));
+      fv = Math.min(Math.max(fov, FOCUS_MAX_FOV), (half * 360) / Math.PI);
+    }
+    return shot(lookFrom(best.c, fv), false);
+  }
   if (f.strict) return null;
   // Sin sitio para el encuadre: el ángulo del jugador, girado para dejar el objeto a la izquierda.
   return shot(lookFrom(eyePt), true);

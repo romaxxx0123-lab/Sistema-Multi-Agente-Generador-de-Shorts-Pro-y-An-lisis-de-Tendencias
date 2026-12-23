@@ -27,7 +27,7 @@ import {
 } from '../src/build/catalog';
 import { cancelUpgradeConfirmModel, demolishConfirmModel, expandConfirmModel, refreshConfirm, upgradeConfirmModel } from '../src/build/confirm';
 import { buildGhostGeometry, dashedRibbon, GridView, reachArcPoints } from '../src/build/ghost';
-import { BUILD_LEGEND_USES, costChipHtml, HUD_GLYPHS, levelsHtml, moduleFichaHtml, moduleTileHtml, paletteTilesHtml, summaryHtml, tabsHtml, toolsHtml, tooltipPos, upgradeProgressText, upgradeTileHtml } from '../src/build/hud';
+import { BUILD_HINTS, costChipHtml, hintsHtml, HUD_GLYPHS, levelsHtml, moduleFichaHtml, moduleTileHtml, paletteTilesHtml, summaryHtml, tabsHtml, toolsHtml, tooltipPos, upgradeProgressText, upgradeTileHtml } from '../src/build/hud';
 import { buildDiorama, createThumbRenderer, frameDiorama, ThumbCache, type ThumbRenderer } from '../src/build/thumbs';
 import { Burst, GhostView } from '../src/build/ghost';
 import { hasGlyph, MODULE_GLYPH } from '../src/ui/icons';
@@ -1210,6 +1210,7 @@ describe('construcción: barra por categorías', () => {
     expect(html).toMatch(/class="bm-tab on" data-act="cat" data-v="agua"/);
     // Mayús + Tab con la tecla Mayús dibujada (glifo SVG), no el símbolo «⇧» de la fuente.
     expect(html).toContain('title="Mayús + Tab"');
+    expect(html).toContain('title="Agua (Tab)"');
     expect(html).not.toContain('⇧');
     expect(tabsHtml('agua', 'demolish')).not.toContain('bm-tab on');
     expect(tabsHtml('agua', 'upgrade')).not.toContain('bm-tab on');
@@ -1250,8 +1251,15 @@ describe('construcción: barra por categorías', () => {
     expect(one.fichas.has('m:camarote')).toBe(true);
     const noUpgrades = paletteTilesHtml({ ...base, cards: [], upgrade: true, upgrades: [] });
     expect(noUpgrades.html).toContain('Nada que mejorar');
-    // Las letras de las teclas en los botones solo en las primeras veces (luego, con H).
-    expect(BUILD_LEGEND_USES).toBeGreaterThan(0);
+    // En pantalla, como mucho tres pistas de teclas según la herramienta; el resto, en la ayuda (H o «?»).
+    for (const mode of ['inspect', 'place', 'demolish', 'upgrade'] as const) {
+      expect(BUILD_HINTS[mode].length).toBeLessThanOrEqual(3);
+      expect(hintsHtml(mode).match(/class="bm-hint"/g)?.length ?? 0).toBeLessThanOrEqual(3);
+    }
+    const placing = hintsHtml('place');
+    for (const k of ['Clic', 'R', 'Esc']) expect(placing).toContain(`<span class="kbd">${k}</span>`);
+    expect(placing).toContain('Colocar');
+    for (const k of ['U', 'X', 'F', 'B', 'Tab', 'Re Pág']) expect(placing).not.toContain(`<span class="kbd">${k}</span>`);
   });
 
   it('coste en rojo solo lo que no alcanza; bloqueada, con candado y el plano que falta', () => {
@@ -1276,9 +1284,10 @@ describe('construcción: barra por categorías', () => {
     expect(lh).toContain('locked');
   });
 
-  it('herramientas redondas con su tecla; Girar apagado sin pieza; Demoler y Mejorar encendidos', () => {
+  it('herramientas redondas con su tecla en el title (la letra, solo con la ayuda); Girar apagado sin pieza', () => {
     const h = toolsHtml('build', false);
     for (const k of ['R', 'U', 'X', 'F', 'B']) expect(h).toContain(`<span class="bm-tool-key">${k}</span>`);
+    for (const t of ['Girar (R)', 'Mejorar (U)', 'Demoler (X)', 'Vista (F)', 'Salir (B)']) expect(h).toContain(`title="${t}"`);
     expect(h).toContain('bm-toolbtn rotate off');
     expect(toolsHtml('build', true)).not.toContain(' off');
     expect(toolsHtml('demolish', true)).toContain('bm-toolbtn demolish on');
@@ -1310,6 +1319,8 @@ describe('construcción: barra por categorías', () => {
     expect(h).toContain('Superior');
     expect(h).toContain('Bodega');
     expect(levelsHtml(3, 2, () => null)).not.toContain(' na');
+    // Re Pág / Av Pág, en el title de cada piso (las teclas dibujadas, solo con la ayuda).
+    expect(h).toContain('(Re Pág / Av Pág)');
   });
 
   it('medidores compactos de energía, agua, camas y eslora', () => {

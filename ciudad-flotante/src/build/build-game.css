@@ -1760,9 +1760,72 @@
   }
 }
 
-/* Pasadas las primeras veces, sin letras de teclas en los botones (vuelven con los atajos, H). */
-.bm-root.bm-quiet .bm-tool-key,
-.bm-root.bm-quiet .bm-levels-keys,
-.bm-root.bm-quiet .bm-bumper .kbd {
+/* Sin letras de teclas en los botones: solo con la ayuda abierta (H o «?»). En pantalla quedan
+   como mucho tres pistas (.bm-hints) y cada botón lleva su tecla en el `title`. */
+.bm-root:not(.bm-help) .bm-tool-key,
+.bm-root:not(.bm-help) .bm-card-key,
+.bm-root:not(.bm-help) .bm-levels-keys,
+.bm-root:not(.bm-help) .bm-bumper {
   display: none;
+}
+
+/* Pistas de teclas en la cabecera del muelle, entre las pestañas y las herramientas. */
+.bm-root .bm-hints {
+  flex: 1 1 auto;
+  min-width: 0;
+  display: flex;
+  /* Si no caben las tres (ventana estrecha), las que sobran bajan a una segunda fila que no se ve:
+     se quitan enteras, empezando por la última, en vez de salir cortadas por los dos lados. */
+  flex-wrap: wrap;
+  align-content: flex-start;
+  justify-content: center;
+  justify-content: safe center;
+  align-items: center;
+  align-self: center;
+  height: 22px;
+  gap: 22px 14px;
+  margin-top: 20px;
+  overflow: hidden;
+  white-space: nowrap;
+  pointer-events: none;
+}
+
+/* Con la ayuda abierta ya está la lista entera: las pistas se apartan (sin mover el muelle). */
+.bm-root.bm-help .bm-hints {
+  visibility: hidden;
+}
+
+/* Con el cartel de confirmación mandan sus botones (Esc, Intro): fuera pistas que allí no valen
+   (R no gira con el cartel abierto). Regla aparte: si un navegador no entiende :has(), solo se
+   pierde esta. */
+.bm-root:has(.bm-modal.show) .bm-hints {
+  visibility: hidden;
+}
+
+.bm-root .bm-hint {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  padding: 2px 9px 2px 4px;
+  border-radius: 999px;
+  background: rgba(58, 34, 16, 0.34);
+  color: #fff6e0;
+  font-family: var(--font-game);
+  font-size: 13.5px;
+  font-weight: 600;
+  text-shadow: 0 1px 0 rgba(40, 22, 8, 0.6);
+}
+
+.bm-root .bm-hint .kbd {
+  font-size: 11px;
+  padding: 0 5px;
+  min-width: 0;
+}
+
+.bm-root .bm-keys-toggle .bm-keys-q {
+  font-family: var(--font-game);
+  font-size: 24px;
+  font-weight: 800;
+  line-height: 1;
+  text-shadow: 0 2px 0 var(--line);
 }

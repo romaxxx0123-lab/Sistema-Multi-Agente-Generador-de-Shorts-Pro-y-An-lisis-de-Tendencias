@@ -379,6 +379,14 @@ export class BuildMode {
     if (e.code === 'Escape') {
       // Solo se queda con Esc si hay algo que cancelar; si no, Game sale del modo.
       if (this.cancelOne()) this.ctx.input.consume('Escape');
+    } else if (e.key === '?' && !this.confirm) {
+      // «?» abre o cierra la ayuda, como H (en cualquier distribución de teclado). Sin repetición:
+      // dejarla pulsada no hace parpadear la ayuda.
+      e.preventDefault();
+      if (!e.repeat) {
+        this.hud?.toggleKeys();
+        this.hudDirty = true;
+      }
     } else if ((e.code === 'Enter' || e.code === 'NumpadEnter' || e.code === 'Space') && this.confirm) {
       // Intro o Espacio aceptan el cartel de confirmación (como el botón A de un mando).
       e.preventDefault();

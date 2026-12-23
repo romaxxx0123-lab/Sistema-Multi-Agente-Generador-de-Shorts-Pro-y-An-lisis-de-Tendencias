@@ -99,7 +99,7 @@ const KIND_GLYPH: Record<NotifyKind, string> = { info: 'info', good: 'check', wa
 
 /* ---------------- Lo terminado en una estación ---------------- */
 
-/** Dónde espera lo terminado, según la estación del mensaje. */
+/** Dónde espera lo terminado si no cupo en tu inventario (o lo encargó un gatito), según la estación. */
 const READY_PLACE: Record<string, string> = {
   'el banco de trabajo': 'En la bandeja',
   'el taller': 'En la bandeja',
@@ -120,7 +120,11 @@ export function craftReady(text: string): { itemId: string | null; name: string;
   const rec = item ? null : RECIPE_LIST.find((r) => r.name === name);
   const itemId = item?.id ?? (rec ? (Object.keys(rec.outputs)[0] ?? null) : null);
   let where = READY_PLACE[m[2]!] ?? '';
-  if (/bandeja llena/.test(text)) where = 'En el almacén';
+  // Lo del jugador va solo a su inventario: el revelado dice dónde, en dos palabras.
+  const bar = /\(a la barra · (\d+)\)/.exec(text);
+  if (bar) where = `Barra · ${bar[1]}`;
+  else if (/\(a la mochila\)/.test(text)) where = '¡A la mochila!';
+  else if (/bandeja llena/.test(text)) where = 'En el almacén';
   else if (/en una caja/.test(text)) where = 'En una caja al lado';
   return { itemId, name, where };
 }

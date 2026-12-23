@@ -92,6 +92,11 @@ function mod(sim: Simulation, type: string): ModuleInstance {
   return m;
 }
 
+/** Lo que fabricó el jugador: va solo a su inventario (y lo que no cabe, a la bandeja de la estación). */
+function made(sim: Simulation, m: ModuleInstance, id: string): number {
+  return countItem(sim.state.player.inventory, id) + countItem(m.inventory, id);
+}
+
 /** Coloca un módulo (paga del jugador/almacenes) y espera a que termine la obra. */
 function build(sim: Simulation, type: string, level: number, x: number, z: number, rot: 0 | 1 | 2 | 3 = 0): ModuleInstance {
   const r = sim.placeModule(type, level, x, z, rot);
@@ -586,12 +591,12 @@ describe('fabricación', () => {
 
     sim.tick(3);
     expect(banco.queue).toHaveLength(2);
-    expect(countItem(banco.inventory, 'tornillos')).toBe(4);
-    expect(texts(notes, /^Tornillería lista en el banco de trabajo$/)).toHaveLength(1);
+    expect(made(sim, banco, 'tornillos')).toBe(4);
+    expect(texts(notes, /^Tornillería lista en el banco de trabajo \(a la (mochila|barra · \d+)\)$/)).toHaveLength(1);
 
     run(sim, 12);
     expect(banco.queue).toHaveLength(0);
-    expect(countItem(banco.inventory, 'tornillos')).toBe(12);
+    expect(made(sim, banco, 'tornillos')).toBe(12);
     expect(sim.state.player.stats.itemsCrafted).toBe(12);
     expect(sim.state.tutorial.done).toContain('fabricar');
     expect(stations.stationStatus(sim, banco.id)!.status).toBe('En espera');
@@ -665,6 +670,8 @@ describe('fabricación', () => {
     const cocina = mod(sim, 'cocina');
     banco.inventory!.slots = banco.inventory!.slots.map(() => ({ id: 'plastico', qty: 50 }));
     sim.queueCraft(banco.id, 'tornillos');
+    // Con la mochila llena, lo fabricado sigue el camino de siempre.
+    sim.state.player.inventory.slots = sim.state.player.inventory.slots.map(() => ({ id: 'plastico', qty: 999 }));
     run(sim, 7);
     expect(countItem(almacen.inventory, 'tornillos')).toBe(4);
     expect(texts(notes, /^Tornillería lista en el banco de trabajo \(bandeja llena: se ha guardado en el almacén\)$/)).toHaveLength(1);
@@ -736,7 +743,7 @@ describe('taller eléctrico', () => {
     addItem(gen.fuelInv!, 'combustible', 1);
     run(sim, 40);
     expect(taller.queue).toHaveLength(0);
-    expect(countItem(taller.inventory, 'pieza_mecanica')).toBe(1);
+    expect(made(sim, taller, 'pieza_mecanica')).toBe(1);
     expect(texts(notes, /Pieza mecánica lista en el taller/)).toHaveLength(1);
   });
 });
@@ -752,13 +759,13 @@ describe('cocina', () => {
     expect(cocina.powered).toBe(true);
     expect(stations.isStoveLit(cocina)).toBe(true);
     run(sim, 7.5);
-    expect(countItem(cocina.inventory, 'pescado_asado')).toBe(1);
+    expect(made(sim, cocina, 'pescado_asado')).toBe(1);
     expect(cocina.fuelBurn).toBeCloseTo(32, 6);
     expect(countItem(cocina.fuelInv, 'madera')).toBe(2);
-    expect(texts(notes, /^Pescado asado listo en la cocina$/)).toHaveLength(1);
+    expect(texts(notes, /^Pescado asado listo en la cocina \(a la (mochila|barra · \d+)\)$/)).toHaveLength(1);
     expect(sim.state.tutorial.done).toContain('cocinar');
     run(sim, 8.5);
-    expect(countItem(cocina.inventory, 'pescado_asado')).toBe(2);
+    expect(made(sim, cocina, 'pescado_asado')).toBe(2);
     expect(cocina.queue).toHaveLength(0);
     expect(cocina.powered).toBe(false); // sin trabajo el fogón no arde
     expect(cocina.fuelBurn).toBeCloseTo(24, 6);
@@ -780,7 +787,7 @@ describe('cocina', () => {
     // Con leña termina.
     addItem(cocina.fuelInv!, 'madera', 1);
     run(sim, 8);
-    expect(countItem(cocina.inventory, 'pescado_asado')).toBe(1);
+    expect(made(sim, cocina, 'pescado_asado')).toBe(1);
 
     // Se acaba a mitad de un trabajo: pausa con el progreso hecho y nuevo aviso.
     cocina.fuelBurn = 3;
@@ -796,11 +803,13 @@ describe('cocina', () => {
     const { sim, notes } = setup();
     const cocina = mod(sim, 'cocina');
     give(sim, { cubo_agua: 1 });
+    const agua0 = made(sim, cocina, 'agua_potable');
+    const cubo0 = made(sim, cocina, 'cubo');
     expect(sim.queueCraft(cocina.id, 'destilar').ok).toBe(true);
     run(sim, 26);
-    expect(countItem(cocina.inventory, 'agua_potable')).toBe(1);
-    expect(countItem(cocina.inventory, 'cubo')).toBe(1);
-    expect(texts(notes, /^Botella de agua lista en la cocina$/)).toHaveLength(1);
+    expect(made(sim, cocina, 'agua_potable')).toBe(agua0 + 1);
+    expect(made(sim, cocina, 'cubo')).toBe(cubo0 + 1);
+    expect(texts(notes, /^Botella de agua lista en la cocina \(a la (mochila|barra · \d+)\)$/)).toHaveLength(1);
   });
 });
 
@@ -1476,7 +1485,7 @@ describe('integridad', () => {
     expect(Number.isFinite(u.power.generation)).toBe(true);
     sim.queueCraft(mod(sim, 'cocina').id, 'pescado_asado');
     run(sim, 10);
-    expect(countItem(mod(sim, 'cocina').inventory, 'pescado_asado')).toBe(1);
+    expect(made(sim, mod(sim, 'cocina'), 'pescado_asado')).toBe(1);
   });
 
   it('caos: tres días con clima, eventos y habitantes reales mantienen los invariantes', () => {
@@ -1781,7 +1790,7 @@ describe('regresiones QA 1 (economía)', () => {
     expect(st.jobs.map((j) => `${j.recipe.id}${j.byNpc ? '*' : ''}`)).toEqual(['pescado_asado', 'pescado_asado', 'guiso*', 'pescado_asado*']);
     // El primer pescado del jugador sale en 8 min, no tras el guiso.
     run(sim, 8, undefined, 1);
-    expect(countItem(cocina.inventory, 'pescado_asado')).toBe(1);
+    expect(made(sim, cocina, 'pescado_asado')).toBe(1);
     expect(cocina.queue.find((j) => j.recipeId === 'guiso')!.progress).toBeCloseTo(5, 6);
     // Un segundo encargo del jugador va detrás del suyo, pero delante de los de habitantes.
     expect(sim.queueCraft(cocina.id, 'pescado_asado').ok).toBe(true);
@@ -1801,7 +1810,7 @@ describe('regresiones QA 1 (economía)', () => {
     const q = sim.queueCraft(banco.id, 'pieza_improvisada');
     expect(q.ok, q.msg).toBe(true);
     run(sim, RECIPES.pieza_improvisada!.time + 1, undefined, 10);
-    expect(countItem(banco.inventory, 'pieza_mecanica')).toBe(1);
+    expect(made(sim, banco, 'pieza_mecanica')).toBe(1);
     expect(sim.repairInfo(taller.id).ok).toBe(true);
     expect(sim.repair(taller.id).ok).toBe(true);
     expect(taller.status).toBe('active');
@@ -1843,7 +1852,7 @@ describe('regresiones QA 1 (economía)', () => {
     expect(sim.queueCraft(banco.id, 'kit_reparacion').ok).toBe(true);
     expect(stations.stationStatus(sim, banco.id)!.status).toBe('Averiado: fabricando su repuesto');
     run(sim, RECIPES.kit_reparacion!.time + 1, undefined, 5);
-    expect(countItem(banco.inventory, 'kit_reparacion')).toBe(1);
+    expect(made(sim, banco, 'kit_reparacion')).toBe(1);
     expect(sim.repair(banco.id).ok).toBe(true);
     expect(banco.status).toBe('active');
   });
@@ -2305,15 +2314,16 @@ describe('mejoras: estaciones y huerto', () => {
     upgrade(sim, banco);
     expect(banco.inventory!.slots).toHaveLength(10);
     give(sim, { chatarra: 2 });
+    const mart0 = made(sim, banco, 'martillo');
     expect(sim.queueCraft(banco.id, 'martillo').ok).toBe(true);
     const ss = stations.stationStatus(sim, banco.id)!;
     expect(ss.speed).toBeCloseTo(1.5, 9);
     expect(ss.status).toBe('Trabajando');
     expect(ss.jobs[0]!.etaMin).toBeCloseTo(10 / 1.5, 9);
     run(sim, 6.5, undefined, 0.5);
-    expect(countItem(banco.inventory, 'martillo')).toBe(0);
+    expect(made(sim, banco, 'martillo')).toBe(mart0);
     run(sim, 0.5, undefined, 0.5);
-    expect(countItem(banco.inventory, 'martillo')).toBe(1);
+    expect(made(sim, banco, 'martillo')).toBe(mart0 + 1);
   });
 
   it('taller con fresadora: ×1,6 con energía (y también a mano) y se desgasta un 30 % menos', () => {
@@ -2334,7 +2344,7 @@ describe('mejoras: estaciones y huerto', () => {
     run(sim, 18, undefined, 0.5);
     expect(countItem(taller.inventory, 'pieza_mecanica')).toBe(0);
     run(sim, 0.5, undefined, 0.5);
-    expect(countItem(taller.inventory, 'pieza_mecanica')).toBe(1);
+    expect(made(sim, taller, 'pieza_mecanica')).toBe(1);
     // Desgaste con trabajo continuo: 5 h → 0,7 puntos.
     taller.condition = 100;
     run(sim, construction.WEAR_HOURS_PER_POINT * 60, () => {
@@ -2362,7 +2372,7 @@ describe('mejoras: estaciones y huerto', () => {
     run(sim, 5, undefined, 0.5);
     expect(countItem(cocina.inventory, 'pescado_asado')).toBe(0);
     run(sim, 0.5, undefined, 0.5);
-    expect(countItem(cocina.inventory, 'pescado_asado')).toBe(1);
+    expect(made(sim, cocina, 'pescado_asado')).toBe(1);
     // 8 min de receta ÷ 1,5 de velocidad = 5,33 min de fuego; ÷ 1,5 de eficiencia = 3,56 min de leña.
     expect(cocina.fuelBurn).toBeCloseTo(40 - 8 / 1.5 / 1.5, 6);
   });
@@ -2424,8 +2434,8 @@ describe('ahumadero', () => {
     run(sim, 59.5, undefined, 0.5);
     expect(countItem(ah.inventory, 'pescado_ahumado')).toBe(0);
     run(sim, 0.5, undefined, 0.5);
-    expect(countItem(ah.inventory, 'pescado_ahumado')).toBe(3);
-    expect(texts(notes, /^Pescado ahumado listo en el ahumadero$/)).toHaveLength(1);
+    expect(made(sim, ah, 'pescado_ahumado')).toBe(3);
+    expect(texts(notes, /^Pescado ahumado listo en el ahumadero \(a la (mochila|barra · \d+)\)$/)).toHaveLength(1);
     expect(sfx).toContain('cocinado');
     expect(sim.state.tutorial.done).toContain('cocinar');
 
@@ -2434,9 +2444,9 @@ describe('ahumadero', () => {
     expect(sim.queueCraft(ah.id, 'ahumar').ok).toBe(true); // 1 del jugador + 2 de la cocina
     expect(stations.stationStatus(sim, ah.id)!.jobs[0]!.etaMin).toBeCloseTo(60 / 1.6, 6);
     run(sim, 37, undefined, 0.5);
-    expect(countItem(ah.inventory, 'pescado_ahumado')).toBe(3);
+    expect(made(sim, ah, 'pescado_ahumado')).toBe(3);
     run(sim, 0.5, undefined, 0.5);
-    expect(countItem(ah.inventory, 'pescado_ahumado')).toBe(6);
+    expect(made(sim, ah, 'pescado_ahumado')).toBe(6);
   });
 });
 
@@ -2819,13 +2829,16 @@ describe('regresiones QA 2 (equilibrio)', () => {
     const ah = build(sim, 'ahumadero', 1, 6, 3);
     const cocina = mod(sim, 'cocina');
     give(sim, { pescado_crudo: 6 });
+    const pinv = sim.state.player.inventory;
+    const ahu0 = countItem(pinv, 'pescado_ahumado');
+    const asa0 = countItem(pinv, 'pescado_asado');
     // Ahúma 3 y, a la vez, la cocina asa otros 3: ninguna espera a la otra.
     expect(sim.queueCraft(ah.id, 'ahumar').ok).toBe(true);
     expect(sim.queueCraft(cocina.id, 'pescado_asado', 3).ok).toBe(true);
     const fuel0 = utilities.fuelMinutes(cocina);
     run(sim, r.time, undefined, 0.5);
-    expect(countItem(ah.inventory, 'pescado_ahumado')).toBe(3);
-    expect(countItem(cocina.inventory, 'pescado_asado') + countItem(mod(sim, 'almacen').inventory, 'pescado_asado')).toBe(3 + 0);
+    expect(made(sim, ah, 'pescado_ahumado')).toBe(ahu0 + 3);
+    expect(made(sim, cocina, 'pescado_asado') + countItem(mod(sim, 'almacen').inventory, 'pescado_asado')).toBe(asa0 + 3);
     // El ahumadero no tiene fogón que vigilar ni gasta la leña de la cocina.
     expect(ah.fuelInv).toBeNull();
     expect(fuel0 - utilities.fuelMinutes(cocina)).toBeCloseTo(3 * RECIPES['pescado_asado']!.time, 6);
@@ -2852,7 +2865,7 @@ describe('regresiones QA 2 (equilibrio)', () => {
     run(sim, minutes - 1, undefined, 1);
     expect(countItem(t.inventory, 'pieza_mecanica')).toBe(0);
     run(sim, 1.5, undefined, 0.5);
-    expect(countItem(t.inventory, 'pieza_mecanica')).toBe(1);
+    expect(made(sim, t, 'pieza_mecanica')).toBe(1);
     // Un único aviso informativo y ninguno de «falta energía» que el jugador no pueda atender aún.
     expect(notes.filter((n) => /^Sin electricidad, el taller trabaja a mano/.test(n))).toHaveLength(1);
     expect(notes.filter((n) => /Falta energía|Revisa generadores/.test(n))).toHaveLength(0);
@@ -2931,5 +2944,41 @@ describe('regresiones QA 2 (equilibrio)', () => {
     // Los tablones siguen siendo la madera de cada día y la chatarra no falta al empezar.
     expect(perHour('templadas', 'madera')).toBeGreaterThan(4);
     expect(perHour('templadas', 'chatarra')).toBeGreaterThan(2);
+  });
+});
+
+describe('ola 4: lo que fabricas va a tu mochila', () => {
+  it('lo del jugador va a la barra (herramientas) o a la mochila; la bandeja queda vacía', () => {
+    const { sim, notes } = setup();
+    const banco = mod(sim, 'banco_trabajo');
+    const inv = sim.state.player.inventory;
+    inv.slots = inv.slots.map(() => null);
+    give(sim, { madera: 2, cuerda: 2, chatarra: 8 });
+    expect(sim.queueCraft(banco.id, 'cana').ok).toBe(true);
+    run(sim, 11);
+    const at = inv.slots.findIndex((s) => s?.id === 'cana');
+    expect(at).toBeGreaterThanOrEqual(0);
+    expect(at).toBeLessThan(8);
+    expect(countItem(banco.inventory, 'cana')).toBe(0);
+    expect(texts(notes, new RegExp(`^Caña de pescar lista en el banco de trabajo \\(a la barra · ${at + 1}\\)$`))).toHaveLength(1);
+    // Un material va a la mochila (fuera de la barra rápida).
+    expect(sim.queueCraft(banco.id, 'tornillos').ok).toBe(true);
+    run(sim, 10);
+    expect(inv.slots.findIndex((s) => s?.id === 'tornillos')).toBeGreaterThanOrEqual(8);
+    expect(countItem(banco.inventory, 'tornillos')).toBe(0);
+    expect(texts(notes, /^Tornillería lista en el banco de trabajo \(a la mochila\)$/)).toHaveLength(1);
+  });
+
+  it('con la mochila llena, lo que no cabe espera en la bandeja', () => {
+    const { sim, notes } = setup();
+    const banco = mod(sim, 'banco_trabajo');
+    give(sim, { chatarra: 16 });
+    expect(sim.queueCraft(banco.id, 'tornillos').ok).toBe(true);
+    const inv = sim.state.player.inventory;
+    inv.slots = inv.slots.map(() => ({ id: 'plastico', qty: 999 }));
+    run(sim, 10);
+    expect(countItem(banco.inventory, 'tornillos')).toBe(4);
+    expect(texts(notes, /^Tornillería lista en el banco de trabajo \(mochila llena: en la bandeja\)$/)).toHaveLength(1);
+    // (Lo de los gatitos, `by: 'npc'`, va siempre a la bandeja: ver «los trabajos de habitantes…».)
   });
 });

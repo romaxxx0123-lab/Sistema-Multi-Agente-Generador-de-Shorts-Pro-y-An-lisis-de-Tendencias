@@ -544,3 +544,50 @@
   font-size: 15px;
   opacity: 0.75;
 }
+
+/* ---------- Ola 4: estaciones de juego, no formularios ---------- */
+
+/* El tiempo que queda: un aro que se llena alrededor del objeto (sin «mm:ss» en texto). */
+:is(.ui-panels, .ui-panels-out) .st-now .st-now-ring {
+  --p: 0deg;
+  display: inline-flex;
+  flex: none;
+  padding: 4px;
+  border-radius: 50%;
+  background: conic-gradient(var(--brass, #ffc94a) var(--p), rgba(255, 255, 255, 0.28) var(--p));
+  box-shadow: 0 0 0 2.5px var(--line);
+}
+
+:is(.ui-panels, .ui-panels-out) .st-now .st-now-ring .st-now-ico {
+  border-width: 2px;
+}
+
+/* Lo que espera (lo que no cupo o lo de los gatitos): sus iconos y un único botón grande. */
+:is(.ui-panels, .ui-panels-out) .st-ready {
+  justify-content: space-between;
+}
+
+:is(.ui-panels, .ui-panels-out) .st-ready .btn.st-take {
+  flex: none;
+  min-width: 132px;
+  padding: 8px 18px;
+  font-family: var(--font-game);
+  font-size: 19px;
+  font-weight: 700;
+}
+
+/* El fuego del fogón: una barra que se consume, no un reloj. */
+:is(.ui-panels, .ui-panels-out) .st-fuel .st-fuel-bar {
+  flex: 1;
+  min-width: 70px;
+  max-width: 150px;
+}
+
+:is(.ui-panels, .ui-panels-out) .st-fuel .st-fuel-bar .bar {
+  height: 10px;
+}
+
+/* En las estaciones no hay leyenda de teclas al pie: la ayuda sigue en «?». */
+:is(.ui-panels, .ui-panels-out) .pn:has(.station-quick) > .pn-prompts {
+  display: none;
+}

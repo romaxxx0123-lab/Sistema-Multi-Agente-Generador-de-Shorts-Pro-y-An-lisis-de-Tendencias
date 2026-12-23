@@ -2193,6 +2193,67 @@ describe('[ola2 cámara] asomarse a la borda, recompensa, gatitos que te miran, 
     w.dispose();
   });
 
+  it('inventario: tu gatito se ve entero y pequeño; en un sitio estrecho la cámara se acerca y abre el FOV', () => {
+    const sim = newSim();
+    const s = sim.collision.safeSpawn();
+    Object.assign(sim.state.player.pos, s);
+    sim.state.player.yaw = 0.4;
+    const eye = { x: s.x, y: s.y + EYE_HEIGHT, z: s.z, yaw: 0.4, pitch: 0, fov: 72 };
+    // Fracción del alto de la pantalla que ocupa el chibi (~1,27 m) visto desde la pose.
+    const frac = (shot: NonNullable<ReturnType<typeof focus.focusShot>>): number => {
+      const d = Math.hypot(shot.pose.x - shot.target.x, shot.pose.y - shot.target.y, shot.pose.z - shot.target.z);
+      return 1.27 / (2 * d * Math.tan((shot.pose.fov * Math.PI) / 360));
+    };
+    const open = focus.focusShot({ req: { kind: 'inventory' }, state: sim.state, layout: sim.layout, eye, fov: 72, aspect: 16 / 9, viewWidth: 1280 });
+    expect(open).not.toBeNull();
+    expect(Math.hypot(open!.pose.x - open!.target.x, open!.pose.z - open!.target.z)).toBeGreaterThanOrEqual(focus.INVENTORY_MIN_DIST - 0.05);
+    // Entero (de las orejas a las patas) y pequeño: menos de la mitad del alto (antes, la cabezota
+    // ocupaba la izquierda de la pantalla).
+    expect(frac(open!)).toBeLessThan(0.5);
+    // Rodeado de paredes a ~2,2 m (camarote estrecho): no las atraviesa, se acerca y abre el FOV.
+    const box = (dx: number, dz: number) => ({ minX: s.x + dx - 0.2, maxX: s.x + dx + 0.2, minY: s.y - 1, maxY: s.y + 3, minZ: s.z + dz - 0.2, maxZ: s.z + dz + 0.2 });
+    const ring = [];
+    for (let i = 0; i < 32; i++) ring.push(box(Math.cos((i / 32) * Math.PI * 2) * 2.2, Math.sin((i / 32) * Math.PI * 2) * 2.2));
+    const tight = focus.focusShot({ req: { kind: 'inventory' }, state: sim.state, layout: sim.layout, eye, fov: 72, aspect: 16 / 9, viewWidth: 1280, obstacles: ring });
+    expect(tight).not.toBeNull();
+    const dt = Math.hypot(tight!.pose.x - s.x, tight!.pose.z - s.z);
+    expect(dt).toBeLessThan(2.2 - 0.2);
+    expect(dt).toBeGreaterThanOrEqual(focus.INVENTORY_MIN_DIST - 0.05);
+    expect(tight!.pose.fov).toBeGreaterThan(open!.pose.fov);
+    expect(tight!.pose.fov).toBeLessThanOrEqual(focus.FOCUS_MAX_FOV + 1e-6);
+    expect(frac(tight!)).toBeLessThan(0.5);
+  });
+
+  it('inventario: si de frente cabe (aunque más cerca), la cámara no se va a la espalda de tu gatito', () => {
+    const sim = newSim();
+    const s = sim.collision.safeSpawn();
+    Object.assign(sim.state.player.pos, s);
+    const yaw = 0.4;
+    sim.state.player.yaw = yaw;
+    const eye = { x: s.x, y: s.y + EYE_HEIGHT, z: s.z, yaw, pitch: 0, fov: 72 };
+    // Pared en arco por delante y a los lados (±120°) a 2,3 m; por detrás, sitio de sobra.
+    const fx = -Math.sin(yaw);
+    const fz = -Math.cos(yaw);
+    const phi0 = Math.atan2(fz, fx);
+    const arc = [];
+    for (let i = -20; i <= 20; i++) {
+      const a = phi0 + (i / 20) * 2.1;
+      const x = s.x + Math.cos(a) * 2.3;
+      const z = s.z + Math.sin(a) * 2.3;
+      arc.push({ minX: x - 0.2, maxX: x + 0.2, minY: s.y - 1, maxY: s.y + 3, minZ: z - 0.2, maxZ: z + 0.2 });
+    }
+    const shot = focus.focusShot({ req: { kind: 'inventory' }, state: sim.state, layout: sim.layout, eye, fov: 72, aspect: 16 / 9, viewWidth: 1280, obstacles: arc });
+    expect(shot).not.toBeNull();
+    const vx = shot!.pose.x - s.x;
+    const vz = shot!.pose.z - s.z;
+    const len = Math.hypot(vx, vz);
+    // De frente o de perfil (no más de ~115° de la cara), dentro del arco y con el FOV abierto.
+    expect((vx * fx + vz * fz) / len).toBeGreaterThan(-0.42);
+    expect(len).toBeLessThan(2.3 - 0.2);
+    expect(len).toBeGreaterThanOrEqual(focus.INVENTORY_MIN_DIST - 0.05);
+    expect(shot!.pose.fov).toBeGreaterThan(72 * 0.9);
+  });
+
   it('encuadre de la recompensa: de frente a tu gatito, centrado, sin atravesar paredes', () => {
     const sim = newSim();
     const p = sim.state.player;

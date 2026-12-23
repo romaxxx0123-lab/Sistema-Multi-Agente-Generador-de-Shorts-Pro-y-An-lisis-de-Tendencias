@@ -314,15 +314,15 @@ const fail = (msg: string): ActionResult => ({ ok: false, msg });
 /* ------------------------------------------------------------------ */
 
 const LINES = {
-  greetMorning: ['¡Buenos días!', 'Buen día, ¿has dormido bien?', 'Mañana tranquila, de momento.', '¡Arriba, que el mar no espera!'],
+  greetMorning: ['¡Buenos días, grumete!', 'Buen día, ¿has dormido bien?', '¡Mañana nueva, faena nueva!', '¡Arriba, que el mar no espera!'],
   greetAfternoon: ['¡Buenas tardes!', '¿Qué tal la jornada?', 'Buen viento hoy, ¿eh?'],
-  greetNight: ['Buenas noches…', 'Es tarde, deberías descansar.', 'Qué noche más clara.'],
-  greetGrumpy: ['Hmm.', '¿Qué quieres ahora?', 'No estoy de humor.', 'Ya, ya…'],
+  greetNight: ['Buenas noches…', 'Es tarde, ¿no tienes sueño?', '¡Que sueñes con peces!'],
+  greetGrumpy: ['Hmm… hola.', 'Hoy no es mi día…', 'Perdona, ando de bajón.', 'Ya, ya… hola.'],
   work: {
     cocinero: ['Esto huele de maravilla.', '¡Un poco más de sal!', 'La sopa no se hace sola.', 'Que nadie toque mi cucharón.', 'A fuego lento, como debe ser.'],
     jardinero: ['Crecen a buen ritmo.', 'Un poco de agua y luz, no piden más.', 'Estas hojas tienen buena pinta.', 'Hay que quitar estas malas hierbas.'],
     mecanico: ['Una vuelta más a esta tuerca…', 'Este trasto aguanta lo que le echen.', 'Si suena así, es que funciona.', 'Grasa, paciencia y una buena llave.'],
-    pescador: ['Hoy pican.', 'Paciencia… paciencia…', '¡Ese era grande! Bueno, casi.', 'El mar da de comer a quien sabe esperar.'],
+    pescador: ['¡Hoy pican que da gusto!', 'Paciencia… paciencia…', '¡Ese era grande! Bueno, casi.', 'El mar da de comer a quien sabe esperar.'],
     recolector: ['¡Allá va el gancho!', 'Todo lo que flota sirve para algo.', 'Madera buena, madera seca.', '¡Lo tengo!'],
     libre: ['¿En qué echo una mano?', 'Aquí estoy para lo que haga falta.'],
   } as Record<NpcRole, string[]>,
@@ -384,7 +384,7 @@ const LINES = {
   smoke: ['Al humo con ellos: mañana tendremos ahumado.', 'Un poco de leña y paciencia.', 'El ahumado aguanta lo que le echen.'],
   newcomer: ['¡Qué ganas tenía de conocer vuestro barco!', 'Llevo años viendo llegar barcos-hogar. Hoy me subo a uno.', 'Contad conmigo para lo que haga falta.'],
   trait: {
-    grunon: ['Siempre me toca lo peor.', 'Este barco cruje demasiado.', 'En mis tiempos esto se hacía mejor.'],
+    grunon: ['Siempre me toca lo peor.', 'Este barco cruje… pero es nuestro.', 'En mis tiempos esto se hacía mejor.'],
     optimista: ['¡Hoy va a ser un gran día!', 'Saldremos de esta, seguro.', '¡Qué suerte tenemos de estar aquí!'],
     hablador: ['¿Sabías que las ballenas cantan?', 'Te cuento una cosa…', '¡Qué ganas tenía de charlar!'],
     miedoso: ['¿Has oído eso?', 'No me gusta nada este oleaje.'],
@@ -5127,17 +5127,20 @@ function sayingNow(npc: NpcState, now: number): boolean {
   return !!npc.say && npc.say.until > now && npc.say.text !== CALLOUT;
 }
 
-/** Segunda frase de la presentación, según el carácter. */
+/**
+ * Segunda frase de la presentación, según el carácter: cálida y con gracia, como mucho dos frases
+ * cortas (el gruñón refunfuña, pero se le coge cariño; el miedoso se alegra de no estar solo).
+ */
 const INTRO_TRAIT: Readonly<Record<string, string>> = {
-  optimista: '¡Qué alegría tenerte a bordo!',
-  grunon: 'No toques mis herramientas. Ni mi taza.',
-  madrugador: 'Me levanto antes que el sol. ¡Siempre!',
-  dormilon: '*Bostezo* ¿Ya es de día otra vez?',
-  gloton: '¿Traes algo de picar? Es broma… ¿o no?',
-  trabajador: 'Si hay faena, cuenta conmigo.',
+  optimista: '¡Qué alegría tenerte a bordo! Lo pasaremos genial.',
+  grunon: 'Si necesitas algo, me avisas. Pero no toques mi taza.',
+  madrugador: 'Me levanto antes que el sol. ¡Un día te enseño el amanecer!',
+  dormilon: 'Perdona si bostezo: ¡la siesta me llama!',
+  gloton: 'Tú y yo nos llevaremos bien. ¿Traes algo de picar?',
+  trabajador: 'Si hay faena, cuenta conmigo. ¡Y si no, me la invento!',
   hablador: '¿Sabías que las ballenas cantan? ¡Luego te cuento!',
-  miedoso: '¿Has oído ese crujido? ¿No? Vale…',
-  valiente: 'Si hay jaleo, llámame. ¡Ahí estaré!',
+  miedoso: 'Qué bien que estés aquí. Así me asusto menos.',
+  valiente: 'Si hay jaleo, llámame. ¡Yo te cubro!',
 };
 
 /** Presentación de un gatito la primera vez que hablas con él (dos frases cortas). */
@@ -5145,7 +5148,7 @@ export function npcIntroLines(npc: NpcState): string[] {
   const role = npcRoleName(npc, npc.role);
   const art = isFemaleNpc(npc) ? 'la' : 'el';
   let who: string;
-  if (npc.trait === 'grunon') who = npc.role === 'libre' ? `Soy ${npc.name}. Sin puesto.` : `Soy ${npc.name}. ${role}.`;
+  if (npc.trait === 'grunon') who = npc.role === 'libre' ? `Hmm. Soy ${npc.name}, sin puesto fijo.` : `Hmm. Soy ${npc.name}, ${art} ${role.toLowerCase()}.`;
   else if (npc.trait === 'miedoso') who = npc.role === 'libre' ? `Ho-hola… soy ${npc.name}.` : `Ho-hola… soy ${npc.name}, ${art} ${role.toLowerCase()}.`;
   else who = npc.role === 'libre' ? `¡Hola! Soy ${npc.name}. Ayudo donde haga falta.` : `¡Hola! Soy ${npc.name}, ${art} ${role.toLowerCase()}.`;
   return [who, INTRO_TRAIT[npc.trait] ?? `¡${npcAdj(npc, 'Encantado')} de conocerte!`];
@@ -5185,11 +5188,15 @@ const WORLD_LABEL: Readonly<Record<WorldStage, string>> = {
   puerto: '¿Y ahora qué?',
 };
 
+/*
+ * Una sola frase por respuesta: con el arranque de su carácter (`WORLD_LEAD`) quedan, como mucho,
+ * dos frases cortas.
+ */
 const WORLD_LINES: Readonly<Record<WorldStage, readonly string[]>> = {
-  hoja: ['¡Es del cuaderno de la capitana Duarte! Léela.', 'Una hoja del Albatros… ¡Tab y clic derecho!', 'Huele a sal y a aventura. ¡Léela ya!'],
-  capitana: ['Dejó hojas en cofres y naufragios. ¡Atento al mar!', 'Con {n} hojas más sabrás su rumbo.', 'Buscaba un puerto más allá del faro.', 'Los cofres a la deriva salen de día. ¡Mira la proa!'],
+  hoja: ['¡Es del cuaderno de la capitana Duarte, léela!', 'Una hoja del Albatros: ábrela con Tab y clic derecho.', 'Huele a sal y a aventura, ¡léela ya!'],
+  capitana: ['Dejó hojas en cofres y naufragios: ¡ojo al mar!', 'Junta sus hojas: {n} más y sabrás su rumbo.', 'Buscaba un puerto más allá del faro.', 'De día flotan cofres a la deriva: ¡mira a proa!'],
   faro: ['Más allá del faro está Puerto Esperanza.', 'El rumbo de la capitana se fija en el timón.', 'Cuando el faro quede a popa, busca la luz verde.'],
-  puerto: ['¡Lo logramos! Y el mar sigue siendo nuestro.', 'Puerto Esperanza… ¡qué fiesta aquella!', 'La capitana estaría orgullosa.'],
+  puerto: ['¡Lo logramos, y el mar sigue siendo nuestro!', 'Puerto Esperanza… ¡qué fiesta aquella!', 'La capitana estaría orgullosa de todos.'],
 };
 
 /** Arranque corto de cada carácter al hablar del mundo. */
@@ -5198,19 +5205,19 @@ const WORLD_LEAD: Readonly<Record<string, string>> = { grunon: 'Bah. ', miedoso:
 /** Lo que dice quien no necesita nada, según su carácter. */
 const NOTHING_TRAIT: Readonly<Record<string, string>> = {
   optimista: '¡Nada! Con verte sonreír me basta.',
-  grunon: 'Que no me molesten. Eso necesito.',
-  madrugador: 'Acostarme pronto. Mañana madrugo.',
-  dormilon: 'Una siesta. Larga.',
-  gloton: 'Un guiso. O dos.',
-  trabajador: 'Más faena. ¡Me aburro!',
+  grunon: 'Silencio y una taza caliente. Bueno, y tu visita.',
+  madrugador: 'Acostarme prontito, que mañana madrugo.',
+  dormilon: 'Una siesta. Bien larga, a poder ser.',
+  gloton: 'Un guiso calentito. O dos, ya puestos.',
+  trabajador: '¡Más faena, que me aburro!',
   hablador: '¡Alguien con quien charlar! Ah, ya estás tú.',
-  miedoso: 'Que no haya tormentas. Nunca.',
+  miedoso: 'Que no haya tormentas. Ni una, por favor.',
   valiente: '¡Una aventura! Pero de las buenas.',
 };
 
 /** Cómo está cuando el ánimo va regular o mal. */
-const MOOD_MEH = ['Regular. Un guiso me animaría.', 'Ni fu ni fa, la verdad.', 'Podría ir mejor… y peor.'];
-const MOOD_LOW = ['La verdad, no es mi mejor día.', 'Ando con el ánimo por los suelos.', 'Necesito un respiro…'];
+const MOOD_MEH = ['Regular… un guiso me animaría.', 'Ni fu ni fa, la verdad.', 'Podría ir mejor… y peor.'];
+const MOOD_LOW = ['La verdad, no es mi mejor día.', 'Ando con el ánimo por los suelos.', 'Necesito un respiro… y un abrazo.'];
 
 /** Última frase dicha y turnos de charla por gatito (para no repetirse seguido). */
 const topicMemos = new WeakMap<Simulation, Map<string, { last: string; n: number }>>();

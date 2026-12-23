@@ -1010,13 +1010,14 @@ describe('c2-ui: paneles de estación por nivel y módulos nuevos', () => {
     expect(view.title).toBe('Ahumadero');
     expect(t).toContain('Ahumar ×1');
     expect(vtips(view)).toMatch(/La leña va en la receta/);
-    // Vista rápida: sin bandeja vacía ni nivel a la vista; lo terminado sale como «¡Listo!».
+    // Vista rápida: sin bandeja vacía ni nivel a la vista; lo que espera sale con un único «Recoger».
     expect(t).not.toContain('Bandeja');
     expect(t).not.toContain('Nv 1/2');
+    expect(t).not.toContain('Recoger');
     m.inventory!.slots[0] = { id: 'pescado_ahumado', qty: 2 };
     const ready = vtext(renderStation(env, m.id));
-    expect(ready).toContain('¡Listo!');
-    expect(ready).toContain('Tomar todo');
+    expect(ready).toContain('Recoger');
+    expect(ready).not.toContain('Tomar todo');
     // El pliegue «Más» enseña la cola, el ×5 y el pie con el nivel.
     env.ps.more = true;
     const more = vtext(renderStation(env, m.id));

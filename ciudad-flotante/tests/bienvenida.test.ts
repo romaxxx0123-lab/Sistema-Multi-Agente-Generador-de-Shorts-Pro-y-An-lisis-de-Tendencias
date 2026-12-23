@@ -102,7 +102,7 @@ describe('bienvenida de Marina', () => {
     expect(open.welcome).toBe(true);
     expect(open.lines).toHaveLength(3);
     expect(open.lines[0]).toBe('¡Grumete! Soy Marina, la cocinera.');
-    expect(open.lines[2]).toMatch(/Gancho \(1\)/);
+    expect(open.lines[2]).toMatch(/gancho \(1\)/i);
     for (const l of open.lines) expect(l.length).toBeLessThanOrEqual(60);
     const w = sim.state.welcome!;
     expect(w.stage).toBe('hecha');
@@ -255,7 +255,7 @@ describe('cada paso lo pide un gatito con «!»', () => {
     expect(npc(sim, 'npc2').say?.text).toBe(CALLOUT);
     const open = sim.startTalk('npc2');
     // Primera charla con Tomás: se presenta (gruñón) y te pide la caña.
-    expect(open.lines[0]).toBe('Soy Tomás. Mecánico.');
+    expect(open.lines[0]).toBe('Hmm. Soy Tomás, el mecánico.');
     expect(open.lines).toContain(askLine(npc(sim, 'npc2'), 'fabricar'));
     expect(open.lines.at(-1)).toMatch(/^Oye, tú\. /);
     expect(sim.state.welcome!.asked).toContain('fabricar');
@@ -298,7 +298,7 @@ describe('cada paso lo pide un gatito con «!»', () => {
     const sim = newSim();
     const m = npc(sim, 'npc1');
     expect(askLine(m, 'pescar')).toMatch(/^¡Grumete! /);
-    expect(thanksLine(m, 'pescar')).toBe('¡Menudo pez! Hoy hay festín.');
+    expect(thanksLine(m, 'pescar')).toBe('¡Menudo pez! Hoy hay festín, gracias a ti.');
     expect(askLine({ trait: 'miedoso' }, 'reparar')).toMatch(/^Pe-perdona… /);
   });
 });

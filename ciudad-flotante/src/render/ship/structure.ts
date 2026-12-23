@@ -1025,19 +1025,37 @@ function door(
     const lc = PALETTE.door;
     const lh = DOOR_H - 0.06;
     g.box(0, 0, -0.03, leafLen, lh, 0.03, { all: lc, px: shade(lc, 0.8), nx: shade(lc, 0.8) });
-    // cuarterones en ambas caras
+    // cuarterones en ambas caras, con moldura oscura: de lejos se leen como el panel de una puerta
+    // (antes el canto superior, solo, parecía una cuerda fina cruzando la pared del camarote)
+    const mold = shade(lc, 0.62);
     for (const s of [1, -1]) {
       const z = s * 0.03;
       const z2 = s * 0.045;
-      g.box(0.15, 0.2, Math.min(z, z2), leafLen - 0.15, 1.0, Math.max(z, z2), shade(lc, 0.86));
+      const z3 = s * 0.055;
+      const zA = Math.min(z, z2);
+      const zB = Math.max(z, z2);
+      const zM = Math.min(z, z3);
+      const zN = Math.max(z, z3);
+      for (const [y0, y1] of [
+        [0.2, 0.95],
+        [1.12, 1.35],
+      ] as const) {
+        g.box(0.15, y0, zA, leafLen - 0.15, y1, zB, shade(lc, 0.86));
+        g.box(0.11, y0 - 0.04, zM, leafLen - 0.11, y0, zN, mold);
+        g.box(0.11, y1, zM, leafLen - 0.11, y1 + 0.04, zN, mold);
+        g.box(0.11, y0, zM, 0.15, y1, zN, mold);
+        g.box(leafLen - 0.15, y0, zM, leafLen - 0.11, y1, zN, mold);
+      }
       // ojo de buey de la puerta
       g.push();
       g.translate(leafLen / 2, 1.65, z2);
       if (s < 0) g.rotateY(Math.PI);
       g.ring(0, 0, 0, 0.2, 0.04, 10, '#c9a35a', 4);
       g.pop();
-      // tirador
-      g.boxC(leafLen - 0.14, 1.0, s * 0.07, 0.05, 0.05, 0.08, '#c9a35a');
+      // tirador: escudo de latón y manilla (un cubito suelto parecía un cubo colgado de la cuerda)
+      g.boxC(leafLen - 0.06, 1.03, s * 0.04, 0.05, 0.2, 0.02, '#a8843f');
+      g.boxC(leafLen - 0.1, 1.07, s * 0.075, 0.13, 0.035, 0.035, '#c9a35a');
+      g.boxC(leafLen - 0.045, 1.07, s * 0.06, 0.035, 0.035, 0.04, '#c9a35a');
     }
     lb.glassIn.disc(leafLen / 2, 1.65, 0.0, 0.18, 10, '#ffffff');
     lb.glassIn.disc(leafLen / 2, 1.65, 0.0, 0.18, 10, '#ffffff', true);

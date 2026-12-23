@@ -520,39 +520,42 @@ const STEP_GIVER: Readonly<Record<string, readonly NpcRole[]>> = {
   reparar: ['mecanico'],
 };
 
-/** Lo que pide cada gatito y cómo lo agradece (frases cortas). */
+/**
+ * Lo que pide cada gatito y cómo lo agradece. Cada petición es UNA frase corta: con el arranque de
+ * su carácter (`ASK_LEAD`) quedan, como mucho, dos. Los agradecimientos, dos frases cortas a lo sumo.
+ */
 export const STEP_TALK: Readonly<Record<string, { ask: string; thanks: string }>> = {
-  gancho: { ask: 'Lo primero: saca restos del mar. ¡Gancho (1) y clic!', thanks: '¡Eso es! Todo lo que flota sirve.' },
-  comer: { ask: 'Tienes cara de hambre. ¡Come algo! (F)', thanks: '¡Así me gusta, con la tripa llena!' },
-  cuaderno: { ask: '¿Y esa hoja de tu mochila? ¡Léela! (Tab)', thanks: '¿La capitana Duarte? ¡Qué misterio!' },
-  almacen: { ask: 'No vayas tan cargado: usa el almacén.', thanks: 'Ordenadito. Así da gusto.' },
-  fabricar: { ask: 'Sin caña no hay pescado. Hazla en el banco.', thanks: '¡Buena caña! A estrenarla.' },
-  pescar: { ask: '¡Tráeme un pez! Caña, borda y paciencia.', thanks: '¡Menudo pez! Hoy hay festín.' },
-  cocinar: { ask: 'Ese pescado, al fogón. ¡Con leña!', thanks: '¡Mmm! Huele a hogar.' },
-  beber: { ask: 'El agua dulce está en la bodega.', thanks: 'Agüita fresca, ¿a que sí?' },
-  dormir: { ask: 'Es tarde. Tu cama está en el camarote.', thanks: '¿Has dormido bien? Yo ronqué.' },
-  construir: { ask: 'El barco se queda pequeño. ¡B y a construir!', thanks: '¡Eso! Que crezca la ciudad.' },
-  mejorar: { ask: 'Lo construido se mejora: B y luego U.', thanks: 'Ha quedado de lujo.' },
-  plantar: { ask: '¡Un huerto! Planta semillas en el bancal.', thanks: '¡A crecer, plantitas!' },
-  timon: { ask: 'Sube al puente: el timón marca el rumbo.', thanks: '¡Buen rumbo, timonel!' },
-  reparar: { ask: '¡Algo cruje! Repáralo con el martillo (R).', thanks: 'Arreglado. Ni se nota.' },
+  gancho: { ask: 'Lo primero: saca restos del mar con el gancho (1).', thanks: '¡Eso es! Todo lo que flota nos sirve.' },
+  comer: { ask: 'Come algo, que el mar da hambre (F).', thanks: '¡Así me gusta, con la tripa llena!' },
+  cuaderno: { ask: '¿Has leído la hoja de tu mochila (Tab)?', thanks: '¿La capitana Duarte? ¡Qué misterio!' },
+  almacen: { ask: 'Lo que te sobre, al almacén: ¡tu espalda lo agradecerá!', thanks: '¡Qué ordenadito! Así da gusto.' },
+  fabricar: { ask: 'Sin caña no hay pescado: hazla en el banco.', thanks: '¡Qué caña tan buena! Vamos a estrenarla.' },
+  pescar: { ask: 'Tráeme un pez: caña, borda y mucha paciencia.', thanks: '¡Menudo pez! Hoy hay festín, gracias a ti.' },
+  cocinar: { ask: 'Ese pescado pide fogón y un poco de leña.', thanks: '¡Mmm! Ya huele a hogar.' },
+  beber: { ask: 'Bebe un poco: el agua dulce está en la bodega.', thanks: 'Agüita fresca, ¿a que sí?' },
+  dormir: { ask: 'Es tarde: tu cama te espera en el camarote.', thanks: '¿Has dormido bien? Yo ronqué un poquito.' },
+  construir: { ask: 'El barco se nos queda pequeño: ¡a construir (B)!', thanks: '¡Eso es! Poco a poco, seremos ciudad.' },
+  mejorar: { ask: 'Todo se puede mejorar: B y luego U.', thanks: '¡Ha quedado de lujo! Qué manos tienes.' },
+  plantar: { ask: 'Planta semillas en el bancal y tendremos huerto.', thanks: '¡A crecer, plantitas!' },
+  timon: { ask: 'Sube al puente y marca el rumbo en el timón.', thanks: '¡Buen rumbo, timonel!' },
+  reparar: { ask: 'Algo cruje por ahí: repáralo con el martillo (R).', thanks: '¡Como nuevo! Ni se nota el arreglo.' },
 };
 
-/** Cómo arranca cada carácter al pedirte algo. */
+/** Cómo arranca cada carácter al pedirte algo (su muletilla). */
 const ASK_LEAD: Readonly<Record<string, string>> = {
   grunon: 'Oye, tú. ',
   miedoso: 'Pe-perdona… ',
   hablador: '¡Ah, por cierto! ',
   dormilon: '*Bostezo* ',
-  gloton: '¡Ñam! Digo… ',
+  gloton: '¡Ñam! ',
   madrugador: '¡Buenas! ',
   trabajador: 'Escucha: ',
-  valiente: '¡Grumete! ',
+  valiente: '¡Ánimo, grumete! ',
   optimista: '¡Grumete! ',
 };
 
-/** Agradecimientos de los gruñones (no les sale otra cosa). */
-const GRUMPY_THANKS = ['Hmm. No está mal… para empezar.', 'Ya era hora. Bien hecho.', 'Vaya. Lo has hecho bien y todo.'];
+/** Agradecimientos de los gruñones (refunfuñan, pero se les nota el cariño). */
+const GRUMPY_THANKS = ['Hmm. No está mal… para empezar.', 'Ya era hora. Pero bien hecho, ¿eh?', 'Vaya, vaya. Si hasta lo has hecho bien.'];
 
 function hashOf(key: string): number {
   let h = 2166136261;

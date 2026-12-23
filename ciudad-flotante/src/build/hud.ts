@@ -1,13 +1,16 @@
 /**
  * Interfaz DOM del modo construcción, como la de un juego de construir (Townscaper, Happy Home):
  *
- *  - Muelle inferior de madera: categorías como pestañas de iconos grandes (Tab / ⇧Tab), herramientas
- *    como botones redondos con su tecla (R, U, X, F, B) y una fila de piezas: miniatura 3D del módulo
+ *  - Muelle inferior de madera: categorías como pestañas de iconos grandes, herramientas como botones
+ *    redondos solo con icono, como mucho tres pistas de teclas (p. ej. Clic Colocar · R Girar · Esc
+ *    Soltar) y una fila de piezas: miniatura 3D del módulo
  *    (`thumbs.ts`; si no hay WebGL, su icono), nombre corto y coste con iconos (en rojo lo que no
  *    alcanza), candado y plano si falta. Los detalles van en una ficha flotante sobre la pieza.
  *  - Arriba a la derecha, medidores compactos (energía, agua, camas, eslora).
  *  - A la izquierda, el selector de nivel como un corte lateral del barco con sus pisos.
  *  - Rótulo junto al cursor, ficha del módulo señalado y diálogo de confirmación.
+ *  - Los demás atajos (Tab, U, X, F, B, Re Pág, 1–9…) van en el `title` de cada botón y en la ayuda
+ *    (H o «?»): al abrirla, las letras aparecen también sobre los botones.
  *
  * El DOM se crea una vez y se actualiza por partes: cada bloque se repinta solo cuando cambia su
  * HTML, y los clics se atienden por delegación (`data-act`), así que repintar no pierde manejadores.
@@ -235,32 +238,14 @@ export function tooltipPos(b: TooltipBox): { left: number; top: number } {
 
 export type PaletteTool = 'build' | 'demolish' | 'upgrade';
 
-/** Pestañas de categoría: iconos grandes; la activa enseña su nombre. ⇧Tab / Tab a los lados. */
-/** Veces que el modo construcción enseña las teclas en sus botones antes de callarlas. */
-export const BUILD_LEGEND_USES = 4;
-const BUILD_USES_STORE = 'ciudad-flotante.leyendas-construccion';
-
-function readBuildUses(): number {
-  try {
-    const v = Number(globalThis.localStorage?.getItem(BUILD_USES_STORE) ?? 0);
-    return Number.isFinite(v) && v > 0 ? Math.floor(v) : 0;
-  } catch {
-    return 0;
-  }
-}
-
-function writeBuildUses(n: number): void {
-  try {
-    globalThis.localStorage?.setItem(BUILD_USES_STORE, String(n));
-  } catch {
-    /* sin almacenamiento */
-  }
-}
-
+/**
+ * Pestañas de categoría: iconos grandes; la activa enseña su nombre. La tecla (Tab / Mayús+Tab) va en
+ * el `title`; los «bumpers» dibujados a los lados solo se ven con la ayuda abierta (H o «?»).
+ */
 export function tabsHtml(category: ModuleCategory, tool: PaletteTool): string {
   const tabs = CATEGORIES.map((c) => {
     const on = c.id === category && tool === 'build';
-    return `<button type="button" class="bm-tab${on ? ' on' : ''}" data-act="cat" data-v="${c.id}" aria-label="${esc(c.label)}" aria-pressed="${on}" data-label="${esc(c.label)}">${gl(c.glyph, 'bm-gl bm-tab-gl')}<span class="bm-tab-lbl">${esc(c.label)}</span></button>`;
+    return `<button type="button" class="bm-tab${on ? ' on' : ''}" data-act="cat" data-v="${c.id}" aria-label="${esc(c.label)}" aria-pressed="${on}" data-label="${esc(c.label)}" title="${esc(`${c.label} (Tab)`)}">${gl(c.glyph, 'bm-gl bm-tab-gl')}<span class="bm-tab-lbl">${esc(c.label)}</span></button>`;
   }).join('');
   // Mayús dibujada (glifo SVG), no el símbolo «⇧» de la fuente del sistema.
   return `<span class="bm-bumper l" aria-hidden="true"><span class="kbd" title="Mayús + Tab">${gl('shift')}Tab</span></span>${tabs}<span class="bm-bumper r" aria-hidden="true">${kbd('Tab')}</span>`;
@@ -274,13 +259,16 @@ const TOOLS: { act: string; glyph: string; label: string; key: string }[] = [
   { act: 'exit', glyph: 'exit', label: 'Salir', key: 'B' },
 ];
 
-/** Herramientas: botones redondos con icono y su tecla (el nombre, en un cartelito al pasar). */
+/**
+ * Herramientas: botones redondos solo con icono (el nombre, en un cartelito al pasar; la tecla, en el
+ * `title`). La letra de la tecla está en el HTML pero solo se ve con la ayuda abierta (H o «?»).
+ */
 export function toolsHtml(tool: PaletteTool, rotateEnabled: boolean): string {
   return TOOLS.map((t) => {
     const on = (t.act === 'upgrade' && tool === 'upgrade') || (t.act === 'demolish' && tool === 'demolish');
     const off = t.act === 'rotate' && !rotateEnabled;
     const cls = ['bm-toolbtn', t.act, on ? 'on' : '', off ? 'off' : ''].filter(Boolean).join(' ');
-    return `<button type="button" class="${cls}" data-act="${t.act}" data-label="${esc(t.label)}" aria-label="${esc(`${t.label} (${t.key})`)}" aria-pressed="${on}">${gl(t.glyph, 'bm-gl bm-tool-gl')}<span class="bm-tool-key">${t.key}</span></button>`;
+    return `<button type="button" class="${cls}" data-act="${t.act}" data-label="${esc(t.label)}" aria-label="${esc(`${t.label} (${t.key})`)}" title="${esc(`${t.label} (${t.key})`)}" aria-pressed="${on}">${gl(t.glyph, 'bm-gl bm-tool-gl')}<span class="bm-tool-key">${t.key}</span></button>`;
   }).join('');
 }
 
@@ -406,6 +394,26 @@ function upgradeFichaHtml(u: UpgradePreview): string {
   return html;
 }
 
+export type BuildHintMode = 'inspect' | 'place' | 'demolish' | 'upgrade';
+
+/**
+ * Pistas de teclas en pantalla: como mucho tres, las más útiles para lo que se está haciendo. El
+ * resto de atajos va en la ayuda (H o «?») y en el `title` de cada botón.
+ */
+export const BUILD_HINTS: Record<BuildHintMode, readonly (readonly [string, string])[]> = {
+  place: [['Clic', 'Colocar'], ['R', 'Girar'], ['Esc', 'Soltar']],
+  demolish: [['Clic', 'Demoler'], ['Esc', 'Volver']],
+  upgrade: [['Clic', 'Mejorar'], ['Esc', 'Volver']],
+  inspect: [['Clic', 'Elegir'], ['Q E', 'Vista'], ['Esc', 'Salir']],
+};
+
+export function hintsHtml(mode: BuildHintMode): string {
+  return BUILD_HINTS[mode]
+    .slice(0, 3)
+    .map(([k, t]) => `<span class="bm-hint">${k.split(' ').map(kbd).join('')}<span class="bm-hint-t">${esc(t)}</span></span>`)
+    .join('');
+}
+
 /**
  * Selector de nivel como corte lateral del barco: cubierta superior (camareta), cubierta y bodega
  * (dentro del casco, bajo la línea de flotación). El piso actual se ilumina; los que no admiten la
@@ -419,7 +427,7 @@ export function levelsHtml(levels: number, current: number, allowed: (l: number)
     const cls = ['bm-level', 'bm-floor', `f${Math.min(l, 2)}`, on ? 'on' : '', ok === false ? 'na' : ''].filter(Boolean).join(' ');
     const label = ok === false ? `${levelName(l)}: la pieza no va aquí` : levelName(l);
     floors +=
-      `<button type="button" class="${cls}" data-act="level" data-v="${l}" aria-label="${esc(label)}" aria-pressed="${on}">` +
+      `<button type="button" class="${cls}" data-act="level" data-v="${l}" aria-label="${esc(label)}" title="${esc(`${label} (Re Pág / Av Pág)`)}" aria-pressed="${on}">` +
       `<span class="bm-floor-n">${l}</span><span class="bm-floor-name">${esc(LEVEL_SHORT[l] ?? levelName(l))}</span>` +
       (on ? `<span class="bm-floor-here" aria-hidden="true"></span>` : '') +
       `</button>`;
@@ -510,6 +518,8 @@ export class BuildHud {
   private readonly palette: HTMLElement;
   private readonly tabs: HTMLElement;
   private readonly tools: HTMLElement;
+  /** Como mucho tres pistas de teclas, en la cabecera del muelle (según la herramienta). */
+  private readonly hints: HTMLElement;
   private readonly cards: HTMLElement;
   private readonly ficha: HTMLElement;
   private readonly tip: HTMLElement;
@@ -517,10 +527,8 @@ export class BuildHud {
   private readonly modal: HTMLElement;
   private scale = 1;
   private sizeKey = '';
-  /** Atajos plegados de partida: la chapita «Atajos H» los despliega (pantalla limpia). */
+  /** Ayuda plegada de partida: la chapita «?» (o las teclas H y «?») la despliega (pantalla limpia). */
   private keysCollapsed = true;
-  /** Veces que se ha entrado en el modo construcción (persistente; para las leyendas de teclas). */
-  private buildUses = readBuildUses();
   private palH = 0;
   /** Estructura del diálogo abierto (`confirmShape`). */
   private confirmShape = '';
@@ -554,6 +562,8 @@ export class BuildHud {
     const head = el('div', 'bm-head', this.palette);
     this.tabs = el('div', 'bm-tabs', head);
     this.tabs.setAttribute('role', 'tablist');
+    this.hints = el('div', 'bm-hints', head);
+    this.hints.setAttribute('aria-hidden', 'true');
     this.tools = el('div', 'bm-tools', head);
     this.cards = el('div', 'bm-cards', this.palette);
     this.ficha = el('div', 'bm-ficha', this.root);
@@ -662,16 +672,13 @@ export class BuildHud {
     this.leaveTimer = null;
     this.root.classList.remove('bm-leaving');
     this.root.style.display = '';
-    // Leyendas de teclas en los botones (R, U, X, F, B, Tab, Re Pág…): solo en las primeras veces;
-    // después, con los atajos abiertos (H).
-    if (this.buildUses <= BUILD_LEGEND_USES) writeBuildUses(++this.buildUses);
-    this.syncQuiet();
+    this.syncHelp();
     this.updateScale();
   }
 
-  /** Sin leyendas de teclas pasadas las primeras veces, salvo con los atajos abiertos (H). */
-  private syncQuiet(): void {
-    this.root.classList.toggle('bm-quiet', this.buildUses > BUILD_LEGEND_USES && this.keysCollapsed);
+  /** Las letras de las teclas sobre los botones (R, U, X, F, B, Tab, Re Pág, 1–9) solo con la ayuda abierta. */
+  private syncHelp(): void {
+    this.root.classList.toggle('bm-help', !this.keysCollapsed);
   }
 
   hide(): void {
@@ -909,9 +916,10 @@ export class BuildHud {
 
   /* ---------------- Atajos ---------------- */
 
-  renderKeys(mode: 'inspect' | 'place' | 'demolish' | 'upgrade'): void {
+  renderKeys(mode: BuildHintMode): void {
+    setHtml(this.hints, hintsHtml(mode));
     if (this.keysCollapsed) {
-      setHtml(this.keys, `<button type="button" class="bm-keys-toggle" data-act="keys" aria-label="Atajos de teclado (H)">${gl('keyboard')}${kbd('H')}</button>`);
+      setHtml(this.keys, `<button type="button" class="bm-keys-toggle" data-act="keys" aria-label="Ayuda (H)" title="Ayuda (H)"><span class="bm-keys-q">?</span></button>`);
       this.keys.classList.remove('open');
       return;
     }
@@ -926,15 +934,15 @@ export class BuildHud {
     } else {
       rows.push(['1–9', 'Elegir pieza'], ['Tab · Mayús+Tab', 'Categoría'], ['U', 'Mejorar'], ['X', 'Demoler']);
     }
-    rows.push(['Q E · Arrastre der.', 'Girar vista'], ['Rueda', 'Zoom'], ['WASD', 'Mover'], ['Re Pág · Av Pág', 'Nivel'], ['B · Esc', 'Salir']);
+    rows.push(['Q E · Arrastre der.', 'Girar vista'], ['Rueda', 'Zoom'], ['WASD', 'Mover'], ['F', 'Centrar vista'], ['Re Pág · Av Pág', 'Nivel'], ['B · Esc', 'Salir']);
     const body = rows.map(([k, t]) => `<div class="bm-key"><span class="k">${k.split(' · ').map(kbd).join('')}</span><span class="t">${esc(t)}</span></div>`).join('');
-    setHtml(this.keys, `<div class="bm-keys-title">${gl('keyboard')}Atajos<button type="button" class="bm-keys-hide" data-act="keys" aria-label="Ocultar atajos (H)">${kbd('H')}</button></div>${body}`);
+    setHtml(this.keys, `<div class="bm-keys-title">${gl('keyboard')}Atajos<button type="button" class="bm-keys-hide" data-act="keys" aria-label="Cerrar la ayuda (H)" title="Cerrar (H)">${kbd('H')}</button></div>${body}`);
   }
 
   toggleKeys(): void {
     this.keysCollapsed = !this.keysCollapsed;
     this.keys.dataset.html = '';
-    this.syncQuiet();
+    this.syncHelp();
   }
 
   /* ---------------- Rótulo junto al cursor ---------------- */
