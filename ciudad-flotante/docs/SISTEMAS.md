@@ -602,3 +602,11 @@ Implementado en la simulación y probado. Las áreas de presentación deben cone
   - Muebles y paredes algo más oscuros al pie (`groundShade` en `ship/bake.ts`).
   - Brillo de borde en el pelaje y sombra redonda bajo los gatitos en calidad baja.
 - **Depuración:** `cmd.salpicar(x, z, gancho)`, `cmd.viento(n)`, `cmd.pulido(false)` (quita el pulido para medir su coste: unas 8–20 llamadas de dibujo y un 8 % más de triángulos).
+
+## 22. Bienvenida y gatitos que guían (`tutorial.ts`, `npc.ts`, `ui/panels/npc.ts`)
+
+- **Primer minuto:** al acabar la intro, Marina se acerca andando con un «!» y espera a tu lado. Si no te mueves, la charla se abre sola: se presenta en tres frases cortas y te pide el gancho. La caja lleva la cinta «¡A bordo!» y una sola respuesta, «¡A la orden!» (también se salta con Esc). Al cerrarla, Marina se despide desde su bocadillo (`welcomeSendOff`). Si echas a andar, no insiste: mantiene su «!» toda la mañana del día 1.
+- **El tutorial lo piden los gatitos:** cada paso tiene un gatito que lo pide según su oficio (`STEP_GIVER`, `tutorialCallout`). Lleva sobre la cabeza un marcador dorado «!» que bota y se ve hasta unos 30 m (`CALLOUT`, dibujado en `render/ship/bubble.ts`). Al hablarle te lo pide a su manera; al cumplirlo te da las gracias en voz alta si estás cerca o al volver a hablarle, con la cinta «¡Bien hecho!» (`deliverThanks`). La guía calla durante una tormenta o con fuego a bordo, salvo lo urgente.
+- **Primer encuentro:** cada gatito se presenta una vez, en dos frases según su carácter, con la cinta «¡Nuevo amigo!».
+- **Charlar:** tres temas según el contexto (`npcTopics`/`topicReply`): «¿Qué necesitas?» (encargo, paso del tutorial o petición), una pregunta sobre el mundo que cambia con la historia del cuaderno, y su oficio («¿Estás bien?» si está herido, enfermo o de bajón). Las respuestas llevan la muletilla del carácter y no se repiten seguidas; charlar sube el ánimo +6 con enfriamiento. «Ficha» se llama ahora «Sobre <nombre>».
+- **Técnica:** frases elegidas por hash FNV, sin `sim.rng`. Campo opcional `state.welcome {stage, met, asked, thanks}` validado en save.ts; las partidas antiguas cargan con la bienvenida hecha y todos los gatitos conocidos. Con `?autostart` (o en un navegador automatizado) la bienvenida es pasiva; `&bienvenida` la fuerza en las capturas.
