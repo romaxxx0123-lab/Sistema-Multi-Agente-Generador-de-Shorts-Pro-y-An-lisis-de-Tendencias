@@ -441,6 +441,9 @@ let cardBus: EventBus | null = null;
 /** Tarjetas mostradas (pruebas y escenas). */
 export const cardLog: { name: string; stamp: string | null }[] = [];
 
+/** Nombres largos («¡Caballito de mar!»): letra algo menor para que quepan en la tarjeta. */
+const nameClass = (name: string): string => (name.length > 16 ? ' long' : '');
+
 function stars(n: number): string {
   return Array.from({ length: 4 }, (_, i) => `<i class="${i < n ? 'on' : ''}">★</i>`).join('');
 }
@@ -463,7 +466,7 @@ function cardHtml(d: CardData): { html: string; cls: string; label: string; dur:
     return {
       html:
         `<div class="cf-rays"></div><div class="cf-card"><div class="cf-ribbon">${glyph('chest')}<span>¡Tesoro!</span></div>` +
-        `<div class="cf-fish cf-treasure">${treasureSvg(e.id)}</div><div class="cf-name">${e.name}</div>` +
+        `<div class="cf-fish cf-treasure">${treasureSvg(e.id)}</div><div class="cf-name${nameClass(e.name)}">${e.name}</div>` +
         `<div class="cf-foot"><span class="cf-count">${glyph('chest')}<b>${e.found}/${e.total}</b></span></div></div>` +
         (stamp ? `<div class="cf-stamp new">${stamp}</div>` : ''),
       cls: cx('cf-catch', 'r-rara', e.isNew && 'is-new'),
@@ -481,7 +484,7 @@ function cardHtml(d: CardData): { html: string; cls: string; label: string; dur:
       `<div class="cf-rays"></div><div class="cf-card">` +
       `<div class="cf-ribbon"><span class="cf-stars">${stars(RARITY_STARS[c.rarity])}</span>${d.bonus ? '<span class="cf-bonus">+1</span>' : ''}</div>` +
       `<div class="cf-fish${sp?.look.glow ? ' glow' : ''}">${fishSvg(c.id, uid)}</div>` +
-      `<div class="cf-name">¡${c.name}!</div>` +
+      `<div class="cf-name${nameClass(`¡${c.name}!`)}">¡${c.name}!</div>` +
       `<div class="cf-foot"><span class="cf-size">${glyph('ruler')}<b>${c.cm}</b> cm</span>` +
       `<span class="cf-count">${glyph('fish')}<b>${c.caught}/${c.total}</b></span></div>` +
       (c.isRecord && c.prevBest > 0 ? `<div class="cf-prev">Antes: ${c.prevBest} cm</div>` : '') +

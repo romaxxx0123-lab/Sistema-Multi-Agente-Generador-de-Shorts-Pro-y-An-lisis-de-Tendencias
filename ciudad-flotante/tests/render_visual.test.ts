@@ -19,7 +19,7 @@ import { RIPPLE_LIFE, Ripples } from '../src/render/world/ripples';
 import { DebrisView } from '../src/render/DebrisView';
 import { spawnDebris } from '../src/sim/debris';
 import { Simulation } from '../src/sim/Simulation';
-import { computeLayout } from '../src/sim/ship';
+import { computeLayout, getCell, pointToCell } from '../src/sim/ship';
 import { createNewGame } from '../src/sim/newGame';
 import type { GameState } from '../src/sim/types';
 
@@ -206,6 +206,8 @@ describe('halos de lámparas y faroles', () => {
     expect(counts.reduce((a, c) => a + c.outer, 0), 'apliques y faroles de fuera').toBeGreaterThan(0);
     expect(counts[0]!.inner, 'faroles de la bodega').toBeGreaterThan(0);
     expect(counts.reduce((a, c) => a + c.windows, 0), 'ventanas encendidas').toBeGreaterThan(0);
+    expect(counts[1]!.pools, 'charcos de luz en la cubierta').toBeGreaterThan(0);
+    expect(counts[0]!.pools, 'en la bodega no hay cubierta exterior').toBe(0);
     const lit = (name: RegExp): THREE.Points[] => {
       const out: THREE.Points[] = [];
       root.traverse((o) => {
@@ -215,11 +217,26 @@ describe('halos de lámparas y faroles', () => {
     };
     expect(lit(/^halos-fuera-/).length).toBeGreaterThan(0);
     expect(lit(/^reflejos-faroles-/).length).toBeGreaterThan(0);
+    // cada charco cae sobre cubierta o techo (nunca sobre el mar) a ras del suelo de su nivel
+    const pools = lit(/^charcos-luz-/) as unknown as THREE.Mesh[];
+    expect(pools.length).toBeGreaterThan(0);
+    for (const m of pools) {
+      const lv = Number(m.name.split('-').pop());
+      const pos = m.geometry.getAttribute('position');
+      for (let i = 0; i < pos.count; i += 4) {
+        expect(pos.getY(i)).toBeCloseTo(lv * 3.2 + 0.02, 5);
+        const cx = (pos.getX(i) + pos.getX(i + 2)) / 2;
+        const cz = (pos.getZ(i) + pos.getZ(i + 2)) / 2;
+        const c = pointToCell(cx, cz, layout.width);
+        expect(['deck', 'roof']).toContain(getCell(layout, lv, c.x, c.z)?.kind);
+      }
+    }
     // mediodía: sin halos de fuera ni reflejos
     state.time = Math.floor(state.time / 1440) * 1440 + 12 * 60;
     view.sync(state, layout, OPTS, 1 / 60, camera);
     expect(lit(/^halos-fuera-/).length).toBe(0);
     expect(lit(/^reflejos-faroles-/).length).toBe(0);
+    expect(lit(/^charcos-luz-/).length).toBe(0);
     expect(lit(/^halos-dentro-0/).length, 'la bodega siempre tiene sus faroles').toBe(1);
     // noche con la vista en corte por debajo de la cubierta: nada por encima de la bodega
     state.time += 11 * 60;
@@ -239,8 +256,8 @@ describe('halos de lámparas y faroles', () => {
     h.setSpots([...spots], [lamps[0]!.clone()], null, 2);
     expect(h.group.children).toEqual(first);
     h.setSpots([...spots, { x: 3, y: 4, z: 2, level: 1, kind: 'room', moduleId: 1 }, { x: 3, y: 4.5, z: 4.2, level: 1, kind: 'window', moduleId: 1 }], lamps, null, 2);
-    expect(h.counts()[1]).toEqual({ inner: 1, outer: 1, windows: 1 });
-    expect(h.counts()[2]).toEqual({ inner: 0, outer: 1, windows: 0 });
+    expect(h.counts()[1]).toEqual({ inner: 1, outer: 1, windows: 1, pools: 0 });
+    expect(h.counts()[2]).toEqual({ inner: 0, outer: 1, windows: 0, pools: 0 });
     // de noche las ventanas brillan por fuera; con la cámara dentro de una habitación, no
     const winPts = (): THREE.Object3D[] => h.group.children.filter((c) => /ventanas-1$/.test(c.name));
     expect(winPts().length).toBe(2);

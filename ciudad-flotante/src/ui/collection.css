@@ -234,6 +234,10 @@
   white-space: nowrap;
 }
 
+.cf-name.long {
+  font-size: 27px;
+}
+
 .cf-foot {
   display: flex;
   justify-content: center;

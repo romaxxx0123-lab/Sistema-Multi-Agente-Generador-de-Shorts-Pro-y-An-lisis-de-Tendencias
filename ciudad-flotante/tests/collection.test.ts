@@ -546,6 +546,14 @@ describe('[pecera] dibujos, tarjeta y página', () => {
     const f = new FishingTool(env, lcg(3));
     f.cast(rail, { x: 0, y: 0, z: 1 });
     run(f, 'bite');
+    // Al picar ya se sabe qué pez es; si no se hace clic a tiempo, se suelta.
+    expect(f.hooked).not.toBeNull();
+    expect(sim.state.collection!.hooked?.id).toBe(f.hooked!.id);
+    run(f, 'waiting', 3);
+    expect(f.hooked).toBeNull();
+    expect(sim.state.collection!.hooked).toBeUndefined();
+    expect(released).toBe(1);
+    run(f, 'bite');
     f.click();
     expect(f.phase).toBe('fight');
     expect(f.hooked).not.toBeNull();
@@ -554,7 +562,7 @@ describe('[pecera] dibujos, tarjeta y página', () => {
     f.setHold(false);
     run(f, 'waiting', REEL_TIME + 1);
     expect(f.lastFight?.result).toBe('escaped');
-    expect(released).toBe(1);
+    expect(released).toBe(2);
     expect(sim.state.collection!.hooked).toBeUndefined();
     // Otra picada, jugada bien: sale el pez enganchado (sin el aviso de texto: va en su tarjeta).
     run(f, 'bite');

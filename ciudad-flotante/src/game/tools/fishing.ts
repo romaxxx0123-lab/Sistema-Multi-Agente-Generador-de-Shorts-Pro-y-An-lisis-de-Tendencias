@@ -7,10 +7,11 @@
  * (el pez sale del agua hacia la mano) → `retract` (el corcho vuelve a la punta).
  * Si no se hace clic a tiempo: "Se ha escapado" y se sigue esperando otra picada.
  *
- * Pecera (src/sim/collection.ts): al empezar la pelea, `sim.hookFish()` decide la especie y su talla,
- * que marcan el carácter del pez en la pelea (rápido, tirones, nervioso…) y su viveza; al sacarlo,
- * `catchFish` devuelve la captura anotada y sale la tarjeta grande (`showCatchCard`). Si se escapa o
- * se rompe el sedal, `sim.releaseFish()`.
+ * Pecera (src/sim/collection.ts): al picar, `sim.hookFish()` decide la especie y su talla (un pez raro o
+ * legendario se anuncia con destellos en el corcho), que marcan el carácter del pez en la pelea
+ * (rápido, tirones, nervioso…), su viveza y la silueta que sube por la barra; al sacarlo, `catchFish`
+ * devuelve la captura anotada y sale la tarjeta grande (`showCatchCard`). Si se escapa, se rompe el
+ * sedal o se recoge la caña, `sim.releaseFish()`.
  */
 import * as THREE from 'three';
 import type { PromptInfo } from '../types';
@@ -158,7 +159,7 @@ export class FishingTool {
    */
   private startFight(): void {
     const sim = this.env.ctx.sim;
-    const hooked = typeof sim.hookFish === 'function' ? sim.hookFish() : null;
+    const hooked = this.hooked ?? (typeof sim.hookFish === 'function' ? sim.hookFish() : null);
     this.hooked = hooked;
     const size = hooked ? hooked.size : clamp01(this.rng());
     const days = sim.state.player.stats?.daysSurvived ?? 0;
@@ -170,11 +171,7 @@ export class FishingTool {
     const motion = (this.env.ctx as { settings?: { cameraMotion?: number } }).settings?.cameraMotion;
     this.view.show(hooked ? fightLabel(hooked.temper, hooked.rarity, size) : fishLabel(size), motion === 0, hooked?.rarity ?? null, hooked ? fishSvg(hooked.id, 'reel') : null);
     this.jerksSeen = 0;
-    // Un pez raro o legendario se anuncia con destellos en el corcho.
-    if (hooked && (hooked.rarity === 'rara' || hooked.rarity === 'legendaria')) {
-      const gold = hooked.rarity === 'legendaria';
-      this.env.fx.particles.burst(this.bob, { count: gold ? 26 : 14, color: gold ? '#ffe070' : '#c39bff', color2: '#ffffff', speed: 1.8, up: 3.4, life: 0.9, size: 0.08, gravity: 5, floor: this.bob.y - 0.3 });
-    }
+    this.sparkleRare(1);
     this.env.vm.kick(0.8);
     this.env.sfx('carrete', this.env.ctx.sim.state.player.pos);
   }
@@ -205,6 +202,21 @@ export class FishingTool {
       this.env.toast('Se ha escapado', 'info');
       this.startWaiting();
     }
+  }
+
+  /** Pica: la Pecera decide ya qué pez es (un pez raro o legendario se anuncia con destellos). */
+  private hookAtBite(): void {
+    const sim = this.env.ctx.sim;
+    this.hooked = typeof sim.hookFish === 'function' ? sim.hookFish() : null;
+    this.sparkleRare(1.3);
+  }
+
+  /** Destellos en el corcho si el pez enganchado es raro (lila) o legendario (dorado). */
+  private sparkleRare(k: number): void {
+    const r = this.hooked?.rarity;
+    if (r !== 'rara' && r !== 'legendaria') return;
+    const gold = r === 'legendaria';
+    this.env.fx.particles.burst(this.bob, { count: Math.round((gold ? 24 : 14) * k), color: gold ? '#ffe070' : '#c39bff', color2: '#ffffff', speed: 1.8, up: 3.4, life: 0.9, size: 0.08, gravity: 5, floor: this.bob.y - 0.3 });
   }
 
   /** El pez enganchado se pierde (escapa, sedal roto o se recoge la caña). */
@@ -370,6 +382,7 @@ export class FishingTool {
           this.phase = 'bite';
           this.t = 0;
           this.windowLeft = BITE_WINDOW;
+          this.hookAtBite();
           this.env.vm.kick(1);
           fx.ripples.spawn(this.bob, 1.1, 0.8);
           fx.particles.burst(this.bob, { count: 10, color: '#e8f4f2', speed: 1.2, up: 2.2, life: 0.5, size: 0.06, gravity: 8, floor: this.bob.y - 0.2 });
@@ -415,6 +428,7 @@ export class FishingTool {
         this.floatAt(this.tx + Math.sin(this.t * 9) * 0.12, this.tz + Math.cos(this.t * 7) * 0.12, sink);
         if (this.t % 0.35 < dt) fx.ripples.spawn(this.bob, 0.7, 0.5);
         if (this.windowLeft <= 0) {
+          this.releaseHooked();
           this.env.toast('Se ha escapado', 'info');
           this.env.toolUsed('cana', 'fail');
           this.env.sfx('escapado', { x: this.tx, y: this.bob.y, z: this.tz });
