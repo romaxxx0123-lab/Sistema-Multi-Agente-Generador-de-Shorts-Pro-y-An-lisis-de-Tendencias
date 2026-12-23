@@ -171,6 +171,11 @@ export class Interaction implements ToolEnv {
     return 'idle';
   }
 
+  /** La caña o el gancho están en uso junto a la borda (la cámara se asoma: tools/lean.ts). */
+  get busyAtRail(): boolean {
+    return this.fishing.busy || this.hook.busy;
+  }
+
   /** Herramienta que el avatar lleva en la mano si la acción la impone (undefined = la seleccionada). */
   get avatarTool(): ToolKind | null | undefined {
     if (this.timed) return this.timed.avatarTool;

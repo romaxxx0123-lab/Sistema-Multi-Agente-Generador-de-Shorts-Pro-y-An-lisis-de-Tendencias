@@ -14,6 +14,8 @@ import { cameraBoxes } from './targets';
 
 /** Largo del brazo de cámara en tercera persona (m). */
 export const ARM_LENGTH = 3.3;
+/** En un interior (habitación o bodega) el brazo se acerca solo: el gatito llena más el plano. */
+export const ARM_INDOOR = 2.35;
 /** Desplazamiento lateral hacia el hombro derecho (m). */
 export const ARM_SHOULDER = 0.55;
 /** Altura del pivote (cabeza del gatito chibi: centro a ~0,85 m, coronilla a ~1,15 m) sobre los pies (m). */
@@ -36,6 +38,8 @@ export interface ArmInput {
   shoulder?: number;
   /** Obstáculos móviles además de paredes y muebles (habitantes): la cámara no se mete en ellos. */
   obstacles?: readonly AABB[];
+  /** Subida extra del pivote (m; asomarse a la borda con la caña o el gancho). */
+  lift?: number;
 }
 
 export interface ArmResult {
@@ -82,7 +86,8 @@ export function computeArm(inp: ArmInput): ArmResult {
   const pitch = Math.max(THIRD_PITCH_MIN, Math.min(THIRD_PITCH_MAX, inp.pitch));
   const shoulder = (inp.shoulder ?? 1) * ARM_SHOULDER * Math.min(1, inp.length / 1.2);
   const lim = verticalLimits(layout, feet);
-  const pivot: V3 = { x: feet.x, y: Math.min(feet.y + ARM_PIVOT_Y, lim.ceil - 0.05), z: feet.z };
+  const lift = Number.isFinite(inp.lift) ? Math.max(0, Math.min(1, inp.lift!)) : 0;
+  const pivot: V3 = { x: feet.x, y: Math.min(feet.y + ARM_PIVOT_Y + lift, lim.ceil - 0.05), z: feet.z };
   if (inp.length <= 1e-3) return { pos: { ...pivot }, pivot, length: 0, blocked: false };
   const boxes = inp.obstacles && inp.obstacles.length ? [...cameraBoxes(layout), ...inp.obstacles] : cameraBoxes(layout);
   // 1) Del pivote al hombro (lateral).

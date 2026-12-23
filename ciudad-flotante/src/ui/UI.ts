@@ -47,6 +47,8 @@ import './chart.css';
 import './menus-game.css';
 import './intro.css';
 import '../build/build-game.css';
+// HUD de juego (ola 2): medidores que se esconden, carril de avisos y aviso de acción apuntada.
+import './hud-game.css';
 
 /**
  * Segundos de celebración que se ven (despierto, sin pausa y al aire libre o en el puente) antes de
@@ -547,6 +549,14 @@ export class UI {
 
   toast(text: string, kind: 'info' | 'good' | 'warn' | 'danger' = 'info'): void {
     this.hud.toast(text, kind);
+  }
+
+  /**
+   * Congela el carril de avisos durante un «momento» (captura, plano de cámara…): lo que no sea
+   * peligro, lo recogido y los rótulos esperan sin caducar ni verse y salen después. 0 lo suelta.
+   */
+  holdToasts(seconds: number): void {
+    this.hud.holdToasts(seconds);
   }
 
   /** El juego espera un clic para capturar el ratón: icono de ratón en el centro del HUD. */

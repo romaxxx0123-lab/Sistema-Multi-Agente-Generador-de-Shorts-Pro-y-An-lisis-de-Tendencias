@@ -484,6 +484,7 @@ function cardHtml(d: CardData): { html: string; cls: string; label: string; dur:
       `<div class="cf-rays"></div><div class="cf-card">` +
       `<div class="cf-ribbon"><span class="cf-stars">${stars(RARITY_STARS[c.rarity])}</span>${d.bonus ? '<span class="cf-bonus">+1</span>' : ''}</div>` +
       `<div class="cf-fish${sp?.look.glow ? ' glow' : ''}">${fishSvg(c.id, uid)}</div>` +
+      (c.qty > 1 ? `<div class="cf-qty">×${c.qty}</div>` : '') +
       `<div class="cf-name${nameClass(`¡${c.name}!`)}">¡${c.name}!</div>` +
       `<div class="cf-foot"><span class="cf-size">${glyph('ruler')}<b>${c.cm}</b> cm</span>` +
       `<span class="cf-count">${glyph('fish')}<b>${c.caught}/${c.total}</b></span></div>` +
@@ -493,7 +494,7 @@ function cardHtml(d: CardData): { html: string; cls: string; label: string; dur:
       `</div>` +
       (stamp ? `<div class="cf-stamp ${c.isNew ? 'new' : 'rec'}">${stamp}</div>` : ''),
     cls: cx('cf-catch', `r-${c.rarity}`, c.isNew && 'is-new', c.isRecord && 'is-record'),
-    label: `${c.name}, ${c.cm} cm${c.isNew ? ', especie nueva' : c.isRecord ? ', récord' : ''}`,
+    label: `${c.qty > 1 ? `Doble captura: ${c.name}` : c.name}, ${c.cm} cm${c.isNew ? ', especie nueva' : c.isRecord ? ', récord' : ''}`,
     dur: cardDuration(c),
     sfx: c.isNew && (c.rarity === 'rara' || c.rarity === 'legendaria') ? 'fanfarria' : c.isNew || c.isRecord ? 'ui_ok' : 'ui_pop',
   };
@@ -534,6 +535,11 @@ function push(d: CardData, bus?: EventBus | null): void {
   queue.push(d);
   if (queue.length > 4) queue.splice(0, queue.length - 4);
   if (!showing) nextCard();
+}
+
+/** HTML de la tarjeta de una captura (para los tests). */
+export function catchCardHtml(c: FishCatch, bonus = false): string {
+  return cardHtml({ kind: 'pez', c, bonus }).html;
 }
 
 /** Tarjeta grande de la captura (con su sonido). `bonus`: la tirada extra de una pelea perfecta. */
@@ -579,12 +585,21 @@ const ico = (name: string, title?: string): VNode => h('span', { class: 'gl', ht
 
 function hintRow(sp: FishSpecies, full = false): VNode {
   const hint = fishHint(sp);
+  if (!full) {
+    // Casilla: una línea corta (región y, como mucho, dos iconos: el tiempo raro o la hora).
+    const where = !sp.regions ? 'Todo el mar' : `${REGION_SHORT[sp.regions[0]!] ?? sp.regions[0]}${sp.regions.length > 1 ? ` +${sp.regions.length - 1}` : ''}`;
+    const odd = hint.weather.filter((w) => w !== 'despejado' && w !== 'nublado');
+    const icons = odd.length
+      ? odd.slice(0, 2).map((w) => h('span', { key: `w-${w}`, class: 'pz-tag' }, ico(WEATHER_GLYPH[w] ?? 'cloud', WEATHER_NAME[w])))
+      : hint.when.slice(0, 2).map((t) => h('span', { key: `t-${t}`, class: 'pz-tag' }, ico(TIME_GLYPH[t] ?? 'clock', TIME_NAME[t])));
+    return h('span', { class: 'pz-hint' }, h('span', { class: 'pz-where' }, where), icons);
+  }
   return h(
     'span',
     { class: 'pz-hint' },
-    full && sp.regions ? h('span', { class: 'pz-where' }, ico('map'), sp.regions.map((r) => REGION_SHORT[r] ?? r).join(', ')) : h('span', { class: 'pz-where' }, ico('map'), hint.where),
-    hint.when.map((t) => h('span', { key: `t-${t}`, class: 'pz-tag' }, ico(TIME_GLYPH[t] ?? 'clock', TIME_NAME[t]), full ? TIME_NAME[t] : null)),
-    hint.weather.map((w) => h('span', { key: `w-${w}`, class: 'pz-tag' }, ico(WEATHER_GLYPH[w] ?? 'cloud', WEATHER_NAME[w]), full ? WEATHER_NAME[w] : null)),
+    h('span', { class: 'pz-where' }, ico('map'), sp.regions ? sp.regions.map((r) => REGION_SHORT[r] ?? r).join(', ') : hint.where),
+    hint.when.map((t) => h('span', { key: `t-${t}`, class: 'pz-tag' }, ico(TIME_GLYPH[t] ?? 'clock', TIME_NAME[t]), TIME_NAME[t])),
+    hint.weather.map((w) => h('span', { key: `w-${w}`, class: 'pz-tag' }, ico(WEATHER_GLYPH[w] ?? 'cloud', WEATHER_NAME[w]), WEATHER_NAME[w])),
   );
 }
 
@@ -681,13 +696,13 @@ export function clearCards(): void {
   if (typeof document !== 'undefined') document.querySelectorAll('.cf-catch').forEach((el) => el.remove());
 }
 
-// `tarjetaPez('caballa', 32, 'nuevo' | 'record' | '')`: enseña la tarjeta de una captura (quita las de antes).
-registerDebug('tarjetaPez', ((id = 'caballa', cm = 32, kind = 'nuevo') => {
+// `tarjetaPez('caballa', 32, 'nuevo' | 'record' | '', qty)`: enseña la tarjeta de una captura (quita las de antes).
+registerDebug('tarjetaPez', ((id = 'caballa', cm = 32, kind = 'nuevo', qty = 1) => {
   clearCards();
   const sp = FISH[id] ?? FISH_SPECIES[0]!;
   const col = dbg().sim?.state.collection;
   const caught = col ? Object.keys(col.fish).length : 0;
-  showCatchCard({ id: sp.id, name: sp.name, rarity: sp.rarity, cm, qty: 1, isNew: kind === 'nuevo', isRecord: kind === 'record', prevBest: kind === 'record' ? Math.max(sp.cm[0], cm - 7) : cm, count: 3, caught: Math.max(1, caught), total: FISH_SPECIES.length }, dbg().ctx?.bus ?? null);
+  showCatchCard({ id: sp.id, name: sp.name, rarity: sp.rarity, cm, qty: Math.max(1, Math.floor(qty)), isNew: kind === 'nuevo', isRecord: kind === 'record', prevBest: kind === 'record' ? Math.max(sp.cm[0], cm - 7) : cm, count: 3, caught: Math.max(1, caught), total: FISH_SPECIES.length }, dbg().ctx?.bus ?? null);
   return cardLog.slice(-3);
 }) as never);
 

@@ -729,6 +729,11 @@
   color: #ffe7c0;
   white-space: nowrap;
 }
+/* «Llegada en» encima de la cifra (se lee de corrido). */
+.ins-read.lead small {
+  font-size: 12px;
+  letter-spacing: 0.02em;
+}
 .ins-leg {
   flex-direction: column;
   align-items: stretch;

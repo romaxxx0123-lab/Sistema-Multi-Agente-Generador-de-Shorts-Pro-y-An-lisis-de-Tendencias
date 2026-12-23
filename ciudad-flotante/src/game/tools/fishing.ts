@@ -22,6 +22,7 @@ import type { RailInfo } from './targets';
 import { fightLabel, fishLabel, fishVivo, ReelGame, ReelView } from './minigame';
 import type { CatchResult, HookedView } from '../../sim/collection';
 import { fishSvg, showCatchCard, watchCollection } from '../../ui/collection';
+import { FISH } from '../../data/fish';
 
 /**
  * `fight`: tras el clic en la picada, pelea con el pez (ver `ReelGame`): mantener el clic tira,
@@ -48,6 +49,12 @@ export function alertPop(t: number): number {
 
 const _a = new THREE.Vector3();
 const _c = new THREE.Vector3();
+const _tint = new THREE.Color();
+/** Azul del modelo del pez capturado (effects.ts): el tinte de cada especie es relativo a él. */
+const FISH_BASE = (() => {
+  const c = new THREE.Color('#8ecae6');
+  return { r: Math.max(0.04, c.r), g: Math.max(0.04, c.g), b: Math.max(0.04, c.b) };
+})();
 
 export class FishingTool {
   phase: FishPhase = 'idle';
@@ -75,6 +82,8 @@ export class FishingTool {
   private reelSfx = 0;
   /** Tirones del pez ya sentidos (sacudida y sonido en cada uno nuevo). */
   private jerksSeen = 0;
+  /** Material propio del pez que sale del agua (teñido según la especie). */
+  private fishMat: THREE.MeshLambertMaterial | null = null;
 
   /** Pez enganchado en la pelea en curso (especie y talla de la Pecera). */
   hooked: HookedView | null = null;
@@ -183,8 +192,11 @@ export class FishingTool {
     if (!g) return;
     this.lastFight = { result: g.result, perfect: g.perfect };
     if (g.result === 'caught') {
-      this.view.end(g.perfect ? '¡Perfecta!' : '¡Lo tienes!', true);
-      this.catchNow(g.perfect);
+      // Si el pez enganchado no llega (la sim saca otra cosa del agua), la barra lo cuenta.
+      const hadFish = !!this.hooked;
+      const fish = this.catchNow(g.perfect);
+      if (hadFish && !fish && !g.perfect) this.view.end('¡Se soltó!', false);
+      else this.view.end(g.perfect ? '¡Perfecta!' : '¡Lo tienes!', true);
       return;
     }
     this.streak = 0;
@@ -202,6 +214,29 @@ export class FishingTool {
       this.env.toast('Se ha escapado', 'info');
       this.startWaiting();
     }
+  }
+
+  /**
+   * El pez que sale del agua lleva el color de su especie: material propio (el de los efectos es
+   * compartido) teñido con la proporción entre el color de la especie y el azul del modelo.
+   */
+  private tintFish(id: string | null): void {
+    const fish = this.env.fx.fish as THREE.Mesh | undefined;
+    if (!fish) return;
+    if (!this.fishMat || fish.material !== this.fishMat) {
+      const base = fish.material as THREE.MeshLambertMaterial | undefined;
+      if (!base || typeof base.clone !== 'function' || !base.color) return;
+      this.fishMat?.dispose();
+      this.fishMat = base.clone();
+      fish.material = this.fishMat;
+    }
+    const sp = id ? FISH[id] : undefined;
+    if (!sp) {
+      this.fishMat.color.setRGB(1, 1, 1);
+      return;
+    }
+    _tint.set(sp.look.body);
+    this.fishMat.color.setRGB(_tint.r / FISH_BASE.r, _tint.g / FISH_BASE.g, _tint.b / FISH_BASE.b);
   }
 
   /** Pica: la Pecera decide ya qué pez es (un pez raro o legendario se anuncia con destellos). */
@@ -281,7 +316,8 @@ export class FishingTool {
     this.env.vm.play('wait');
   }
 
-  private catchNow(perfect = false): void {
+  /** Saca lo que haya picado; `true` si salió un pez de la Pecera (con su tarjeta). */
+  private catchNow(perfect = false): boolean {
     const sim = this.env.ctx.sim;
     const bus = (this.env.ctx as { bus?: Parameters<typeof showCatchCard>[1] }).bus ?? null;
     const before = sim.state.player.stats.fishCaught;
@@ -309,6 +345,7 @@ export class FishingTool {
       // El pez sale del agua hacia la mano (si lo que ha picado es un pez).
       if (sim.state.player.stats.fishCaught > before) {
         this.fishFlying = 1e-6;
+        this.tintFish(res.fish?.id ?? null);
         this.env.fx.fish.visible = true;
       }
       this.env.fx.particles.burst(this.bob, { count: 16, color: '#e8f4f2', color2: '#9ed8e6', speed: 1.6, up: 3.2, life: 0.6, size: 0.07, gravity: 9, floor: this.bob.y - 0.2 });
@@ -321,6 +358,7 @@ export class FishingTool {
     this.t = 0;
     this.retractFrom.copy(this.bob);
     this.env.vm.play('reel');
+    return !!(res.ok && res.fish);
   }
 
   update(dt: number): void {

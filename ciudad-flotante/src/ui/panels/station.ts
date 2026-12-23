@@ -341,9 +341,13 @@ function craftStation(env: UiEnv, m: ModuleInstance, _def: ModuleDef): { body: V
   const sel = recipes.find((r) => r.recipe.id === selId) ?? null;
   const queueFull = m.queue.length >= MAX_QUEUE;
 
+  const verb = isKitchen ? 'Cocinar' : isSmoker ? 'Ahumar' : 'Fabricar';
+  const more = !!env.ps.more;
+  // Vista rápida (como el «hazlo tú mismo» de un juego de vida): un carrusel de recetas grandes, la
+  // elegida con lo que pide y un único botón grande. Cola, nivel, eficiencia y combustible, en «Más».
   const list = h(
     'div',
-    { class: 'rc-list scroll' },
+    { class: 'rc-list rc-carousel scroll' },
     recipes.map((a) => {
       const state = a.locked ? 'locked' : a.canCraft ? 'ok' : Object.keys(a.missing).length ? 'missing' : 'blocked';
       return recipeRow(a.recipe, state, a.recipe.id === selId, () => {
@@ -356,88 +360,152 @@ function craftStation(env: UiEnv, m: ModuleInstance, _def: ModuleDef): { body: V
   let detail: VNode = empty('Elige una receta.');
   if (sel) {
     const r = sel.recipe;
-    const verb = isKitchen ? 'Cocinar' : isSmoker ? 'Ahumar' : 'Fabricar';
     detail = recipeDetail(
       env,
       r,
       sel.reason,
       [
-        btn(`${verb} ×1`, (e) => craftFeedback(env, e, mainOutput(r), env.act(sim.queueCraft(m.id, r.id, 1), 'info'), QUEUE_SEL), {
+        btn(verb, (e) => craftFeedback(env, e, mainOutput(r), env.act(sim.queueCraft(m.id, r.id, 1), 'info'), QUEUE_SEL), {
           primary: true,
-          disabled: !sel.canCraft,
+          cls: 'st-go',
+          disabled: !sel.canCraft || queueFull,
           glyph: isKitchen ? 'pot' : isSmoker ? 'smoke' : 'hammer',
           title: isSmoker
             ? 'La leña va en la receta. Se paga al encargarlo con tu inventario y los almacenes; cancelar lo devuelve.'
             : 'Se paga al encargarlo con tu inventario y los almacenes. Cancelar devuelve los ingredientes.',
         }),
-        btn('×5', (e) => craftFeedback(env, e, mainOutput(r), env.act(sim.queueCraft(m.id, r.id, 5), 'info'), QUEUE_SEL), { disabled: !sel.canCraft || queueFull, title: 'Encola hasta 5 (los que alcancen)' }),
+        more ? btn('×5', (e) => craftFeedback(env, e, mainOutput(r), env.act(sim.queueCraft(m.id, r.id, 5), 'info'), QUEUE_SEL), { disabled: !sel.canCraft || queueFull, title: 'Encola hasta 5 (los que alcancen)' }) : null,
       ],
-      // Cómo se paga, solo en la ayuda del botón; a la vista, solo si la cola está llena.
-      queueFull ? h('span', { class: 'warn' }, `Cola llena (${MAX_QUEUE})`) : null,
+      queueFull ? h('span', { class: 'warn' }, gl('clock'), ' Cola llena') : null,
     );
   }
 
-  const tone = !ss ? 'dim' : ss.working ? 'good' : /Sin|Averiad|Ardiendo/.test(ss.status) ? 'warn' : 'dim';
-  const queue = section(
-    h('span', { class: 'sec-row' }, h('span', null, gl('clock'), 'En marcha'), ss ? chip(ss.status, tone) : null),
-    ss && ss.jobs.length
+  // Lo que está en marcha, en una línea: el trabajo actual con su barra y cuántos esperan.
+  const jobs = ss?.jobs ?? [];
+  const cur = jobs[0];
+  const working = cur
+    ? h(
+        'div',
+        { class: cx('st-now', ss?.working ? 'on' : 'stopped'), title: ss?.status ?? false },
+        h('span', { class: 'st-now-ico' }, icon(Object.keys(cur.recipe.outputs)[0] ?? '', 'ico ico-md')),
+        h('div', { class: 'q-main' }, h('div', { class: 'q-name' }, cur.recipe.name), bar(cur.progress, 'var(--accent)', 'thin')),
+        h('span', { class: 'q-eta' }, ss?.working ? (cur.etaMin === null ? '—' : duration(cur.etaMin)) : gl('alert')),
+        jobs.length > 1 ? h('span', { class: 'st-more-n', title: `${jobs.length - 1} más en cola` }, `+${jobs.length - 1}`) : null,
+      )
+    : null;
+
+  // Lo terminado espera en la bandeja (o en la despensa): solo se ve si hay algo que recoger.
+  const ref: InvRef = { kind: 'module', id: m.id, slot: 'inventory' };
+  const used = m.inventory ? m.inventory.slots.filter((x) => !!x).length : 0;
+  const ready =
+    used > 0
       ? h(
-          'ol',
-          { class: 'queue' },
-          ss.jobs.map((j) =>
-            h(
-              'li',
-              { key: `${j.index}-${j.recipe.id}`, class: cx(j.index === 0 && 'first') },
-              icon(Object.keys(j.recipe.outputs)[0] ?? '', 'ico ico-md'),
-              h(
-                'div',
-                { class: 'q-main' },
-                h('div', { class: 'q-name', title: j.byNpc ? 'Encargo de un habitante' : false }, j.recipe.name, j.byNpc ? h('small', { class: 'faint' }, ' 🐾') : null),
-                bar(j.progress, 'var(--accent)', 'thin'),
-              ),
-              h('span', { class: 'q-eta' }, j.etaMin === null ? '—' : duration(j.etaMin)),
-              j.byNpc ? null : h('button', { type: 'button', class: 'q-x', title: 'Cancelar y recuperar los ingredientes', onclick: () => env.act(sim.cancelCraft(m.id, j.index), 'info') }, gl('close')),
-            ),
-          ),
+          'div',
+          { class: cx('st-ready', isKitchen && 'pantry'), title: isKitchen ? 'Despensa de la cocina: clic para coger' : 'Lo fabricado espera aquí. Clic para cogerlo: las herramientas van a la barra rápida.' },
+          h('span', { class: 'st-ready-t' }, gl(isKitchen ? 'box' : 'check'), isKitchen ? 'Despensa' : '¡Listo!'),
+          trayRow(env, m, 6),
+          isKitchen ? null : btn('Tomar todo', () => takeAllFrom(env, ref), { small: true }),
         )
-      : h('div', { class: 'faint small' }, '—'),
+      : null;
+
+  // Pliegue «Más»: cola con cancelar, ×5, electricidad, mejora de velocidad, fogón completo, despensa.
+  const fold: VInput[] = [];
+  if (more) {
+    fold.push(
+      section(
+        h('span', { class: 'sec-row' }, h('span', null, gl('clock'), 'En cola'), ss ? chip(ss.status, !ss ? 'dim' : ss.working ? 'good' : /Sin|Averiad|Ardiendo/.test(ss.status) ? 'warn' : 'dim') : null),
+        jobs.length
+          ? h(
+              'ol',
+              { class: 'queue' },
+              jobs.map((j) =>
+                h(
+                  'li',
+                  { key: `${j.index}-${j.recipe.id}`, class: cx(j.index === 0 && 'first') },
+                  icon(Object.keys(j.recipe.outputs)[0] ?? '', 'ico ico-md'),
+                  h('div', { class: 'q-main' }, h('div', { class: 'q-name', title: j.byNpc ? 'Encargo de un habitante' : false }, j.recipe.name, j.byNpc ? h('small', { class: 'faint' }, ' 🐾') : null), bar(j.progress, 'var(--accent)', 'thin')),
+                  h('span', { class: 'q-eta' }, j.etaMin === null ? '—' : duration(j.etaMin)),
+                  j.byNpc ? null : h('button', { type: 'button', class: 'q-x', title: 'Cancelar y recuperar los ingredientes', onclick: () => env.act(sim.cancelCraft(m.id, j.index), 'info') }, gl('close')),
+                ),
+              ),
+            )
+          : h('div', { class: 'faint small' }, '—'),
+      ),
+    );
+    if (m.type === 'taller') fold.push(section(h('span', null, gl('power'), 'Electricidad'), powerSwitch(env, m), h('div', { class: 'faint small', title: 'Consumo mientras trabaja · suministro de la red' }, `${num(moduleStat(m, 'powerUse'), 1)} kW · red ${pct(sim.state.utilities.power.satisfaction)}`)));
+    const speed = moduleMult(m, 'workSpeed');
+    if (speed > 1.001) fold.push(h('div', { class: 'faint small', title: 'Velocidad de trabajo mejorada' }, gl('upgrade'), ` ×${num(speed, 1)}`));
+    if (isKitchen) {
+      fold.push(fuelBox(env, m, 'Fogón'));
+      fold.push(
+        btn(
+          'Despensa y fogón',
+          () => {
+            env.ps.tab = 'despensa';
+            env.refresh();
+          },
+          { small: true, glyph: 'box' },
+        ),
+      );
+    }
+  }
+  const moreBtn = h(
+    'button',
+    {
+      type: 'button',
+      class: cx('btn', 'small', 'st-more', more && 'open'),
+      'aria-expanded': more ? 'true' : 'false',
+      title: more ? 'Menos detalles' : 'Cola, nivel, estado y fogón',
+      onclick: (e: MouseEvent) => {
+        e.stopPropagation();
+        env.ps.more = !more;
+        env.refresh();
+      },
+    },
+    gl(more ? 'minus' : 'plus'),
+    more ? 'Menos' : 'Más',
   );
 
-  const side: VInput[] = [queue];
-  if (m.type === 'taller') side.push(section(h('span', null, gl('power'), 'Electricidad'), powerSwitch(env, m), h('div', { class: 'faint small', title: 'Consumo mientras trabaja · suministro de la red' }, `${num(moduleStat(m, 'powerUse'), 1)} kW · red ${pct(sim.state.utilities.power.satisfaction)}`)));
-  const speed = moduleMult(m, 'workSpeed');
-  if (speed > 1.001) side.push(h('div', { class: 'faint small', title: 'Velocidad de trabajo mejorada' }, gl('upgrade'), ` ×${num(speed, 1)}`));
-  if (isKitchen) {
-    side.push(
-      section(
-        h('span', { class: 'sec-row' }, h('span', null, gl('box'), 'Despensa'), btn('Abrir', () => {
-          env.ps.tab = 'despensa';
-          env.refresh();
-        }, { small: true })),
-        trayRow(env, m, 6),
-      ),
-    );
-  } else {
-    const ref: InvRef = { kind: 'module', id: m.id, slot: 'inventory' };
-    const inv = m.inventory;
-    const used = inv ? inv.slots.filter((s) => !!s).length : 0;
-    side.push(
-      section(
-        h(
-          'span',
-          { class: 'sec-row', title: isSmoker ? 'El pescado ahumado espera aquí. Clic para cogerlo; los habitantes también lo llevan al almacén.' : 'Lo fabricado espera aquí. Clic para cogerlo: las herramientas van a la barra rápida.' },
-          h('span', null, gl('box'), 'Bandeja'),
-          btn('Tomar todo', () => takeAllFrom(env, ref), { small: true, disabled: used === 0 }),
-        ),
-        trayRow(env, m, 6),
-      ),
-    );
-  }
-
   const tip = tut ? h('div', { class: 'st-tut' }, gl('star'), h('span', null, richKeys(tut.text))) : null;
-  // En la cocina, el fogón va bajo el tablero de recetas (a mano mientras se elige qué cocinar).
-  return { tabs, body: h('div', { class: 'station-layout' }, h('div', { class: 'st-list' }, list, isKitchen ? fuelBox(env, m, 'Fogón') : null), h('div', { class: 'st-detail scroll' }, tip, detail), h('div', { class: 'st-side scroll' }, side)) };
+  return {
+    tabs,
+    body: h(
+      'div',
+      { class: cx('station-quick', more && 'with-more') },
+      list,
+      h('div', { class: 'st-detail' }, tip, detail),
+      isKitchen ? fuelQuick(env, m) : null,
+      working,
+      ready,
+      h('div', { class: 'st-fold' }, moreBtn, more ? h('div', { class: 'st-fold-body' }, fold) : null),
+    ),
+  };
 }
+
+/**
+ * Fogón en una línea (vista rápida de la cocina): llama, autonomía y un botón para echar leña.
+ * Si no llevas madera ni bidones, lo dice tal cual: «Tu mochila no tiene madera».
+ */
+function fuelQuick(env: UiEnv, m: ModuleInstance): VNode {
+  const pinv = env.ctx.sim.state.player.inventory;
+  const mins = fuelMinutes(m);
+  const lit = m.fuelBurn > 0.01 && m.powered;
+  const wood = countItem(pinv, 'madera');
+  const cans = countItem(pinv, 'combustible');
+  const id = wood > 0 ? 'madera' : cans > 0 ? 'combustible' : null;
+  return h(
+    'div',
+    { class: cx('st-fuel', lit && 'lit', mins <= 0 && 'empty') },
+    h('span', { class: 'st-fuel-art', 'aria-hidden': 'true', html: FUEL_ART }),
+    h('b', { class: cx('st-fuel-t', mins > 0 ? '' : 'warn'), title: 'Fuego que queda en el fogón' }, mins > 0 ? duration(mins) : 'Apagado'),
+    id
+      ? btn(`Echar ${id === 'madera' ? 'madera' : 'un bidón'}`, () => addFuel(env, m, id, 1), { small: true, glyph: 'fire', title: `Echa 1 al fogón (llevas ${id === 'madera' ? wood : cans})` })
+      : h('span', { class: 'st-fuel-none' }, gl('bag'), NO_WOOD_TEXT),
+  );
+}
+
+/** Aviso del fogón sin leña en la mochila (antes «Sin madera ni bidones», que parecía hablar del fogón). */
+export const NO_WOOD_TEXT = 'Tu mochila no tiene madera';
 
 /** Pasos del tutorial que se hacen dentro de un panel de estación: receta que se preselecciona y consejo. */
 const STATION_TUTORIAL: Record<string, { step: string; recipe: string; text: string }> = {
@@ -549,7 +617,7 @@ function fuelBox(env: UiEnv, m: ModuleInstance, title: string): VNode {
                 placeholder: 'fire',
                 emptyTitle: 'Arrastra aquí madera o un bidón de combustible',
                 ...moveSlotOpts(env, ref, i, { kind: 'player' }, 'sacar'),
-                hints: ['Clic: sacar todo · Clic derecho: la mitad · Ctrl+clic: una'],
+                hints: ['Clic: sacar todo · Clic derecho: la mitad · Mantén pulsado: de una en una'],
               }),
             ),
           )
@@ -566,12 +634,12 @@ function fuelBox(env: UiEnv, m: ModuleInstance, title: string): VNode {
               { key: id, class: 'fuel-add' },
               btn(`Echar ${id === 'madera' ? 'madera' : 'un bidón'} (${countItem(pinv, id)})`, (e) => addFuel(env, m, id, e.shiftKey ? FUEL_BATCH : 1), {
                 small: true,
-                title: `Echa 1 (${each(id)}). Mayús+clic: echa ${FUEL_BATCH}`,
+                title: `Echa 1 (${each(id)})`,
               }),
               btn(`×${FUEL_BATCH}`, () => addFuel(env, m, id, FUEL_BATCH), { small: true, title: `Echa ${FUEL_BATCH} de golpe` }),
             ),
           )
-        : h('span', { class: 'faint small' }, 'Sin madera ni bidones'),
+        : h('span', { class: 'faint small' }, NO_WOOD_TEXT),
     ),
   );
 }

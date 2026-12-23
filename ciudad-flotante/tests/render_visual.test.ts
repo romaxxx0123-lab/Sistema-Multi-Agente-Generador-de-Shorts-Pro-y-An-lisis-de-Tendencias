@@ -16,6 +16,11 @@ import { Particles } from '../src/render/ship/particles';
 import { GRADE, colorGradeActive, installColorGrade, setColorGrade } from '../src/render/toon';
 import { createGlowShared } from '../src/render/world/glow';
 import { RIPPLE_LIFE, Ripples } from '../src/render/world/ripples';
+import { FOAM_SCALE } from '../src/render/world/foamSkirts';
+import { Ocean } from '../src/render/world/ocean';
+import { WaveField } from '../src/render/world/waves';
+import { WATERLINE_Y } from '../src/sim/constants';
+import { DEBRIS_RADIUS } from '../src/render/ship/debrisModels';
 import { DebrisView } from '../src/render/DebrisView';
 import { spawnDebris } from '../src/sim/debris';
 import { Simulation } from '../src/sim/Simulation';
@@ -163,6 +168,60 @@ describe('contorno de tinta', () => {
     view.sync(state, computeLayout(state.ship), OPTS, 1 / 60, camera);
     for (const o of outlines) expect(o.visible).toBe(true);
     view.dispose();
+  });
+});
+
+describe('altura del mar', () => {
+  it('la malla del mar está a la altura de la línea de flotación (la que usan restos, corcho y gancho)', () => {
+    const ocean = new Ocean('media');
+    expect(ocean.mesh.position.y).toBe(WATERLINE_Y);
+    // al acompañar al agua solo se mueve en x
+    const w = new WaveField();
+    w.setSea(1.3, 0.5, 0.2);
+    w.advance(2, 5, 1.3, 0.5, 0.2);
+    ocean.sync(w, new THREE.Matrix4(), 0);
+    ocean.mesh.updateMatrixWorld(true);
+    expect(ocean.mesh.matrixWorld.elements[13]).toBeCloseTo(WATERLINE_Y, 6);
+    ocean.dispose();
+  });
+});
+
+describe('espuma de los restos flotantes', () => {
+  it('un aro de espuma por resto, a ras del agua y del tamaño del resto; crece al emerger', () => {
+    const sim = new Simulation(createNewGame(5));
+    spawnDebris(sim, 'barril', { x: 20, z: 4 });
+    spawnDebris(sim, 'caja', { x: -14, z: 9 });
+    const root = new THREE.Group();
+    const view = new DebrisView(root);
+    expect(root.children).toContain(view.foam.mesh);
+    const n = sim.state.debris.length;
+    expect(n).toBeGreaterThanOrEqual(2);
+    view.sync(sim.state, 1 / 60, () => 0.7);
+    expect(view.foam.count).toBe(n);
+    const m = new THREE.Matrix4();
+    const p = new THREE.Vector3();
+    const q = new THREE.Quaternion();
+    const sc = new THREE.Vector3();
+    view.foam.mesh.getMatrixAt(0, m);
+    m.decompose(p, q, sc);
+    const small = sc.x;
+    // tras emerger (0,6 s), el aro rodea el resto entero
+    for (let i = 0; i < 8; i++) view.sync(sim.state, 0.1, () => 0.7);
+    const d = sim.state.debris[0]!;
+    view.foam.mesh.getMatrixAt(0, m);
+    m.decompose(p, q, sc);
+    expect(p.y).toBeCloseTo(0.735, 5);
+    expect(p.x).toBeCloseTo(d.pos.x, 5);
+    expect(p.z).toBeCloseTo(d.pos.z, 5);
+    const r = DEBRIS_RADIUS[d.kind] * FOAM_SCALE;
+    expect(sc.x).toBeGreaterThan(r * 0.94);
+    expect(sc.x).toBeLessThan(r * 1.06);
+    expect(small).toBeLessThan(sc.x * 0.2);
+    // sin restos, sin aros (y no se dibuja)
+    view.reset();
+    expect(view.foam.count).toBe(0);
+    expect(view.foam.mesh.visible).toBe(false);
+    view.foam.dispose();
   });
 });
 

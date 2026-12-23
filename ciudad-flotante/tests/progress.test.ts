@@ -812,6 +812,35 @@ describe('progresión: cola de celebraciones en pantalla', () => {
     }
   });
 
+  it('una siesta días después no saca la tarjeta de un día viejo', async () => {
+    const t = await setup();
+    try {
+      const st = t.sim.state;
+      st.player.stats.fishCaught = 2;
+      st.time = DAY + 60; // se cierra el día 1 sin dormir
+      tickProgress(t.sim);
+      st.time = 2 * DAY + 15 * 60; // tarde del día 3: se cierra el día 2
+      tickProgress(t.sim);
+      expect(t.sim.daySummary()!.day).toBe(2);
+      st.time = 2 * DAY + 16 * 60;
+      t.ui.onWake();
+      t.run(0.3);
+      // El día 2 es el de ayer: esa sí sale.
+      expect(t.shown()).toContain('pg-day');
+      t.ui.dismiss();
+      // Se cierra el día 3 ya en el día 5 (sin dormir): una siesta entonces no lo enseña.
+      st.time = 4 * DAY + 15 * 60;
+      tickProgress(t.sim);
+      expect(t.sim.daySummary()!.day).toBe(3);
+      t.run(5);
+      t.ui.onWake();
+      t.run(0.3);
+      expect(t.shown()).not.toContain('pg-day');
+    } finally {
+      t.restore();
+    }
+  });
+
   it('desactivada (sesiones automáticas) no enseña nada y al cargar no repite el último resumen', async () => {
     const t = await setup();
     try {

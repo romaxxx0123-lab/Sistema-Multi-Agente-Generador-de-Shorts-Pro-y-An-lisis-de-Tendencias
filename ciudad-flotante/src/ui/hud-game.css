@@ -1,0 +1,106 @@
+/*
+ * HUD de juego, ola 2 (va después de theme.css y de las hojas *-game.css):
+ *  - medidores que se esconden llenos y salen al bajar, sin cifras; el icono tiembla si está bajo;
+ *  - el HUD se aparta con un panel abierto;
+ *  - aviso de acción apuntada (caña, gancho, cubo) en el tercio inferior, nunca sobre el corcho;
+ *  - lo recogido seguido, en una sola fila de iconos.
+ */
+
+/* ---------- Medidores ---------- */
+
+.hud .need {
+  transition:
+    --v 0.5s ease-out,
+    width 0.35s var(--bounce),
+    opacity 0.25s ease-out,
+    transform 0.35s var(--bounce),
+    margin 0.35s var(--bounce);
+}
+
+/* Lleno y quieto: fuera (encoge y se va; los demás se juntan). */
+.hud .need.gone {
+  width: 0;
+  margin-right: -8px;
+  opacity: 0;
+  transform: translateY(14px) scale(0.3);
+  pointer-events: none;
+}
+
+.hud.mode-build .need.gone {
+  display: none;
+}
+
+/* Bajo: el icono tiembla a ratos (como una tripa que ruge). Crítico: late (theme.css). */
+.hud .need.low:not(.crit) .need-ico {
+  animation: hud-tremble 1.7s ease-in-out infinite;
+}
+
+@keyframes hud-tremble {
+  0%,
+  34%,
+  100% {
+    transform: none;
+  }
+  6% {
+    transform: translate(-2px, 1px) rotate(-8deg);
+  }
+  12% {
+    transform: translate(2px, -1px) rotate(7deg);
+  }
+  18% {
+    transform: translate(-2px, 0) rotate(-6deg);
+  }
+  24% {
+    transform: translate(1.5px, 1px) rotate(4deg);
+  }
+  30% {
+    transform: translate(-1px, 0) rotate(-2deg);
+  }
+}
+
+/* Con un panel abierto, el HUD se aparta: los medidores bajan y desaparecen. */
+.hud .hud-needs {
+  transition:
+    opacity 0.25s ease-out,
+    transform 0.3s var(--bounce);
+}
+
+.hud .hud-needs.away {
+  opacity: 0;
+  transform: translateY(24px);
+  pointer-events: none;
+}
+
+/* ---------- Aviso de acción ---------- */
+
+/*
+ * Pescando o con el gancho, el corcho o el resto están bajo el retículo: el aviso baja al tercio
+ * inferior, justo encima de la barra rápida (y de su nombre).
+ */
+.hud .hud-prompt.aim {
+  top: auto;
+  bottom: 126px;
+}
+
+/* ---------- Lo recogido ---------- */
+
+.hud .feed-row.multi {
+  gap: 10px;
+  padding-right: 12px;
+}
+
+.hud .feed-row .fd-it {
+  display: inline-flex;
+  align-items: center;
+  gap: 3px;
+}
+
+.hud .feed-row b.th-pop {
+  display: inline-block;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .hud .need.low:not(.crit) .need-ico {
+    animation: none;
+  }
+}

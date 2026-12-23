@@ -350,11 +350,43 @@
   }
 }
 
+/* Doble captura: pegatina «×2» en la esquina de la ventana del pez. */
+.cf-qty {
+  position: absolute;
+  left: 8px;
+  top: 112px;
+  z-index: 1;
+  padding: 1px 10px 3px;
+  border: 3px solid var(--line, #12233a);
+  border-radius: 14px;
+  background: linear-gradient(180deg, #a6ec7e, #5fbf3f);
+  color: #fff;
+  font-size: 24px;
+  font-weight: 700;
+  line-height: 1.1;
+  text-shadow: var(--stroke-2);
+  box-shadow: 0 3px 0 var(--line, #12233a);
+  transform: rotate(-10deg);
+  animation: cf-qty 0.42s 0.3s cubic-bezier(0.3, 1.6, 0.6, 1) both;
+}
+
+@keyframes cf-qty {
+  from {
+    opacity: 0;
+    transform: rotate(-10deg) scale(0.2);
+  }
+  to {
+    opacity: 1;
+    transform: rotate(-10deg) scale(1);
+  }
+}
+
 @media (prefers-reduced-motion: reduce) {
   .cf-catch,
   .cf-catch.out,
   .cf-rays,
   .cf-fish svg,
+  .cf-qty,
   .cf-stamp {
     animation-duration: 0.01s !important;
     animation-iteration-count: 1 !important;

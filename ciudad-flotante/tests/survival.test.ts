@@ -2728,16 +2728,18 @@ describe('tutorial: primer día (ronda de pruebas 2)', () => {
   it('un paso hecho por adelantado no esconde ni marca como «¡Hecho!» el consejo a la vista', () => {
     const { sim } = setup();
     const { box, wait } = tutorialHud(sim);
-    expect(box().text).toMatch(/^Moverse0\/15/);
+    // Sin contador de pasos («0/15» parecía una lista de tareas): icono, nombre y teclas.
+    expect(box().text).toMatch(/^MoverseWASD/);
+    expect(box().text).not.toMatch(/\d+\/\d+/);
     // Lee la hoja (o come) sin haberse movido: el consejo «Moverse» sigue ahí, sin pausa.
     tutorial.markTutorial(sim, 'cuaderno');
     expect(tutorial.shownTutorialCompleted(sim)).toBe(false);
     let b = box();
     expect(b.cls).not.toContain('done');
-    expect(b.text).toMatch(/^Moverse1\/15/);
+    expect(b.text).toMatch(/^MoverseWASD/);
     sim.state.time += 5;
     tutorial.markTutorial(sim, 'comer');
-    expect(box().text).toMatch(/^Moverse2\/15/);
+    expect(box().text).toMatch(/^MoverseWASD/);
     // Ahora sí se mueve: «¡Hecho!» de «Moverse» y la pausa de 20 min.
     tutorial.markTutorial(sim, 'mover');
     expect(tutorial.shownTutorialCompleted(sim)).toBe(true);

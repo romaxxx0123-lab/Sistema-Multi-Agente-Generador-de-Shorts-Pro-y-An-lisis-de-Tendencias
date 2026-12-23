@@ -31,7 +31,9 @@ import type { Vec3 } from '../sim/types';
 import type { GameContext } from './context';
 import { boxAt, damp, lookDir, wrapAngle, type V3 } from './tools/aim';
 import { approachVelocity, NPC_RADIUS, NpcCollider, steerAround, stepAssist, type Obstacle } from './tools/locomotion';
-import { ARM_LENGTH, computeArm, THIRD_PITCH_MAX, THIRD_PITCH_MIN, verticalLimits } from './tools/cameraRig';
+import { ARM_INDOOR, ARM_LENGTH, computeArm, THIRD_PITCH_MAX, THIRD_PITCH_MIN, verticalLimits } from './tools/cameraRig';
+import { LEAN_TILT, leanAmount, leanArm, leanOffset } from './tools/lean';
+import { cameraBoxes, canHookFrom, railFacing } from './tools/targets';
 import { FocusDriver, focusKey, focusShot, type CamPose, type FocusShot } from './tools/focus';
 
 /** Velocidades (m/s). */
@@ -174,6 +176,10 @@ export class PlayerController {
   /** Sin balanceo de cámara: encuadre que se ve (clave) y si se espera al parpadeo para cortar. */
   private cutKey = '';
   private cutPending = false;
+  /** Cuánto se asoma a la borda (0..1, suavizado) con la caña o el gancho: ver tools/lean.ts. */
+  leanK = 0;
+  /** Largo del brazo según el sitio (más corto en interiores), suavizado. */
+  private armRoom = ARM_LENGTH;
 
   /** Fase de los pasos (π por pisada) para el cabeceo y el modelo en mano. */
   bobPhase = 0;
@@ -700,10 +706,38 @@ export class PlayerController {
     }
   }
 
+  /**
+   * Asomarse a la borda: con la caña o el gancho en la mano, en cubierta y mirando al agua, la
+   * cámara sube y avanza hasta la barandilla (ver tools/lean.ts). Suavizado: entra y sale en ~0,3 s.
+   */
+  private updateLean(dt: number): number {
+    const ctx = this.ctx;
+    const st = ctx.sim.state.player;
+    const tool = this.heldTool();
+    let target = 0;
+    if ((tool === 'cana' || tool === 'gancho') && ctx.mode === 'play' && !ctx.ui?.panelOpen) {
+      const dir = lookDir(st.yaw, st.pitch);
+      const r = railFacing(ctx.sim, st.pos, dir);
+      const deckOk = canHookFrom(ctx.sim, st.pos) === null;
+      const busy = (ctx.interaction as { busyAtRail?: boolean } | undefined)?.busyAtRail === true;
+      target = leanAmount({ tool, busy, deckOk, edgeDist: r.edgeDist, nx: r.nx, nz: r.nz, yaw: st.yaw, pitch: st.pitch });
+      this.leanRail = r;
+    }
+    this.leanK += (target - this.leanK) * damp(target > this.leanK ? 6 : 8, dt);
+    if (this.leanK < 0.002 && target === 0) this.leanK = 0;
+    return this.leanK;
+  }
+
+  private leanRail: { edgeDist: number; nx: number; nz: number } = { edgeDist: 9, nx: 0, nz: 1 };
+
   private updateCamera(dt: number): void {
     const st = this.ctx.sim.state.player;
     this.updateFov(dt);
-    const targetArm = this.perspective === 'third' ? ARM_LENGTH : 0;
+    const lean = this.updateLean(dt);
+    // En interiores el brazo se acerca solo (el gatito llena el plano y no se pega a las paredes).
+    const roomArm = this.isIndoor() ? ARM_INDOOR : ARM_LENGTH;
+    this.armRoom += (roomArm - this.armRoom) * damp(3, dt);
+    const targetArm = this.perspective === 'third' ? this.armRoom : 0;
     this.armFree += (targetArm - this.armFree) * damp(7, dt);
     if (Math.abs(targetArm - this.armFree) < 0.005) this.armFree = targetArm;
     const motion = Math.max(0, Math.min(1, this.ctx.settings.cameraMotion ?? 1));
@@ -717,12 +751,18 @@ export class PlayerController {
       const side = Math.cos(this.bobPhase) * 0.022 * amt;
       const rx = Math.cos(st.yaw);
       const rz = -Math.sin(st.yaw);
-      this.camera.position.set(st.pos.x + rx * side, st.pos.y + EYE_HEIGHT + bobY - kick, st.pos.z + rz * side);
-      this.camera.rotation.set(st.pitch - kick * 0.25 + sh.x, st.yaw + sh.y, Math.cos(this.bobPhase) * 0.005 * amt + sh.z, 'YXZ');
+      // Asomado a la borda: más alto y sobre la barandilla, inclinado hacia el agua.
+      const eye = { x: st.pos.x, y: st.pos.y + EYE_HEIGHT, z: st.pos.z };
+      const off = lean > 0 ? leanOffset(eye, lean, this.leanRail, cameraBoxes(this.ctx.sim.layout)) : null;
+      this.camera.position.set(st.pos.x + rx * side + (off?.x ?? 0), st.pos.y + EYE_HEIGHT + bobY - kick + (off?.y ?? 0), st.pos.z + rz * side + (off?.z ?? 0));
+      this.camera.rotation.set(Math.max(-PITCH_LIMIT, st.pitch + LEAN_TILT * lean) - kick * 0.25 + sh.x, st.yaw + sh.y, Math.cos(this.bobPhase) * 0.005 * amt + sh.z, 'YXZ');
       return;
     }
-    const pitch = Math.max(THIRD_PITCH_MIN, Math.min(THIRD_PITCH_MAX, st.pitch));
-    const res = computeArm({ layout: this.ctx.sim.layout, feet: st.pos, yaw: st.yaw, pitch, length: this.armFree, obstacles: this.npcCameraBoxes() });
+    // Asomado con la caña o el gancho: brazo más corto, pivote más alto y más al hombro (el gatito
+    // y el agua de delante a la vez).
+    const la = leanArm(lean);
+    const pitch = Math.max(THIRD_PITCH_MIN, Math.min(THIRD_PITCH_MAX, st.pitch + la.pitchBias));
+    const res = computeArm({ layout: this.ctx.sim.layout, feet: st.pos, yaw: st.yaw, pitch, length: this.armFree * la.length, shoulder: la.shoulder, lift: la.lift, obstacles: this.npcCameraBoxes() });
     // Acorta al instante al chocar; se alarga despacio cuando se libera.
     if (res.length < this.arm) this.arm = res.length;
     else this.arm += (res.length - this.arm) * damp(4, dt);

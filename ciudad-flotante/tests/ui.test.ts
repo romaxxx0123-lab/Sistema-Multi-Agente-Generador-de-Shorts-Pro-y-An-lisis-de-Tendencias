@@ -1214,8 +1214,10 @@ describe('HUD mínimo (con un mini-DOM)', () => {
     hud.update(0.1, { panelOpen: false, menuOpen: false });
     expect(el.textContent).not.toMatch(/Clic/);
     // El consejo del tutorial cabe en una línea corta con teclas, sin párrafos.
-    const tut = /Moverse\d+\/\d+(.*)/.exec(el.textContent)?.[1] ?? '';
+    // Sin contador de pasos: «0/15» parecía la lista de incorporación de una aplicación.
+    const tut = /Moverse(.*)/.exec(el.textContent)?.[1] ?? '';
     expect(tut).toMatch(/^WASD moverte · Mayús correr/);
+    expect(el.textContent).not.toMatch(/\d+\/15/);
     // Al entrar en una región nueva, su nombre sale en grande (y no se queda fijo en pantalla).
     const other = Object.keys(REGIONS).find((id) => id !== sim.state.voyage.regionId)!;
     sim.state.voyage.regionId = other;

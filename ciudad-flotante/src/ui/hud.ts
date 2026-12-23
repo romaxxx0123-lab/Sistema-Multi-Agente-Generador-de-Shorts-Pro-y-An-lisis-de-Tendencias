@@ -8,8 +8,10 @@
  *  - consejo del tutorial en una línea con teclas (se encoge al rato y al completarse);
  *  - punto de mira, aviso de interacción y un ratón que late mientras falte el clic para la cámara;
  *  - barra rápida de 8 ranuras con la prenda equipada;
- *  - "+3 Madera", avisos con titular corto (como mucho 2), rótulos de plano, día y región, FPS;
+ *  - "+3 Madera" (lo que llega seguido, en una sola fila), avisos con titular corto en un carril
+ *    único con cola y prioridad (`lane.ts`; como mucho 2 a la vista), rótulos de plano, día y región, FPS;
  *  - viñeta roja al perder salud, escarcha con frío y capa de sueño.
+ * Los medidores se esconden llenos y salen al bajar o al cambiar; con un panel abierto, el HUD se aparta.
  */
 import type { NotifyKind } from '../core/EventBus';
 import { ITEMS } from '../data/items';
@@ -23,21 +25,31 @@ import { healthRatePerHour, playerConditions, warmthEnvironment, type PlayerCond
 import { clockText, dayOf, isNight } from '../sim/time';
 import { currentRegion, isAnchored, milesToRegionEnd } from '../sim/voyage';
 import { barometer, weatherName } from '../sim/weather';
-import { currentTutorial, tutorialProgress, type TutorialStep } from '../sim/tutorial';
+import { currentTutorial, type TutorialStep } from '../sim/tutorial';
 import { blueprintShort, duration, itemName, num } from './fmt';
 import { EVENT_GLYPH, WEATHER_GLYPH } from './icons';
 import { eventTone, sortedEvents } from './model';
 import { cx, h, patch, type VNode } from './vdom';
 import { gl, icon, kbd, richKeys } from './widgets';
+import { ToastLane, toastShape, type LaneOpts, type ToastEntry } from './lane';
 
-type Toast = ToastEntry;
+export { toastShape, type ToastEntry } from './lane';
 
+/** Fila de lo recogido: lo que llega seguido (restos, pesca…) se agrupa en una sola fila. */
 interface FeedEntry {
   id: number;
-  item: string;
-  qty: number;
+  items: { item: string; qty: number }[];
   born: number;
 }
+
+/** Segundos en que lo recogido se suma a la última fila en vez de abrir otra. */
+export const FEED_GROUP = 1.2;
+/** Objetos distintos por fila como mucho. */
+export const FEED_ROW_MAX = 3;
+/** Por debajo de este valor (%), el medidor de una necesidad se queda a la vista. */
+export const NEED_SHOW_BELOW = 60;
+/** Segundos a la vista de un medidor lleno tras un cambio brusco (comer, beber, un golpe). */
+export const NEED_SHOW_AFTER_CHANGE = 3.5;
 
 interface Banner {
   kind: 'unlock' | 'day' | 'quest';
@@ -82,10 +94,6 @@ const TOAST_QUEUE = 3;
 const TOAST_RANK: Record<NotifyKind, number> = { info: 0, good: 0, warn: 1, danger: 2 };
 const KIND_GLYPH: Record<NotifyKind, string> = { info: 'info', good: 'check', warn: 'alert', danger: 'alert' };
 
-/** Forma de un aviso sin cifras: "Bebes agua (quedan 56 L)" y "(quedan 55 L)" se agrupan. */
-export function toastShape(text: string): string {
-  return text.replace(/\d+(?:[.,]\d+)?/g, '#').trim();
-}
 
 /* ---------------- Titulares de los avisos ---------------- */
 
@@ -196,26 +204,6 @@ export function holdForMenu(toasts: readonly ToastEntry[], banner: { born: numbe
   if (banner) banner.born += dt;
 }
 
-/** Aviso en pantalla (estado puro de la cola; el HUD lo pinta). */
-export interface ToastEntry {
-  id: number;
-  /** Titular corto que se ve. */
-  text: string;
-  kind: NotifyKind;
-  born: number;
-  ttl: number;
-  count: number;
-  /**
-   * Avisos que se sustituyen entre sí aunque digan cosas distintas (p. ej. 'consejos': «Consejos
-   * ocultos…» y «Consejos activados…» al pulsar F1 dos veces no se apilan: queda el último).
-   */
-  key?: string;
-  /** Icono propio (si no, el del tipo). */
-  glyph?: string;
-  /** Texto completo (tooltip). */
-  detail?: string;
-}
-
 /**
  * Añade un aviso a la cola: si hay uno vivo con la misma forma y tono, lo actualiza en vez de
  * apilar otro (el mismo texto suma un contador ×N; si solo cambian las cifras, se queda el texto
@@ -280,8 +268,16 @@ export class Hud {
   readonly el: HTMLElement;
   private time = 0;
   private nextId = 1;
-  private toasts: Toast[] = [];
+  /** Carril único de avisos (cola con prioridad). */
+  private readonly lane = new ToastLane();
   private feed: FeedEntry[] = [];
+  /** Hasta cuándo está congelado el carril por un «momento» de cámara (`holdToasts`). */
+  private holdUntil = -1;
+  /** ¿Había un panel abierto en el último fotograma? (con panel, un solo aviso a la vista) */
+  private panelOpen = false;
+  /** Necesidades: valor de la última lectura y hasta cuándo se ve el medidor tras un cambio. */
+  private needPrev: Record<string, number> = {};
+  private needShowUntil: Record<string, number> = {};
   private banners: Banner[] = [];
   private prompt: PromptInfo | null = null;
   private hotbarFlash = { key: '', born: -10 };
@@ -329,6 +325,34 @@ export class Hud {
     onQuestEvent(ctx.bus, (e) => this.questEvent(e));
   }
 
+  /** Avisos a la vista ahora mismo (los que esperan en la cola no cuentan). */
+  get toasts(): ToastEntry[] {
+    return this.lane.visible;
+  }
+
+  /** Opciones del carril en este momento: cuántos caben y si está congelado. */
+  private laneOpts(): LaneOpts {
+    return { cap: this.panelOpen ? 1 : MAX_TOASTS, frozen: this.menuHold || this.time < this.holdUntil };
+  }
+
+  /**
+   * Congela el carril de avisos durante un «momento» (una captura, un plano de cámara): lo que no
+   * sea peligro espera sin caducar y sin verse, igual que lo recogido y los rótulos, y sale después.
+   * Con 0 (o menos) se suelta ya.
+   */
+  holdToasts(seconds: number): void {
+    if (!(seconds > 0)) {
+      this.holdUntil = -1;
+      return;
+    }
+    this.holdUntil = Math.max(this.holdUntil, this.time + seconds);
+  }
+
+  /** ¿Está congelado el carril por un momento? */
+  get toastsHeld(): boolean {
+    return this.time < this.holdUntil;
+  }
+
   /** Encargos de la tripulación: ficha nueva que late y, al cumplirlo, rótulo con la recompensa. */
   questEvent(e: QuestEvent): void {
     if (e.kind === 'nuevo') {
@@ -371,7 +395,7 @@ export class Hud {
     const pe = this.pendingEvent;
     if (pe && pe.at === this.time) {
       this.pendingEvent = null;
-      const ev = this.toasts.find((x) => x.id === pe.toastId);
+      const ev = this.lane.find(pe.toastId);
       if (ev) {
         ev.detail = t;
         // Si el texto tiene un titular más concreto («¡Fuego en la cocina!»), manda ese.
@@ -393,9 +417,8 @@ export class Hud {
     if (key) entry.key = key;
     if (glyph) entry.glyph = glyph;
     if (detail !== title) entry.detail = detail;
-    this.toasts = pushToast(this.toasts, entry, MAX_TOASTS);
-    // Su id en la cola (el de uno agrupado) o -1 si no ha cabido (lo desplazaron avisos más graves).
-    return this.toasts.find((x) => x.id === entry.id || (x.text === title && x.kind === kind))?.id ?? -1;
+    // Su id en el carril (el de uno agrupado) o -1 si se ha descartado (la cola iba llena de cosas más graves).
+    return this.lane.push(entry, this.time, this.laneOpts());
   }
 
   /** El juego espera un clic en la pantalla para capturar el ratón. */
@@ -403,15 +426,31 @@ export class Hud {
     this.awaitingClick = on;
   }
 
+  /**
+   * Lo recogido: «+1» seguidos van a la misma fila (el mismo objeto suma; otro distinto se añade a
+   * la última fila si llega en menos de `FEED_GROUP` s), así una pesca con premio es una sola fila.
+   */
   itemGained(id: string, qty: number): void {
-    const recent = this.feed.find((f) => f.item === id && this.time - f.born < 2);
-    if (recent) {
-      recent.qty += qty;
-      recent.born = this.time;
+    const now = this.time;
+    const same = this.feed.find((f) => now - f.born < 2 && f.items.some((x) => x.item === id));
+    if (same) {
+      same.items.find((x) => x.item === id)!.qty += qty;
+      same.born = now;
       return;
     }
-    this.feed.push({ id: this.nextId++, item: id, qty, born: this.time });
-    while (this.feed.length > 5) this.feed.shift();
+    const last = this.feed[this.feed.length - 1];
+    if (last && now - last.born < FEED_GROUP && last.items.length < FEED_ROW_MAX) {
+      last.items.push({ item: id, qty });
+      last.born = now;
+      return;
+    }
+    this.feed.push({ id: this.nextId++, items: [{ item: id, qty }], born: now });
+    while (this.feed.length > 4) this.feed.shift();
+  }
+
+  /** Filas de lo recogido (pruebas): objetos y cantidades. */
+  get feedRows(): { item: string; qty: number }[][] {
+    return this.feed.map((f) => f.items.map((x) => ({ ...x })));
   }
 
   unlocked(key: string, name: string): void {
@@ -462,9 +501,9 @@ export class Hud {
     this.tutDoneAt = this.time;
   }
 
-  /** Quita los avisos en pantalla (al morir, por ejemplo). */
+  /** Quita los avisos en pantalla y en cola (al morir, por ejemplo). */
   clearToasts(): void {
-    this.toasts = [];
+    this.lane.clear();
   }
 
   reset(): void {
@@ -481,6 +520,9 @@ export class Hud {
     this.slowAt = -1;
     this.lastRegion = null;
     this.pendingEvent = null;
+    this.holdUntil = -1;
+    this.needPrev = {};
+    this.needShowUntil = {};
   }
 
   /* ---------------- Bucle ---------------- */
@@ -489,10 +531,16 @@ export class Hud {
     this.time += dt;
     if (dt > 0) this.fps += (1 / dt - this.fps) * Math.min(1, dt * 2);
     const now = this.time;
-    // Con un menú delante, los avisos que no son de peligro y los rótulos esperan (no caducan).
+    // Con un menú delante (o durante un «momento»), los avisos que no son de peligro, lo recogido y
+    // los rótulos esperan (no caducan ni se ven).
     this.menuHold = !!(opts.menuOpen || opts.quiet);
-    if (this.menuHold) holdForMenu(this.toasts, this.banners[0], dt);
-    this.toasts = this.toasts.filter((t) => now - t.born < t.ttl);
+    this.panelOpen = opts.panelOpen;
+    const lo = this.laneOpts();
+    if (lo.frozen && dt > 0) {
+      if (this.banners[0]) this.banners[0].born += dt;
+      for (const f of this.feed) f.born += dt;
+    }
+    this.lane.update(dt, now, lo);
     this.feed = this.feed.filter((f) => now - f.born < 3.4);
     while (this.banners.length && now - this.banners[0]!.born > this.banners[0]!.ttl) {
       this.banners.shift();
@@ -559,12 +607,15 @@ export class Hud {
     const playing = mode === 'play' || mode === 'build';
     const sleeping = !!p.sleeping && p.alive;
     const out: VNode[] = [];
+    // Un «momento» de cámara (o un menú) congela el carril: lo recogido y los rótulos esperan ocultos.
+    const held = this.laneOpts().frozen;
     if (playing && p.alive) {
       out.push(this.fx());
       // La capa de sueño va debajo del resto del HUD: reloj y necesidades siguen legibles.
       if (sleeping) out.push(this.sleep());
       out.push(this.topLeft(mode === 'play' && !sleeping ? this.tutorial(opts.panelOpen) : null));
-      out.push(this.needs());
+      // Con un panel abierto, el HUD se aparta: los medidores se van (el panel ya enseña lo suyo).
+      out.push(this.needs(opts.panelOpen || sleeping));
       if (mode === 'play' && !sleeping) {
         if (!opts.panelOpen) out.push(this.crosshair(), this.promptNode());
         if (this.awaitingClick && !opts.panelOpen && !opts.menuOpen) out.push(this.clickHint());
@@ -572,14 +623,14 @@ export class Hud {
         // Con un panel abierto, las fichas de sucesos y encargos se apartan: el panel ocupa su sitio.
         if (!opts.panelOpen) out.push(this.events());
       }
-      out.push(this.feedNode());
-      if (!opts.panelOpen) out.push(this.banner());
+      if (!held) out.push(this.feedNode());
+      if (!opts.panelOpen && !held) out.push(this.banner());
     }
     if (ctx.settings.showFps) out.push(h('div', { key: 'fps', class: 'hud-fps' }, `${Math.round(this.fps)} FPS`));
     if (opts.panelOpen && playing && p.alive) {
       // Panel acoplado a la derecha: rótulos y avisos, en una columna bajo el reloj (el 40 % izquierdo).
-      out.push(h('div', { key: 'side', class: 'hud-side' }, this.banner(), this.toastsNode(true, false)));
-    } else out.push(this.toastsNode(opts.panelOpen, this.menuHold));
+      out.push(h('div', { key: 'side', class: 'hud-side' }, held ? null : this.banner(), this.toastsNode(true)));
+    } else out.push(this.toastsNode(opts.panelOpen));
     return out;
   }
 
@@ -660,26 +711,36 @@ export class Hud {
     );
   }
 
-  private needs(): VNode {
+  /**
+   * ¿Se ve el medidor de una necesidad? Lleno y quieto, no: sale al bajar de `NEED_SHOW_BELOW` y,
+   * unos segundos, tras un cambio brusco (comer, beber, un golpe), para ver cómo sube o baja.
+   */
+  needVisible(k: string, val: number): boolean {
+    const prev = this.needPrev[k];
+    this.needPrev[k] = val;
+    if (prev !== undefined && Math.abs(val - prev) >= 1.5) this.needShowUntil[k] = this.time + NEED_SHOW_AFTER_CHANGE;
+    return val < NEED_SHOW_BELOW || this.time < (this.needShowUntil[k] ?? -1);
+  }
+
+  private needs(away = false): VNode {
     const p = this.ctx.sim.state.player;
     const n = p.needs as unknown as Record<string, number>;
     const rows = NEEDS.map((d) => {
       const val = Math.max(0, Math.min(100, n[d.k] ?? 0));
       const crit = val < d.crit;
       const low = val < d.low;
+      const shown = this.needVisible(d.k, val) && !away;
       let trend: string | null = null;
       if (d.k === 'health') trend = this.healthRate > 0.3 && val < 99.5 ? 'up' : this.healthRate < -0.3 ? 'down' : null;
       if (d.k === 'warmth') trend = this.warmthTarget > val + 4 ? 'up' : this.warmthTarget < val - 4 ? 'down' : null;
       return h(
         'div',
-        // `--v` llena el anillo del medidor redondo (theme.css); la cifra, con clave propia, se monta
-        // de nuevo al cambiar y hace «pop». Si está baja, la chapita se pinta de aviso y el medidor
-        // bota (el estado, «Hambriento», «Sediento»…, ya sale en las condiciones de encima).
-        { key: d.k, class: cx('need', `n-${d.k}`, low && 'low', crit && 'crit'), title: `${d.label}: ${Math.round(val)}`, style: { '--v': val.toFixed(1) } },
+        // `--v` llena el anillo del medidor redondo (theme.css). Sin cifras: el valor, en el tooltip.
+        // Lleno y quieto se esconde (`gone`); bajo, el icono tiembla; crítico, late en rojo.
+        { key: d.k, class: cx('need', `n-${d.k}`, low && 'low', crit && 'crit', !shown && 'gone'), title: `${d.label}: ${Math.round(val)} %`, style: { '--v': val.toFixed(1) } },
         gl(d.glyph, 'gl need-ico'),
         h('div', { class: 'need-bar' }, h('i', { style: { width: `${val.toFixed(1)}%` } })),
-        h('span', { key: `v${Math.round(val)}`, class: 'need-val th-pop' }, String(Math.round(val))),
-        trend ? h('span', { class: cx('need-trend', trend) }, trend === 'up' ? '▲' : '▼') : null,
+        trend && shown ? h('span', { class: cx('need-trend', trend) }, trend === 'up' ? '▲' : '▼') : null,
       );
     });
     // Estados: iconos con tooltip; solo los peligros llevan palabra. Los que ya dice un medidor bajo
@@ -690,12 +751,31 @@ export class Hud {
       .map((c) => h('span', { key: c.id, class: cx('cond', `cond-${c.kind}`, c.kind !== 'danger' && 'cond-ico'), title: c.label }, gl(COND_GLYPH[c.id] ?? 'info'), c.kind === 'danger' ? h('span', null, c.label) : null));
     // Con el inventario lleno, lo que se consiga cae en cajas a los pies: conviene saberlo.
     if (p.inventory.slots.every((sl) => !!sl)) list.push(h('span', { key: 'lleno', class: 'cond cond-warn cond-ico', title: 'Inventario lleno: lo que consigas irá a una caja a tus pies' }, gl('bag')));
-    return h('div', { key: 'needs', class: 'hud-needs' }, list.length ? h('div', { class: 'conds' }, list) : null, h('div', { class: 'need-list' }, rows));
+    return h('div', { key: 'needs', class: cx('hud-needs', away && 'away') }, list.length && !away ? h('div', { class: 'conds' }, list) : null, h('div', { class: 'need-list' }, rows));
   }
 
   private crosshair(): VNode {
     const has = !!this.prompt && !this.prompt.disabled;
     return h('div', { key: 'xh', class: cx('hud-cross', has && 'focus') }, h('i'));
+  }
+
+  /**
+   * ¿El aviso es de una acción apuntada al agua (caña, gancho, cubo)? Entonces el punto de acción
+   * (corcho, resto) queda bajo el retículo y el aviso baja al tercio inferior, sobre la barra rápida.
+   */
+  promptAimed(): boolean {
+    try {
+      const ts = this.ctx.interaction?.toolState;
+      if (ts && (ts.fishing !== 'idle' || ts.hook !== 'idle')) return true;
+    } catch {
+      /* sin herramientas (pruebas) */
+    }
+    const pr = this.prompt;
+    if (!pr || pr.key !== 'Clic') return false;
+    const p = this.ctx.sim.state.player;
+    const sel = p.inventory.slots[p.hotbar];
+    const tool = sel ? ITEMS[sel.id]?.tool : undefined;
+    return tool === 'gancho' || tool === 'cana' || tool === 'cubo';
   }
 
   private promptNode(): VNode {
@@ -718,7 +798,7 @@ export class Hud {
         : null;
     return h(
       'div',
-      { key: 'pr', class: cx('hud-prompt', p.disabled && 'disabled') },
+      { key: 'pr', class: cx('hud-prompt', p.disabled && 'disabled', this.promptAimed() && 'aim') },
       h(
         'div',
         { class: 'pr-main' },
@@ -872,20 +952,24 @@ export class Hud {
       // Chapita de «¡Hecho!» del consejo a la vista que se acaba de completar.
       return h('div', { key: 'tut', class: cx('hud-tut', 'done', panelOpen && 'under') }, gl('check'), h('b', null, s.title), h('span', { class: 'tut-n' }, '¡Hecho!'));
     }
+    // Durante un suceso o un peligro, el consejo calla (no se insiste con «Rescatar restos» en plena
+    // tormenta): vuelve cuando pasa.
+    if (step && this.tutorialQuiet()) {
+      this.tutShown = null;
+      return h('div', { key: 'tut', class: 'hud-tut hidden' });
+    }
     if (step && step.id !== this.tutShown?.id) this.tutShownAt = this.time;
     this.tutShown = step;
     if (!step) return h('div', { key: 'tut', class: 'hud-tut hidden' });
-    const prog = tutorialProgress(ctx.sim);
     // Pasados unos segundos, se encoge a icono y nombre (las teclas vuelven al pasar el ratón).
     const mini = !step.urgent && this.time - this.tutShownAt > 25;
     const line = TUT_SHORT[step.id] ?? firstClause(step.text, 7);
-    // Una línea: icono, nombre del paso, teclas; el avance, discreto al final (el texto entero, en el tooltip).
+    // Una línea: icono, nombre del paso y teclas; sin contador de pasos (no es una lista de tareas).
     return h(
       'div',
-      { key: 'tut', class: cx('hud-tut', panelOpen && 'under', step.urgent && 'urgent', mini && 'mini'), title: `${step.text}\n(Consejos: ${prog.done}/${prog.total} · F1 los oculta)` },
+      { key: 'tut', class: cx('hud-tut', panelOpen && 'under', step.urgent && 'urgent', mini && 'mini'), title: `${step.text}\n(F1 oculta los consejos)` },
       gl(step.urgent ? 'alert' : 'star'),
       h('b', null, step.title),
-      h('span', { class: 'tut-n' }, `${prog.done}/${prog.total}`),
       h('span', { class: 'tut-text' }, richKeys(line)),
       h(
         'button',
@@ -901,6 +985,20 @@ export class Hud {
         gl('close'),
       ),
     );
+  }
+
+  /**
+   * ¿Debe callar el consejo? Con un suceso de peligro o de aviso en marcha (tormenta, fuego, fuga,
+   * avería…), con un peligro en el carril o con un «momento» de cámara.
+   */
+  tutorialQuiet(): boolean {
+    if (this.time < this.holdUntil) return true;
+    if (this.lane.visible.some((t) => t.kind === 'danger')) return true;
+    const evs = this.ctx.sim.state.events?.active ?? [];
+    return evs.some((e) => {
+      const tone = eventTone(e.type);
+      return tone === 'danger' || tone === 'warn';
+    });
   }
 
   private sleep(): VNode {
@@ -929,7 +1027,17 @@ export class Hud {
       { key: 'feed', class: 'hud-feed' },
       this.feed.map((f) => {
         const age = this.time - f.born;
-        return h('div', { key: f.id, class: cx('feed-row', age > 2.8 && 'out') }, icon(f.item, 'ico ico-sm'), h('b', null, `+${f.qty}`), h('span', null, itemName(f.item)));
+        const out = age > 2.8;
+        if (f.items.length === 1) {
+          const x = f.items[0]!;
+          return h('div', { key: f.id, class: cx('feed-row', out && 'out') }, icon(x.item, 'ico ico-sm'), h('b', { key: `q${x.qty}`, class: 'th-pop' }, `+${x.qty}`), h('span', null, itemName(x.item)));
+        }
+        // Varios objetos seguidos: una fila de iconos con su «+N» (los nombres, en el tooltip).
+        return h(
+          'div',
+          { key: f.id, class: cx('feed-row', 'multi', out && 'out'), title: f.items.map((x) => `+${x.qty} ${itemName(x.item)}`).join(' · ') },
+          f.items.map((x) => h('span', { key: x.item, class: 'fd-it' }, icon(x.item, 'ico ico-sm'), h('b', { key: `q${x.qty}`, class: 'th-pop' }, `+${x.qty}`))),
+        );
       }),
     );
   }
@@ -950,12 +1058,9 @@ export class Hud {
     );
   }
 
-  private toastsNode(compact: boolean, menu: boolean): VNode {
-    // Con un panel abierto, solo el aviso más reciente (no tapa las pestañas); con un menú, solo peligros.
-    const all = menu ? this.toasts.filter((t) => t.kind === 'danger') : this.toasts;
-    // Con un panel abierto, un solo aviso: el peligro más reciente si lo hay (no lo tapa un «+1»).
-    const danger = all.filter((t) => t.kind === 'danger');
-    const list = compact ? (danger.length ? danger : all).slice(-1) : all;
+  private toastsNode(compact: boolean): VNode {
+    // Con un panel abierto, un solo aviso (el más importante); con el carril congelado, solo peligros.
+    const list = this.lane.shown({ cap: compact ? 1 : MAX_TOASTS, frozen: this.laneOpts().frozen });
     return h(
       'div',
       { key: 'toasts', class: cx('hud-toasts', compact && 'compact'), role: 'status', 'aria-live': 'polite' },

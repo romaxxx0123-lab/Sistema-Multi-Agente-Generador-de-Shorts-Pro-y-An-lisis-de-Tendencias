@@ -56,6 +56,8 @@ export interface FocusShot {
   npcId: string | null;
   /** El encuadre ideal chocaba y se usa el ángulo del jugador. */
   fallback: boolean;
+  /** Momento de recompensa (no un panel). */
+  reward?: boolean;
 }
 
 export interface FocusInput {
@@ -72,6 +74,11 @@ export interface FocusInput {
   viewWidth: number;
   /** Obstáculos móviles (habitantes) además de paredes y muebles. */
   obstacles?: readonly AABB[];
+  /**
+   * Momento de recompensa (tools/reward.ts): de frente a TU gatito, centrado y un pelín desde abajo,
+   * con sitio encima de la cabezota para el objeto que levanta. Solo con `req` de inventario.
+   */
+  reward?: boolean;
 }
 
 /** Parámetros de encuadre de un tipo de panel. */
@@ -188,6 +195,13 @@ function framingFor(inp: FocusInput): Framing | null {
       return { ...base, point, dist: 0, pitch: -0.05, yaw: yawTo(eye, point), tries: [0], fovK: 0.9, fromEye: true };
     }
     case 'inventory': {
+      if (inp.reward) {
+        // Momento de recompensa: de frente, algo de tres cuartos, desde un pelín más abajo y con la
+        // cabezota y el objeto en alto dentro del plano.
+        const point: V3 = { x: pl.x, y: pl.y + 1.05, z: pl.z };
+        const yaw = state.player.yaw + Math.PI + 0.26;
+        return { ...base, point, dist: 2.45, pitch: 0.06, yaw, tries: [0, -0.52, 0.5, -1.0, 1.0, -1.5, 1.5], fovK: 0.86, avatar: true, strict: true };
+      }
       // De frente al gatito del jugador (mira hacia su yaw), en tres cuartos hacia el panel.
       const point: V3 = { x: pl.x, y: pl.y + 0.78, z: pl.z };
       const yaw = state.player.yaw + Math.PI + 0.32;
@@ -200,7 +214,13 @@ function framingFor(inp: FocusInput): Framing | null {
 
 /** Identidad de un encuadre (cambia al pasar de un puesto o de un habitante a otro); '' sin encuadre. */
 export function focusKey(shot: FocusShot | null): string {
-  return shot ? `${shot.kind}:${shot.npcId ?? ''}` : '';
+  return shot ? `${shot.kind}:${shot.npcId ?? ''}${shot.reward ? ':premio' : ''}` : '';
+}
+
+/** Encuadre del momento de recompensa (de frente a tu gatito, centrado); null si no cabe. */
+export function rewardShot(inp: Omit<FocusInput, 'req' | 'viewWidth' | 'reward'>): FocusShot | null {
+  const shot = focusShot({ ...inp, req: { kind: 'inventory' }, viewWidth: 1, reward: true });
+  return shot ? { ...shot, reward: true } : null;
 }
 
 /**
@@ -211,7 +231,7 @@ export function focusShot(inp: FocusInput): FocusShot | null {
   const f = framingFor(inp);
   if (!f) return null;
   const fov = Math.max(36, Math.min(inp.fov, inp.fov * f.fovK));
-  const sx = inp.viewWidth > 0 && inp.viewWidth < FOCUS_NARROW_PX ? 0.5 : FOCUS_SCREEN_X;
+  const sx = inp.reward || (inp.viewWidth > 0 && inp.viewWidth < FOCUS_NARROW_PX) ? 0.5 : FOCUS_SCREEN_X;
   const off = screenOffsetYaw(fov, inp.aspect, sx);
   const P = f.point;
   const lookFrom = (c: V3): CamPose => {
@@ -298,7 +318,7 @@ export class FocusDriver {
    * Avanza `dt` segundos hacia el encuadre (`shot`) o, sin él, de vuelta a la vista del jugador.
    * `motion` = ajuste `cameraMotion` (0 = corte sin deslizamiento).
    */
-  update(dt: number, shot: FocusShot | null, motion = 1): void {
+  update(dt: number, shot: FocusShot | null, motion = 1, time = FOCUS_TIME): void {
     const step = Number.isFinite(dt) ? Math.max(0, dt) : 0;
     const key = focusKey(shot);
     if (shot) {
@@ -316,9 +336,10 @@ export class FocusDriver {
     this.lastKey = key;
     const cut = !(motion > 0.001);
     const goal = shot ? 1 : 0;
+    const span = Number.isFinite(time) && time > 0.05 ? time : FOCUS_TIME;
     if (cut) this.t = goal;
-    else if (this.t < goal) this.t = Math.min(goal, this.t + step / FOCUS_TIME);
-    else if (this.t > goal) this.t = Math.max(goal, this.t - step / FOCUS_TIME);
+    else if (this.t < goal) this.t = Math.min(goal, this.t + step / span);
+    else if (this.t > goal) this.t = Math.max(goal, this.t - step / span);
     if (this.t <= 0 && !shot) {
       this.shot = null;
       this.age = 0;

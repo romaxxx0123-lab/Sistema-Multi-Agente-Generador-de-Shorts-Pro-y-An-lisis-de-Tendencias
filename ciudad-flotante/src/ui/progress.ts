@@ -286,7 +286,8 @@ export class ProgressUi {
     if (this.woke) {
       this.woke = false;
       const sum = this.ctx.sim.daySummary();
-      if (sum && sum.day > this.seenDay) {
+      // Solo el día que acaba de terminar (una siesta días después no saca una tarjeta vieja).
+      if (sum && sum.day > this.seenDay && sum.day >= dayOf(this.ctx.sim.state.time) - 1) {
         this.seenDay = sum.day;
         const inCard = new Set(sum.achievements);
         this.queue = this.queue.filter((q) => !(q.kind === 'logro' && inCard.has(q.id)));

@@ -2,7 +2,8 @@
  * [AGENTE render-ship] RESTOS FLOTANTES en el agua: un modelo por DebrisKind que flota con la
  * altura del agua (`waterHeight`), cabecea y se escora según la pendiente de las olas y gira
  * despacio. La balsa lleva a sus náufragos sentados saludando. El resto apuntado se resalta
- * con un brillo y un aro pulsante sobre el agua (`setHighlight(id)`).
+ * con un brillo y un aro pulsante sobre el agua (`setHighlight(id)`). Cada resto lleva un
+ * faldón de espuma en la línea de flotación (world/foamSkirts.ts) y contorno de tinta.
  */
 import * as THREE from 'three';
 import { registerDebug } from '../game/debug';
@@ -11,6 +12,7 @@ import { ensureOutlineNormals, outlineMaterial, outlinesOn } from './outline';
 import { CharacterRig, lookFromAppearance } from './ship/character';
 import { DEBRIS_RADIUS, debrisGeometry, setBlenderDebrisModels } from './ship/debrisModels';
 import { hash01 } from './ship/geo';
+import { FoamSkirts } from './world/foamSkirts';
 
 interface DebrisEntry {
   id: number;
@@ -35,6 +37,8 @@ export class DebrisView {
   private ring: THREE.Mesh;
   /** Flecha que flota sobre el objetivo (se ve de lejos, ayuda a apuntar el gancho). */
   private marker: THREE.Mesh;
+  /** Espuma en la línea de flotación de cada resto. */
+  readonly foam = new FoamSkirts();
   private t = 0;
 
   constructor(readonly worldRoot: THREE.Group) {
@@ -49,7 +53,7 @@ export class DebrisView {
     this.marker = new THREE.Mesh(mg, new THREE.MeshBasicMaterial({ color: '#ffd27d' }));
     this.marker.visible = false;
     this.marker.name = 'marca-objetivo';
-    worldRoot.add(this.ring, this.marker);
+    worldRoot.add(this.ring, this.marker, this.foam.mesh);
     // Compara los modelos de Blender con los procedimentales: restosBlender(false) / restosBlender(true).
     registerDebug('restosBlender', ((on = true) => {
       setBlenderDebrisModels(!!on);
@@ -73,6 +77,8 @@ export class DebrisView {
     this.highlightId = null;
     this.ring.visible = false;
     this.marker.visible = false;
+    this.foam.begin(this.t);
+    this.foam.end();
   }
 
   /** Resalta un resto (objetivo del gancho) o ninguno. */
@@ -95,6 +101,7 @@ export class DebrisView {
     this.t += dt;
     const olOn = outlinesOn();
     const alive = new Set<number>();
+    this.foam.begin(this.t);
     for (const d of state.debris) {
       alive.add(d.id);
       let e = this.meshes.get(d.id);
@@ -117,9 +124,12 @@ export class DebrisView {
       // al aparecer, emerge suavemente
       const rise = Math.min(1, e.age / 0.6);
       e.group.position.set(x, h - SINK[d.kind] + bob - (1 - rise) * 0.6, z);
+      // faldón de espuma: crece al emerger y respira con el cabeceo
+      this.foam.add(x, h + 0.035, z, DEBRIS_RADIUS[d.kind] * rise * (1 + 0.05 * Math.sin(this.t * 1.7 + d.id)), hash01(d.id, 5));
       e.group.rotation.set(e.tiltX + Math.sin(this.t * 1.3 + d.id) * 0.04, d.spin + this.t * 0.05, e.tiltZ + Math.cos(this.t * 1.1 + d.id) * 0.04, 'YXZ');
       for (const s of e.survivors) s.animate({ pose: 'wave', speed: 0 }, dt);
     }
+    this.foam.end();
     for (const [id, e] of this.meshes) {
       if (!alive.has(id)) {
         this.disposeEntry(e);

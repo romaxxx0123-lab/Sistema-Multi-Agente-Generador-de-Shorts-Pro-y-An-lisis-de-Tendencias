@@ -13,7 +13,7 @@ import { FishingTool } from '../src/game/tools/fishing';
 import { fightLabel, REEL_TIME, ReelGame } from '../src/game/tools/minigame';
 import type { RailInfo } from '../src/game/tools/targets';
 import type { ViewModel } from '../src/game/tools/viewmodel';
-import { cardDuration, cardStamp, collectionPage, fishHint, fishSvg, showCatchCard, treasureSvg } from '../src/ui/collection';
+import { cardDuration, cardStamp, catchCardHtml, collectionPage, fishHint, fishSvg, showCatchCard, treasureSvg } from '../src/ui/collection';
 import type { UiEnv } from '../src/ui/env';
 import type { VNode } from '../src/ui/vdom';
 import { FISH, FISH_IDS, FISH_SPECIES, RARITY_STARS, REGION_SHORT, TREASURES } from '../src/data/fish';
@@ -474,6 +474,19 @@ describe('[pecera] dibujos, tarjeta y página', () => {
     expect(cardDuration({ isNew: false, isRecord: false })).toBeLessThan(cardDuration({ isNew: false, isRecord: true }));
     // Sin navegador, la tarjeta no hace nada (ni falla).
     expect(() => showCatchCard({ id: 'caballa', name: 'Caballa', rarity: 'comun', cm: 30, qty: 1, isNew: true, isRecord: false, prevBest: 0, count: 1, caught: 1, total: 20 })).not.toThrow();
+    // La tarjeta: nombre, talla, contador, sello y, en la doble captura, la pegatina «×2».
+    const base = { id: 'caballa', name: 'Caballa', rarity: 'comun' as const, cm: 30, qty: 1, isNew: false, isRecord: true, prevBest: 26, count: 4, caught: 5, total: 20 };
+    const one = catchCardHtml(base);
+    expect(one).toContain('¡Caballa!');
+    expect(one).toContain('<b>30</b> cm');
+    expect(one).toContain('<b>5/20</b>');
+    expect(one).toContain('¡Récord!');
+    expect(one).toContain('Antes: 26 cm');
+    expect(one).not.toContain('cf-qty');
+    expect(catchCardHtml({ ...base, qty: 2 })).toContain('<div class="cf-qty">×2</div>');
+    expect(catchCardHtml({ ...base, isNew: true, isRecord: false, caught: 2 })).toContain('Diario › Pecera');
+    expect(catchCardHtml({ ...base, isNew: true, isRecord: false, caught: 9 })).not.toContain('Diario › Pecera');
+    expect(catchCardHtml(base, true)).toContain('cf-bonus');
   });
 
   it('página Pecera: todas las especies, las pescadas con récord y capturas, las otras en silueta con pista', () => {
@@ -504,6 +517,15 @@ describe('[pecera] dibujos, tarjeta y página', () => {
     expect(text(unknown)).toContain('?');
     expect(text(unknown)).not.toContain('Pez fantasma');
     expect(String(unknown.props['aria-label'])).toMatch(/sin pescar/i);
+    // La pista de cada casilla es una línea corta: región y, como mucho, dos iconos (el fantasma, niebla).
+    for (const c of cells.filter((n) => /is-unknown/.test(cls(n)))) {
+      const hint = c.children.find((k): k is VNode => typeof k !== 'string' && cls(k) === 'pz-hint')!;
+      expect(hint).toBeDefined();
+      expect(hint.children.filter((k) => typeof k !== 'string' && cls(k) === 'pz-tag').length).toBeLessThanOrEqual(2);
+    }
+    const fogHint = unknown.children.find((k): k is VNode => typeof k !== 'string' && cls(k) === 'pz-hint')!;
+    expect(text(fogHint)).toContain('Cementerio +2');
+    expect(JSON.stringify(fogHint)).toContain('Niebla');
     // Las que faltan y pican ahora (noche en Templadas: la sardina sí, el calamar ya está) llevan burbuja.
     const sardina = cells.find((n) => n.key === 'sardina')!;
     expect(/is-now/.test(cls(sardina))).toBe(true);
@@ -575,7 +597,14 @@ describe('[pecera] dibujos, tarjeta y página', () => {
     }
     expect(f.lastFight?.result).toBe('caught');
     const got = sim.fishCollection().entries.filter((e) => e.caught).map((e) => e.sp.id);
-    if (sim.state.player.stats.fishCaught > 0) expect(got).toContain(id);
+    if (sim.state.player.stats.fishCaught > 0) {
+      expect(got).toContain(id);
+      // El pez que sale del agua lleva el color de su especie, sin teñir el garfio ni el corcho.
+      const mat = env.fx.fish.material as THREE.MeshLambertMaterial;
+      expect(mat).not.toBe(env.fx.grapnel.material);
+      expect((env.fx.grapnel.material as THREE.MeshLambertMaterial).color.getHex()).toBe(0xffffff);
+      if (FISH[id]!.look.body.toLowerCase() !== '#8ecae6') expect(mat.color.getHex()).not.toBe(0xffffff);
+    }
     expect(toasts.some((t) => /^¡Pescas un pescado!/.test(t))).toBe(false);
     env.fx.dispose();
   });

@@ -575,7 +575,7 @@ function decisionNote(env: UiEnv, ev: ActiveEvent, i: number): VNode {
 }
 
 /** Instrumento de latón redondo (corredera, reloj, barómetro). */
-function dial(cls: string, label: string, value: VInput, angle: number | null, glyph: string, title: string): VNode {
+function dial(cls: string, label: string, value: VInput, angle: number | null, glyph: string, title: string, labelFirst = false): VNode {
   return h(
     'div',
     { key: cls, class: cx('ins', cls), title },
@@ -586,7 +586,8 @@ function dial(cls: string, label: string, value: VInput, angle: number | null, g
       angle === null ? null : h('i', { class: 'ins-needle', style: { transform: `rotate(${angle.toFixed(1)}deg)` } }),
       gl(glyph, 'gl ins-gl'),
     ),
-    h('div', { class: 'ins-read' }, h('b', null, value), h('small', null, label)),
+    // «Llegada en» se lee antes que la cifra (`labelFirst`): «Llegada en 21 h 30 min».
+    labelFirst ? h('div', { class: 'ins-read lead' }, h('small', null, label), h('b', null, value)) : h('div', { class: 'ins-read' }, h('b', null, value), h('small', null, label)),
   );
 }
 
@@ -655,7 +656,7 @@ export function renderHelm(env: UiEnv): PanelView {
       h('div', { class: 'leg-rule' }, h('i', { class: 'leg-fill', style: { width: `${(prog * 100).toFixed(1)}%` } }), h('i', { class: 'leg-boat', style: { left: `${(prog * 100).toFixed(1)}%` } })),
       h('div', { class: 'ins-read' }, h('b', null, `${num(v.regionDistance, 0)} / ${v.regionLength}`), h('small', null, `mi · quedan ${num(milesToRegionEnd(sim), 0)}`)),
     ),
-    dial('ins-clock', 'al final', hoursLeft === null ? '—' : duration(hoursLeft * 60), hoursLeft === null ? null : ((hoursLeft % 12) / 12) * 360, 'clock', 'Tiempo hasta el final de la región'),
+    dial('ins-clock', 'Llegada en', hoursLeft === null ? '—' : duration(hoursLeft * 60), hoursLeft === null ? null : ((hoursLeft % 12) / 12) * 360, 'clock', 'Llegada al final de la región', true),
     dial('ins-baro', `${Math.round(st.weather.temperature)} °C`, h('span', { class: 'baro-w' }, gl(WEATHER_GLYPH[st.weather.kind] ?? 'cloud')), trendAngle, 'thermo', `${weatherName(st.weather.kind)} · Barómetro: ${baro.text}${baro.radar ? ' · Radar' : ''}`),
   );
   const body: VInput = h('div', { class: 'helm-desk' }, paper, instruments);

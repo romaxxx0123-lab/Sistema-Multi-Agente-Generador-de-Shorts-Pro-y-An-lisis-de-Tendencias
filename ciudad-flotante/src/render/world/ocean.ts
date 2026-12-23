@@ -17,6 +17,7 @@
  */
 import * as THREE from 'three';
 import type { Quality } from '../../game/types';
+import { WATERLINE_Y } from '../../sim/constants';
 import { GLSL_WAVES, HULL_SAMPLES, WAVE_COUNT, writeWaveUniforms, type WaveField } from './waves';
 
 interface GridSpec {
@@ -366,6 +367,11 @@ export class Ocean {
     this.material.customProgramCacheKey = () => 'ciudad-flotante-oceano-v5';
     this.mesh = new THREE.Mesh(buildOceanGeometry(this.spec), this.material);
     this.mesh.name = 'oceano';
+    // El agua en reposo está a la altura de la línea de flotación: así coincide con
+    // `Renderer.waterHeight` (WATERLINE_Y + oleaje), que usan los restos, el corcho, el gancho,
+    // las ondas, los reflejos de las luces y los barcos del puerto, y el casco se hunde hasta su
+    // franja roja (antes el mar se dibujaba 1 m más abajo y todo parecía flotar en el aire).
+    this.mesh.position.y = WATERLINE_Y;
     this.mesh.frustumCulled = false;
     this.mesh.receiveShadow = true;
     this.mesh.castShadow = false;
