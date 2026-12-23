@@ -42,7 +42,7 @@ import { stationDropPoint } from './stations';
 import { markTutorial } from './tutorial';
 import type { Debris, DebrisKind, ItemId, ItemStack, ModuleInstance, NpcState, Vec2, Vec3 } from './types';
 import { onDebrisCollected, onDebrisLost, onFishCaught, isFishBankActive, rollDriftPage } from './events';
-import { openChestTreasure, recordCatch, releaseFish, type CatchResult } from './collection';
+import { catchPitch, openChestTreasure, recordCatch, releaseFish, type CatchResult } from './collection';
 import { spawnSurvivor } from './npc';
 import { clearWarn, gruaWorkRate, isGruaReady, warnOnce } from './utilities';
 
@@ -709,7 +709,8 @@ export function catchFish(sim: Simulation): CatchResult {
   const caught = fish > 0 ? recordCatch(sim, fish) : undefined;
   if (!caught) releaseFish(sim);
   markTutorial(sim, 'pescar');
-  sim.bus.emit('sfx', { name: fish > 0 ? 'pez' : 'pesca_basura', x: p.pos.x, y: p.pos.y + 1, z: p.pos.z });
+  // El chapoteo suena según la talla: agudo una sardina, grave un atún.
+  sim.bus.emit('sfx', { name: fish > 0 ? 'pez' : 'pesca_basura', x: p.pos.x, y: p.pos.y + 1, z: p.pos.z, ...(caught ? { pitch: catchPitch(caught.cm) } : {}) });
   const note = fit ? '' : ' (inventario lleno: está en una caja a tus pies)';
   if (fish === 2) return { ok: true, msg: `¡Doble captura! 2× ${itemName(c.id)}${note}`, fish: caught };
   if (fish === 1) return { ok: true, msg: `¡Pescas un pescado!${note}`, fish: caught };

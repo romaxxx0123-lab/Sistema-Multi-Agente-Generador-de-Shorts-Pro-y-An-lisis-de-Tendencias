@@ -35,9 +35,10 @@ export const REWARD_MAX_WAIT = 25;
 /** Como mucho tantos momentos en cola (los demás se descartan). */
 export const REWARD_QUEUE = 2;
 /** Espera tras el suceso antes de empezar (s): el pez llega a la zarpa, la tarjeta sale… */
-export const REWARD_DELAY: Record<RewardKind, number> = { pez: 0.7, objeto: 0.3, tesoro: 0.5, rango: 0.6 };
+export const REWARD_DELAY: Record<RewardKind, number> = { pez: 0.7, objeto: 0.3, tesoro: 0.5, rango: 0.6, logro: 0.8 };
 
-export type RewardKind = 'pez' | 'objeto' | 'tesoro' | 'rango';
+/** 'logro' es el de menos peso: solo si no hay otro momento cerca (ver `RewardDirector.pushQuiet`). */
+export type RewardKind = 'pez' | 'objeto' | 'tesoro' | 'rango' | 'logro';
 
 export interface RewardMoment {
   kind: RewardKind;
@@ -66,11 +67,19 @@ export class RewardDirector {
   push(m: RewardMoment): boolean {
     if (!this.enabled) return false;
     if (this.cur?.m.key === m.key || this.queue.some((p) => p.m.key === m.key)) return false;
+    // Un logro que llega a la vez que su pez u objeto no se celebra dos veces: manda lo concreto.
+    if (m.kind !== 'logro') this.queue = this.queue.filter((p) => p.m.kind !== 'logro');
     // El rango manda: se cuela delante; lo demás, a la cola.
     if (m.kind === 'rango') this.queue.unshift({ m, wait: 0 });
     else this.queue.push({ m, wait: 0 });
     while (this.queue.length > REWARD_QUEUE) this.queue.pop();
     return true;
+  }
+
+  /** Añade un momento solo si no hay otro en curso, en cola ni reciente (logros). */
+  pushQuiet(m: RewardMoment): boolean {
+    if (this.cur || this.queue.length || this.cool > 0) return false;
+    return this.push(m);
   }
 
   get active(): boolean {
@@ -91,15 +100,16 @@ export class RewardDirector {
   }
 
   /**
-   * Avanza `dt` s. `free` = se puede celebrar ahora (jugando, sin panel, menú, transición ni
-   * sueño). Devuelve 'start' el frame en que empieza un momento y 'end' en el que acaba.
+   * Avanza `dt` s. `free` = se puede empezar ahora (jugando, sin panel, menú, transición ni
+   * sueño); `keep` = el que está en curso puede seguir (por defecto, lo mismo: un parpadeo de
+   * cámara no lo corta, un panel sí). Devuelve 'start' el frame en que empieza y 'end' en el que acaba.
    */
-  update(dt: number, free: boolean): 'start' | 'end' | null {
+  update(dt: number, free: boolean, keep = free): 'start' | 'end' | null {
     const step = Number.isFinite(dt) ? Math.max(0, Math.min(0.25, dt)) : 0;
     this.cool = Math.max(0, this.cool - step);
     if (this.cur) {
       this.cur.t += step;
-      if (this.cur.t >= REWARD_TIME || !free) {
+      if (this.cur.t >= REWARD_TIME || !keep) {
         this.cur = null;
         this.cool = REWARD_COOLDOWN;
         return 'end';
@@ -209,7 +219,9 @@ export class RewardWatch {
       );
       this.offs.push(
         onProgressEvent(bus, (e) => {
-          if (e.kind === 'rango') this.director.push({ kind: 'rango', item: null, key: `rango:${e.rank}` });
+          // El rango levanta su primer regalo; un logro, solo el gesto (y si no hay otro momento cerca).
+          if (e.kind === 'rango') this.director.push({ kind: 'rango', item: e.reward?.[0]?.id ?? null, key: `rango:${e.rank}` });
+          else if (e.kind === 'logro') this.director.pushQuiet({ kind: 'logro', item: null, key: `logro:${e.id}` });
         }),
       );
     } catch {

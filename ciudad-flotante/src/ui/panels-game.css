@@ -2314,3 +2314,14 @@
 :is(.ui-panels, .ui-panels-out) .pn .pn-legend-q:hover {
   transform: translateY(-2px) rotate(-8deg);
 }
+
+/* Necesidades en el inventario sin cifras (ola 2, como el HUD): icono y barra en una línea. */
+:is(.ui-panels, .ui-panels-out) .inv-status .nt-row {
+  grid-template-rows: auto;
+  padding: 7px 10px;
+}
+
+:is(.ui-panels, .ui-panels-out) .inv-status .nt-row .bar {
+  grid-column: auto;
+  height: 10px;
+}

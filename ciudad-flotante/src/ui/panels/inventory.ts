@@ -25,7 +25,7 @@ import { EVENT_GLYPH, MODULE_GLYPH } from '../icons';
 import { bedSummary, CATEGORY_NAMES, eventTone, foodSummary, itemEffects, moduleIssues, recipeRows, sortedEvents, sortInventory, toolUse, useVerb } from '../model';
 import { cx, h, type VInput, type VNode } from '../vdom';
 import { storyStatus } from '../../sim/actions';
-import { notebookView } from '../story';
+import { ensureNotebookFont, notebookView } from '../story';
 import { collectionPage } from '../collection';
 import { achievementCount, achievementsView, rankCard } from './achievements';
 import { bar, btn, chip, empty, gl, grid, icon, kbd, meter, section, type SlotOpts } from '../widgets';
@@ -329,9 +329,9 @@ function statusSection(env: UiEnv): VNode {
         if (d.k === 'warmth' && Math.abs(target - v) > 2) extra = `tiende a ${Math.round(target)}`;
         return h(
           'div',
-          { key: d.k, class: cx('nt-row', `n-${d.k}`, v < 30 && 'low'), title: `${d.label}${extra ? ` · ${extra}` : ''}`, 'aria-label': `${d.label}: ${Math.round(v)}` },
+          // Sin cifras a la vista (como en el HUD): la barra lo dice; el número, en el título.
+          { key: d.k, class: cx('nt-row', `n-${d.k}`, v < 30 && 'low'), title: `${d.label}: ${Math.round(v)} %${extra ? ` · ${extra}` : ''}`, 'aria-label': `${d.label}: ${Math.round(v)}` },
           gl(d.glyph, 'gl need-ico'),
-          h('span', { class: 'nt-val' }, String(Math.round(v))),
           bar(v / 100, `var(--${d.k})`),
         );
       }),
@@ -486,6 +486,8 @@ function diaryTab(env: UiEnv): VNode {
  * y los sellos de lo conseguido (sin casillas a cero). Los consejos no se cuentan aquí.
  */
 function logTab(env: UiEnv): VNode {
+  // Letra manuscrita del cuaderno (la misma que las hojas de la capitana).
+  ensureNotebookFont();
   const sim = env.ctx.sim;
   const st = sim.state;
   const evs = sortedEvents(st.events.active);

@@ -27,7 +27,15 @@
  * nombre)`, `decorado()` (repuebla el decorado lejano), `delfines(s)`, `peces(true|false)`,
  * `puerto(millas)` (lleva el barco a Puerto Esperanza), `luzVerde(millasRestantes)` (rumbo a
  * Puerto Esperanza al final de la región actual), `fiesta()` (fuegos y farolillos) y `mundo()`
- * (estado resumido).
+ * (estado resumido); `salpicar(x, z, gancho)` (chapoteo con aros de espuma), `viento(n)` (saca
+ * líneas de viento ya) y `pulido(false)` (quita contornos, gradación, halos y líneas de viento
+ * para medir su coste).
+ *
+ * Pulido de dibujos animados (ola 2): contorno de tinta (`outline.ts`), gradación de color por
+ * hora sin pase extra (`toon.ts`), halos y charcos de luz del barco (`ship/halos.ts`), aros de
+ * chapoteo (`world/ripples.ts`), líneas de viento (`world/windLines.ts`), sombra redonda de los
+ * gatitos sin sombras de verdad (`ship/character.ts`). El mar se dibuja a la altura de la línea
+ * de flotación (`ocean.ts`), la misma que `waterHeight`.
  */
 import * as THREE from 'three';
 import { clamp } from '../core/math';

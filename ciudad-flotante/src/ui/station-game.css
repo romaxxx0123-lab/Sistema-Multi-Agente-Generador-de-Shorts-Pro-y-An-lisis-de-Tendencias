@@ -6,8 +6,11 @@
  */
 
 @media (min-width: 1000px) {
+  /* A la medida de lo que lleva (arriba a la derecha): debajo se sigue viendo el mar. */
   :is(.ui-panels, .ui-panels-out) .pn.pn-quick {
     width: min(46%, 580px);
+    align-self: flex-start;
+    max-height: 100%;
   }
 }
 

@@ -1007,6 +1007,9 @@
    la placa del nombre y la lengüeta «Adiós», que asoma por encima de la caja con un muelle. */
 .dlg-ribbon {
   position: relative;
+  /* Algo más arriba y a la derecha (sin mover la caja): no tapa los corazones de la placa. */
+  top: -8px;
+  left: 10px;
   z-index: 4;
   align-self: flex-end;
   margin: 0 150px -58px 0;
@@ -1095,4 +1098,10 @@
 }
 .dlg-opt.dlg-topic-back {
   background: linear-gradient(180deg, #a9bdd2, #6f86a0);
+}
+/* Te da las gracias por un paso cumplido: cinta dorada «¡Bien hecho!». */
+.dlg-ribbon.thanks {
+  background:
+    repeating-linear-gradient(90deg, rgba(255, 255, 255, 0.12) 0 3px, transparent 3px 7px),
+    linear-gradient(180deg, #ffe27a, #f2b324);
 }

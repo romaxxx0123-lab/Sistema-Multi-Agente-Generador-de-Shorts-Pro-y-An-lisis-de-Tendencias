@@ -71,6 +71,16 @@ describe('HUD con paneles y menús', () => {
     expect(vtext(toasts[0])).toMatch(/Fuego/);
   });
 
+  it('carril: con dos a la vista, lo más grave va arriba aunque llegue después', () => {
+    const { hud, root } = mkHud();
+    hud.toast('¡Encargo cumplido!', 'good');
+    hud.toast('¡Fuego en la cocina!', 'danger');
+    const toasts = vfind(root({ panelOpen: false, menuOpen: false }), hasClass('toast')).map(vtext);
+    expect(toasts).toHaveLength(2);
+    expect(toasts[0]).toMatch(/Fuego/);
+    expect(toasts[1]).toMatch(/Encargo/);
+  });
+
   it('con un menú delante, los avisos que no son de peligro esperan sin caducar y «Partida guardada» no se repite', () => {
     const { hud, raw, root } = mkHud();
     hud.toast('Bebes agua', 'good');

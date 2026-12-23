@@ -9,7 +9,7 @@ import type { FishTemper } from '../src/data/fish';
 import type { GameContext } from '../src/game/context';
 import { ToolEffects } from '../src/game/tools/effects';
 import type { ToolEnv } from '../src/game/tools/env';
-import { FishingTool } from '../src/game/tools/fishing';
+import { FishingTool, fishSizeScale } from '../src/game/tools/fishing';
 import { fightLabel, REEL_TIME, ReelGame } from '../src/game/tools/minigame';
 import type { RailInfo } from '../src/game/tools/targets';
 import type { ViewModel } from '../src/game/tools/viewmodel';
@@ -25,6 +25,7 @@ import {
   emptyCollection,
   fishTime,
   HOOK_FRESH,
+  catchPitch,
   hookFish,
   newSpeciesIn,
   onCollectionEvent,
@@ -156,6 +157,24 @@ describe('[pecera] especie según región, hora y tiempo', () => {
   });
 });
 
+describe('[pecera] sonido de la captura', () => {
+  it('el chapoteo suena más grave cuanto más grande es el pez (la basura, sin tono)', () => {
+    expect(catchPitch(15)).toBe(1.3);
+    expect(catchPitch(300)).toBe(0.75);
+    expect(catchPitch(40)).toBeGreaterThan(catchPitch(120));
+    expect(catchPitch(Number.NaN)).toBe(1);
+    const sim = fishing(33);
+    const sfx: { name: string; pitch?: number }[] = [];
+    sim.bus.on('sfx', (e) => sfx.push(e));
+    for (let i = 0; i < 40; i++) sim.catchFish();
+    const fish = sfx.filter((e) => e.name === 'pez');
+    const junk = sfx.filter((e) => e.name === 'pesca_basura');
+    expect(fish.length).toBeGreaterThan(0);
+    for (const e of fish) expect(e.pitch).toBeGreaterThanOrEqual(0.75);
+    for (const e of junk) expect(e.pitch).toBeUndefined();
+  });
+});
+
 describe('[pecera] especies por descubrir en cada región', () => {
   it('cuenta las que viven allí y aún no se han pescado (sin tocar nada)', () => {
     const sim = fishing(12);
@@ -169,7 +188,7 @@ describe('[pecera] especies por descubrir en cada región', () => {
     const after = newSpeciesIn(sim, 'cementerio').map((s) => s.id);
     expect(after).not.toContain('sardina');
     expect(after.length).toBe(all.length - 1);
-    for (const r of REGIONS) expect(newSpeciesIn(sim, r.id).length).toBeGreaterThan(0);
+    for (const id of Object.keys(REGIONS)) expect(newSpeciesIn(sim, id).length).toBeGreaterThan(0);
   });
 });
 
@@ -668,6 +687,16 @@ describe('[pecera] dibujos, tarjeta y página', () => {
       expect(mat).not.toBe(env.fx.grapnel.material);
       expect((env.fx.grapnel.material as THREE.MeshLambertMaterial).color.getHex()).toBe(0xffffff);
       if (FISH[id]!.look.body.toLowerCase() !== '#8ecae6') expect(mat.color.getHex()).not.toBe(0xffffff);
+      // …y su tamaño según la talla (sardina pequeña, pez espada enorme).
+      expect(f.fishScale).toBeGreaterThanOrEqual(0.7);
+      expect(f.fishScale).toBeLessThanOrEqual(1.6);
+      expect(fishSizeScale(15)).toBe(0.7);
+      expect(fishSizeScale(500)).toBe(1.6);
+      expect(fishSizeScale(300)).toBeGreaterThan(1.5);
+      expect(fishSizeScale(50)).toBeCloseTo(0.95, 5);
+      expect(fishSizeScale(40)).toBeLessThan(fishSizeScale(120));
+      expect(fishSizeScale(null)).toBe(1);
+      expect(fishSizeScale(Number.NaN)).toBe(1);
     }
     expect(toasts.some((t) => /^¡Pescas un pescado!/.test(t))).toBe(false);
     env.fx.dispose();

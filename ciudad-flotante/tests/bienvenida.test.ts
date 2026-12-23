@@ -107,7 +107,7 @@ describe('bienvenida de Marina', () => {
     expect(w.asked).toContain('gancho');
     expect(sim.welcomeCall()).toBeNull();
     // La segunda charla ya no repite nada.
-    expect(sim.startTalk('npc1')).toEqual({ lines: [], welcome: false });
+    expect(sim.startTalk('npc1')).toMatchObject({ lines: [], welcome: false, firstMeet: false, thanked: false });
     sim.tick(0.5);
     expect(npc(sim, 'npc1').say?.text).not.toBe(CALLOUT);
   });
@@ -281,6 +281,14 @@ describe('cada paso lo pide un gatito con «!»', () => {
     markTutorial(sim, 'construir');
     const open = sim.startTalk('npc2');
     expect(open.lines[0]).toBe(thanksLine(t, 'construir'));
+    expect(open.thanked).toBe(true);
+    expect(open.firstMeet).toBe(false);
+    // En la interfaz, la cinta dorada «¡Bien hecho!».
+    markTutorial(sim, 'reparar');
+    const { env } = fakeEnv(sim);
+    const view = renderNpc(env, 'npc2')!;
+    expect(npcMod.dialogState(env, t).thanked).toBe(true);
+    expect(JSON.stringify(view.body)).toContain('¡Bien hecho!');
   });
 
   it('cada carácter pide las cosas a su manera y los agradecimientos de los demás son del paso', () => {
@@ -296,7 +304,9 @@ describe('gatitos con personalidad', () => {
   it('la primera charla con cada uno es su presentación (solo una vez)', () => {
     const sim = newSim();
     sim.startTalk('npc1');
-    const first = sim.startTalk('npc2').lines;
+    const open2 = sim.startTalk('npc2');
+    expect(open2.firstMeet).toBe(true);
+    const first = open2.lines;
     expect(first.slice(0, 2)).toEqual(npcIntroLines(npc(sim, 'npc2')));
     expect(sim.startTalk('npc2').lines.slice(0, 2)).not.toEqual(npcIntroLines(npc(sim, 'npc2')));
     // Un recién llegado también se presenta.

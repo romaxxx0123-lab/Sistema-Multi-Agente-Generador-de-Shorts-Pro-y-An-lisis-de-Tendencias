@@ -6,7 +6,8 @@
  * Comprueba y fotografía: asomarse a la borda con la caña, la diana del gancho (primera y tercera
  * persona), la tercera persona pescando sobre el hombro, el momento de recompensa, un gatito que
  * te mira, el timón con la rueda, el despertar mirando a la puerta y el atasco B10 (empujar a un
- * gatito quieto tras hablar con él). Variables: SHOTS=0 (sin capturas).
+ * gatito quieto tras hablar con él). Variables: SHOTS=0 (sin capturas), OUT=carpeta (por defecto
+ * test-output/escenas/camara/).
  * Imprime ✓/✗ por paso y termina con código 1 si alguno falla.
  */
 import { install, aim, stepUntil, shot, useProp, closePanel, setOut } from './lib.mjs';
@@ -14,7 +15,7 @@ import { install, aim, stepUntil, shot, useProp, closePanel, setOut } from './li
 const SHOTS = process.env.SHOTS !== '0';
 
 export default async (page, h) => {
-  setOut('test-output/escenas/camara/');
+  setOut(process.env.OUT ?? 'test-output/escenas/camara/');
   const results = [];
   const check = (name, ok, info = '') => {
     results.push({ name, ok: !!ok, info });

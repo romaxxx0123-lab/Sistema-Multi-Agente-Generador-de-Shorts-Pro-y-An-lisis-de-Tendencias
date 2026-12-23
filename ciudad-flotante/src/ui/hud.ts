@@ -31,7 +31,7 @@ import { EVENT_GLYPH, WEATHER_GLYPH } from './icons';
 import { eventTone, sortedEvents } from './model';
 import { cx, h, patch, type VNode } from './vdom';
 import { gl, icon, kbd, richKeys } from './widgets';
-import { ToastLane, toastShape, type LaneOpts, type ToastEntry } from './lane';
+import { LANE_RANK, ToastLane, toastShape, type LaneOpts, type ToastEntry } from './lane';
 
 export { toastShape, type ToastEntry } from './lane';
 
@@ -1125,7 +1125,8 @@ export class Hud {
 
   private toastsNode(compact: boolean): VNode {
     // Con un panel abierto, un solo aviso (el más importante); con el carril congelado, solo peligros.
-    const list = this.lane.shown({ cap: compact ? 1 : MAX_TOASTS, frozen: this.laneOpts().frozen });
+    // Lo más grave, arriba (a igual gravedad, en el orden en que llegaron).
+    const list = [...this.lane.shown({ cap: compact ? 1 : MAX_TOASTS, frozen: this.laneOpts().frozen })].sort((a, b) => LANE_RANK[b.kind] - LANE_RANK[a.kind]);
     return h(
       'div',
       { key: 'toasts', class: cx('hud-toasts', compact && 'compact'), role: 'status', 'aria-live': 'polite' },

@@ -330,7 +330,7 @@ export class Simulation {
    * Abre una charla (una vez por conversación): bienvenida de Marina, presentación la primera vez,
    * gracias pendientes y lo que te pide con su «!». `welcome`: es la bienvenida.
    */
-  startTalk(npcId: string): { lines: string[]; welcome: boolean } {
+  startTalk(npcId: string): tutorial.TalkOpening {
     return tutorial.startTalk(this, npcId);
   }
   /** Temas de «Charlar» (qué necesita, el mundo y su oficio); se eligen con npcOption(id, tema.id). */

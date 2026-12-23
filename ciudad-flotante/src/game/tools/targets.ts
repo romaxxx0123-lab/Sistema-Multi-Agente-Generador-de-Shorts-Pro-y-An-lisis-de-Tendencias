@@ -188,6 +188,28 @@ export function propBox(p: PropInstance): AABB {
   return boxAt(p.x, p.y, p.z, Math.max(0.3, p.hx), Math.max(0.3, p.hz), Math.max(0.5, p.height));
 }
 
+/** Fracción de la altura de un gatito a partir de la cual la mira está en su cara. */
+export const NPC_HEAD_FROM = 0.5;
+/** Desvío lateral máximo (m) de la mira respecto al eje del gatito para contar como «a la cara». */
+export const NPC_FACE_OFF = 0.22;
+
+/**
+ * ¿La mira va derecha a la cara del gatito? (pasa cerca de su eje vertical y por la mitad de arriba
+ * de su altura). Rozarle un costado camino de un mueble no cuenta.
+ */
+export function aimsAtHead(aim: Pick<Aim, 'eye' | 'dir'>, n: NpcState): boolean {
+  const b = npcBox(n);
+  const dx = aim.dir.x;
+  const dz = aim.dir.z;
+  const hl2 = dx * dx + dz * dz;
+  if (!(hl2 > 1e-6)) return false;
+  const t = ((n.pos.x - aim.eye.x) * dx + (n.pos.z - aim.eye.z) * dz) / hl2;
+  if (!(t > 0)) return false;
+  const off = Math.hypot(aim.eye.x + dx * t - n.pos.x, aim.eye.z + dz * t - n.pos.z);
+  const y = aim.eye.y + aim.dir.y * t;
+  return off <= NPC_FACE_OFF && y >= b.minY + NPC_HEAD_FROM * (b.maxY - b.minY) && y <= b.maxY + 0.1;
+}
+
 export function npcBox(n: NpcState): AABB {
   return boxAt(n.pos.x, n.pos.y, n.pos.z, 0.32, 0.32, 1.75 * (n.appearance?.height ?? 1));
 }
@@ -311,7 +333,9 @@ export function scanFocus(aim: Aim): Focus | null {
   // Gatito delante del mueble al que se apunta: manda el mueble (ver NPC_SHIELD).
   const npcFirst = best as Focus | null;
   const hitProp = propHit as Focus | null;
-  if (npcFirst?.kind === 'npc' && npcFirst.direct && hitProp && (hitProp.score - (npcFirst.score + 0.01)) / 0.02 < NPC_SHIELD) best = hitProp;
+  // Mirándole a la cara (la mitad de arriba de su caja) se le habla aunque detrás haya un mueble
+  // alto (una despensa, un armario): si no, no habría forma de hablarle de frente.
+  if (npcFirst?.kind === 'npc' && npcFirst.direct && hitProp && (hitProp.score - (npcFirst.score + 0.01)) / 0.02 < NPC_SHIELD && !(npcFirst.npc && aimsAtHead(aim, npcFirst.npc))) best = hitProp;
 
   // Cajas sueltas.
   for (const c of st.crates) {

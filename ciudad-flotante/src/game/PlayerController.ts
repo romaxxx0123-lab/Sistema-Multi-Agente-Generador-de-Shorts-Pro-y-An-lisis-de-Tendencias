@@ -301,7 +301,10 @@ export class PlayerController {
     const st = ctx.sim.state.player;
     this.rewardWatch.update();
     const ui = ctx.ui as (GameContext['ui'] & { menuOpen?: boolean; transitioning?: boolean; introPlaying?: boolean }) | undefined;
-    const free = ctx.mode === 'play' && !ctx.paused && st.alive && !st.sleeping && !ui?.panelOpen && !ui?.menuOpen && !ui?.transitioning && !ui?.introPlaying;
+    // Para seguir basta con estar jugando sin panel ni menú (el parpadeo del corte con cameraMotion 0
+    // es una transición y no debe cortarlo); para empezar, además, sin transición en curso.
+    const keep = ctx.mode === 'play' && !ctx.paused && st.alive && !st.sleeping && !ui?.panelOpen && !ui?.menuOpen && !ui?.introPlaying;
+    const free = keep && !ui?.transitioning;
     if (this.rewards.active && ctx.input.enabled && (ctx.input.pressed('Mouse0') || ctx.input.pressed('KeyE') || ctx.input.pressed('Space'))) {
       if (this.rewards.skip()) {
         ctx.input.consume('Mouse0');
@@ -309,7 +312,7 @@ export class PlayerController {
         ctx.input.consume('Space');
       }
     }
-    const ev = this.rewards.update(dt, free);
+    const ev = this.rewards.update(dt, free, keep);
     if (ev === 'start') this.startReward();
     else if (ev === 'end') {
       this.avatar.celebrate(false);
@@ -618,8 +621,9 @@ export class PlayerController {
       } catch {
         shot = null;
       }
-    } else if (this.rewards.active && motion > 0.001 && st.alive && !st.sleeping && ctx.mode === 'play') {
-      // Momento de recompensa: de frente a tu gatito con el objeto en alto (sin giro con cameraMotion 0).
+    } else if (this.rewards.active && st.alive && !st.sleeping && ctx.mode === 'play') {
+      // Momento de recompensa: de frente a tu gatito con el objeto en alto. Con cameraMotion 0 no
+      // hay giro: se corta tras un parpadeo (ida y vuelta), como el resto de focos.
       try {
         shot = this.focus.shot?.reward && this.focus.t > 0 ? this.focus.shot : rewardShot({ state: ctx.sim.state, layout: ctx.sim.layout, eye, fov: ctx.settings.fov, aspect: cam.aspect || 16 / 9, obstacles: this.npcCameraBoxes() });
       } catch {

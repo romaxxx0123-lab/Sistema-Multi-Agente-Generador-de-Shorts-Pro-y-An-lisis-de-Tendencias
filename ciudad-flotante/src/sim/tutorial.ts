@@ -601,19 +601,32 @@ export function welcomeLines(sim: Simulation, npc: NpcState): string[] {
   return [who, 'Este barco es tu casa. ¡Y la nuestra!', first];
 }
 
+/** Lo que dice un gatito al abrir la charla (`startTalk`). */
+export interface TalkOpening {
+  lines: string[];
+  /** Es la bienvenida de Marina. */
+  welcome: boolean;
+  /** Primer encuentro: se acaba de presentar. */
+  firstMeet?: boolean;
+  /** Te da las gracias por un paso cumplido. */
+  thanked?: boolean;
+}
+
 /**
  * Abre una charla con un gatito: devuelve lo que dice antes que nada y apunta lo que ya ha pasado
  * (se llama una vez por conversación). Por orden: la bienvenida (Marina, una sola vez), su
  * presentación la primera vez que habláis, las gracias que te debía y lo que te pide (su «!»).
  * `welcome` indica que es la bienvenida (la interfaz solo ofrece «¡A la orden!»).
  */
-export function startTalk(sim: Simulation, npcId: string): { lines: string[]; welcome: boolean } {
+export function startTalk(sim: Simulation, npcId: string): TalkOpening {
   const st = sim.state;
   const npc = st.npcs.find((n) => n.id === npcId);
   const w = st.welcome;
   if (!npc || !w || !aboard(npc) || npc.activity === 'sleeping') return { lines: [], welcome: false };
   const lines: string[] = [];
   let welcome = false;
+  let firstMeet = false;
+  let thanked = false;
   if (w.stage === 'pendiente' && welcomeGiver(sim)?.id === npc.id && st.time < START_HOUR * 60 + WELCOME_DAY_MIN) {
     lines.push(...welcomeLines(sim, npc));
     w.stage = 'hecha';
@@ -626,12 +639,14 @@ export function startTalk(sim: Simulation, npcId: string): { lines: string[]; we
     if (!w.met.includes(npc.id)) {
       lines.push(...npcIntroLines(npc));
       w.met.push(npc.id);
+      firstMeet = true;
     }
     const k = w.thanks.findIndex((x) => x.startsWith(`${npc.id}:`));
     if (k >= 0) {
       const step = w.thanks[k]!.slice(npc.id.length + 1);
       w.thanks.splice(k, 1);
       lines.push(thanksLine(npc, step));
+      thanked = true;
     }
     const call = tutorialCallout(sim);
     if (call && call.npcId === npc.id && call.step !== 'bienvenida') {
@@ -640,7 +655,7 @@ export function startTalk(sim: Simulation, npcId: string): { lines: string[]; we
     }
   }
   if (npc.say?.text === CALLOUT) npc.say = null;
-  return { lines, welcome };
+  return { lines, welcome, firstMeet, thanked };
 }
 
 /**

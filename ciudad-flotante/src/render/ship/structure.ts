@@ -286,7 +286,8 @@ export function buildStructure(inp: StructureInput): { lights: LightSpot[] } {
     else if (s.kind === 'roomFloor') roomFloor(g, mn.x, mn.z, mn.x + CELL, mn.z + CELL, s.y, roomStyle(modType), seed);
     else if (s.kind === 'hold') planks(g, mn.x, mn.z, mn.x + CELL, mn.z + CELL, s.y, 'x', 8, PALETTE.holdFloor, seed, 0.05);
     else if (s.kind === 'roof') planks(g, mn.x, mn.z, mn.x + CELL, mn.z + CELL, s.y, 'x', 12, shade(PALETTE.deckWood, 1.04), seed, 0.04);
-    else planks(g, mn.x, mn.z, mn.x + CELL, mn.z + CELL, s.y, 'x', 13, PALETTE.deckWood, seed, 0.05);
+    // tablas de cubierta con algo más de vida (que la madera no se vea lisa)
+    else planks(g, mn.x, mn.z, mn.x + CELL, mn.z + CELL, s.y, 'x', 13, PALETTE.deckWood, seed, 0.075);
     // Cara inferior: techo de lo que haya debajo
     const below = s.level > 0 ? cellAt(s.level - 1, s.x, s.z) : null;
     if (s.level > 0) {

@@ -50,6 +50,12 @@ export function alertPop(t: number): number {
 const _a = new THREE.Vector3();
 const _c = new THREE.Vector3();
 const _tint = new THREE.Color();
+
+/** Escala del modelo del pez capturado según su talla en cm (0,7 la sardina … 1,6 el pez espada). */
+export function fishSizeScale(cm: number | null): number {
+  if (cm === null || !Number.isFinite(cm) || cm <= 0) return 1;
+  return Math.max(0.7, Math.min(1.6, 0.7 + 0.25 * Math.log2(cm / 25)));
+}
 /** Azul del modelo del pez capturado (effects.ts): el tinte de cada especie es relativo a él. */
 const FISH_BASE = (() => {
   const c = new THREE.Color('#8ecae6');
@@ -88,6 +94,8 @@ export class FishingTool {
   /** Punto donde cayó el corcho (el pez lo mueve, pero no lo aleja más de 1 m de aquí). */
   private castX = 0;
   private castZ = 0;
+  /** Escala del pez que sale del agua según su talla (una sardina es pequeña; un atún, enorme). */
+  fishScale = 1;
   /** Material propio del pez que sale del agua (teñido según la especie). */
   private fishMat: THREE.MeshLambertMaterial | null = null;
 
@@ -363,6 +371,7 @@ export class FishingTool {
       // El pez sale del agua hacia la mano (si lo que ha picado es un pez).
       if (sim.state.player.stats.fishCaught > before) {
         this.fishFlying = 1e-6;
+        this.fishScale = fishSizeScale(res.fish?.cm ?? null);
         this.tintFish(res.fish?.id ?? null);
         this.env.fx.fish.visible = true;
       }
@@ -517,9 +526,9 @@ export class FishingTool {
     if (this.fishFlying > 0) {
       this.fishFlying += dt;
       const u = clamp01(this.fishFlying / FISH_FLIGHT);
-      fx.fish.position.set(this.bob.x, this.bob.y - 0.42, this.bob.z);
+      fx.fish.position.set(this.bob.x, this.bob.y - 0.42 * this.fishScale, this.bob.z);
       fx.fish.rotation.set(Math.sin(this.fishFlying * 28) * 0.6, this.fishFlying * 3, Math.PI / 2 + Math.sin(this.fishFlying * 19) * 0.35);
-      fx.fish.scale.setScalar(0.6 + 0.4 * Math.min(1, u * 3));
+      fx.fish.scale.setScalar((0.6 + 0.4 * Math.min(1, u * 3)) * this.fishScale);
       if (u >= 1) {
         this.fishFlying = 0;
         fx.fish.visible = false;

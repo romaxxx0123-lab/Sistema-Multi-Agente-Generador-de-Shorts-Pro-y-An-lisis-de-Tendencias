@@ -2275,3 +2275,81 @@ describe('[ola2 cámara] asomarse a la borda, recompensa, gatitos que te miran, 
     expect(WAKE_QUIET).toBeGreaterThan(2);
   });
 });
+
+describe('[ola2 cámara] hablar con un gatito sentado en la cocina-comedor (la línea de visión con puertas no lo impide)', async () => {
+  const { sweep } = await import('../src/game/tools/cameraRig');
+  it('desde cualquier punto a 1,4 m dentro de la sala, mirándole a la cabeza, se le habla', () => {
+    const sim = new Simulation(createNewGame(1));
+    const mod = sim.state.ship.modules.find((m) => m.type === 'cocina');
+    expect(mod).toBeTruthy();
+    const npc = sim.state.npcs.find((n) => n.awayUntil === null)!;
+    const props = sim.layout.props.filter((p) => p.moduleId === mod!.id);
+    let tried = 0;
+    let ok = 0;
+    for (const p of props) {
+      for (const [dx, dz] of [[1.4, 0], [-1.4, 0], [0, 1.4], [0, -1.4]] as const) {
+        // El gatito al lado del mueble; el jugador a 1,4 m de él, en suelo libre del mismo nivel.
+        const nx = p.x + (p.hx + 0.4) * Math.sign(dx || 1e-9) * (dx !== 0 ? 1 : 0);
+        const nz = p.z + (p.hz + 0.4) * Math.sign(dz || 1e-9) * (dz !== 0 ? 1 : 0);
+        const g0 = sim.collision.groundAt(nx, nz, p.y + 0.5);
+        const g1 = sim.collision.groundAt(nx + dx, nz + dz, p.y + 0.5);
+        if (g0 === null || g1 === null || Math.abs(g0 - p.y) > 0.2 || Math.abs(g1 - p.y) > 0.2) continue;
+        const r = sim.collision.resolve(nx + dx, nz + dz, p.y);
+        if (Math.hypot(r.x - (nx + dx), r.z - (nz + dz)) > 0.01) continue;
+        npc.pos = { x: nx, y: p.y, z: nz };
+        npc.activity = 'eating';
+        const feet = { x: nx + dx, y: p.y, z: nz + dz };
+        // Sin pared entre medias (solo se mide la hoja de las puertas).
+        const eye = { x: feet.x, y: feet.y + EYE_HEIGHT, z: feet.z };
+        const head = { x: nx, y: p.y + 1.15, z: nz };
+        const t = sweep(eye, head, losBoxes(sim.layout), 0.01);
+        if (t < 0.999) continue;
+        tried++;
+        const f = scanFocus(aimAt(sim, feet, head));
+        if (f?.kind === 'npc' && f.npc?.id === npc.id) ok++;
+      }
+    }
+    expect(tried).toBeGreaterThan(2);
+    // Mirándole a la cara se le habla siempre, aunque tenga detrás la despensa (antes ganaba el mueble).
+    expect(ok).toBe(tried);
+  });
+});
+
+describe('[ola2 cámara] logros y rangos en el momento de recompensa', async () => {
+  const reward = await import('../src/game/tools/reward');
+  const { PROGRESS_EVENT } = await import('../src/sim/progress');
+
+  it('un logro solo se celebra si no hay otro momento cerca, y cede ante su pez u objeto', () => {
+    const d = new reward.RewardDirector();
+    expect(d.pushQuiet({ kind: 'logro', item: null, key: 'logro:a' })).toBe(true);
+    // Llega el pez del mismo instante: el logro se retira de la cola.
+    d.push({ kind: 'pez', item: 'sardina', key: 'pez:sardina' });
+    expect(d.pending).toBe(1);
+    let ev: string | null = null;
+    for (let i = 0; i < 10 && ev !== 'start'; i++) ev = d.update(0.25, true);
+    expect(d.current?.kind).toBe('pez');
+    // Con un momento en curso (o recién acabado), otro logro no entra.
+    expect(d.pushQuiet({ kind: 'logro', item: null, key: 'logro:b' })).toBe(false);
+    for (let i = 0; i < 12; i++) d.update(0.25, true);
+    expect(d.active).toBe(false);
+    expect(d.pushQuiet({ kind: 'logro', item: null, key: 'logro:c' })).toBe(false);
+    for (let t = 0; t < reward.REWARD_COOLDOWN + 1; t += 0.25) d.update(0.25, true);
+    expect(d.pushQuiet({ kind: 'logro', item: null, key: 'logro:d' })).toBe(true);
+  });
+
+  it('el rango levanta su primer regalo; el logro, solo el gesto', () => {
+    const sim = new Simulation(createNewGame(5));
+    const d = new reward.RewardDirector();
+    const w = new reward.RewardWatch({ sim, bus: sim.bus }, d);
+    (sim.bus as unknown as { emit(t: string, p: unknown): void }).emit(PROGRESS_EVENT, { kind: 'rango', rank: 2, reward: [{ id: 'cuerda', qty: 2 }], decor: null });
+    expect(d.pending).toBe(1);
+    for (let i = 0; i < 6 && !d.active; i++) d.update(0.25, true);
+    expect(d.current?.kind).toBe('rango');
+    expect(d.current?.item).toBe('cuerda');
+    // Un logro durante el rango no se suma.
+    (sim.bus as unknown as { emit(t: string, p: unknown): void }).emit(PROGRESS_EVENT, { kind: 'logro', id: 'primer_pez' });
+    expect(d.pending).toBe(0);
+    w.dispose();
+    expect(reward.trophyModel({ kind: 'logro', item: null, key: 'x' })).toBeNull();
+  });
+});

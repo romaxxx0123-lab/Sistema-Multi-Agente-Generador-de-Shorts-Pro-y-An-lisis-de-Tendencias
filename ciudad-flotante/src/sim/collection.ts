@@ -147,6 +147,12 @@ export function newSpeciesIn(sim: Simulation, regionId: string): FishSpecies[] {
   return FISH_SPECIES.filter((sp) => (!sp.regions || sp.regions.includes(regionId)) && !(got[sp.id]?.n > 0));
 }
 
+/** Tono del chapoteo de la captura según la talla (cm): agudo lo pequeño, grave lo grande. */
+export function catchPitch(cm: number): number {
+  if (!Number.isFinite(cm) || cm <= 0) return 1;
+  return Math.max(0.75, Math.min(1.3, 1.25 - 0.18 * Math.log2(cm / 25)));
+}
+
 /** Elige especie y talla con el RNG propio (avanza `seq`). */
 export function rollFish(sim: Simulation): HookedFish {
   const c = ensureCollection(sim);

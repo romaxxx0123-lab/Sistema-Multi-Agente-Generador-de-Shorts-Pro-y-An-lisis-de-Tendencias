@@ -1191,10 +1191,14 @@ export class ShipView {
         const dg = decor.build(false);
         const baked = bakeParts([{ geo: dg, tags: decor.tags() }, ...parts], true, true);
         dg.dispose();
+        if (baked.geo) groundShade(baked.geo, FURN_GROUND_SHADE);
         return baked;
       }
     }
-    return bakeParts(parts, true, true);
+    const baked = bakeParts(parts, true, true);
+    // patas y costados de los muebles algo más oscuros al pie (se asientan en el suelo)
+    if (baked.geo) groundShade(baked.geo, FURN_GROUND_SHADE);
+    return baked;
   }
 
   /** Número estable de cada modelo de prop (firma de los grupos de muebles). */
@@ -1652,6 +1656,9 @@ function disposeChunk(c: StructCache): void {
  * `outlineNormal`) por las caras traseras e hinchada; hijo de la malla, oculto en calidad baja.
  */
 const OUTLINE_NAME = 'contorno-muebles';
+
+/** Oscurecido del pie de los muebles (bake.ts `groundShade`): más suave que el de las paredes. */
+const FURN_GROUND_SHADE = 0.88;
 
 function addFurnitureOutline(mesh: THREE.Mesh): void {
   if (!mesh.geometry.getAttribute('outlineNormal')) return;

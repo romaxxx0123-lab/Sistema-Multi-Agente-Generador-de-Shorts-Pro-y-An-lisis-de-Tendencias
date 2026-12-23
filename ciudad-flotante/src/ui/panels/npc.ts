@@ -16,7 +16,7 @@ import { lookFromAppearance } from '../../render/ship/character';
 import { furFor } from '../../render/ship/characterModel';
 import { FRIEND_AT, npcAdj, npcMoodFactors, npcRoleName, npcTraitName, RIVAL_AT } from '../../sim/npc';
 import { QUEST_ACTION_GLYPH, questFavor, type QuestView } from '../../sim/quests';
-import { CALLOUT } from '../../sim/tutorial';
+import { CALLOUT, type TalkOpening } from '../../sim/tutorial';
 import type { NpcRole, NpcState } from '../../sim/types';
 import type { UiEnv } from '../env';
 import { duration, itemName, signed } from '../fmt';
@@ -203,6 +203,8 @@ export interface DialogState {
   seen: string[];
   /** Primera vez que habláis: se presenta (cinta «¡Nuevo amigo!»). */
   firstMeet: boolean;
+  /** Abre dándote las gracias por un paso del tutorial (cinta «¡Bien hecho!»). */
+  thanked: boolean;
 }
 
 const STATES = new WeakMap<object, DialogState>();
@@ -211,7 +213,7 @@ const STATES = new WeakMap<object, DialogState>();
 export function dialogState(env: UiEnv, npc: NpcState): DialogState {
   let st = STATES.get(env.ps);
   if (!st || st.npcId !== npc.id) {
-    st = { npcId: npc.id, line: 0, text: '', start: clock(), skip: false, cursor: 0, fsel: null, sayUntil: npc.say?.until ?? -1, sayText: npc.say?.text ?? null, reply: null, lines: [], expect: false, spoken: 0, welcome: false, topics: false, seen: [], firstMeet: false };
+    st = { npcId: npc.id, line: 0, text: '', start: clock(), skip: false, cursor: 0, fsel: null, sayUntil: npc.say?.until ?? -1, sayText: npc.say?.text ?? null, reply: null, lines: [], expect: false, spoken: 0, welcome: false, topics: false, seen: [], firstMeet: false, thanked: false };
     STATES.set(env.ps, st);
   }
   return st;
@@ -962,7 +964,9 @@ export function renderNpc(env: UiEnv, npcId: string): PanelView | null {
     ? h('div', { key: 'rib-w', class: 'dlg-ribbon' }, gl('anchor'), h('span', null, '¡A bordo!'))
     : st.firstMeet
       ? h('div', { key: 'rib-m', class: 'dlg-ribbon meet' }, gl('heart'), h('span', null, '¡Nuevo amigo!'))
-      : null;
+      : st.thanked
+        ? h('div', { key: 'rib-t', class: 'dlg-ribbon thanks' }, gl('star'), h('span', null, '¡Bien hecho!'))
+        : null;
   const body = h(
     'div',
     { class: cx('dlg-wrap', st.welcome && 'is-welcome') },
@@ -983,7 +987,7 @@ export function renderNpc(env: UiEnv, npcId: string): PanelView | null {
  */
 function openingLines(env: UiEnv, npc: NpcState, st: DialogState): string[] {
   const sim = env.ctx.sim;
-  let open: { lines: string[]; welcome: boolean } = { lines: [], welcome: false };
+  let open: TalkOpening = { lines: [], welcome: false };
   try {
     open = sim.startTalk(npc.id);
   } catch {
@@ -991,8 +995,10 @@ function openingLines(env: UiEnv, npc: NpcState, st: DialogState): string[] {
   }
   if (!open.lines.length) return dialogLines(env, npc);
   st.welcome = open.welcome;
-  // Primer encuentro (sin la bienvenida): «¡Nuevo amigo!» sobre la caja.
-  st.firstMeet = !open.welcome && open.lines[0] !== undefined && /^(?:¡Hola!|Soy |Ho-hola)/.test(open.lines[0]);
+  // Primer encuentro (sin la bienvenida): «¡Nuevo amigo!» sobre la caja; si te da las gracias por
+  // un paso cumplido, «¡Bien hecho!».
+  st.firstMeet = !open.welcome && !!open.firstMeet;
+  st.thanked = !open.welcome && !!open.thanked;
   let asks: string | null = null;
   if (!open.welcome) {
     try {
