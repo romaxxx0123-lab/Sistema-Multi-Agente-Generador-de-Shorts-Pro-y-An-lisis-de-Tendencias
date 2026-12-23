@@ -21,6 +21,7 @@ import * as ev from './events';
 import { metLongEnough } from './landing';
 import { giftFor, GIFT_NAME, adopt, order, siteWork } from './mind';
 import { vocationName } from './life';
+import { BOAT, unBote } from './boats';
 import { gx, o_, lo, cap, low, seedOf, pick, HOW, knowsHow, la, yo, selfWhy, toYou, toMe, doing, willDo, when, greet, num, gerund, myGerund } from './speech';
 
 export type Group = 'el' | 'vos' | 'mundo' | 'noticia' | 'pedir' | 'dar' | 'amor' | 'saber' | 'trabajo' | 'pelea' | 'juego' | 'familia' | 'chau';
@@ -58,7 +59,7 @@ export const asleep = (x: Agent) => stepOf(x)?.op === 'dormir';
 const foodOf = (x: Agent) => FOOD.find(it => (x.inv[it] ?? 0) > 0);
 const foodName = (it: Item) => GIFT_NAME[it] ?? ITEMS[it].label.toLowerCase();
 const hurt = (x: Agent): Injury | null => { const w = worstInjury(x); return w && w.severity >= 0.14 ? w : null; };
-const WORK_OPS = new Set<string>(['talar', 'minar', 'obrar', 'turno', 'fabricar', 'forrajear', 'hierba', 'entregar', 'cavar', 'excavar', 'reformar', 'balde', 'tirar', 'pescar']);
+const WORK_OPS = new Set<string>(['talar', 'minar', 'obrar', 'turno', 'fabricar', 'forrajear', 'hierba', 'entregar', 'cavar', 'excavar', 'reformar', 'balde', 'tirar', 'pescar', 'pescarMar', 'hacerBote']);
 export const working = (x: Agent) => { const st = stepOf(x); return !!st && WORK_OPS.has(st.op); };
 const nameOf = (s: Sim, id: number) => s.byId(id)?.name ?? '';
 const dist = (p: { x: number; z: number }, q: { x: number; z: number }) => Math.hypot(p.x - q.x, p.z - q.z);
@@ -648,6 +649,7 @@ function gSuDia(t: Ctx): Topic[] {
     if (st.op === 'comer' || st.op === 'cenar') out.push({ key: 'haciendo', label: '¡Buen provecho!', w: 0.65, g: 'el', run: provecho });
     else if (st.op === 'pescar' || (st.op === 'pasatiempo' && b.pastime === 'pescar' && !st.a1))
       out.push({ key: 'haciendo', label: pick(['¿Pican?', '¿Cómo viene la pesca?', '¿Pica algo?'], s.day, b.id), w: 0.75, g: 'trabajo', run: pican });
+    else if (st.op === 'hacerBote') out.push({ key: 'haciendo', label: pick(['¿Es un bote eso?', '¿Cómo va el bote?'], s.day, b.id), w: 0.75, g: 'trabajo', run: boteTalk });
     else if (st.op === 'obrar' || st.op === 'entregar') {
       const site = s.structById(st.a1);
       if (site && !site.built) out.push({ key: 'haciendo', label: site.owner === b.id ? '¿Cómo va la obra?' : '¿Qué están levantando?', w: 0.75, g: 'trabajo', run: tt => obraTalk(tt, site) });
@@ -732,6 +734,15 @@ export function because(s: Sim, b: Agent, you: Agent): string {
     }
     default: return '';
   }
+}
+/** En la playa, haciendo el bote: cuánto le falta y para qué lo quiere. */
+function boteTalk(t: Ctx) {
+  const { s, b } = t;
+  const bt = s.fleet.find(x => x.owner === b.id && x.prog < 1);
+  if (!bt) { t.say('Un bote. Bueno: va a ser un bote.'); return; }
+  const K = BOAT[bt.kind], it = K.fem ? 'la' : 'lo', name = unBote(bt.kind);
+  const why = bt.kind === 'canoa' ? 'Mar adentro hay más pescado que en la orilla.' : bt.kind === 'velero' ? 'Con vela se llega lejos, donde nadie pesca.' : bt.kind === 'lancha' ? 'Con motor, en un rato estoy mar adentro.' : 'Con remos se sale más lejos que con la canoa.';
+  t.say(bt.prog > 0.75 ? `${cap(name)}. Ya casi: en unos días ${it} echo al agua.` : bt.prog > 0.35 ? `${cap(name)}. Va por la mitad. ${why}` : `${cap(name)}. Recién empiezo. ${why}`);
 }
 /** En la orilla, con la caña: cuánto lleva y, si le sobra, te convida. */
 function pican(t: Ctx) {

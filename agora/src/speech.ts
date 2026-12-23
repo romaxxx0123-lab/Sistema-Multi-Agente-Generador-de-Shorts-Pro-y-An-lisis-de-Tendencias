@@ -187,6 +187,7 @@ const VERB: Record<string, string> = {
   atender: 'atiendo', presidir: 'presido', mirar: 'miro', tallar: 'tallo', cantar: 'canto', caminar: 'camino', pasear: 'paseo', contar: 'cuento',
   hacerse: 'me hago', levantar: 'levanto', regar: 'riego', sembrar: 'siembro', cosechar: 'cosecho', lavar: 'lavo', ordenar: 'ordeno',
   dar: 'doy', agarrar: 'agarro', traer: 'traigo', poner: 'pongo', salir: 'salgo', decir: 'digo', ver: 'veo', elaborar: 'elaboro', amasar: 'amaso', hornear: 'horneo',
+  subir: 'subo', remar: 'remo', amarrar: 'amarro', navegar: 'navego', seguir: 'sigo', bajar: 'bajo',
   pescar: 'pesco', moler: 'muelo', limpiar: 'limpio', arreglar: 'arreglo', preparar: 'preparo', agradecer: 'agradezco', velar: 'velo', saludar: 'saludo',
 };
 /** "atender su horno" → "atiendo mi horno". */

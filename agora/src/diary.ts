@@ -76,6 +76,14 @@ export function noteStep(d: Day, a: Agent, s: Sim) {
   let text: string | null;
   if (st.op === 'talar') text = 'corté leña';
   else if (st.op === 'pescar' || (st.op === 'pasatiempo' && a.pastime === 'pescar' && !st.a1)) { d.fished = true; text = 'salí a pescar'; }
+  else if (st.op === 'pescarMar') { d.fished = true; text = 'pesqué mar adentro'; }
+  else if (st.op === 'zarpar' || st.op === 'remar' || st.op === 'amarrar') {
+    const b = s.boatById(st.a1 || a.afloat);
+    text = b?.kind === 'velero' ? 'salí a navegar' : b?.kind === 'lancha' ? 'salí con la lancha' : b?.kind === 'canoa' ? 'salí en la canoa' : 'salí al mar';
+  } else if (st.op === 'hacerBote') {
+    const b = s.boatById(st.a1);
+    text = b ? `trabajé en mi ${b.kind === 'bote' ? 'bote' : b.kind}` : 'empecé a hacer un bote';
+  }
   else if (st.op === 'abastecer' && st.label === 'poner precio') {   // el que vende: «puse precio» → «atendí mi mercado»
     const site = s.structById(st.a1), b = site ? s.byId(site.owner) : undefined;
     text = !site ? 'atendí el puesto' : site.owner === a.id ? `atendí mi ${BUILD[site.kind].label.toLowerCase()}` : `atendí ${la(site.kind)}${b && b.alive ? ` de ${b.name}` : ''}`;

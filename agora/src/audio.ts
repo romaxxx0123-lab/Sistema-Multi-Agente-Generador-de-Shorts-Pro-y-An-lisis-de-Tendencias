@@ -19,9 +19,14 @@ export class Sound {
   private recent: number[] = [];
   private voiceUntil = 0; private voiceVol = 0;
 
+  /** Cuando suena algo grande (una muerte, una era nueva): la música se corre. */
+  onMajor: ((cue: Cue) => void) | null = null;
   constructor() {
     try { this.on = localStorage.getItem(KEY) !== '0'; } catch { /* sin almacenamiento: con sonido */ }
   }
+  /** Por dónde sale todo (para la música, que va por el mismo lado y se apaga con el mismo botón). */
+  get out(): AudioNode | null { return this.ctx && this.master ? this.master : null; }
+  get noiseBuf(): AudioBuffer | null { return this.ctx && this.noise ? this.noise : null; }
   /** Hay que llamarlo dentro de un toque o clic: los navegadores no dejan sonar antes. */
   unlock() {
     if (!this.ctx) {
@@ -100,6 +105,7 @@ export class Sound {
     this.recent = this.recent.filter(x => t - x < 1.2);
     if (cue !== 'click' && this.recent.length >= 3 && cue !== 'era' && cue !== 'hito') return;
     this.last.set(cue, t); if (cue !== 'click') this.recent.push(t);
+    if (cue === 'muere' || cue === 'nace' || cue === 'boda' || cue === 'era' || cue === 'hito' || cue === 'descubre' || cue === 'naufrago' || cue === 'despegue' || cue === 'trueno') this.onMajor?.(cue);
     switch (cue) {
       case 'click': this.tick(t, vol); break;
       case 'carta': this.bell(t, 880, 0.035 * vol, 0.9); break;

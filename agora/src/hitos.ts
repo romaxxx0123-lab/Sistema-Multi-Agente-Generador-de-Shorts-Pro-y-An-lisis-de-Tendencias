@@ -14,6 +14,7 @@ export const HITOS: Hito[] = [
   { id: 'boda', name: 'La primera boda', test: s => s.agents.some(a => a.wed > 0) },
   { id: 'granja', name: 'La tierra da', test: s => built(s, 'granja') },
   { id: 'taller', name: 'Manos de artesano', test: s => built(s, 'taller') },
+  { id: 'bote', name: 'Mar adentro', test: s => s.fleet.some(b => b.prog >= 1 && b.built > 0) },
   { id: 'treinta', name: 'Treinta almas', test: s => s.living() >= 30 },
   { id: 'mercado', name: 'Día de mercado', test: s => built(s, 'mercado') },
   { id: 'presidente', name: 'El primer presidente', test: s => s.gov.president !== 0 },

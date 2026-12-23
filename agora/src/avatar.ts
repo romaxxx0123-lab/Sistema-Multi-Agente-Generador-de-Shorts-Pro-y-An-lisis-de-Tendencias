@@ -10,7 +10,8 @@ import type { Design } from './design';
 import { BUILD, ITEMS, Item, askPrice } from './economy';
 import { clamp, dist, hourOf, isNight, lerp } from './core';
 import { layoutOf, roomy, toLocal, toWorld, wallSegs, WT, BASE, FH, SIZE_W, SIZE_D, occupancy, dirtyOcc, spotWorld, Spot, prefer, residents, Seg } from './interior';
-import { mkStep, rankGoals, adopt, order } from './mind';
+import { mkStep, rankGoals, adopt, order, backToShore, act } from './mind';
+import { BOAT, BOAT_RANK, Bote, alBote, bestKind, elBote, unBote, waterFrom } from './boats';
 import { bedridden, addDuty } from './events';
 import * as cg from './cognition';
 import { Talk, yo, doing, holdFace, TALK_RANGE } from './talk';
@@ -94,10 +95,13 @@ export class Avatar {
   private lastPlace: { st: number; f: number; lx: number; lz: number; y: number } | null = null;
   private manual = false;
   private speed = 0;
+  private camFree = 0;               // hasta cuándo la cámara es tuya (la giraste con la mano)
   private seenPlan: unknown = null; private seenStep = -1;
   private name = '';
   constructor(private sim: Sim, private rend: Renderer) {}
 
+  /** Giraste la cámara con la mano: un rato no se acomoda sola. */
+  touchCam() { this.camFree = performance.now() + 2600; }
   get agent(): Agent | undefined { const a = this.id ? this.sim.byId(this.id) : undefined; return a && a.alive ? a : undefined; }
   private tell(t: string) { this.note = t; this.noteUntil = performance.now() + 2600; }
 
@@ -164,22 +168,28 @@ export class Avatar {
       const yaw = this.rend.yaw, fx = -Math.sin(yaw), fz = -Math.cos(yaw), rx = Math.cos(yaw), rz = -Math.sin(yaw);
       let dx = rx * this.move.x + fx * this.move.z, dz = rz * this.move.x + fz * this.move.z;
       const n = Math.hypot(dx, dz) || 1; dx /= n; dz /= n;
-      const y = ageYears(a);
-      const age = y < 6 ? 0.6 : y < 12 ? 0.85 : y > 70 ? 0.68 : y > 58 ? 0.85 : 1;
-      let want = ((this.run || this.sprint) && !this.inside ? 7.2 : 3.6) * age * (1 - a.needs.dolor * 0.45) * (a.needs.sueno > 0.9 ? 0.75 : 1) * mv;
-      if (this.inside) want = Math.min(want, 2.4);
-      this.speed = lerp(this.speed, want, Math.min(1, dt * 8));
-      let nx = a.x + dx * this.speed * dt, nz = a.z + dz * this.speed * dt;
-      if (!this.ground(a.x, a.z, nx, nz)) { if (this.ground(a.x, a.z, nx, a.z)) nz = a.z; else if (this.ground(a.x, a.z, a.x, nz)) nx = a.x; else { nx = a.x; nz = a.z; } }
-      const c = this.collide(nx, nz);
-      a.x = c.x; a.z = c.z;
-      let da = Math.atan2(dz, dx) - a.facing;
-      da = Math.atan2(Math.sin(da), Math.cos(da));
-      a.facing += da * Math.min(1, dt * 12);
-      a.moving = clamp(this.speed / 3.6, 0, 1.6);
-      this.detectInside(a);
-      a.y = this.heightHere(a);
-      a.px = a.x; a.pz = a.z; a.py = a.y; a.trail.length = 0;
+      if (a.afloat) this.steer(a, dx, dz, mv, dt);
+      else {                                                       // a pie
+        const y = ageYears(a);
+        const age = y < 6 ? 0.6 : y < 12 ? 0.85 : y > 70 ? 0.68 : y > 58 ? 0.85 : 1;
+        let want = ((this.run || this.sprint) && !this.inside ? 7.2 : 3.6) * age * (1 - a.needs.dolor * 0.45) * (a.needs.sueno > 0.9 ? 0.75 : 1) * mv;
+        if (this.inside) want = Math.min(want, 2.4);
+        this.speed = lerp(this.speed, want, Math.min(1, dt * 8));
+        let nx = a.x + dx * this.speed * dt, nz = a.z + dz * this.speed * dt;
+        if (!this.ground(a.x, a.z, nx, nz)) { if (this.ground(a.x, a.z, nx, a.z)) nz = a.z; else if (this.ground(a.x, a.z, a.x, nz)) nx = a.x; else { nx = a.x; nz = a.z; } }
+        const c = this.collide(nx, nz);
+        a.x = c.x; a.z = c.z;
+        let da = Math.atan2(dz, dx) - a.facing;
+        da = Math.atan2(Math.sin(da), Math.cos(da));
+        a.facing += da * Math.min(1, dt * 12);
+        a.moving = clamp(this.speed / 3.6, 0, 1.6);
+        this.detectInside(a);
+        a.y = this.heightHere(a);
+        a.px = a.x; a.pz = a.z; a.py = a.y; a.trail.length = 0;
+      }
+    } else if (this.manual && !a.plan && a.afloat) {
+      this.speed = lerp(this.speed, 0, Math.min(1, dt * 0.9));          // el bote sigue de largo un poco
+      this.glide(a, dt);
     } else if (this.manual && !a.plan) {
       this.speed = 0; a.moving = Math.max(0, a.moving - dt * 8);
       if (!pl) this.detectInside(a);
@@ -208,6 +218,68 @@ export class Avatar {
       if (entering) this.rend.ease = { dolly: Math.min(this.rend.dolly, 8.5), pitch: Math.max(this.rend.pitch, 0.95) };
       else if (!cut) this.rend.ease = { pitch: Math.min(this.rend.pitch, 0.6) };
     }
+    this.chase(a, dt);
+  }
+  /** Mientras anda, la cámara se acomoda despacio detrás (no adentro de una casa, ni en una charla, ni si la giraste vos hace poco). */
+  private chase(a: Agent, dt: number) {
+    const r = this.rend;
+    if (this.inside || this.talk || a.moving < 0.25 || performance.now() < this.camFree || (r.ease && r.ease.yaw !== undefined)) return;
+    const want = Math.atan2(-Math.cos(a.facing), -Math.sin(a.facing));
+    const d = Math.atan2(Math.sin(want - r.yaw), Math.cos(want - r.yaw));
+    if (Math.abs(d) > 2.1) return;                                     // si viene hacia la cámara, no se da vuelta
+    const how = this.manual ? (this.move.z > 0.3 ? 1 : 0.2) : 0.6;     // de costado, apenas
+    r.yaw += d * Math.min(1, dt * (a.afloat ? 1.0 : 1.5) * how * Math.min(1, a.moving));
+  }
+  /** En el bote: la proa gira de a poco hacia donde querés ir, y se avanza hacia donde mira (más, cuanto más derecho). */
+  private steer(a: Agent, dx: number, dz: number, mv: number, dt: number) {
+    const b = this.sim.boatById(a.afloat); if (!b) return;
+    let da = Math.atan2(dz, dx) - a.facing;
+    da = Math.atan2(Math.sin(da), Math.cos(da));
+    const turn = (b.kind === 'lancha' ? 2.3 : b.kind === 'canoa' ? 1.9 : b.kind === 'velero' ? 1.1 : 1.5) * dt;
+    a.facing += clamp(da, -turn, turn);
+    const y = ageYears(a), push = this.run || this.sprint ? (b.kind === 'lancha' ? 1.35 : 1.45) : 1;
+    const want = 4.2 * BOAT[b.kind].speed * push * (y > 66 ? 0.75 : y < 15 ? 0.85 : 1) * (1 - a.needs.dolor * 0.4) * mv * Math.max(0.15, Math.cos(da));
+    this.speed = lerp(this.speed, want, Math.min(1, dt * (b.kind === 'lancha' ? 2.6 : 1.4)));
+    this.glide(a, dt);
+  }
+  /** El bote avanza hacia la proa; con tierra adelante se frena (y si se puede, se desliza por la costa). */
+  private glide(a: Agent, dt: number) {
+    const d = this.speed * dt, c = Math.cos(a.facing), sn = Math.sin(a.facing);
+    const nx = a.x + c * d, nz = a.z + sn * d;
+    if (this.wet(nx, nz)) { a.x = nx; a.z = nz; }
+    else if (this.wet(nx, a.z)) { a.x = nx; this.speed *= 0.97; }
+    else if (this.wet(a.x, nz)) { a.z = nz; this.speed *= 0.97; }
+    else this.speed *= 0.4;
+    a.moving = clamp(this.speed / 2.6, 0, 1.4);
+    a.y = 0; a.px = a.x; a.pz = a.z; a.py = 0; a.trail.length = 0;
+    this.inside = null;
+  }
+  /** ¿Flota el bote ahí? */
+  private wet(x: number, z: number) { const w = this.sim.world; return w.inBounds(x, z) && w.heightAt(x, z) < -0.22; }
+  /** Dónde se puede bajar a tierra desde el bote: la orilla más cerca que se pise y que lleve a la isla (no a un islote). */
+  private landing(a: Agent, b: Bote): { x: number; z: number } | null {
+    const w = this.sim.world, comp = w.compAt(b.x, b.z);
+    let best: { x: number; z: number } | null = null, bd = 9;
+    for (let k = 0; k < 16; k++) {
+      const ang = (k / 16) * Math.PI * 2;
+      for (let d = 0.9; d <= 3.1; d += 0.55) {
+        const x = a.x + Math.cos(ang) * d, z = a.z + Math.sin(ang) * d;
+        if (!w.inBounds(x, z)) break;
+        const h = w.heightAt(x, z);
+        if (h < 0.05) continue;
+        if (h > 1.7 || !w.walkable(x, z) || w.slopeAt(x, z) > 0.55 || w.compAt(x, z) !== comp) break;
+        if (d < bd) { bd = d; best = { x, z }; }
+        break;
+      }
+    }
+    return best;
+  }
+  /** Bajar en esta orilla: el bote queda amarrado acá (y la próxima vez se lo viene a buscar acá). */
+  private landHere(a: Agent, b: Bote, p: { x: number; z: number }) {
+    b.x = p.x; b.z = p.z; b.wx = a.x; b.wz = a.z; b.rot = Math.atan2(a.z - p.z, a.x - p.x);   // la proa mirando al agua
+    this.speed = 0;
+    order(a, 'bote', [mkStep('amarrar', `amarrar ${elBote(b.kind)}`, b.id)]);
+    act(a, this.sim);
   }
   /** ¿Se puede pisar? En el agua, hasta las rodillas; y las barrancas no se trepan (bajarlas, sí). */
   private ground(x0: number, z0: number, x: number, z: number) {
@@ -234,6 +306,7 @@ export class Avatar {
   }
   private detectInside(a: Agent) {
     const s = this.sim;
+    if (a.afloat) { this.inside = null; return; }
     if (this.inside) {
       const st = s.structById(this.inside.st), L = st && st.built ? layoutOf(s, st) : null;
       if (!st || !L) { this.inside = null; return; }
@@ -252,6 +325,7 @@ export class Avatar {
   /** A qué altura se pisa: el piso de la planta, el zócalo de piedra, la galería, la plataforma o el suelo. */
   private heightHere(a: Agent): number {
     const s = this.sim;
+    if (a.afloat) return 0;
     if (this.inside) { const st = s.structById(this.inside.st); if (st) return st.y + BASE + FH * this.inside.f; }
     let y = Math.max(-0.25, s.world.heightAt(a.x, a.z));
     for (const st of s.structs) {
@@ -339,6 +413,7 @@ export class Avatar {
     if (stuck) return out;
     const b = this.personHere();
     const talkAct = b ? { id: 'hablar', label: `Hablar con ${b.name}`, run: () => this.startTalk(b) } : null;
+    if (a.afloat) { this.boatActs(a, out); if (talkAct) out.push(talkAct); return out; }
     if (talkAct && b && dist(a.x, a.z, b.rx, b.rz) < 1.5) out.push(talkAct);
     if (!step) {
       const night = isNight(s.tick) || hourOf(s.tick) >= 21;
@@ -359,6 +434,38 @@ export class Avatar {
     }
     if (talkAct && !out.some(x => x.id === 'hablar')) out.splice(step ? 1 : 0, 0, talkAct);
     return out;
+  }
+  /** En el agua: pescar acá, volver a la orilla, amarrar donde se amarra o bajar en otra playa. */
+  private boatActs(a: Agent, out: Act[]) {
+    const s = this.sim, bt = s.boatById(a.afloat); if (!bt) return;
+    const op = a.plan?.steps[a.plan.i]?.op;
+    const atHome = dist(a.x, a.z, bt.wx, bt.wz) < 3.2;
+    if (op !== 'pescarMar') out.push({ id: 'pescarMar', label: 'Pescar acá', run: () => { this.speed = 0; order(a, 'oficio', [mkStep('pescarMar', 'pescar mar adentro', bt.id, (a.inv.pescado ?? 0) + 3)]); } });
+    if (atHome) out.push({ id: 'amarrar', label: `Amarrar ${elBote(bt.kind)}`, run: () => { this.speed = 0; order(a, 'bote', [mkStep('amarrar', `amarrar ${elBote(bt.kind)}`, bt.id)]); act(a, s); } });
+    else {
+      const land = this.landing(a, bt);
+      if (land) out.push({ id: 'desembarcar', label: 'Bajar a tierra acá', run: () => this.landHere(a, bt, land) });
+      if (op !== 'remar') out.push({ id: 'volver', label: 'Volver a la orilla', run: () => { this.speed = 0; order(a, 'bote', backToShore(a, s, bt)); } });
+    }
+  }
+  /** En tierra: subir al bote de la casa, seguir con el que está a medio hacer, o empezar uno acá (si hay madera). */
+  private shoreBoatActs(a: Agent, out: Act[]) {
+    const s = this.sim, w = s.world, y = ageYears(a);
+    if (y < 12 || this.inside) return;
+    const ours = (b: Bote) => b.owner === a.id || (!!a.home && s.byId(b.owner)?.home === a.home);
+    const bt = s.fleet.find(b => b.prog >= 1 && b.hp > 0 && !b.out && ours(b) && dist(a.x, a.z, b.x, b.z) < 3.4);
+    if (bt) out.push({ id: 'zarpar', label: `Subir ${alBote(bt.kind)}`, run: () => { this.speed = 0; order(a, 'bote', [mkStep('zarpar', `subir ${alBote(bt.kind)}`, bt.id)]); act(a, s); } });   // se sube ya, sin esperar al reloj
+    const wip = s.fleet.find(b => b.prog < 1 && b.owner === a.id);
+    if (wip) {
+      if (dist(a.x, a.z, wip.x, wip.z) < 4) out.push({ id: 'hacerBote', label: `Seguir con ${elBote(wip.kind)}`, run: () => order(a, 'bote', [mkStep('hacerBote', `seguir con ${elBote(wip.kind)}`, wip.id)]) });
+      return;
+    }
+    if (bt || y < 16 || !a.know.has('tala') || w.waterDist(a.x, a.z) > 1) return;
+    const kind = bestKind(a, s), mine = s.boatOf(a);
+    if (mine && BOAT_RANK.indexOf(kind) <= BOAT_RANK.indexOf(mine.kind) && mine.hp > 0.2) return;   // ya tiene uno igual de bueno
+    const h = w.heightAt(a.x, a.z);
+    if (h < 0.05 || h > 1.6 || w.slopeAt(a.x, a.z) > 0.5 || (a.inv.madera ?? 0) < BOAT[kind].wood || !waterFrom(s, a.x, a.z)) return;
+    out.push({ id: 'hacerBote', label: `Hacer ${unBote(kind)} acá`, run: () => order(a, 'bote', [mkStep('hacerBote', `hacer ${unBote(kind)}`, 0, 0, kind, a.x, a.z)]) });
   }
   private rest(a: Agent, st: Structure | null | undefined) { order(a, 'vagar', [mkStep('esperar', 'descansar un rato', st ? st.id : 0, 6)]); }
   private dinner(a: Agent, st: Structure) {
@@ -461,6 +568,7 @@ export class Avatar {
       if (ageYears(a) >= (r.kind === 'arbusto' || r.kind === 'hierba' ? 5 : r.kind === 'pesca' ? 7 : 13))
         out.push({ id: op, label, run: () => order(a, 'oficio', [mkStep(op, label.toLowerCase(), r.id, (a.inv[it] ?? 0) + (it === 'baya' ? 4 : it === 'pescado' ? 3 : 6))]) });
     }
+    this.shoreBoatActs(a, out);
     if (best?.kind !== 'pesca' && w.waterDist(a.x, a.z) <= 1 && ageYears(a) >= 7 && !this.inside)   // en cualquier orilla se puede tirar la línea
       out.push({ id: 'pescar', label: 'Tirar la línea', run: () => order(a, 'oficio', [mkStep('pescar', 'pescar', 0, (a.inv.pescado ?? 0) + 3)]) });
     if (w.waterDist(a.x, a.z) < 2.4) out.push({ id: 'beber', label: 'Tomar agua', run: () => order(a, 'sed', [mkStep('beber', 'tomar agua')]) });
@@ -513,7 +621,9 @@ export class Avatar {
     const a = this.agent; if (!a) return;
     if (this.talk) this.talk = null;
     this.manual = false;
-    if (!adopt(a, this.sim, id)) this.tell('Ahora no se puede');
+    if (!adopt(a, this.sim, id)) { this.tell('Ahora no se puede'); return; }
+    const first = a.plan?.steps[0]?.op;
+    if (a.afloat && a.plan && first !== 'remar' && first !== 'pescarMar' && first !== 'amarrar') a.plan.steps.unshift(...backToShore(a, this.sim));   // primero, a tierra
   }
   /** Lo que estás haciendo (en primera persona). */
   now(): string {
@@ -522,6 +632,10 @@ export class Avatar {
     if (a.stranded) return a.escort ? 'Me llevan a cuestas' : 'Tirado en la arena, sin fuerzas';
     if (a.lost) return 'Perdido: no sé volver';
     if (bedridden(a)) return 'En cama: no me puedo levantar';
+    if (!st && a.afloat && !this.talk) {
+      const b = this.sim.boatById(a.afloat), k = b?.kind ?? 'bote';
+      return a.moving > 0.15 ? (k === 'velero' ? 'Navego' : k === 'lancha' ? 'Ando en lancha' : 'Remo') : `En ${elBote(k)}, mar adentro`;
+    }
     return st ? doing(st.label) : this.talk ? `Hablando con ${this.talk.b.name}` : '';
   }
   /** Lo que le pasa por la cabeza: primero el cuerpo, después lo último que pensó. */
@@ -560,7 +674,8 @@ export class Avatar {
     const op = a.plan?.steps[a.plan.i]?.op;
     if (!op) return base;
     if (op === 'dormir') return Math.max(base, 20);
-    if (op === 'ir' || op === 'irRec' || op === 'irAg' || op === 'hablar' || op === 'cortejar' || op === 'regalar') return base;
+    if (op === 'ir' || op === 'irRec' || op === 'irAg' || op === 'hablar' || op === 'cortejar' || op === 'regalar' || op === 'remar' || op === 'zarpar' || op === 'amarrar') return base;
+    if (op === 'pescarMar') return Math.max(base, 3);
     // sentado (comer, descansar, junto al fuego, estudiar): sin apuro, que se vea; el trabajo largo, más ligero
     if (op === 'esperar' || op === 'comer' || op === 'cenar' || op === 'beber' || op === 'pasatiempo' || op === 'fogon' || op === 'tumba' || op === 'estudiar') return Math.max(base, 1.5);
     return Math.max(base, 6);

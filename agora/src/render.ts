@@ -16,6 +16,7 @@ import { Structure, deliveredFrac } from './structures';
 import { Design, Wall, Roof } from './design';
 import type { Res, World } from './world';
 import { STONE, WOOD, DOOR, COLUMN, IRON, GOLD, STEEL, WALL_COLOR, ROOF_COLOR, Pat, WALL_PAT, ROOF_PAT, WALL_DEN, MODERN, hash3, tintHue, Kit, box } from './kit';
+import type { Bote } from './boats';
 import { occupancy, spotWorld, buildRoom, roomKey, toLocal, Room, Pose, WOOL, type Place } from './interior';
 import { Walls, destOf } from './walls';
 import type { Agent } from './agent';
@@ -459,6 +460,10 @@ export class Renderer {
   glowIn = new THREE.MeshBasicMaterial({ vertexColors: true }); // brasas, pantallas, la lámpara
   private cutCache = new Map<string, { body: THREE.BufferGeometry; wins: THREE.BufferGeometry | null }>();
   private blankets!: THREE.InstancedMesh;
+  private boatBox!: THREE.InstancedMesh; private boatSail!: THREE.InstancedMesh; private nbb = 0; private nbs = 0;
+  private boatM = new THREE.Matrix4(); private partM = new THREE.Matrix4(); private wakeT = new Map<number, number>();
+  private bE = new THREE.Euler(); private bQ = new THREE.Quaternion(); private bV = new THREE.Vector3(); private bS = new THREE.Vector3();
+  private bE2 = new THREE.Euler(); private bQ2 = new THREE.Quaternion(); private bV2 = new THREE.Vector3(); private bS2 = new THREE.Vector3();
   private gear!: THREE.InstancedMesh;      // herramientas, bloques y bolsas (cajas)
   private gearR!: THREE.InstancedMesh;     // troncos, el asta de la lanza, el balde (cilindros)
   private ng = 0; private nr = 0;
@@ -906,6 +911,12 @@ export class Renderer {
     this.blankets.instanceMatrix.setUsage(THREE.DynamicDrawUsage);
     this.blankets.castShadow = true; this.blankets.receiveShadow = true; this.blankets.frustumCulled = false; this.blankets.count = 0;
     this.scene.add(this.blankets);
+    // los botes: tablas (cajas) y velas (triángulos), todos en dos tandas
+    this.boatBox = new THREE.InstancedMesh(new THREE.BoxGeometry(1, 1, 1), new THREE.MeshLambertMaterial({ flatShading: true }), 900);
+    const sailG = new THREE.BufferGeometry();
+    sailG.setAttribute('position', new THREE.Float32BufferAttribute([0, 0, 0, 0, 1, 0, 0, 0, 1], 3)); sailG.computeVertexNormals();
+    this.boatSail = new THREE.InstancedMesh(sailG, new THREE.MeshLambertMaterial({ side: THREE.DoubleSide }), 60);
+    for (const m of [this.boatBox, this.boatSail]) { m.instanceMatrix.setUsage(THREE.DynamicDrawUsage); m.castShadow = true; m.receiveShadow = true; m.frustumCulled = false; m.count = 0; this.scene.add(m); }
     this.gear = new THREE.InstancedMesh(new THREE.BoxGeometry(1, 1, 1), new THREE.MeshLambertMaterial({ flatShading: true }), this.MAXA * 4);
     this.gearR = new THREE.InstancedMesh(new THREE.CylinderGeometry(0.5, 0.5, 1, 7), new THREE.MeshLambertMaterial({ flatShading: true }), this.MAXA * 3);
     for (const m of [this.gear, this.gearR]) { m.instanceMatrix.setUsage(THREE.DynamicDrawUsage); m.castShadow = true; m.frustumCulled = false; m.count = 0; this.scene.add(m); }
@@ -1605,6 +1616,7 @@ export class Renderer {
     wm.fogCol.value.copy(fog.color); wm.fogNear.value = fog.near; wm.fogFar.value = fog.far; wm.glow.value = glow;
     this.syncClouds(dt, twi);
     this.waterLife();
+    this.syncBoats(dt);
     this.windU.time.value = this.time; this.windU.wind.value = 1 + wet * 2.2;
     if (Math.abs(s.tick - this.wearAt) >= 24) { this.wearAt = s.tick; this.syncWear(); }   // los caminos, cada tanto
     const night = day < 0.08;
@@ -1658,12 +1670,13 @@ export class Renderer {
       if (this.fastForward) { a.rx = lerp(a.rx, a.x, 0.5); a.rz = lerp(a.rz, a.z, 0.5); a.ry = lerp(a.ry, a.y, 0.5); }
       else if (a.id === this.ctrl) this.alongTrail(a);                      // a quien manejás lo frenan las paredes de verdad
       else { this.alongTrail(a, this.walk(a, occ.get(a.id))); const fl = this.walls.floorUnder(a.rx, a.rz); if (fl > a.ry) a.ry = fl; }
+      if (a.afloat) a.ry = 0;                                               // en el bote: sobre el agua, no sobre el fondo
       const y = ageYears(a);
       const sc = (y < 16 ? lerp(0.52, 1, clamp(y / 16, 0, 1)) : 1) * a.height;
       const carrier = a.stranded && a.escort ? s.byId(a.escort) : undefined;
       // la figura entera: de pie mirando adonde va, o tendida (en la arena, o al hombro de quien la carga)
       const ph = this.time * 8.5 + a.id * 1.7, walk = clamp(a.moving, 0, 1);
-      let swing = Math.sin(ph) * 0.55 * walk, armA = -swing * 0.85, armB = swing * 0.85;
+      let swing = Math.sin(ph) * 0.55 * walk, armA = -swing * 0.85, armB = swing * 0.85, seated = false;
       const op = a.plan?.steps[a.plan.i]?.op;
       // ¿está acomodado? adentro, en su lugar (su cama, su silla, su banco); afuera, tendido al raso o sentado en el suelo
       const pl = occ.get(a.id);
@@ -1699,10 +1712,21 @@ export class Renderer {
           const w = Math.sin(this.time * 6.5 + a.id);
           armA = -1.1 - w * 0.7; armB = -1.0 - w * 0.7;
         } else if (walk < 0.1 && op === 'hablar') { armA = -0.25 - Math.sin(this.time * 3 + a.id) * 0.25; }
+        const bt = a.afloat ? s.boatById(a.afloat) : undefined;
+        if (bt) {                                                          // sentado en el bote, meciéndose con el agua
+          const t = this.time + bt.id * 1.37;
+          this.fV.set(a.rx, Math.sin(t * 1.6) * 0.045 + (bt.kind === 'canoa' ? 0.1 : 0.24) + 0.05 - 0.58 * sc, a.rz);
+          seated = true;
+          if (walk > 0.1) {
+            if (bt.kind === 'canoa') { const sw = Math.sin(t * 3.4); armA = -1.15 + sw * 0.5; armB = -1.15 - sw * 0.5; }
+            else if (bt.kind === 'bote') armA = armB = -1.05 + Math.sin(t * 3.4) * 0.5;
+            else { armA = -0.55; armB = -0.2; }                                // la caña del timón, el volante
+          } else if (op !== 'pescarMar') { armA = -0.35; armB = -0.3; }
+        }
       }
       // lo que tiene en la mano o lleva encima (de pie: ni sentado ni acostado, ni cargando a alguien al hombro)
       const gear = !m && !a.stranded && !escorts.has(a.id) ? this.gearOf(a, op, walk, y) : null;
-      if (gear?.g === 'caña') this.rodState(a, gear, sc);
+      if (gear?.g === 'caña') this.rodState(a, gear, sc, this.fV.y);
       else if (this.fishSeen.has(a.id)) { this.fishSeen.delete(a.id); this.fishZ.delete(a.id); }
       if (gear) switch (gear.g) {
         case 'caña': armA = -0.95 - gear.k * 0.55; armB = -0.62; break;          // la caña adelante; al sacar uno, para arriba
@@ -1720,6 +1744,7 @@ export class Renderer {
         this.strikeK.set(a.id, k);
       }
       let legA = swing, legB = -swing;
+      if (seated) legA = legB = -1.15;
       this.fQ.setFromEuler(this.fE);
       if (m && !a.stranded) {
         // de pie a acostado (o sentado): el cuerpo gira y baja de a poco
@@ -1918,7 +1943,8 @@ export class Renderer {
   private gearOf(a: Agent, op: string | undefined, walk: number, y: number) {
     const r = this.gr, inv = a.inv;
     r.g = ''; r.col = 0; r.n = 1;
-    if (walk < 0.1 && y >= 6 && !a.carrying && (op === 'pescar' || (op === 'pasatiempo' && a.pastime === 'pescar' && !a.plan?.steps[a.plan.i]?.a1))) { r.g = 'caña'; return r; }
+    if (walk < 0.1 && y >= 6 && !a.carrying && (op === 'pescar' || op === 'pescarMar' || (op === 'pasatiempo' && a.pastime === 'pescar' && !a.plan?.steps[a.plan.i]?.a1))) { r.g = 'caña'; return r; }
+    if (a.afloat) return r;                                              // en el bote no se lleva nada a cuestas
     if (y < 11 || a.carrying) return r;
     if (op === 'balde') { r.g = 'balde'; return r; }
     if (walk < 0.1 && op) {
@@ -1959,8 +1985,124 @@ export class Renderer {
     if (a.role === 'guardia') r.g = 'lanza';
     return r;
   }
+  /** Los botes: amarrados frente a su orilla, a medio hacer sobre caballetes, o en el agua con su dueño adentro. */
+  private syncBoats(dt: number) {
+    const s = this.sim;
+    this.nbb = 0; this.nbs = 0;
+    for (const b of s.fleet) {
+      const a = b.out ? s.byId(b.out) : undefined;
+      const sailing = !!a && a.alive && a.afloat === b.id;
+      const t = this.time + b.id * 1.37;
+      let x = b.wx, z = b.wz, y = 0, rot = b.rot, moving = 0;
+      if (sailing) { x = a!.rx; z = a!.rz; rot = a!.facing; moving = clamp(a!.moving, 0, 1); }
+      else if (b.prog < 1) {                                               // en la playa, sobre los caballetes
+        x = b.x + Math.cos(b.rot + Math.PI / 2) * 1.5; z = b.z + Math.sin(b.rot + Math.PI / 2) * 1.5;
+        y = Math.max(0.05, this.sim.world.heightAt(x, z)) + 0.42; rot = b.rot + Math.PI / 2;
+      }
+      const wet = b.prog >= 1;
+      const heel = sailing && b.kind === 'velero' && moving > 0.1 ? 0.14 : 0;
+      const bob = wet ? Math.sin(t * 1.6) * 0.045 : 0;
+      const pitch = wet ? Math.sin(t * 1.25 + 1) * 0.03 - (sailing && b.kind === 'lancha' && moving > 0.1 ? 0.09 : 0) : 0;
+      const roll = wet ? Math.sin(t * 1.05) * 0.045 + heel : 0;
+      this.bE.set(pitch, -rot + Math.PI / 2, roll, 'YXZ'); this.bQ.setFromEuler(this.bE);
+      this.bV.set(x, y + bob, z); this.bS.set(1, 1, 1);
+      this.boatM.compose(this.bV, this.bQ, this.bS);
+      this.drawBoat(b, sailing ? a! : undefined, moving, t);
+      // la estela: ondas que quedan atrás (más con la lancha)
+      if (sailing && moving > 0.3 && !this.fastForward) {
+        const k = (this.wakeT.get(b.id) ?? 0) + dt * (b.kind === 'lancha' ? 7 : 2.2);
+        if (k >= 1) {
+          const back = b.kind === 'lancha' ? 2.2 : 1.6;
+          this.ripple(x - Math.cos(rot) * back, z - Math.sin(rot) * back, b.kind === 'lancha' ? 0.9 : 0.6);
+          this.wakeT.set(b.id, 0);
+        } else this.wakeT.set(b.id, k);
+      }
+    }
+    this.boatBox.count = this.nbb; this.boatBox.instanceMatrix.needsUpdate = true;
+    if (this.boatBox.instanceColor) this.boatBox.instanceColor.needsUpdate = true;
+    this.boatSail.count = this.nbs; this.boatSail.instanceMatrix.needsUpdate = true;
+    if (this.boatSail.instanceColor) this.boatSail.instanceColor.needsUpdate = true;
+  }
+  /** Una tabla del bote, en sus coordenadas (z: hacia la proa; y: arriba), girada en X y después en Y. */
+  private bp(x: number, y: number, z: number, sx: number, sy: number, sz: number, col: number, rx = 0, ry = 0) {
+    if (this.nbb >= 900) return;
+    this.bE2.set(rx, ry, 0, 'YXZ'); this.bQ2.setFromEuler(this.bE2);
+    this.bV2.set(x, y, z); this.bS2.set(sx, sy, sz);
+    this.partM.compose(this.bV2, this.bQ2, this.bS2).premultiply(this.boatM);
+    this.boatBox.setMatrixAt(this.nbb, this.partM);
+    this.boatBox.setColorAt(this.nbb, this.tmpC.setHex(col));
+    this.nbb++;
+  }
+  private drawBoat(b: Bote, a: Agent | undefined, moving: number, t: number) {
+    const P = this.bp.bind(this);
+    const done = b.prog >= 1, raw = 0x9a7a52, dark = 0x4a3424;
+    const paint = done || b.prog > 0.85 ? b.color : raw;
+    const sideH = done ? 1 : Math.min(1, b.prog * 1.4);                     // a medio hacer: las costillas, y los costados que suben
+    const stroke = Math.sin(t * 3.4), rowing = !!a && moving > 0.1;
+    if (!done) {                                                          // los caballetes y unas tablas sueltas
+      for (const zz of [-0.8, 0.8]) { P(0.45, -0.24, zz, 0.08, 0.5, 0.08, dark); P(-0.45, -0.24, zz, 0.08, 0.5, 0.08, dark); P(0, 0.0, zz, 1.1, 0.08, 0.1, dark); }
+      P(1.3, -0.38, 0.2, 0.3, 0.05, 2.2, raw, 0, 0.12); P(1.45, -0.33, -0.1, 0.28, 0.05, 2.0, raw, 0, -0.08);
+    }
+    switch (b.kind) {
+      case 'canoa': {                                                     // un tronco ahuecado: oscuro, angosto, con las puntas levantadas
+        const w = done ? 0x5b3c22 : 0x7b5a3a;
+        P(0, -0.02, 0, 0.5, 0.12, 2.5, dark);
+        P(0.27, 0.1, 0, 0.08, 0.26 * sideH, 2.5, w); P(-0.27, 0.1, 0, 0.08, 0.26 * sideH, 2.5, w);
+        P(0, 0.1, 1.45, 0.34, 0.24, 0.55, w, -0.25); P(0, 0.1, -1.45, 0.34, 0.24, 0.55, w, 0.25);
+        if (a) {                                                          // el remo de pala: de un lado y del otro
+          const side = rowing ? (Math.sin(t * 1.7) > 0 ? 1 : -1) : 1, sw = rowing ? stroke * 0.5 : 0;
+          P(side * 0.42, 0.42, 0.25 + sw * 0.4, 0.05, 1.3, 0.05, 0xb8955f, 0.5 - sw * 0.6, 0);
+          P(side * 0.5, -0.12, 0.62 + sw * 0.7, 0.04, 0.42, 0.17, 0xb8955f, 0.5 - sw * 0.6, 0);
+        }
+        break;
+      }
+      case 'bote': case 'velero': case 'lancha': {
+        const big = b.kind !== 'bote', L = big ? 3.4 : 2.6, W = big ? 1.2 : 1.0;
+        const hull = b.kind === 'bote' ? paint : done ? 0xece7dc : raw;
+        P(0, -0.02, 0, W - 0.16, 0.12, L, dark);                                          // el fondo
+        P(W / 2, 0.16, 0, 0.08, 0.38 * sideH, L, hull); P(-W / 2, 0.16, 0, 0.08, 0.38 * sideH, L, hull);   // los costados
+        P(0, 0.16, -L / 2, W, 0.38 * sideH, 0.08, hull);                                  // la popa
+        P(W * 0.24, 0.2, L / 2 + 0.28, 0.08, 0.38 * sideH, 0.8, hull, 0, -0.62);          // la proa
+        P(-W * 0.24, 0.2, L / 2 + 0.28, 0.08, 0.38 * sideH, 0.8, hull, 0, 0.62);
+        if (!done) for (let k = -1; k <= 1; k++) P(0, 0.2, k * L * 0.3, W, 0.42, 0.06, raw);   // las costillas
+        if (done) {
+          P(W / 2, 0.36, 0, 0.12, 0.05, L, 0xd9cfb8); P(-W / 2, 0.36, 0, 0.12, 0.05, L, 0xd9cfb8);   // la borda
+          if (b.kind !== 'bote') { P(W / 2 + 0.01, 0.27, 0, 0.08, 0.07, L * 0.9, b.color); P(-W / 2 - 0.01, 0.27, 0, 0.08, 0.07, L * 0.9, b.color); }   // la franja
+        }
+        if (b.kind === 'bote') {
+          P(0, 0.24, -0.2, W - 0.1, 0.05, 0.26, 0xb69a6e); P(0, 0.24, 0.75, W - 0.1, 0.05, 0.26, 0xb69a6e);   // los bancos
+          if (done) for (const sd of [1, -1]) {                                          // los remos: en el agua remando; si no, adentro
+            if (a) {
+              const sweep = rowing ? stroke * 0.55 : 0.1, dip = rowing ? 0.28 + Math.cos(t * 3.4) * 0.12 : 0.3;
+              P(sd * (W / 2 + 0.75), 0.18, 0.05 + sweep * 0.6, 1.7, 0.05, 0.06, 0xc9ab7a, 0, sd * sweep);
+              P(sd * (W / 2 + 1.5), 0.02 - dip * 0.2, 0.05 + sweep * 1.1, 0.42, 0.04, 0.16, 0xc9ab7a, 0, sd * sweep);
+            } else P(sd * 0.2, 0.2, 0, 0.06, 0.05, 2.2, 0xc9ab7a);
+          }
+        } else if (b.kind === 'velero' && done) {
+          P(0, 0.38, L / 2 - 0.4, W - 0.2, 0.05, 1.0, 0xb69a6e);                          // la cubierta de proa
+          P(0, 1.95, 0.55, 0.08, 3.2, 0.08, 0xd8cfb8);                                    // el mástil
+          const swing = a && moving > 0.1 ? 0.35 * Math.sign(Math.sin(this.sim.day * 0.7 + 1) - 0.0001) : 0;
+          P(Math.sin(swing) * 0.8, 0.82, 0.55 - Math.cos(swing) * 0.8, 0.06, 0.06, 1.6, 0xc9b896, 0, swing);   // la botavara
+          if (a && moving > 0.1) {                                                        // la vela, inflada
+            this.bE2.set(0, swing, 0, 'YXZ'); this.bQ2.setFromEuler(this.bE2);
+            this.bV2.set(0, 0.88, 0.55); this.bS2.set(1, 2.9, -1.65);
+            this.partM.compose(this.bV2, this.bQ2, this.bS2).premultiply(this.boatM);
+            if (this.nbs < 60) { this.boatSail.setMatrixAt(this.nbs, this.partM); this.boatSail.setColorAt(this.nbs, this.tmpC.setHex(0xf2ecdc)); this.nbs++; }
+          } else P(0, 0.95, -0.1, 0.16, 0.16, 1.4, 0xe9e1cf);                             // la vela recogida sobre la botavara
+          P(0, 0.3, -L / 2 - 0.12, 0.06, 0.5, 0.14, 0x6b4f33, 0.3);                       // el timón
+        } else if (b.kind === 'lancha' && done) {
+          P(0, 0.42, 0.25, 0.5, 0.42, 0.34, 0x8d939a);                                    // el puesto de mando
+          P(0, 0.7, 0.62, W - 0.24, 0.36, 0.05, 0x9fc3d6, -0.5);                          // el parabrisas
+          P(0, 0.42, -L / 2 - 0.16, 0.3, 0.5, 0.32, 0x22262b);                            // el motor de afuera
+          P(0, 0.0, -L / 2 - 0.2, 0.08, 0.5, 0.08, 0x2c3036);
+          P(0, 0.26, L / 2 - 0.35, W - 0.3, 0.05, 0.6, 0xd9d4c8);                         // la cubierta de proa
+        }
+        break;
+      }
+    }
+  }
   /** Con la caña: hasta dónde llega la línea, cómo se mueve la boya y si recién sacó uno. */
-  private rodState(a: Agent, gr: { wy: number; k: number; bob: number; fz: number }, sc: number) {
+  private rodState(a: Agent, gr: { wy: number; k: number; bob: number; fz: number }, sc: number, oy: number) {
     const f = a.inv.pescado ?? 0, prev = this.fishSeen.get(a.id);
     let fz = this.fishZ.get(a.id);
     if (fz === undefined) {                                               // el primer punto con agua de verdad adelante
@@ -1978,7 +2120,7 @@ export class Renderer {
     this.fishSeen.set(a.id, f);
     const ct = this.catchAt.get(a.id);
     gr.k = ct !== undefined && this.time - ct < 1.7 ? 1 - (this.time - ct) / 1.7 : 0;
-    gr.wy = -a.ry / sc; gr.fz = fz;
+    gr.wy = -oy / sc; gr.fz = fz;
     const nib = Math.max(0, Math.sin(this.time * 0.9 + a.id * 2.1) - 0.9) * 0.6;   // a veces la boya tironea: algo anda
     gr.bob = Math.sin(this.time * 2.2 + a.id) * 0.02 - nib;
   }

@@ -66,6 +66,7 @@ export class UI {
   onSound: () => void = () => {};
   onLive: (id: number) => void = () => {};
   soundOn: () => boolean = () => true;
+  musicOn: () => boolean = () => true;
   hitos: { got: Set<string> } | null = null;
   speed = 1; paused = false; followOn = false;
 
@@ -117,10 +118,20 @@ export class UI {
       mk(lab, () => { this.speed = v; this.paused = false; this.onSpeed(v); }, `b-s${v}`);
     }
     mk('⌖', () => this.onFollow(), 'b-fol');
-    mk('♪', () => this.onSound(), 'b-snd');
+    mk('♫', () => { this.onSound(); this.syncSnd(); }, 'b-snd');
     mk('?', () => this.onHelp(), 'b-help');
   }
 
+  /** El botón del sonido: ♫ con música, ♪ sólo sonido, tachado en silencio. */
+  syncSnd() {
+    const snd = document.getElementById('b-snd');
+    if (!snd) return;
+    const on = this.soundOn(), mus = this.musicOn();
+    snd.classList.toggle('mute', !on);
+    const txt = mus ? '♫' : '♪';
+    if (snd.textContent !== txt) snd.textContent = txt;
+    snd.title = mus ? 'Música y sonido' : on ? 'Sólo sonido' : 'Silencio';
+  }
   /** Abre (o cierra, si ya estaba abierto) el panel de abajo en pantallas chicas. */
   sheet(name: 'alma' | 'pueblo' | '') {
     const b = document.body.classList, open = name && !b.contains(`sheet-${name}`);
@@ -142,7 +153,7 @@ export class UI {
     for (const v of [1, 2, 3, 4, 5, 6]) document.getElementById(`b-s${v}`)?.classList.toggle('on', !this.paused && this.speed === v);
     document.getElementById('b-pause')?.classList.toggle('on', this.paused);
     document.getElementById('b-fol')?.classList.toggle('on', this.followOn);
-    document.getElementById('b-snd')?.classList.toggle('mute', !this.soundOn());
+    this.syncSnd();
 
     this.renderChron();
     this.renderTown();

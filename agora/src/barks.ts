@@ -88,7 +88,20 @@ function work(s: Sim, a: Agent, op: string, s1: string, a1: number, sd: number):
     case 'talar': return say(['¡Uf!', 'Un golpe más…', '¡Cuidado, que cae!', 'Esta madera está dura.', '¡Ahí va!']);
     case 'minar': return say(['¡Qué piedra más dura!', 'Uf, la espalda…', '¡Ahí sale una buena!', 'Una más y descanso.']);
     case 'forrajear': return say(['Acá hay moras.', 'Estas están maduras.', 'Una para mí…', 'Estas no, que están verdes.'], 'feliz');
-    case 'pescar': return fishing(a, say);
+    case 'pescar': case 'pescarMar': return fishing(a, say);
+    case 'remar': {
+      const b = s.boatById(a1), back = a.plan?.steps[a.plan.i + 1]?.op === 'amarrar', n = a.inv.pescado ?? 0;
+      if (back) return n >= 3 ? say([`¡Vuelvo con ${n}!`, 'Hoy se come pescado.', 'Qué buena salida.'], 'feliz') : say(['Ya se ve la casa.', 'De vuelta a tierra.', 'Hoy el mar no dio mucho.']);
+      if (b?.kind === 'velero') return say(['¡Qué buen viento!', 'Hay que cazar la vela.', 'Allá, donde rompe, hay cardumen.'], 'feliz');
+      if (b?.kind === 'lancha') return say(['¡Cómo corre!', '¡Agarrate!', 'Allá adelante pican.'], 'feliz');
+      return say(['Uno, dos… uno, dos…', 'Qué chiquita se ve la isla.', 'El mar está manso hoy.', 'Me arden los brazos.']);
+    }
+    case 'zarpar': return say(['¡Al agua!', 'Allá vamos.', 'Hoy salgo lejos.'], 'feliz');
+    case 'amarrar': return say(['Bien atado, que no se lo lleve la marea.', 'Tierra firme.', 'Lo dejo acá, bien seguro.']);
+    case 'hacerBote': {
+      const b = s.boatById(a1);
+      return say(b && b.prog > 0.75 ? ['¡Ya casi flota!', 'Un poco de brea acá…', 'Mañana lo echo al agua.'] : ['Una tabla más…', 'Que no le entre agua.', 'Este va a flotar.', 'Derechito, la quilla.']);
+    }
     case 'hierba': return say(['Esta sirve para la fiebre.', 'Esta no, que es amarga.', 'Hojas de las buenas.']);
     case 'fabricar': case 'turno': return craft(s, a, s1 as Item, a1, sd);
     case 'obrar': {

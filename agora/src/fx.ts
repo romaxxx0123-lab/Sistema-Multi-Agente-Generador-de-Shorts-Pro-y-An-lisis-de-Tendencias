@@ -30,6 +30,7 @@ const K: Record<FxKind, Kind> = {
   frutos:   { glyph: '✿', cls: 'hallazgo', label: true, toast: '', cue: 'frutos', major: false },
   inspira:  { glyph: '✦', cls: 'saber', label: true, toast: '', cue: 'inspira', major: false },
   despegue: { glyph: '▲', cls: 'saber', label: true, toast: 'Despegue', cue: 'despegue', major: true },
+  bote:     { glyph: '≈', cls: 'mar', label: true, toast: '', cue: 'hallazgo', major: true },          // el hito ya lo anuncia
 };
 
 // íconos de los gestos: dibujos chicos, del mismo trazo que la barra de dones

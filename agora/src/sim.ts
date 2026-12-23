@@ -18,6 +18,7 @@ import * as life from './life';
 import * as land from './landing';
 import * as pw from './powers';
 import type { Camp, Boat } from './landing';
+import { Bote, dailyBoats, boatFoot } from './boats';
 import type { News } from './news';
 import type { Purse, Gathering, Grave, Wreck, Castaway, Lost, Fire, Ruin } from './events';
 import * as soc from './society';
@@ -73,7 +74,7 @@ const MAX_STRUCT: Partial<Record<SKind, number>> = {
 
 /** Lo que pasó y dónde: la pantalla lo muestra (carteles, avisos, chispas) y suena. No cambia la simulación. */
 export type FxKind = 'nace' | 'muere' | 'pareja' | 'boda' | 'casa' | 'primera' | 'hallazgo' | 'fuego' | 'pelea' | 'incendio'
-  | 'naufrago' | 'descubre' | 'era' | 'lluvia' | 'escampa' | 'rayo' | 'frutos' | 'inspira' | 'despegue';
+  | 'naufrago' | 'descubre' | 'era' | 'lluvia' | 'escampa' | 'rayo' | 'frutos' | 'inspira' | 'despegue' | 'bote';
 export interface Fx { id: number; k: FxKind; x: number; z: number; t: number; text: string; who: number; }
 
 /** Muro mínimo (por su nivel) de lo que no puede ser de troncos. */
@@ -118,6 +119,7 @@ export class Sim {
   story: { who: number; x: number; z: number; until: number; heard: Set<number> } | null = null;   // un viejo contando historias en la plaza
   ctrl = 0;                                   // el alma que vive el jugador (0: nadie): no decide sola, hace lo que se le pide
   camp: Camp | null = null; boat: Boat | null = null;   // el fuego de los primeros días en el claro, y la barca en que llegaron
+  fleet: Bote[] = []; boatSeq = 1;               // los botes de la isla (ver boats.ts)
   found = new Set<string>();                     // lo que ya se encontró al reconocer la isla el primer día
   weather = { rain: 0, until: 0, natural: true, was: false };   // la lluvia: cuánto llueve ahora (0..1) y hasta cuándo
   rainedAt = -1e9;                               // la última vez que llovió (la tierra rinde más unos días)
@@ -322,8 +324,9 @@ export class Sim {
   birth(mother: Agent, father: Agent): boolean {
     if (this.living() >= this.maxPop + 10) return false;
     const home = this.structById(mother.home);
-    const x = home ? home.x + this.rng.range(-2, 2) : mother.x;
-    const z = home ? home.z + this.rng.range(-2, 2) : mother.z;
+    let x = home ? home.x + this.rng.range(-2, 2) : mother.x;
+    let z = home ? home.z + this.rng.range(-2, 2) : mother.z;
+    if (!this.world.walkable(x, z) && home) { x = home.x; z = home.z; }   // la casa junto al agua: adentro, no en la orilla
     const baby = makeAgent(this.rng, this.tick, x, z, this.world.heightAt(x, z), [father, mother], this.takenNames());
     baby.home = mother.home;
     // transmisión cultural: lo que se oye en casa es una ventaja, pero el oficio se aprende creciendo
@@ -356,6 +359,11 @@ export class Sim {
 
   kill(a: Agent, cause: string) {
     if (!a.alive) return;
+    if (a.afloat) {                                                     // murió en el agua: el bote vuelve a su orilla, y él con el bote
+      const b = this.boatById(a.afloat);
+      if (b) { b.out = 0; a.x = b.x; a.z = b.z; }
+      a.afloat = 0; a.y = this.world.heightAt(a.x, a.z);
+    }
     a.alive = false; a.deathTick = this.tick; a.cause = cause; a.plan = null; a.draft = null; this.liv.t = -1;
     this.counters.deaths++;
     ownerDied(this, a);
@@ -441,6 +449,7 @@ export class Sim {
       const sd = this.designById(st.design);
       if (sd && footsCross(A, footprint(sd, st.x, st.z, st.rot))) return false;
     }
+    for (const b of this.fleet) if (b.hp > 0 && footsCross(A, boatFoot(b))) return false;   // ni sobre el amarre de un bote
     return true;
   }
   /** Un solar libre cerca del pueblo. Con diseño, además, que la planta entera quepa (mirando a la plaza, como se levanta). */
@@ -455,6 +464,7 @@ export class Sim {
       if (this.world.compAt(px, pz) !== comp) continue;
       if (this.cemetery && dist(this.cemetery.x, this.cemetery.z, px, pz) < 15) continue;
       if (this.camp && dist(this.camp.x, this.camp.z, px, pz) < 6) continue;      // el fogón de los fundadores queda en medio de la plaza
+      if (this.fleet.some(b => b.hp > 0 && dist(b.x, b.z, px, pz) < 4.5)) continue;   // ni en la playa de los botes
       const md = k > 250 ? minD * 0.8 : minD;
       let ok = true;
       for (const s of this.structs) if (dist(s.x, s.z, px, pz) < Math.max(md, s.kind === 'granja' ? 11 : 0)) { ok = false; break; }
@@ -956,6 +966,7 @@ export class Sim {
    *  y curiosidad. Lo básico tarda años; lo avanzado, más; la escritura, mucho más. Lo que ya sabe alguien no se
    *  descubre: se aprende de él. */
   private discover() {
+    const order = this.orderNeed();
     for (const a of this.agents) {
       if (!a.alive || ageYears(a) < 16) continue;
       for (const skill of Object.keys(DISCOVERY) as Skill[]) {
@@ -964,13 +975,20 @@ export class Sim {
         if (!practiced && !field.some(k => a.know.has(k))) continue;          // ni lo practica ni lo conoce
         const cands = field.filter(k => !this.knownAlive.has(k) && KNOW[k].req.every(r => a.know.has(r)));
         const f = practiced ? 1 : 0.5;
-        const k = cands.find(c => this.rng.chance(0.0001 * f * (TIER[c] ?? 1) * (1 + a.traits.curiosidad * 2.4) * (0.2 + a.skills[skill])));
+        const k = cands.find(c => this.rng.chance(0.0001 * f * (TIER[c] ?? 1) * (c === 'gobierno' ? order : 1) * (1 + a.traits.curiosidad * 2.4) * (0.2 + a.skills[skill])));
         if (!k) continue;
         this.discovered(a, k);
         break;
       }
     }
     this.doResearch();
+  }
+  /** Cuánta falta hace gobernarse: entre veinte se arreglan hablando; entre sesenta, con peleas y robos, a alguien se
+   *  le ocurre que hacen falta reglas y quien las haga cumplir. */
+  private orderNeed(): number {
+    let n = 0, crimes = 0;
+    for (const a of this.agents) if (a.alive) { n++; crimes += a.crimes; }
+    return 1 + Math.max(0, n - 30) / 12 + Math.min(2, crimes / 20);
   }
   /** Cada día, quien trabajó en la universidad, el laboratorio o la fábrica (o en la fragua, la botica y la cantera,
    *  sabiendo lo que hace falta) suma una jornada al invento más avanzado de los que puede encarar. El que completa lo
@@ -1053,6 +1071,10 @@ export class Sim {
     return 'se le afina la mano';
   }
 
+  /** Su bote (terminado y entero). */
+  boatOf(a: Agent): Bote | undefined { return this.fleet.find(b => b.owner === a.id && b.prog >= 1 && b.hp > 0); }
+  boatById(id: number): Bote | undefined { return id ? this.fleet.find(b => b.id === id) : undefined; }
+
   converse(a: Agent, b: Agent, conspiring: boolean) { soc.converse(this, a, b, conspiring); }
   foundPlot(a: Agent, target: number) { return soc.foundPlot(this, a, target); }
 
@@ -1078,10 +1100,11 @@ export class Sim {
       if (ageYears(a) < 7 && !still && (!ctrl || ageYears(a) < 1.2)) {   // los críos siguen a su madre (al bebé lo lleva ella, aunque lo vivas vos)
         const m = this.byId(a.parents[1] ?? a.parents[0] ?? 0);
         const d = m && m.alive ? dist(a.x, a.z, m.x, m.z) : 0;
-        if (m && d > 8) {
+        if (m && d > 8 && !m.afloat) {                                  // (si salió al mar, se quedan en la orilla)
           const step = Math.min(speedOf(a), d - 6), nx = a.x + (m.x - a.x) / d * step, nz = a.z + (m.z - a.z) / d * step;
           if (d > 30 || !this.world.walkable(nx, nz) || this.world.compAt(nx, nz) !== this.world.compAt(m.x, m.z)) {
             a.x = m.x + this.rng.range(-1.2, 1.2); a.z = m.z + this.rng.range(-1.2, 1.2); a.trail = [...m.trail];   // la madre lo lleva en brazos
+            if (!this.world.walkable(a.x, a.z)) { a.x = m.x; a.z = m.z; }   // (en la orilla, no al agua)
           } else { a.x = nx; a.z = nz; }
           a.y = this.world.heightAt(a.x, a.z); a.moving = 1;
         }
@@ -1188,6 +1211,7 @@ export class Sim {
     // la nómina al día: sólo quienes siguen vivos y trabajando ahí (el que heredó el taller no hereda al empleado que se fue)
     for (const st of this.structs) if (st.built && st.workers.length) st.workers = st.workers.filter(w => { const x = this.byId(w); return !!x && x.alive && x.job?.at === st.id; });
     this.modernDaily();
+    dailyBoats(this);
     this.world.fadeWear();
     this.discover();
     dailyDogs(this);

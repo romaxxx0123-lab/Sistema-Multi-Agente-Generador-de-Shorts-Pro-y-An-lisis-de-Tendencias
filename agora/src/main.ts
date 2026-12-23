@@ -7,6 +7,7 @@ import { TICKS_PER_YEAR, hourOf } from './core';
 import * as ev from './events';
 import { Guide } from './guide';
 import { Sound } from './audio';
+import { Music, MoodWatch } from './music';
 import { Effects } from './fx';
 import { Bubbles } from './bubbles';
 import { CHAT } from './chatter';
@@ -30,6 +31,7 @@ const TPS = [0, 0.15, 1, 6, 40, 240, 1500];                 // VI: tan rápido c
 const params = new URLSearchParams(location.search);
 const boot = document.getElementById('boot') as HTMLElement;
 const sound = new Sound();
+const music = new Music(sound), moods = new MoodWatch();
 // los navegadores no dejan sonar hasta que se toca algo: el primer toque o tecla lo habilita
 const unlock = () => sound.unlock();
 addEventListener('pointerdown', unlock, { once: false, passive: true });
@@ -157,8 +159,15 @@ async function start(seed: number, warp: number, from?: { sim: Sim; view?: SaveV
   const dones = new Dones(sim, ui, rend, sound);
   const hitos = new Hitos(sim, h => fx.announce(h.name, 'Hito', 'hito'));
   ui.hitos = hitos;
-  ui.onSound = () => sound.toggle();
+  // el botón ♪ va y viene: música y sonido → sólo sonido → silencio
+  ui.onSound = () => {
+    if (sound.on && music.on) music.set(false);
+    else if (sound.on) sound.toggle();
+    else { sound.toggle(); music.set(true); }
+  };
   ui.soundOn = () => sound.on;
+  ui.musicOn = () => sound.on && music.on;
+  sound.onMajor = () => music.duck();
   document.getElementById('hud')!.addEventListener('click', e => { if ((e.target as HTMLElement).closest('.btn')) sound.play('click'); });
   const guide = new Guide(sim, ui, rend, () => dones.used);
   ui.onHelp = () => { if (!guide.on) guide.start(); };
@@ -265,6 +274,7 @@ async function start(seed: number, warp: number, from?: { sim: Sim; view?: SaveV
       ui.followOn = false; rend.follow = 0;
     } else {
       rend.yaw -= dx * 0.005;
+      if (avatar.id) avatar.touchCam();
       rend.pitch = Math.max(avatar.id ? 0.06 : 0.18, Math.min(1.45, rend.pitch + dy * 0.004));
       if (rend.ease) { delete rend.ease.yaw; delete rend.ease.pitch; }   // la mano manda sobre la cámara que se acomoda
     }
@@ -403,6 +413,7 @@ async function start(seed: number, warp: number, from?: { sim: Sim; view?: SaveV
     if (frame % 6 === 0) {
       const c = sim.camp, near = c && !c.out && c.lit ? Math.max(0, 1 - Math.hypot(c.x - rend.target.x, c.z - rend.target.z) / 70) * (rend.dolly < 110 ? 1 : 0) : 0;
       sound.ambience({ hour: hourOf(sim.tick), zoom: rend.dolly, rain: rend.rainLevel, fire: near, running: !paused, fast: TPS[speed] > 40 });
+      music.update({ hour: hourOf(sim.tick), era: sim.era, rain: rend.rainLevel, mood: moods.update(sim.fx, now, avatar.agent), fast: TPS[speed] > 40 });
     }
     if (frame % 10 === 0) { rend.syncStructures(); rend.maybeSyncResources(true); }
     if (frame % (avatar.id ? 15 : 6) === 0) ui.update(rend);
@@ -422,7 +433,7 @@ async function start(seed: number, warp: number, from?: { sim: Sim; view?: SaveV
   (window as any).ev = ev;
   (window as any).dones = dones;
   (window as any).agora = { chat: CHAT, bubbles, futuro: () => futuro(sim), layout: (id: number) => { const st = sim.structById(id); return st ? layoutOf(sim, st) : null; } };
-  (window as any).sound = sound;
+  (window as any).sound = sound; (window as any).music = music;
   (window as any).avatar = avatar;
   (window as any).play = play;
   (window as any).agora.save = saveNow;
