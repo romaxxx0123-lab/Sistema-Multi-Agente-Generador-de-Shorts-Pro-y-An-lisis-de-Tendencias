@@ -801,3 +801,20 @@
     transform: rotate(1deg) scale(1.03);
   }
 }
+
+/* Pececito con las especies de la Pecera que faltan en cada región. */
+.chart .ch-fish .body,
+.chart .ch-fish .tail {
+  fill: #2aa6a0;
+  stroke: #173a44;
+  stroke-width: 1.3;
+  stroke-linejoin: round;
+}
+
+.chart .ch-fish text {
+  fill: #fff;
+  font-family: var(--font-game, 'Fredoka', sans-serif);
+  font-size: 7.5px;
+  font-weight: 800;
+  pointer-events: none;
+}

@@ -9,6 +9,7 @@
  */
 import { REGIONS } from '../../data/regions';
 import { FINAL_REGION } from '../../data/story';
+import { newSpeciesIn } from '../../sim/collection';
 import { eventStatusText } from '../../sim/events';
 import { minuteOfDay } from '../../sim/time';
 import {
@@ -362,6 +363,24 @@ function skulls(d: number): VNode {
 }
 
 /** Carta náutica de pergamino. */
+/**
+ * Pececito con el número de especies de la Pecera que aún no tienes y pican en esa región: así la
+ * colección también guía el rumbo. Solo en regiones conocidas.
+ */
+function fishBadge(sim: UiEnv['ctx']['sim'], regionId: string, known: boolean): VNode | null {
+  if (!known) return null;
+  const n = newSpeciesIn(sim, regionId).length;
+  if (n <= 0) return null;
+  return h(
+    'g',
+    { class: 'ch-fish', transform: 'translate(-18 -12)' },
+    h('title', null, n === 1 ? '1 especie por pescar aquí' : `${n} especies por pescar aquí`),
+    h('path', { d: 'M5 0 L11 -4.5 L11 4.5 Z', class: 'tail' }),
+    h('ellipse', { rx: 7.5, ry: 5.5, class: 'body' }),
+    h('text', { x: -0.5, y: 2.6, 'text-anchor': 'middle' }, String(n)),
+  );
+}
+
 function chart(env: UiEnv, sel: string | null): VNode {
   const sim = env.ctx.sim;
   const v = sim.state.voyage;
@@ -439,6 +458,7 @@ function chart(env: UiEnv, sel: string | null): VNode {
       known ? regionArt(r.id) : null,
       !known ? h('g', { class: 'ch-fog' }, h('circle', { cx: -8, cy: 0, r: 9 }), h('circle', { cx: 4, cy: -4, r: 10 }), h('circle', { cx: 10, cy: 4, r: 8 }), h('text', { y: 4, 'text-anchor': 'middle', class: 'ch-q' }, '?')) : null,
       option ? h('ellipse', { rx: 25, ry: 18, class: 'ch-ring' }) : null,
+      fishBadge(sim, r.id, known),
       gated.has(r.id) ? h('g', { transform: 'translate(14 -12)', class: 'ch-lock' }, h('circle', { r: 5.5 }), h('path', { d: 'M-2 0 l0 -2 a2 2 0 0 1 4 0 l0 2 M-3 0 l6 0 l0 3.5 l-6 0 z' })) : null,
       label,
     );

@@ -276,12 +276,17 @@ describe('progresión: rango de la ciudad', () => {
 
   it('el adorno del barco solo se anuncia si el render lo dibuja (sin promesas de mentira)', () => {
     const sim = fresh();
-    expect(rankStatus(sim).next!.decorLabel).toBeNull();
-    SHIP_DECOR_DRAWN.add('banderines');
+    // El render (ship/rankDecor.ts) registra sus adornos al importarse: si este archivo llegara a
+    // cargarlo, se respeta lo que hubiera y se deja como estaba.
+    const had = SHIP_DECOR_DRAWN.has('banderines');
+    SHIP_DECOR_DRAWN.delete('banderines');
     try {
+      expect(rankStatus(sim).next!.decorLabel).toBeNull();
+      SHIP_DECOR_DRAWN.add('banderines');
       expect(rankStatus(sim).next!.decorLabel).toBe('Banderines');
     } finally {
-      SHIP_DECOR_DRAWN.delete('banderines');
+      if (had) SHIP_DECOR_DRAWN.add('banderines');
+      else SHIP_DECOR_DRAWN.delete('banderines');
     }
   });
 
