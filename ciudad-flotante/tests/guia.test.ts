@@ -7,7 +7,8 @@ import { Simulation } from '../src/sim/Simulation';
 import { createNewGame } from '../src/sim/newGame';
 import { addItem } from '../src/sim/inventory';
 import { currentTutorial, markTutorial, restartTutorial, tutorialChapter, TUTORIAL_CORE, TUTORIAL_STEPS } from '../src/sim/tutorial';
-import { guideSlot, TUT_CARD } from '../src/ui/hud';
+import { beberCard, guideSlot, TUT_CARD } from '../src/ui/hud';
+import { ARROW_CAM_HIDE, arrowCamScale, arrowTopCut, guideTarget } from '../src/game/guide';
 
 const newSim = (seed = 3): Simulation => new Simulation(createNewGame(seed));
 
@@ -106,5 +107,97 @@ describe('«Repetir tutorial»', () => {
     expect(sim.state.welcome?.thanks ?? []).toEqual([]);
     // Sin la pausa de `TUTORIAL_GAP_MIN`: el primer paso sale ya.
     expect(currentTutorial(sim)?.id).toBe('mover');
+  });
+});
+
+describe('«Bebe agua» según lo que llevas (ronda 7)', () => {
+  it('con una botella en la barra: «Bebe agua», su ranura y F, la botella de icono y sin flecha al depósito', () => {
+    const sim = newSim();
+    const slots = sim.state.player.inventory.slots;
+    slots.fill(null);
+    slots[3] = { id: 'agua_potable', qty: 2 };
+    const c = beberCard(slots);
+    expect(c.verb).toBe('Bebe agua');
+    expect(c.item).toBe('agua_potable');
+    expect(c.keys).toEqual([['4'], ['F']]);
+    expect(c.keys.flat()).not.toContain('R');
+    expect(guideSlot(slots, 'beber')).toBe(3);
+    expect(guideTarget({ sim }, 'beber')).toBeNull();
+  });
+
+  it('solo en la mochila: «Bebe agua» con Tab y clic derecho (tampoco hay flecha)', () => {
+    const sim = newSim();
+    const slots = sim.state.player.inventory.slots;
+    slots.fill(null);
+    slots[12] = { id: 'agua_potable', qty: 1 };
+    const c = beberCard(slots);
+    expect(c.verb).toBe('Bebe agua');
+    expect(c.keys).toEqual([['Tab'], ['Clic der.']]);
+    expect(guideSlot(slots, 'beber')).toBe(-1);
+    expect(guideTarget({ sim }, 'beber')).toBeNull();
+  });
+
+  // En el depósito, E es «Beber» (prompts.ts) y llenar una botella es la R: la tarjeta dice lo que hace la E.
+  it('sin agua: «Bebe del depósito · E» (sin R) y la flecha al depósito', () => {
+    const sim = newSim();
+    const slots = sim.state.player.inventory.slots;
+    for (let i = 0; i < slots.length; i++) if (slots[i]?.id === 'agua_potable') slots[i] = null;
+    const c = beberCard(slots);
+    expect(c.verb).toBe('Bebe del depósito');
+    expect(c.keys).toEqual([['E']]);
+    expect(TUT_CARD['beber']!.keys.flat()).not.toContain('R');
+    const tank = sim.state.ship.modules.find((m) => m.type === 'deposito');
+    expect(tank).toBeDefined();
+    expect(guideTarget({ sim }, 'beber')).not.toBeNull();
+  });
+
+  it('beberse una botella (F) también cumple «Bebe agua», no solo el depósito', () => {
+    const sim = newSim();
+    const p = sim.state.player;
+    p.inventory.slots.fill(null);
+    p.inventory.slots[0] = { id: 'agua_potable', qty: 1 };
+    p.hotbar = 0;
+    p.needs.thirst = 30;
+    sim.tick(0.1);
+    expect(sim.state.tutorial.done).not.toContain('beber');
+    expect(sim.useItem(0).ok).toBe(true);
+    sim.tick(0.1);
+    expect(sim.state.tutorial.done).toContain('beber');
+  });
+
+  it('guardar una botella (sin beber) no cuenta', () => {
+    const sim = newSim();
+    const p = sim.state.player;
+    p.inventory.slots.fill(null);
+    p.inventory.slots[0] = { id: 'agua_potable', qty: 1 };
+    p.needs.thirst = 30;
+    sim.tick(0.1);
+    p.inventory.slots[0] = null;
+    sim.tick(0.1);
+    expect(sim.state.tutorial.done).not.toContain('beber');
+  });
+});
+
+describe('flecha 3D pegada a la cámara (ronda 7)', () => {
+  it('a menos de 1,5 m de la cámara se oculta; hasta 3 m se encoge; más lejos, tamaño normal', () => {
+    expect(ARROW_CAM_HIDE).toBe(1.5);
+    expect(arrowCamScale(0.4)).toBe(0);
+    expect(arrowCamScale(1.49)).toBe(0);
+    expect(arrowCamScale(Number.NaN)).toBe(0);
+    const mid = arrowCamScale(2.2);
+    expect(mid).toBeGreaterThan(0.3);
+    expect(mid).toBeLessThan(1);
+    expect(arrowCamScale(1.5)).toBeLessThan(arrowCamScale(2.5));
+    expect(arrowCamScale(3)).toBe(1);
+    expect(arrowCamScale(12)).toBe(1);
+  });
+
+  it('al pie del objetivo, la flecha que asoma por el borde de arriba se oculta (cocina, techo bajo)', () => {
+    expect(arrowTopCut(2, 0.95, false)).toBe(true);
+    expect(arrowTopCut(2, 1.4, false)).toBe(true);
+    // Lejos, en el centro de la pantalla o a la espalda: se ve (o la flecha del borde).
+    expect(arrowTopCut(6, 0.95, false)).toBe(false);
+    expect(arrowTopCut(2, 0.2, false)).toBe(false);
+    expect(arrowTopCut(2, 0.95, true)).toBe(false);
   });
 });

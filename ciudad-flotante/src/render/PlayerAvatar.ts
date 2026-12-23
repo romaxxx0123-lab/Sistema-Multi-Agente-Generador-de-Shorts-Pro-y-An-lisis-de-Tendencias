@@ -36,6 +36,170 @@ export interface AvatarPose {
   aiming?: boolean;
   /** Cámara de charla: la herramienta se guarda (no se cuela en el primer plano). */
   stowTool?: boolean;
+  /**
+   * Fundido por tramado (0 = entero, 1 = invisible): la cámara pegada a la cabezota (pared a la
+   * espalda) o el encuadre de una estación. Ver `DitherFade`.
+   */
+  fade?: number;
+}
+
+/* ------------------------------------------------------------------ */
+/* Fundido por tramado (dither) en pantalla                            */
+/* ------------------------------------------------------------------ */
+
+/**
+ * Tramado ordenado (Bayer 4×4) en pantalla: con `uCfFade` = f se descarta la fracción f de los
+ * píxeles con un dibujo regular. El gatito sigue siendo opaco (escribe profundidad, sin problemas de
+ * orden ni el contorno de tinta asomando a través del cuerpo, como pasaría con transparencia) y la
+ * sombra no cambia (el mapa de sombras usa su propio material de profundidad).
+ * `mod(…, 2)`: números pequeños aunque la pantalla sea grande (con precisión media, `y * y` en el
+ * píxel 1080 ya no cabe y el dibujo se rompería); el resultado es el mismo.
+ */
+export const DITHER_GLSL = /* glsl */ `
+uniform float uCfFade;
+float cfBayer2( vec2 a ) { a = mod( floor( a ), 2.0 ); return fract( a.x * 0.5 + a.y * a.y * 0.75 ); }
+float cfBayer4( vec2 a ) { return cfBayer2( 0.5 * a ) * 0.25 + cfBayer2( a ); }
+`;
+/**
+ * Medio escalón de los 16 niveles: un fundido de menos de 1/32 no agujerea nada (sin él, cualquier
+ * fundido > 0 ya quitaba 1 de cada 16 píxeles: rejilla fija con la cámara a ~1,95 m o un gatito
+ * rozando el borde del fundido). Con 1 sigue sin quedar ninguno (15/16 + 1/32 < 1).
+ */
+export const DITHER_HALF_STEP = 1 / 32;
+const DITHER_TEST = `if ( cfBayer4( gl_FragCoord.xy ) + ${DITHER_HALF_STEP.toFixed(5)} < uCfFade ) discard;`;
+const DITHER_KEY = '|cf-tramado-v1';
+
+/** Umbral del tramado en el píxel (x, y) (0..1, 16 niveles): lo mismo que `cfBayer4` (pruebas). */
+export function ditherThreshold(x: number, y: number): number {
+  const b2 = (ax: number, ay: number): number => {
+    const fx = Math.floor(ax);
+    const fy = Math.floor(ay);
+    const v = fx * 0.5 + fy * fy * 0.75;
+    return v - Math.floor(v);
+  };
+  return b2(0.5 * x, 0.5 * y) * 0.25 + b2(x, y);
+}
+
+/** Añade el tramado al principio del `main()` de un fragment shader (sin `main`, lo deja igual). */
+export function injectDither(frag: string): string {
+  if (frag.includes('cfBayer4')) return frag;
+  return frag.replace(/void\s+main\s*\(\s*\)\s*\{/, (m) => `${DITHER_GLSL}\n${m}\n\t${DITHER_TEST}`);
+}
+
+/** Material tramado → material original (para devolver el de siempre al acabar el fundido). */
+const ditherSource = new WeakMap<THREE.Material, THREE.Material>();
+
+/** Material original de un material (tramado o no). */
+export function ditherBase(m: THREE.Material): THREE.Material {
+  return ditherSource.get(m) ?? m;
+}
+
+/**
+ * Fundido por tramado de un objeto (tu gatito, un habitante): cambia los materiales de sus mallas
+ * por copias con el tramado (una por objeto y material, con su propio `uCfFade`; comparten el
+ * programa, así que no se compila nada nuevo por objeto) y los devuelve al acabar. Mallas
+ * transparentes (la sombra redonda) y las que `skip` diga se quedan como están. Si alguien cambia el
+ * material de una malla (el resaltado del objetivo), el siguiente `set` pone la copia del nuevo.
+ */
+export class DitherFade {
+  private readonly u = { value: 0 };
+  private readonly variants = new Map<THREE.Material, THREE.Material>();
+  private meshes: THREE.Mesh[] | null = null;
+  private applied = false;
+
+  constructor(
+    private readonly root: THREE.Object3D,
+    private readonly skip?: (o: THREE.Object3D) => boolean,
+  ) {}
+
+  /** Fundido aplicado (0..1). */
+  get value(): number {
+    return this.u.value;
+  }
+
+  /** ¿Lleva puestos los materiales tramados? */
+  get active(): boolean {
+    return this.applied;
+  }
+
+  /** Fija el fundido (0 = materiales de siempre). Barato: sin fundido y sin haberlo, no recorre nada. */
+  set(fade: number): void {
+    const f = Number.isFinite(fade) ? Math.max(0, Math.min(1, fade)) : 0;
+    this.u.value = f;
+    const on = f > 0.004;
+    if (!on && !this.applied) return;
+    for (const mesh of this.collect()) {
+      const mat = mesh.material;
+      if (Array.isArray(mat)) continue;
+      const base = ditherBase(mat);
+      const want = on ? this.variantOf(base) : base;
+      if (mesh.material !== want) mesh.material = want;
+    }
+    this.applied = on;
+  }
+
+  private collect(): THREE.Mesh[] {
+    if (this.meshes) return this.meshes;
+    const out: THREE.Mesh[] = [];
+    this.root.traverse((o) => {
+      const m = o as THREE.Mesh;
+      if (!m.isMesh || this.skip?.(o)) return;
+      const mat = m.material;
+      if (Array.isArray(mat) || !mat || mat.transparent) return;
+      out.push(m);
+    });
+    return (this.meshes = out);
+  }
+
+  private variantOf(base: THREE.Material): THREE.Material {
+    let v = this.variants.get(base);
+    if (!v) {
+      v = makeDitherVariant(base, this.u);
+      this.variants.set(base, v);
+    } else {
+      // El resaltado del rig procedimental cambia el brillo de su material: la copia lo sigue.
+      const b = base as THREE.Material & { emissive?: THREE.Color; color?: THREE.Color };
+      const c = v as THREE.Material & { emissive?: THREE.Color; color?: THREE.Color };
+      if (b.emissive && c.emissive && !c.emissive.equals(b.emissive)) c.emissive.copy(b.emissive);
+      if (b.color && c.color && !c.color.equals(b.color)) c.color.copy(b.color);
+    }
+    return v;
+  }
+
+  /** Devuelve los materiales de siempre y libera las copias. */
+  dispose(): void {
+    this.set(0);
+    for (const v of this.variants.values()) v.dispose();
+    this.variants.clear();
+    this.meshes = null;
+  }
+}
+
+/** Copia tramada de un material con el uniforme `u` (compartido con el `DitherFade` que la usa). */
+function makeDitherVariant(base: THREE.Material, u: { value: number }): THREE.Material {
+  let v: THREE.Material;
+  const sm = base as THREE.ShaderMaterial;
+  if (sm.isShaderMaterial) {
+    const c = sm.clone();
+    // Los uniformes se comparten por referencia (el contorno lee el alto de la pantalla y el grosor
+    // de `outlineUniforms`): `clone` los copiaría y se quedarían quietos.
+    c.uniforms = { ...sm.uniforms, uCfFade: u };
+    c.fragmentShader = injectDither(sm.fragmentShader);
+    v = c;
+  } else {
+    v = base.clone();
+    const prev = base.onBeforeCompile;
+    v.onBeforeCompile = (shader, renderer) => {
+      prev.call(base, shader, renderer);
+      shader.uniforms['uCfFade'] = u;
+      shader.fragmentShader = injectDither(shader.fragmentShader);
+    };
+    const key = base.customProgramCacheKey() + DITHER_KEY;
+    v.customProgramCacheKey = () => key;
+  }
+  v.name = `${base.name || 'material'}-tramado`;
+  ditherSource.set(v, base);
+  return v;
 }
 
 /**
@@ -163,6 +327,8 @@ export class PlayerAvatar {
   private rodRest = 0;
   private toolObj: THREE.Object3D | null = null;
   private toolStowed = false;
+  /** Fundido por tramado (cámara pegada a la cabezota): ver `AvatarPose.fade`. */
+  readonly dither: DitherFade;
 
   constructor(readonly root: THREE.Group) {
     this.rig = new CharacterRig({ ...PLAYER_LOOK }, 7);
@@ -170,11 +336,19 @@ export class PlayerAvatar {
     this.object.name = 'avatar-jugador';
     this.object.add(this.rig.root);
     root.add(this.object);
+    // La sombra redonda (calidad baja) se queda: marca dónde está el gatito aunque se desvanezca.
+    this.dither = new DitherFade(this.object, (o) => o === this.rig.shadowBlob);
+  }
+
+  /** Fundido aplicado ahora (0 entero .. 1 invisible; pruebas y escenas). */
+  get fade(): number {
+    return this.dither.value;
   }
 
   update(pose: AvatarPose, dtReal: number, visible: boolean): void {
     const dt = Math.min(0.1, Math.max(0, dtReal));
     this.object.visible = visible;
+    this.dither.set(visible ? (pose.fade ?? 0) : 0);
     // abrigo
     const coat = pose.clothing ? (ITEMS[pose.clothing]?.color ?? '#3a5a40') : null;
     if (coat !== this.coat) {
@@ -332,6 +506,7 @@ export class PlayerAvatar {
 
   dispose(): void {
     this.dropTrophy();
+    this.dither.dispose();
     this.rig.dispose();
     this.object.removeFromParent();
   }

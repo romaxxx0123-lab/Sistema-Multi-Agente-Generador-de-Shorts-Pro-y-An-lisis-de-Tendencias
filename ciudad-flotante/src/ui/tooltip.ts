@@ -11,6 +11,27 @@ import { h, patch, type VInput } from './vdom';
 /** Elementos con cartelito corto. */
 const HINT_SEL = '[data-tip], [title]';
 
+/** Tarjetas y fichas con título propio (el cartelito corto no debe taparlo). */
+const CARD_SEL = '.bm-info, .bm-modal, .bm-ficha, .bm-card, .pn, [role="dialog"], [class*="card"]';
+/** Títulos de esas tarjetas. */
+const CARD_TITLE_SEL = 'h1, h2, h3, h4, [class*="title"], [class*="head"]';
+
+/**
+ * ¿Taparía el cartelito, en `box` (píxeles de pantalla), el título de la tarjeta donde está `anchor`?
+ * (p. ej. «Nv 2: …» en la ficha de mejora, justo bajo su cabecera).
+ */
+export function coversCardTitle(anchor: Element, box: { left: number; top: number; right: number; bottom: number }): boolean {
+  const card = anchor.closest?.(CARD_SEL);
+  if (!card) return false;
+  for (const t of Array.from(card.querySelectorAll(CARD_TITLE_SEL))) {
+    if (t.contains(anchor) || anchor.contains(t)) continue;
+    const q = t.getBoundingClientRect();
+    if (q.width <= 0 || q.height <= 0) continue;
+    if (q.left < box.right && q.right > box.left && q.top < box.bottom && q.bottom > box.top) return true;
+  }
+  return false;
+}
+
 /** Pasa el `title` de un elemento a `data-tip` (el navegador ya no lo enseña) y devuelve el texto. */
 export function takeHint(el: Element): string {
   const t = el.getAttribute('title');
@@ -118,7 +139,8 @@ export class Tooltip {
     if (this.hintAnchor === a) {
       x = Math.min(vw - tw - 8, Math.max(8, r.left + r.width / 2 - tw / 2));
       y = r.top - th - 8;
-      if (y < 8) y = r.bottom + 8;
+      // Arriba no cabe o taparía el título de su tarjeta: debajo (si allí cabe).
+      if (y < 8 || (r.bottom + 8 + th <= vh - 8 && coversCardTitle(a, { left: x, top: y, right: x + tw, bottom: y + th }))) y = r.bottom + 8;
     }
     if (y + th > vh - 8) y = vh - th - 8;
     if (y < 8) y = 8;

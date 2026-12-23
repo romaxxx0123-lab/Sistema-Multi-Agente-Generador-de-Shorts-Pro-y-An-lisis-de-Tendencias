@@ -39,6 +39,7 @@ import type { GameContext } from './context';
 import { registerDebug } from './debug';
 import type { HighlightTarget, PromptInfo } from './types';
 import { lookDir, wrapAngle, yawPitchTo } from './tools/aim';
+import { aimRayLimit } from './tools/cameraRig';
 import { ToolEffects } from './tools/effects';
 import type { ToolEnv } from './tools/env';
 import { FishingTool } from './tools/fishing';
@@ -451,15 +452,17 @@ export class Interaction implements ToolEnv {
         const along = Math.max(0, (eye.x - cp.x) * cd.x + (eye.y - cp.y) * cd.y + (eye.z - cp.z) * cd.z);
         const start = { x: cp.x + cd.x * along, y: cp.y + cd.y * along, z: cp.z + cd.z * along };
         // Rayo de los ojos que converge con el de la mira un poco más allá del alcance.
-        const reach = cp.distanceTo(_o.set(eye.x, eye.y, eye.z)) + INTERACT_RANGE + 0.8;
+        const camEye = cp.distanceTo(_o.set(eye.x, eye.y, eye.z));
+        const reach = camEye + INTERACT_RANGE + 0.8;
         const tx = cp.x + cd.x * reach - eye.x;
         const ty = cp.y + cd.y * reach - eye.y;
         const tz = cp.z + cd.z * reach - eye.z;
         const l = Math.hypot(tx, ty, tz) || 1;
         dir = { x: tx / l, y: ty / l, z: tz / l };
-        // Por si la cámara estuviera lejos (transición): la mira, solo a menos de 1,25 m de los ojos
-        // (con el gancho o la caña el hombro va más abierto: ~0,85 m apuntando, ~1,15 m pescando).
-        if (Math.hypot(start.x - eye.x, start.y - eye.y, start.z - eye.z) <= 1.25) {
+        // Por si la cámara estuviera lejos (transición): la mira, solo si su rayo pasa cerca de los
+        // ojos. El margen depende del brazo de cámara actual (con el gancho o la caña el hombro va más
+        // abierto: ~0,85 m apuntando, ~1,15 m pescando; un 1,25 fijo dejaba 8 cm): cameraRig.aimRayLimit.
+        if (Math.hypot(start.x - eye.x, start.y - eye.y, start.z - eye.z) <= aimRayLimit(camEye)) {
           this.aimNear = { sim: this.ctx.sim, pos: this.ctx.sim.state.player.pos, eye, dir };
           return { sim: this.ctx.sim, pos: this.ctx.sim.state.player.pos, eye: start, dir: cd };
         }

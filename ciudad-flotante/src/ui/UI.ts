@@ -304,6 +304,11 @@ export class UI {
    * o ratón. La leyenda de teclas del pie solo sale con el teclado; con el ratón, el marco va limpio.
    */
   private kbdNav = false;
+  /**
+   * Al volver al ratón, el aro de latón del teclado se aparta (si no, quedaban dos marcas a la vez:
+   * el aro en la última opción del teclado y la que señala el ratón). Vuelve al señalar otra opción.
+   */
+  private ringAway = false;
   /** Posición del ratón al pasar a teclado (solo un movimiento de verdad vuelve al modo ratón). */
   private kbdMouseAt = { x: 0, y: 0 };
   private mouseAt = { x: 0, y: 0 };
@@ -945,6 +950,7 @@ export class UI {
       this.cursor.classList.remove('on');
       return;
     }
+    this.ringAway = false;
     el.classList.add('nav-on');
     // Recién puesto: el aro «salta» (clase que reinicia su animación de llegada).
     this.cursor.classList.remove('hop');
@@ -1145,7 +1151,7 @@ export class UI {
   /** Coloca el aro de latón sobre la opción elegida (cada frame: sigue el desplazamiento de las listas). */
   private placeCursor(): void {
     const el = this.navEl;
-    if (!this.panel || !el || this.ownKeys()) {
+    if (!this.panel || !el || this.ownKeys() || (this.ringAway && el.isConnected)) {
       if (this.cursor.classList.contains('on')) this.cursor.classList.remove('on');
       return;
     }
@@ -1366,6 +1372,8 @@ export class UI {
     this.kbdNav = kbd;
     if (kbd) this.kbdMouseAt = { ...this.mouseAt };
     this.root.classList.toggle('ui-kbd', kbd);
+    this.ringAway = !kbd;
+    if (!kbd) this.cursor.classList.remove('on');
     if (this.panel) this.renderPanelNow();
   }
 

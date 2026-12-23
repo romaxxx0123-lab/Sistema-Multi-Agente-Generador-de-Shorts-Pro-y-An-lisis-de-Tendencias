@@ -48,6 +48,30 @@ const STEP_PROP: Record<string, string> = {
 
 /** Más cerca que esto (m) del objetivo, la flecha del borde sobra (ya estás ahí). */
 export const EDGE_HIDE_NEAR = 2.5;
+/**
+ * Más cerca que esto (m) de la CÁMARA, la flecha 3D se oculta: en un interior bajo (la cocina) quedaba
+ * pegada al objetivo de la cámara como una gran forma amarilla en una esquina. Hasta
+ * `ARROW_CAM_SHRINK` se va encogiendo.
+ */
+export const ARROW_CAM_HIDE = 1.5;
+const ARROW_CAM_SHRINK = 3;
+
+/** Escala de la flecha 3D según su distancia a la cámara (0 = oculta). */
+export function arrowCamScale(d: number): number {
+  if (!(d >= ARROW_CAM_HIDE)) return 0;
+  if (d >= ARROW_CAM_SHRINK) return 1;
+  return 0.35 + (0.65 * (d - ARROW_CAM_HIDE)) / (ARROW_CAM_SHRINK - ARROW_CAM_HIDE);
+}
+/** A menos de esto (m) del objetivo, la flecha que asoma por el borde de arriba se oculta. */
+export const ARROW_TOP_CUT_NEAR = 3.5;
+/**
+ * ¿La flecha 3D asoma cortada por el borde de arriba con el jugador al pie del objetivo? En la cocina
+ * (techo bajo, cámara cerca) era una forma amarilla en una esquina, a más de `ARROW_CAM_HIDE` de la
+ * cámara. Ahí sobra: queda el aro del suelo y el aviso del mueble.
+ */
+export function arrowTopCut(distToPlayer: number, ndcY: number, behind: boolean): boolean {
+  return !behind && distToPlayer < ARROW_TOP_CUT_NEAR && ndcY > 0.75;
+}
 /** Altura del aro del suelo sobre la cubierta o el agua (m): por encima de las tablas, siempre visible. */
 const RING_LIFT = 0.14;
 
@@ -97,6 +121,8 @@ export function guideTarget(ctx: Pick<GameContext, 'sim'>, step: string | null, 
     const m = nearestModule(ctx, (m) => m.status === 'broken' || (m.status === 'active' && (m.condition < 50 || !!m.leak)));
     return m ? { frame: 'ship', ...m.pos, lift: 2.4 } : null;
   }
+  // «Bebe agua» con agua potable encima (barra o mochila): se bebe ahí mismo, sin flecha al depósito.
+  if (step === 'beber' && st.player.inventory.slots.some((s) => s?.id === 'agua_potable')) return null;
   const kind = STEP_PROP[step];
   if (!kind) return null;
   let best: GuideTarget | null = null;
@@ -261,6 +287,13 @@ export class WorldGuide {
     this.ringMat.opacity = 0.35 + 0.6 * (1 - pulse);
     this.marker.visible = true;
     this.marker.updateMatrixWorld(true);
+    // Casi encima de la cámara (interiores bajos), la flecha se encoge y, a menos de `ARROW_CAM_HIDE`, se oculta.
+    const camK = arrowCamScale(this.arrow.getWorldPosition(this.v).distanceTo(camera.getWorldPosition(this.w)));
+    this.arrow.visible = camK > 0;
+    if (camK > 0 && camK < 1) {
+      this.arrow.scale.setScalar(grow * camK);
+      this.arrow.updateMatrixWorld(true);
+    }
 
     // ¿En pantalla? Punto de la flecha en coordenadas de pantalla.
     this.arrow.getWorldPosition(this.v);
@@ -277,6 +310,8 @@ export class WorldGuide {
     const W = window.innerWidth;
     const H = window.innerHeight;
     const inside = !behind && Math.abs(ndc.x) < 0.94 && Math.abs(ndc.y) < 0.9;
+    // Al pie del objetivo, la flecha cortada por el borde de arriba no se dibuja (`arrowTopCut`).
+    if (arrowTopCut(dist, ndc.y, behind)) this.arrow.visible = false;
     const label = `${Math.max(1, Math.round(dist))} m`;
     // Con el gancho en la mano en «Rescata restos», la distancia ya la dice el aviso («Lanzar · 8 m»):
     // una sola pista, sin la cifra bajo la flecha.

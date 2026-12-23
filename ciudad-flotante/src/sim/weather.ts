@@ -237,9 +237,9 @@ export function tickWeather(sim: Simulation, dt: number): void {
     if (w.remaining <= (radar ? Math.max(RADAR_STORM_LEAD, lead) : lead)) {
       w.stormWarned = true;
       if (radar) {
-        sim.log(`El radar detecta un frente de tormenta y el barómetro empieza a caer: llegará en ${etaText(w.remaining)}. Prepara el barco y busca refugio`, 'warn');
+        sim.log(`El radar detecta un frente de tormenta, a ${etaText(w.remaining)}`, 'warn');
       } else {
-        sim.log('El barómetro cae en picado: se acerca una tormenta. Prepara el barco y busca refugio', 'warn');
+        sim.log('El barómetro cae en picado: tormenta cerca', 'warn');
       }
     }
   }

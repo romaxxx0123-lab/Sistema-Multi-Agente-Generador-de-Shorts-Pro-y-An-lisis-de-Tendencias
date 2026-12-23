@@ -2951,6 +2951,8 @@
 :root {
   --cf-arrow: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='32' height='32' viewBox='0 0 32 32'%3E%3Cdefs%3E%3ClinearGradient id='b' x1='0' y1='0' x2='0' y2='1'%3E%3Cstop offset='0' stop-color='%23ffe28a'/%3E%3Cstop offset='.55' stop-color='%23f4c242'/%3E%3Cstop offset='1' stop-color='%23c98d1c'/%3E%3C/linearGradient%3E%3C/defs%3E%3Cg transform='translate(1.2 2)' opacity='.4'%3E%3Cpath transform='translate(3 3) rotate(225) scale(0.75) translate(-47 -20)' d='M15 8.5 L47 20 L15 31.5 L21.5 20 Z' fill='%2312233a'/%3E%3C/g%3E%3Cg transform='translate(3 3) rotate(225) scale(0.75) translate(-47 -20)'%3E%3Cpath d='M15 8.5 L47 20 L15 31.5 L21.5 20 Z' fill='url(%23b)' stroke='%2312233a' stroke-width='3.2' stroke-linejoin='round'/%3E%3Cpath d='M20 12.6 L37.5 19' stroke='%23fff6cf' stroke-width='2.6' stroke-linecap='round' opacity='.9'/%3E%3Ccircle cx='21.5' cy='20' r='2.2' fill='%23c98d1c' stroke='%2312233a' stroke-width='1.6'/%3E%3C/g%3E%3C/svg%3E") 3 3, default;
   --cf-arrow-press: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='32' height='32' viewBox='0 0 32 32'%3E%3Cdefs%3E%3ClinearGradient id='b' x1='0' y1='0' x2='0' y2='1'%3E%3Cstop offset='0' stop-color='%23f6cf6a'/%3E%3Cstop offset='.55' stop-color='%23e0a92c'/%3E%3Cstop offset='1' stop-color='%23a8720f'/%3E%3C/linearGradient%3E%3C/defs%3E%3Cg transform='translate(1.2 2)' opacity='.4'%3E%3Cpath transform='translate(3 4) rotate(225) scale(0.75) translate(-47 -20)' d='M15 8.5 L47 20 L15 31.5 L21.5 20 Z' fill='%2312233a'/%3E%3C/g%3E%3Cg transform='translate(3 4) rotate(225) scale(0.75) translate(-47 -20)'%3E%3Cpath d='M15 8.5 L47 20 L15 31.5 L21.5 20 Z' fill='url(%23b)' stroke='%2312233a' stroke-width='3.2' stroke-linejoin='round'/%3E%3Cpath d='M20 12.6 L37.5 19' stroke='%23fff6cf' stroke-width='2.6' stroke-linecap='round' opacity='.9'/%3E%3Ccircle cx='21.5' cy='20' r='2.2' fill='%23a8720f' stroke='%2312233a' stroke-width='1.6'/%3E%3C/g%3E%3C/svg%3E") 3 4, default;
+  /* «No»: la misma flecha, apagada, con su señal roja (botones desactivados y piezas bloqueadas). */
+  --cf-no: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='32' height='32' viewBox='0 0 32 32'%3E%3Cdefs%3E%3ClinearGradient id='b' x1='0' y1='0' x2='0' y2='1'%3E%3Cstop offset='0' stop-color='%23efe2bd'/%3E%3Cstop offset='.55' stop-color='%23cdb98a'/%3E%3Cstop offset='1' stop-color='%239c8a5f'/%3E%3C/linearGradient%3E%3C/defs%3E%3Cg transform='translate(1.2 2)' opacity='.4'%3E%3Cpath transform='translate(3 3) rotate(225) scale(0.75) translate(-47 -20)' d='M15 8.5 L47 20 L15 31.5 L21.5 20 Z' fill='%2312233a'/%3E%3C/g%3E%3Cg transform='translate(3 3) rotate(225) scale(0.75) translate(-47 -20)'%3E%3Cpath d='M15 8.5 L47 20 L15 31.5 L21.5 20 Z' fill='url(%23b)' stroke='%2312233a' stroke-width='3.2' stroke-linejoin='round'/%3E%3Ccircle cx='21.5' cy='20' r='2.2' fill='%239c8a5f' stroke='%2312233a' stroke-width='1.6'/%3E%3C/g%3E%3Ccircle cx='23' cy='23' r='7.6' fill='%23fff6e2' stroke='%2312233a' stroke-width='2.2'/%3E%3Ccircle cx='23' cy='23' r='4.6' fill='none' stroke='%23d8402c' stroke-width='2.4'/%3E%3Cpath d='M19.8 26.2 L26.2 19.8' stroke='%23d8402c' stroke-width='2.4' stroke-linecap='round'/%3E%3C/svg%3E") 3 3, not-allowed;
 }
 
 html .ui-root :is(.ui-panels, .ui-panels-out, .ui-menus, .ui-over, .bm-root, .hud),
@@ -2961,6 +2963,15 @@ html .ui-root :is(.pn, .gm-front, .gm-pause, .menu-btn, .btn, button, .inv-slot,
 
 html .ui-root :is(.ui-panels, .ui-panels-out, .ui-menus, .bm-root) *:active {
   cursor: var(--cf-arrow-press) !important;
+}
+
+/* Desactivados: su propio cursor de juego «no» (la flecha general con !important lo pisaba). Va
+   detrás de la flecha y de la pulsada: con la misma fuerza, gana la última. */
+html .ui-root :is(button:disabled, [aria-disabled='true'], .bm-card.locked),
+html .ui-root :is(button:disabled, [aria-disabled='true'], .bm-card.locked) *,
+html .ui-root :is(button:disabled, [aria-disabled='true'], .bm-card.locked):active,
+html .ui-root :is(button:disabled, [aria-disabled='true'], .bm-card.locked) *:active {
+  cursor: var(--cf-no) !important;
 }
 
 /* Cartelito corto (`data-tip`): una línea con la letra del juego, sin recuadro gris del navegador. */

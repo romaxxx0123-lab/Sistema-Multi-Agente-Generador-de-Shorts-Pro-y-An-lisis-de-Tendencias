@@ -12,6 +12,10 @@
  * (rápido, tirones, nervioso…), su viveza y la silueta que sube por la barra; al sacarlo, `catchFish`
  * devuelve la captura anotada y sale la tarjeta grande (`showCatchCard`). Si se escapa, se rompe el
  * sedal o se recoge la caña, `sim.releaseFish()`.
+ *
+ * Primer pez del juego (`firstFishPending`: ninguno en las estadísticas ni en la Pecera): pelea sin
+ * carácter, zona verde un 30 % más ancha y la pista grande «Mantén» junto a la barra. Desde el
+ * segundo, como siempre.
  */
 import * as THREE from 'three';
 import type { PromptInfo } from '../types';
@@ -19,7 +23,7 @@ import { clamp01, easeOutCubic, type V3 } from './aim';
 import { finiteVec } from './effects';
 import type { ToolEnv } from './env';
 import type { RailInfo } from './targets';
-import { fightLabel, fishLabel, fishVivo, ReelGame, ReelView } from './minigame';
+import { type CoachCue, fightLabel, FIRST_FISH_ZONE, fishLabel, fishVivo, ReelGame, ReelView } from './minigame';
 import type { CatchResult, HookedView } from '../../sim/collection';
 import { fishSvg, showCatchCard, watchCollection } from '../../ui/collection';
 import { FISH } from '../../data/fish';
@@ -101,6 +105,8 @@ export class FishingTool {
 
   /** Pez enganchado en la pelea en curso (especie y talla de la Pecera). */
   hooked: HookedView | null = null;
+  /** La pelea en curso es la del primer pez del juego (fácil: sin carácter, zona ancha y pista grande). */
+  firstFight = false;
 
   constructor(
     private readonly env: ToolEnv,
@@ -181,9 +187,15 @@ export class FishingTool {
     this.holding = !!down;
   }
 
+  /** Pista grande de la pelea del primer pez («Mantén» / «Suelta»), o null si no la hay. */
+  get coach(): CoachCue | null {
+    return this.phase === 'fight' && this.firstFight && this.view.coach ? this.view.cue : null;
+  }
+
   /**
    * Empieza la pelea: el pez es más vivo cuanto más grande, más raro y cuantos más días se llevan, y
-   * pelea según el carácter de su especie (la decide la Pecera al picar).
+   * pelea según el carácter de su especie (la decide la Pecera al picar). El primero del juego, sin
+   * carácter, con la zona más ancha y la pista grande «Mantén».
    */
   private startFight(): void {
     const sim = this.env.ctx.sim;
@@ -191,13 +203,16 @@ export class FishingTool {
     this.hooked = hooked;
     const size = hooked ? hooked.size : clamp01(this.rng());
     const days = sim.state.player.stats?.daysSurvived ?? 0;
-    this.game = new ReelGame(this.rng, Math.min(1, fishVivo(days, size) + (hooked?.vivo ?? 0)), hooked?.temper ?? null);
+    const first = firstFishPending(sim.state);
+    this.firstFight = first;
+    const temper = first ? null : (hooked?.temper ?? null);
+    this.game = new ReelGame(this.rng, Math.min(1, fishVivo(days, size) + (hooked?.vivo ?? 0)), temper, first ? { zoneScale: FIRST_FISH_ZONE } : {});
     this.phase = 'fight';
     this.t = 0;
     this.reelSfx = 0;
     this.holding = true;
     const motion = (this.env.ctx as { settings?: { cameraMotion?: number } }).settings?.cameraMotion;
-    this.view.show(hooked ? fightLabel(hooked.temper, hooked.rarity, size) : fishLabel(size), motion === 0, hooked?.rarity ?? null, hooked ? fishSvg(hooked.id, 'reel') : null);
+    this.view.show(hooked ? fightLabel(temper, hooked.rarity, size) : fishLabel(size), motion === 0, hooked?.rarity ?? null, hooked ? fishSvg(hooked.id, 'reel') : null, first);
     this.jerksSeen = 0;
     this.sparkleRare(1);
     this.env.vm.kick(0.8);
@@ -599,6 +614,17 @@ export class FishingTool {
   static tooFar(rail: RailInfo): boolean {
     return !rail.posOk;
   }
+}
+
+/**
+ * ¿Aún no se ha pescado ningún pez? (contador de las estadísticas y peces anotados en la Pecera). La
+ * pelea de ese primer pez es la fácil.
+ */
+export function firstFishPending(state: { player?: { stats?: { fishCaught?: number } }; collection?: { fish?: Record<string, unknown> } }): boolean {
+  const n = state?.player?.stats?.fishCaught;
+  if (typeof n === 'number' && Number.isFinite(n) && n > 0) return false;
+  const fish = state?.collection?.fish;
+  return !fish || Object.keys(fish).length === 0;
 }
 
 /** Escala del corcho según su distancia a la punta de la caña: ×1 hasta 4 m y ×2 desde 8 m. */

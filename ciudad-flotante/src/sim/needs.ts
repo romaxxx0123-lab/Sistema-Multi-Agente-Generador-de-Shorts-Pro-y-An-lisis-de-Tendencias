@@ -70,8 +70,19 @@ export const WAKE_HOUR_TO = 20;
 /** Hambre/sed por debajo de la que el jugador se despierta (y no puede dormirse). */
 export const CRITICAL_NEED = 8;
 /**
+ * Sed por hora DESPIERTO (ronda 7; sustituye a `NEED_RATES.thirstPerHour`, −8,5, que ya no se usa).
+ * Con −8,5 la sed mandaba en el día 1 (de 75 a las 7:00 a 0 a las 15:40) y una botella (+40) duraba
+ * 4 h 40 min; con −7 dura casi 6 h, como la sed de los gatitos (`NPC_RATES`, npc.ts).
+ */
+export const THIRST_PER_HOUR = -7;
+/**
+ * Durmiendo, hambre y sed bajan a la mitad de ritmo (sed: 3,5 por hora). Quien se acuesta a las 22:00
+ * con `SLEEP_THIRST_WARN` de sed llega a las 7:00 por encima de `CRITICAL_NEED`: la sed no le despierta.
+ */
+export const SLEEP_NEED_MULT = 0.5;
+/**
  * Sed por debajo de la que la cama avisa «Bebe antes» (deja dormir igual): con menos, la sed suele
- * despertar al jugador de madrugada (baja unos 4 puntos por hora durmiendo).
+ * despertar al jugador de madrugada (baja 3,5 puntos por hora durmiendo).
  */
 export const SLEEP_THIRST_WARN = 40;
 /**
@@ -569,7 +580,7 @@ function faint(sim: Simulation): void {
   const p = sim.state.player;
   p.needs.energy = 0;
   p.sleeping = { moduleId: null, bed: -1, until: sim.state.time + FAINT_MINUTES };
-  sim.log('Te desmayas de agotamiento. Pasarás unas horas inconsciente en el suelo…', 'danger');
+  sim.log('Te desmayas de agotamiento durante unas horas', 'danger');
   sim.bus.emit('sfx', { name: 'desmayo', x: p.pos.x, y: p.pos.y, z: p.pos.z });
 }
 
@@ -648,11 +659,11 @@ export function tickNeeds(sim: Simulation, dt: number): void {
 
   const spot = sleepSpot(sim);
   const asleep = !!spot;
-  const metabolism = asleep ? 0.5 : 1;
+  const metabolism = asleep ? SLEEP_NEED_MULT : 1;
 
-  // 1. Hambre y sed.
+  // 1. Hambre y sed (la sed, con su ritmo propio: `THIRST_PER_HOUR`).
   n.hunger = clamp(n.hunger + R.hungerPerHour * metabolism * hours, 0, 100);
-  n.thirst = clamp(n.thirst + R.thirstPerHour * metabolism * hours, 0, 100);
+  n.thirst = clamp(n.thirst + THIRST_PER_HOUR * metabolism * hours, 0, 100);
 
   // 2. Energía (durmiendo: cama, más el extra del confort de la habitación; o suelo).
   const energyRate = sleepEnergyPerHour(sim) ?? R.energyPerHourAwake;
@@ -760,7 +771,9 @@ function checkWake(sim: Simulation, losingHealth: boolean, stormStarted: boolean
   }
   const ev = newEvents.find(wakesPlayer);
   if (ev) {
-    wakePlayer(sim, `Te despiertan: ${ev.title.replace(/^¡(.*)!$/, '$1')}`, 'warn');
+    // Sin aviso propio: el titular del suceso ya lo cuenta (antes salían dos, y este se cortaba en
+    // «Te despiertan»).
+    wakePlayer(sim, null, 'warn');
     return;
   }
   // Avisos cortos: «¡Sed, bebe!» (o los dos juntos si también aprieta lo otro).

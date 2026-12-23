@@ -330,3 +330,102 @@ describe('panel: el minijuego vive en «En marcha» (ronda 5)', () => {
     expect(vtext(renderStation(fakeEnv(c.sim), c.cocina.id))).toContain('¡Dale la vuelta!');
   });
 });
+
+/* ------------------------------------------------------------------ */
+/* Ronda 7: con un trabajo tuyo en marcha, el panel se centra en él    */
+/* ------------------------------------------------------------------ */
+
+type VN = { tag?: string; props?: Record<string, unknown>; children?: unknown[] };
+
+/** Nodos del árbol virtual con una clase. */
+function byClass(v: unknown, cls: string, out: VN[] = []): VN[] {
+  if (!v || typeof v !== 'object') return out;
+  if (Array.isArray(v)) {
+    for (const c of v) byClass(c, cls, out);
+    return out;
+  }
+  const n = v as VN & Record<string, unknown>;
+  if (n.tag !== undefined) {
+    const c = String(n.props?.['class'] ?? '');
+    if (c.split(/\s+/).includes(cls)) out.push(n);
+    for (const k of n.children ?? []) byClass(k, cls, out);
+    return out;
+  }
+  for (const k of ['head', 'tabs', 'body', 'foot']) byClass(n[k], cls, out);
+  return out;
+}
+
+describe('estación con trabajo en marcha (ronda 7)', () => {
+  it('banco martillando: sin carrusel, sin «Fabricar» ni «Más»; el martillo en grande con Espacio y Clic', () => {
+    const a = benchSim();
+    const env = fakeEnv(a.sim);
+    const view = renderStation(env, a.banco.id);
+    expect(byClass(view, 'st-focus')).toHaveLength(1);
+    expect(byClass(view, 'rc-carousel')).toHaveLength(0);
+    expect(byClass(view, 'st-go')).toHaveLength(0);
+    expect(byClass(view, 'st-more')).toHaveLength(0);
+    expect(byClass(view, 'st-now-big')).toHaveLength(1);
+    expect(byClass(view, 'st-beat')).toHaveLength(1);
+    const t = vtext(view);
+    expect(t).toContain('Martillar');
+    expect(t).toContain('Espacio');
+    expect(t).toContain('Clic');
+    expect(t).toContain('Otra receta');
+    // El consejo «Fabricar ×1» no sale mientras martilleas.
+    expect(byClass(view, 'st-tut')).toHaveLength(0);
+  });
+
+  it('«Otra receta» devuelve la vista completa, y «Fabricar» no late mientras trabajas', () => {
+    const a = benchSim();
+    const env = fakeEnv(a.sim);
+    const view = renderStation(env, a.banco.id);
+    const other = byClass(view, 'st-other')[0];
+    expect(other).toBeDefined();
+    (other!.props!['onclick'] as (e: unknown) => void)({ stopPropagation: () => {} });
+    const full = renderStation(env, a.banco.id);
+    expect(byClass(full, 'st-focus')).toHaveLength(0);
+    expect(byClass(full, 'rc-carousel')).toHaveLength(1);
+    expect(byClass(full, 'st-go')).toHaveLength(1);
+    expect(byClass(full, 'busy')).toHaveLength(1);
+    expect(byClass(full, 'st-tut')).toHaveLength(0);
+    // La ficha «En marcha» sigue ahí, en su tira de siempre.
+    expect(byClass(full, 'st-now')).toHaveLength(1);
+    expect(byClass(full, 'st-now-big')).toHaveLength(0);
+  });
+
+  it('lo de los gatitos no centra el panel (no es tuyo ni se martillea)', () => {
+    const sim = new Simulation(createNewGame(1));
+    const banco = sim.state.ship.modules.find((m) => m.type === 'banco_trabajo')!;
+    banco.queue.length = 0;
+    banco.queue.push({ recipeId: 'cana', progress: 2, by: 'npc' } as never);
+    const view = renderStation(fakeEnv(sim), banco.id);
+    expect(byClass(view, 'st-focus')).toHaveLength(0);
+    expect(byClass(view, 'rc-carousel')).toHaveLength(1);
+  });
+
+  it('cocina dando la vuelta: «¡Dale la vuelta!» en grande, sin pestañas ni recetas', () => {
+    const c = stoveSim();
+    const w = flipWindow(RECIPES['pescado_asado']!);
+    while (c.job().progress < w.from + 0.5) c.sim.tick(0.25);
+    const view = renderStation(fakeEnv(c.sim), c.cocina.id);
+    expect(byClass(view, 'st-focus')).toHaveLength(1);
+    expect(view?.tabs ?? null).toBeNull();
+    expect(byClass(view, 'rc-carousel')).toHaveLength(0);
+    const t = vtext(view);
+    expect(t).toContain('¡Dale la vuelta!');
+    expect(t).toContain('Espacio');
+  });
+
+  it('primera vez en el banco con «Fabrica una caña» pendiente: la caña sale elegida y la primera', () => {
+    const sim = new Simulation(createNewGame(1));
+    const banco = sim.state.ship.modules.find((m) => m.type === 'banco_trabajo')!;
+    banco.queue.length = 0;
+    sim.state.tutorial.done = sim.state.tutorial.done.filter((id) => id !== 'fabricar');
+    const view = renderStation(fakeEnv(sim), banco.id);
+    const rows = byClass(view, 'rc-row');
+    expect(rows.length).toBeGreaterThan(1);
+    expect(String(rows[0]!.props!['class'])).toContain('sel');
+    expect((rows[0] as { key?: unknown }).key).toBe('cana');
+    expect(rows.filter((r) => String(r.props!['class']).split(' ').includes('sel'))).toHaveLength(1);
+  });
+});

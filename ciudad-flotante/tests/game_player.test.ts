@@ -2719,14 +2719,24 @@ describe('[ola6 cámara] tercera persona pulida: pesca, apuntar, hombro, gatitos
     v.setViewTarget(target);
     v.sync(st, 1 / 60, null, camera);
     expect(v.occludes(n.id)).toBe(true);
+    // Ola 7: no desaparece de golpe; se desvanece (tramado) en NPC_FADE_TIME y luego se oculta.
+    const rigOf = (): THREE.Object3D => v.objectOf(n.id)!.getObjectByName(`habitante-${n.id}`)!;
+    expect(v.fadeOf(n.id)).toBeGreaterThan(0);
+    expect(v.fadeOf(n.id)).toBeLessThan(0.2);
+    expect(rigOf().visible).toBe(true);
+    for (let i = 0; i < 15; i++) v.sync(st, 1 / 60, null, camera);
+    expect(v.fadeOf(n.id)).toBe(1);
     // El contenedor sigue visible: para el choque y la cámara sigue ahí.
     expect(v.objectOf(n.id)!.visible).toBe(true);
-    expect(v.objectOf(n.id)!.getObjectByName(`habitante-${n.id}`)!.visible).toBe(false);
-    // Se aparta: vuelve a verse.
+    expect(rigOf().visible).toBe(false);
+    // Se aparta: vuelve a verse al momento y se funde de vuelta.
     n.pos = { x: 1.6, y: LEVEL_H, z: 1.6 };
     for (let i = 0; i < 3; i++) v.sync(st, 1 / 60, null, camera);
     expect(v.occludes(n.id)).toBe(false);
-    expect(v.objectOf(n.id)!.getObjectByName(`habitante-${n.id}`)!.visible).toBe(true);
+    expect(rigOf().visible).toBe(true);
+    expect(v.fadeOf(n.id)).toBeGreaterThan(0.3);
+    for (let i = 0; i < 15; i++) v.sync(st, 1 / 60, null, camera);
+    expect(v.fadeOf(n.id)).toBe(0);
     // Sin objetivo (primera persona o foco de un panel), nadie se oculta.
     n.pos = { x: 0, y: LEVEL_H, z: 1.6 };
     v.setViewTarget(null);
@@ -2745,5 +2755,184 @@ describe('[ola6 cámara] tercera persona pulida: pesca, apuntar, hombro, gatitos
     // Gatito detrás de la cámara: no.
     expect(focus.avatarBlocks({ x: 0, y: LEVEL_H + 1.6, z: 3 }, P, { x: 0, y: LEVEL_H, z: 4.5 })).toBe(false);
     expect(focus.avatarBlocks({ x: Number.NaN, y: 0, z: 0 }, P, { x: 0, y: 0, z: 0 })).toBe(false);
+  });
+});
+
+describe('[ola7 cámara] tu gatito nunca llena la pantalla', async () => {
+  const pcm = await import('../src/game/PlayerController');
+  const rig = await import('../src/game/tools/cameraRig');
+  const { npcNearFade, cameraInsideNpc, NPC_NEAR_HIDE, NPC_NEAR_FADE } = await import('../src/render/NpcView');
+  const ctxFor = (sim: Simulation): GameContext =>
+    ({ sim, mode: 'play', ui: { panelOpen: false }, settings: { fov: 72, perspective: 'third', sensitivity: 2.2, invertY: false, cameraMotion: 1 }, input: new FakeInput() }) as unknown as GameContext;
+  /** Avatar de pega que apunta el fundido y la visibilidad que le pide el controlador. */
+  const stubAvatar = (): { av: PlayerAvatar; last: { fade: number; visible: boolean } } => {
+    const last = { fade: 0, visible: true };
+    const av = {
+      celebrating: false,
+      update: (pose: { fade?: number }, _dt: number, visible: boolean) => {
+        last.fade = pose.fade ?? 0;
+        last.visible = visible;
+      },
+    } as unknown as PlayerAvatar;
+    return { av, last };
+  };
+
+  it('el fundido sube con la cercanía de la cámara a la cabezota: entero lejos, tramado a media distancia, oculto pegado', () => {
+    expect(pcm.avatarFadeFor(pcm.AVATAR_FADE_FAR + 0.5)).toBe(0);
+    expect(pcm.avatarFadeFor(pcm.AVATAR_FADE_FAR)).toBe(0);
+    expect(pcm.avatarFadeFor(pcm.AVATAR_FADE_NEAR)).toBe(1);
+    expect(pcm.avatarFadeFor(0.2)).toBe(1);
+    expect(pcm.avatarFadeFor(Number.NaN)).toBe(0);
+    // A media distancia, medio tramado; con el brazo de menos de ~1,2 m (pared a la espalda) casi del
+    // todo: la boina no tapa la esquina de la pantalla.
+    expect(pcm.avatarFadeFor((pcm.AVATAR_FADE_NEAR + pcm.AVATAR_FADE_FAR) / 2)).toBeCloseTo(0.5, 9);
+    expect(pcm.avatarFadeFor(1.3)).toBeGreaterThan(0.6);
+    expect(pcm.avatarFadeFor(1.2)).toBeGreaterThan(0.85);
+    // Pegada a menos de 0,9 m, oculto del todo (como antes).
+    expect(pcm.AVATAR_FADE_NEAR).toBeGreaterThanOrEqual(0.9);
+    // Monótono y sin saltos.
+    let prev = 1;
+    for (let d = 0.5; d <= 2.2; d += 0.01) {
+      const f = pcm.avatarFadeFor(d);
+      expect(f).toBeLessThanOrEqual(prev + 1e-9);
+      expect(prev - f).toBeLessThan(0.04);
+      prev = f;
+    }
+    // Brazo normal (3,3 m) e interiores (2,35 m): entero.
+    expect(pcm.avatarFadeFor(rig.ARM_INDOOR - 0.2)).toBe(0);
+    // Sube al momento (nunca tapa la vista) y baja suave, sin quedarse a medias.
+    expect(pcm.nextAvatarFade(0.2, 0.9, 1 / 60)).toBe(0.9);
+    const down = pcm.nextAvatarFade(1, 0, 1 / 60);
+    expect(down).toBeGreaterThan(0.8);
+    expect(down).toBeLessThan(1);
+    let f = 1;
+    for (let i = 0; i < 60; i++) f = pcm.nextAvatarFade(f, 0, 1 / 60);
+    expect(f).toBe(0);
+    expect(pcm.nextAvatarFade(Number.NaN, Number.NaN, 1 / 60)).toBe(0);
+  });
+
+  it('cámara a media distancia: el gatito se ve tramado (no desaparece de golpe); pegada, se oculta; al alejarse vuelve suave', () => {
+    const sim = new Simulation(createNewGame(1));
+    const st = sim.state.player;
+    st.pos = { x: 6, y: LEVEL_H, z: 0 };
+    const { av, last } = stubAvatar();
+    const pc = new PlayerController(ctxFor(sim), av);
+    pc.perspective = 'third';
+    const priv = pc as unknown as { armFree: number; arm: number; updateAvatar(dt: number, moving: boolean): void };
+    priv.armFree = rig.ARM_INDOOR;
+    priv.arm = 1.2;
+    const head = { x: st.pos.x, y: st.pos.y + pcm.AVATAR_HEAD_Y, z: st.pos.z };
+    const at = (d: number): void => {
+      pc.camera.position.set(head.x, head.y + d * 0.6, head.z + d * 0.8);
+      priv.updateAvatar(1 / 60, false);
+    };
+    at(3);
+    expect(last.visible).toBe(true);
+    expect(last.fade).toBe(0);
+    at(1.3);
+    expect(last.visible).toBe(true);
+    expect(last.fade).toBeCloseTo(pcm.avatarFadeFor(1.3), 6);
+    expect(last.fade).toBeGreaterThan(0.2);
+    at(0.7);
+    expect(last.visible).toBe(false);
+    expect(pc.avatarFadeLevel).toBe(1);
+    // Se aleja: vuelve a verse enseguida pero tramado, y en medio segundo entero.
+    at(3);
+    expect(last.visible).toBe(true);
+    expect(last.fade).toBeGreaterThan(0.5);
+    for (let i = 0; i < 40; i++) at(3);
+    expect(last.fade).toBe(0);
+  });
+
+  it('en la cocina, de espaldas a cualquier pared, el gatito nunca llena la pantalla: se desvanece según la distancia', () => {
+    const sim = new Simulation(createNewGame(1));
+    const st = sim.state.player;
+    const { av, last } = stubAvatar();
+    const pc = new PlayerController(ctxFor(sim), av);
+    pc.perspective = 'third';
+    const priv = pc as unknown as { updateCamera(dt: number): void; updateAvatar(dt: number, moving: boolean): void };
+    st.pos = { x: -10.25, y: LEVEL_H, z: 6.75 };
+    expect(pc.isIndoor()).toBe(true);
+    let partial = 0;
+    for (let k = 0; k < 48; k++) {
+      st.yaw = (k / 48) * Math.PI * 2;
+      st.pitch = -0.1;
+      for (let i = 0; i < 45; i++) {
+        priv.updateCamera(1 / 60);
+        priv.updateAvatar(1 / 60, false);
+      }
+      const c = pc.camera.position;
+      const d = Math.hypot(c.x - st.pos.x, c.y - (st.pos.y + pcm.AVATAR_HEAD_Y), c.z - st.pos.z);
+      // La cabezota a menos de 1,2 m nunca se dibuja entera; pegada, nada.
+      if (d < 1.2) expect(last.fade).toBeGreaterThan(0.45);
+      if (d < pcm.AVATAR_FADE_NEAR - 0.02) expect(last.visible).toBe(false);
+      if (d > pcm.AVATAR_FADE_FAR + 0.05) expect(last.fade).toBeLessThan(0.05);
+      if (last.visible && last.fade > 0.05 && last.fade < 0.95) partial++;
+    }
+    // Hay orientaciones con la pared detrás en las que se ve tramado (en vez de desaparecer de golpe).
+    expect(partial).toBeGreaterThan(0);
+  });
+
+  it('gancho asomado a la borda: el picado tiene el mismo tope que pescando (no baja a la vertical sobre la boina)', () => {
+    const run = (tool: string): { pc: PlayerController; pitch: number } => {
+      const sim = new Simulation(createNewGame(1));
+      const st = sim.state.player;
+      if (!st.inventory.slots.some((s) => s?.id === tool)) addItem(st.inventory, tool as never, 1);
+      const slot = st.inventory.slots.findIndex((s) => s?.id === tool);
+      expect(slot).toBeGreaterThanOrEqual(0);
+      st.hotbar = slot;
+      const pc = new PlayerController(ctxFor(sim), {} as PlayerAvatar);
+      pc.perspective = 'third';
+      st.pos = { x: 6, y: LEVEL_H, z: 6.7 };
+      st.yaw = Math.PI;
+      for (let i = 0; i < 120; i++) {
+        st.pitch = -1.3;
+        (pc as unknown as { updateCamera(dt: number): void }).updateCamera(1 / 60);
+      }
+      return { pc, pitch: pc.camera.rotation.x };
+    };
+    const hook = run('gancho');
+    expect(hook.pc.leanK).toBeGreaterThan(0.5);
+    expect(hook.pc.pitchCapK).toBeGreaterThan(0.5);
+    expect(hook.pitch).toBeGreaterThanOrEqual(rig.FISH_PITCH_MIN - 0.02);
+    // La caña, igual que antes.
+    const rod = run('cana');
+    expect(rod.pitch).toBeGreaterThanOrEqual(rig.FISH_PITCH_MIN - 0.02);
+    // Con otra cosa en la mano no se asoma: el picado de siempre.
+    const ham = run('martillo');
+    expect(ham.pc.pitchCapK).toBe(0);
+    expect(ham.pitch).toBeLessThan(rig.FISH_PITCH_MIN - 0.2);
+  });
+
+  it('puntería con la mira: el margen depende del brazo de cámara (pescando, de sobra; cerca, el de siempre)', () => {
+    expect(rig.aimRayLimit(0.5)).toBe(rig.AIM_RAY_MIN);
+    expect(rig.aimRayLimit(Number.NaN)).toBe(rig.AIM_RAY_MIN);
+    expect(rig.aimRayLimit(50)).toBe(rig.AIM_RAY_MAX);
+    // Pescando: cámara a ~3 m de los ojos con el hombro a 1,15 m (más la subida): margen de medio metro o más.
+    const fishOffset = Math.hypot(rig.FISH_SHOULDER, rig.FISH_LIFT);
+    expect(rig.aimRayLimit(rig.ARM_LENGTH * rig.FISH_LENGTH)).toBeGreaterThan(fishOffset + 0.5);
+    // Apuntando con el gancho y en interiores, también de sobra.
+    expect(rig.aimRayLimit(rig.ARM_INDOOR)).toBeGreaterThan(Math.hypot(rig.AIM_SHOULDER, rig.AIM_LIFT) + 0.5);
+    // Con la cámara cerca, el rayo nunca pasa más lejos de los ojos que la propia cámara.
+    for (const d of [0.3, 0.8, 1.2]) expect(rig.aimRayLimit(d)).toBeGreaterThanOrEqual(d);
+    let prev = 0;
+    for (let d = 0; d < 6; d += 0.1) {
+      expect(rig.aimRayLimit(d)).toBeGreaterThanOrEqual(prev);
+      prev = rig.aimRayLimit(d);
+    }
+  });
+
+  it('un gatito pegado a la cámara se desvanece según la distancia (oculto solo metido en él)', () => {
+    const y = LEVEL_H;
+    const cam = (d: number): V3 => ({ x: d, y: y + 1.2, z: 0 });
+    expect(npcNearFade(cam(NPC_NEAR_HIDE - 0.05), 0, y, 0)).toBe(1);
+    expect(cameraInsideNpc(cam(NPC_NEAR_HIDE - 0.05), 0, y, 0)).toBe(true);
+    expect(npcNearFade(cam(NPC_NEAR_HIDE + NPC_NEAR_FADE + 0.01), 0, y, 0)).toBe(0);
+    const mid = npcNearFade(cam(NPC_NEAR_HIDE + NPC_NEAR_FADE / 2), 0, y, 0);
+    expect(mid).toBeGreaterThan(0.3);
+    expect(mid).toBeLessThan(0.7);
+    // Por encima de la coronilla o de otro nivel: nada.
+    expect(npcNearFade({ x: 0.3, y: y + 2.4, z: 0 }, 0, y, 0)).toBe(0);
+    expect(npcNearFade({ x: Number.NaN, y, z: 0 }, 0, y, 0)).toBe(0);
   });
 });

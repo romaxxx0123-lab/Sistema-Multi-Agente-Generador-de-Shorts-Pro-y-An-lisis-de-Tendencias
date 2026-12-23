@@ -174,7 +174,7 @@ describe('necesidades: decaimiento', () => {
     runNeeds(sim, 240);
     const n = sim.state.player.needs;
     expect(n.hunger).toBeCloseTo(80 + NEED_RATES.hungerPerHour * 4, 5);
-    expect(n.thirst).toBeCloseTo(75 + NEED_RATES.thirstPerHour * 4, 5);
+    expect(n.thirst).toBeCloseTo(75 + needs.THIRST_PER_HOUR * 4, 5);
     expect(n.energy).toBeCloseTo(90 + NEED_RATES.energyPerHourAwake * 4, 5);
   });
 
@@ -188,7 +188,7 @@ describe('necesidades: decaimiento', () => {
     runNeeds(sim, 120);
     const n = sim.state.player.needs;
     expect(n.hunger).toBeCloseTo(80 + NEED_RATES.hungerPerHour, 5);
-    expect(n.thirst).toBeCloseTo(80 + NEED_RATES.thirstPerHour, 5);
+    expect(n.thirst).toBeCloseTo(80 + needs.THIRST_PER_HOUR * needs.SLEEP_NEED_MULT * 2, 5);
     expect(n.energy).toBeCloseTo(30 + NEED_RATES.energyPerHourBed * 2, 5);
   });
 
@@ -625,8 +625,28 @@ describe('sueño', () => {
     expect(energyAtWake).toBe(100);
   });
 
+  it('ronda 7: quien se acuesta a las 22:00 con la sed del aviso de la cama no despierta de madrugada por sed', () => {
+    const { sim, notes } = setup();
+    place(sim, INDOOR);
+    setWeather(sim, 'despejado', 22);
+    goToHour(sim, 22);
+    // La primera noche de la crítica 5: sueño ya pesado (energía 20) y sed en el umbral del aviso.
+    setNeeds(sim, { hunger: 90, thirst: needs.SLEEP_THIRST_WARN, energy: 20, warmth: 90, health: 100 });
+    expect(sim.sleep(mod(sim, 'camarote').id, 0).ok).toBe(true);
+    let wokeAt = -1;
+    runNeeds(sim, 10 * 60, () => {
+      if (wokeAt < 0 && !sim.state.player.sleeping) wokeAt = sim.state.time;
+    });
+    expect(wokeAt).toBeGreaterThan(0);
+    expect(hourOf(wokeAt)).toBeGreaterThanOrEqual(6);
+    expect(notes.some((n) => n.text === needs.WAKE_THIRST_TEXT)).toBe(false);
+    // Despierto, una botella (+40) dura casi 6 horas.
+    expect(40 / -needs.THIRST_PER_HOUR).toBeGreaterThan(5.5);
+  });
+
   it('se despierta antes si no está a gusto: sed, hambre, fuego, tormenta o un evento', () => {
-    const cases: [string, (sim: Simulation) => void, RegExp][] = [
+    // null: despierta sin aviso propio (el titular del suceso ya lo cuenta; no dos avisos).
+    const cases: [string, (sim: Simulation) => void, RegExp | null][] = [
       ['sed', (sim) => setNeeds(sim, { thirst: 7.9 }), /^¡Sed, bebe!$/],
       ['hambre', (sim) => setNeeds(sim, { hunger: 7.9 }), /^¡Hambre, come!$/],
       ['fuego', (sim) => (mod(sim, 'almacen').fire = 10), /Fuego a bordo/],
@@ -635,7 +655,7 @@ describe('sueño', () => {
         'evento que lo pide',
         (sim) =>
           sim.state.events.active.push({ id: 900, type: 'naufragos', title: 'Náufragos a la deriva', description: '', startedAt: sim.state.time, endsAt: null, stage: 0, objectives: [], choices: [], data: { wakePlayer: true } }),
-        /Te despiertan: Náufragos a la deriva/,
+        null,
       ],
       ['un golpe', (sim) => needs.damagePlayer(sim, 5, 'Un golpe de mar te arrojó por la borda'), /algo te ha herido/],
     ];
@@ -651,7 +671,8 @@ describe('sueño', () => {
       trigger(sim);
       runNeeds(sim, 0.5);
       expect(sim.state.player.sleeping, name).toBeNull();
-      expect(notes.some((n) => re.test(n.text)), name).toBe(true);
+      if (re) expect(notes.some((n) => re.test(n.text)), name).toBe(true);
+      else expect(notes.some((n) => /despiert/i.test(n.text)), name).toBe(false);
     }
   });
 
@@ -2112,7 +2133,7 @@ describe('rumbo de la capitana: Puerto Esperanza', () => {
     runVoyage(sim, 5);
     expect(v.nextChoices).toEqual(['sargazos', 'archipielago', 'esperanza']);
     expect(notes.map((n) => n.text)).toContain(
-      'Nos acercamos al final de Aguas Templadas: elige rumbo en el timón del puente (el Mar de los Sargazos, el Archipiélago Esmeralda o Puerto Esperanza, el rumbo de la capitana)',
+      'Fin de Aguas Templadas: elige rumbo en el timón',
     );
     // Sin fijar rumbo, el piloto sigue por la carta.
     runVoyage(sim, 120);
@@ -2127,7 +2148,7 @@ describe('rumbo de la capitana: Puerto Esperanza', () => {
     v.regionDistance = v.regionLength - 10.2;
     runVoyage(sim, 5);
     expect(sim.chooseRoute('esperanza')).toEqual({ ok: true, msg: 'Rumbo fijado: Puerto Esperanza, el rumbo de la capitana' });
-    expect(sim.state.log.at(-1)).toMatchObject({ text: 'Fijamos el rumbo de la capitana Duarte: hacia Puerto Esperanza', kind: 'good' });
+    expect(sim.state.log.at(-1)).toMatchObject({ text: 'Rumbo de la capitana: hacia Puerto Esperanza', kind: 'good' });
     expect(voyage.routeOptions(sim).find((o) => o.id === 'esperanza')!.chosen).toBe(true);
     notes.length = 0;
     runVoyage(sim, 120);
@@ -2256,8 +2277,8 @@ describe('radar: aviso de tormenta con 3 h de antelación', () => {
     expect(warnedAt).not.toBeNull();
     expect(warnedAt!).toBeGreaterThanOrEqual(179);
     expect(warnedAt!).toBeLessThanOrEqual(180);
-    const warns = notes.filter((n) => /barómetro/.test(n.text));
-    expect(warns).toEqual([{ text: 'El radar detecta un frente de tormenta y el barómetro empieza a caer: llegará en unas tres horas. Prepara el barco y busca refugio', kind: 'warn' }]);
+    const warns = notes.filter((n) => /barómetro|frente de tormenta/.test(n.text));
+    expect(warns).toEqual([{ text: 'El radar detecta un frente de tormenta, a unas tres horas', kind: 'warn' }]);
     expect(reading).toBe('Radar: frente de tormenta, llegará en unas dos horas');
     expect(sim.state.weather.kind).toBe('tormenta');
     expect(weather.barometer(sim)).toMatchObject({ trend: 'tormenta', radar: true });
@@ -2289,12 +2310,12 @@ describe('radar: aviso de tormenta con 3 h de antelación', () => {
     sim.state.weather.next = 'tormenta';
     sim.state.time += 0.5;
     weather.tickWeather(sim, 0.5);
-    expect(notes.some((n) => /barómetro/.test(n.text))).toBe(false);
+    expect(notes.some((n) => /barómetro|frente de tormenta/.test(n.text))).toBe(false);
     radar.on = true;
     sim.state.time += 0.5;
     weather.tickWeather(sim, 0.5);
-    expect(notes.filter((n) => /barómetro/.test(n.text)).map((n) => n.text)).toEqual([
-      'El radar detecta un frente de tormenta y el barómetro empieza a caer: llegará en unas dos horas. Prepara el barco y busca refugio',
+    expect(notes.filter((n) => /barómetro|frente de tormenta/.test(n.text)).map((n) => n.text)).toEqual([
+      'El radar detecta un frente de tormenta, a unas dos horas',
     ]);
   });
 
@@ -2381,7 +2402,7 @@ describe('guardado: campos de la ronda de contenido 2', () => {
     }
     for (const n of st.npcs) expect(n.relations).toEqual({});
     expect(st.player.inventory.slots[8]).toEqual({ id: 'pagina_1', qty: 1 });
-    expect(st.log.at(-1)!.text).toBe('Ordenando las cartas náuticas del puente aparece una hoja doblada: «Cuaderno del Albatros, pág. 1». La tienes en tu mochila: habrá que leerla.');
+    expect(st.log.at(-1)!.text).toBe('Una hoja doblada: «Cuaderno del Albatros, pág. 1». Está en tu mochila.');
     // Se juega con normalidad y la hoja se lee.
     const sim = new Simulation(st);
     expect(sim.useItem(8).ok).toBe(true);
@@ -2395,14 +2416,14 @@ describe('guardado: campos de la ronda de contenido 2', () => {
     for (let i = 8; i < PLAYER_SLOTS; i++) fullBag.player.inventory.slots[i] = { id: 'madera', qty: 50 };
     const a = deserialize(JSON.stringify(fullBag));
     expect(a.player.inventory.slots.findIndex((x) => x?.id === 'pagina_1')).toBeLessThan(8);
-    expect(a.log.at(-1)!.text).toMatch(/La tienes en tu barra rápida/);
+    expect(a.log.at(-1)!.text).toMatch(/Está en tu barra rápida/);
 
     const full = oldSave();
     for (let i = 0; i < PLAYER_SLOTS; i++) full.player.inventory.slots[i] = { id: 'madera', qty: 50 };
     const b = deserialize(JSON.stringify(full));
     const alm = b.ship.modules.find((m) => m.type === 'almacen')!;
     expect(countItem(alm.inventory!, 'pagina_1')).toBe(1);
-    expect(b.log.at(-1)!.text).toMatch(/La tienes en el almacén/);
+    expect(b.log.at(-1)!.text).toMatch(/Está en el almacén/);
 
     const all = oldSave();
     for (let i = 0; i < PLAYER_SLOTS; i++) all.player.inventory.slots[i] = { id: 'madera', qty: 50 };
@@ -2415,7 +2436,7 @@ describe('guardado: campos de la ronda de contenido 2', () => {
     const ids = [...c.ship.modules.map((m) => m.id), ...c.crates.map((x) => x.id)];
     expect(new Set(ids).size).toBe(ids.length);
     expect(c.nextId).toBeGreaterThan(Math.max(...ids));
-    expect(c.log.at(-1)!.text).toMatch(/La tienes en una caja a tus pies/);
+    expect(c.log.at(-1)!.text).toMatch(/Está en una caja a tus pies/);
 
     const owned = oldSave();
     owned.ship.modules.find((m: { type: string }) => m.type === 'almacen').inventory.slots[19] = { id: 'pagina_1', qty: 1 };

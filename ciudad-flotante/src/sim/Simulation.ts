@@ -26,6 +26,7 @@ import * as quests from './quests';
 import * as progress from './progress';
 import * as npc from './npc';
 import * as stations from './stations';
+import * as surprises from './surprises';
 import * as tutorial from './tutorial';
 import * as utilities from './utilities';
 import * as voyage from './voyage';
@@ -179,6 +180,7 @@ export class Simulation {
     events.tickEvents(this, dt);
     quests.tickQuests(this);
     progress.tickProgress(this);
+    surprises.tickSurprises(this);
     tutorial.tickTutorial(this, dt);
   }
 

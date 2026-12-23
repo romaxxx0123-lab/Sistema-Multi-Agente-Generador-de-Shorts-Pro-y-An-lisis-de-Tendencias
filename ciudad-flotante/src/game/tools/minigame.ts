@@ -16,6 +16,10 @@
  * - rápido: la zona corre más;
  * - nervioso: además de ondular, cambia de idea de golpe (acelerones cortos arriba y abajo);
  * - tirones: cada 1,3–1,9 s da un tirón que sube la tensión de golpe (hay que aflojar a tiempo).
+ *
+ * Primer pez del juego (ronda 7, lo decide la caña): pelea sin carácter, zona verde `FIRST_FISH_ZONE`
+ * veces más ancha y, junto a la barra, un ratón grande con «Mantén» (o «Suelta» cuando la tensión se
+ * pasa de la mitad de la zona: `coachCue`). Desde el segundo pez, todo como siempre.
  */
 import type { FishRarity, FishTemper } from '../../data/fish';
 
@@ -76,6 +80,30 @@ export function fightLabel(temper: FishTemper | null, rarity: FishRarity | null,
 export const JERK_TENSION = 0.16;
 export const JERK_TIME = 0.16;
 
+/** Primer pez del juego: la zona verde es un 30 % más ancha. */
+export const FIRST_FISH_ZONE = 1.3;
+
+/** Opciones de la pelea. `zoneScale`: multiplica el ancho de la zona verde (primer pez). */
+export interface ReelOptions {
+  zoneScale?: number;
+}
+
+/** Pista del primer pez: «Mantén» (sube la tensión) o «Suelta» (bájala). */
+export type CoachCue = 'hold' | 'release';
+
+/**
+ * Pista para la jugadora novata: «Suelta» cuando la tensión pasa de la mitad de la zona verde (más
+ * un poco) y «Mantén» cuando baja de ella (menos un poco). La histéresis evita el parpadeo; quien la
+ * sigue, aunque reaccione tarde, se queda dentro de la zona.
+ */
+export function coachCue(g: Pick<ReelGame, 'tension' | 'center' | 'half'>, prev: CoachCue = 'hold'): CoachCue {
+  const band = Math.max(0, g.half) * 0.35;
+  if (!Number.isFinite(g.tension) || !Number.isFinite(g.center)) return 'hold';
+  if (g.tension > g.center + band) return 'release';
+  if (g.tension < g.center - band) return 'hold';
+  return prev;
+}
+
 export class ReelGame {
   tension = 0.22;
   progress = 0;
@@ -104,10 +132,12 @@ export class ReelGame {
     rng: () => number,
     readonly vivo: number,
     readonly temper: FishTemper | null = null,
+    opts: ReelOptions = {},
   ) {
     const v = Number.isFinite(vivo) ? clamp(vivo, 0, 1) : 0;
     this.vivo = v;
-    this.half = zoneHalf(v);
+    const zs = opts.zoneScale;
+    this.half = zoneHalf(v) * (typeof zs === 'number' && Number.isFinite(zs) ? clamp(zs, 0.5, 1.6) : 1);
     let amp = 0.12 + 0.2 * v;
     let w1 = 1.0 + 1.5 * v;
     let w2 = 2.1 + 2.6 * v;
@@ -350,7 +380,30 @@ const CSS = `
 .mg-end{font-size:22px}
 .mg-end.good{color:#c9ff9c}
 .mg-end.bad{color:#ffb39f}
+.mg-coach{display:none;flex-direction:column;align-items:center;gap:2px;margin-left:4px}
+.mg-reel.coach .mg-coach{display:flex}
+.mg-reel.coach .mg-sub{display:none}
+.mg-reel.over .mg-coach{visibility:hidden}
+.mg-mouse{width:48px;height:64px;filter:drop-shadow(0 3px 0 #12233a)}
+.mg-mouse .body{fill:#fff6e2;stroke:#12233a;stroke-width:2.2}
+.mg-mouse .line{fill:none;stroke:#12233a;stroke-width:1.8;stroke-linecap:round}
+.mg-mouse .btn{fill:#ffe070;stroke:#12233a;stroke-width:1.8;stroke-linejoin:round}
+.mg-reel.coach.hold .mg-mouse .btn{animation:mg-press .42s ease-in-out infinite alternate}
+@keyframes mg-press{from{fill:#ffe070}to{fill:#f59a1c}}
+.mg-reel.coach.rel .mg-mouse .btn{fill:#fff6e2;animation:none}
+.mg-coach-w{font-weight:700;font-size:30px;line-height:1;color:#fff6e2;-webkit-text-stroke:1.4px #12233a;
+  text-shadow:0 3px 0 #12233a,0 0 8px rgba(0,0,0,.35);white-space:nowrap}
+.mg-reel.coach.rel .mg-coach-w{color:#ffb39f}
+.mg-reel.calm .mg-mouse .btn{animation:none}
+/* Una sola pista: con la grande, calla la ayuda de primera vez de la guía (repetía «Mantén» y tapaba la barra). */
+body:has(.mg-reel.coach.on) .guide-help{display:none}
 `;
+
+/** Ratón con el botón izquierdo marcado (el mismo dibujo que la pista de clic del HUD). */
+const MOUSE_SVG = `<svg class="mg-mouse" viewBox="0 0 24 32" aria-hidden="true"><rect class="body" x="2.5" y="2.5" width="19" height="27" rx="9.5"/><path class="btn" d="M12 2.5A9.5 9.5 0 0 0 2.5 12v.5H12z"/><path class="line" d="M12 2.5v10M2.5 12.5h19"/></svg>`;
+
+/** Palabra de la pista grande del primer pez. */
+export const COACH_WORD: Readonly<Record<CoachCue, string>> = { hold: 'Mantén', release: 'Suelta' };
 
 const FISH_SVG = `<svg viewBox="0 0 30 18" width="30" height="18"><path d="M3 9c4-7 15-8 20 0c-5 8-16 7-20 0z" fill="#f4c242" stroke="#12233a" stroke-width="2.4"/><path d="M22 9l6-6v12z" fill="#f4c242" stroke="#12233a" stroke-width="2.4" stroke-linejoin="round"/><circle cx="8" cy="8" r="1.8" fill="#12233a"/></svg>`;
 
@@ -363,9 +416,14 @@ export class ReelView {
   private fish: HTMLDivElement | null = null;
   private title: HTMLDivElement | null = null;
   private sub: HTMLDivElement | null = null;
+  private coachWord: HTMLDivElement | null = null;
   private hideAt = 0;
   private clock = 0;
   visible = false;
+  /** Pista grande «Mantén / Suelta» junto a la barra (primer pez). */
+  coach = false;
+  /** Lo que dice ahora la pista grande. */
+  cue: CoachCue = 'hold';
 
   private ensure(): boolean {
     if (this.root) return true;
@@ -379,7 +437,7 @@ export class ReelView {
     const r = document.createElement('div');
     r.className = 'mg-reel';
     r.setAttribute('aria-hidden', 'true');
-    r.innerHTML = `<div class="mg-col"><div class="mg-title"></div><div class="mg-bar"><div class="mg-zone"></div><div class="mg-knob"></div></div><div class="mg-sub"><b>Clic</b>Mantén</div><div class="mg-jerk">¡Tirón!</div></div><div class="mg-progwrap"><div class="mg-prog"><div class="mg-fill"></div></div><div class="mg-fish">${FISH_SVG}</div></div>`;
+    r.innerHTML = `<div class="mg-col"><div class="mg-title"></div><div class="mg-bar"><div class="mg-zone"></div><div class="mg-knob"></div></div><div class="mg-sub"><b>Clic</b>Mantén</div><div class="mg-jerk">¡Tirón!</div></div><div class="mg-progwrap"><div class="mg-prog"><div class="mg-fill"></div></div><div class="mg-fish">${FISH_SVG}</div></div><div class="mg-coach">${MOUSE_SVG}<div class="mg-coach-w">${COACH_WORD.hold}</div></div>`;
     document.body.appendChild(r);
     this.root = r;
     this.zone = r.querySelector('.mg-zone');
@@ -388,15 +446,28 @@ export class ReelView {
     this.fish = r.querySelector('.mg-fish');
     this.title = r.querySelector('.mg-title');
     this.sub = r.querySelector('.mg-sub');
+    this.coachWord = r.querySelector('.mg-coach-w');
     return true;
+  }
+
+  /** Pinta la pista grande (palabra y botón del ratón) según `cue`. */
+  private paintCoach(): void {
+    if (!this.root) return;
+    this.root.classList.toggle('hold', this.coach && this.cue === 'hold');
+    this.root.classList.toggle('rel', this.coach && this.cue === 'release');
+    if (this.coachWord) this.coachWord.textContent = COACH_WORD[this.cue];
   }
 
   /**
    * `calm`: sin temblores (ajuste «movimiento de cámara» a 0). `rarity`: tiñe el pez de la barra (rara,
    * legendaria). `silhouette`: dibujo SVG de la especie enganchada, que sube por la barra como sombra
-   * clara (se adivina la forma; la especie se ve al sacarlo).
+   * clara (se adivina la forma; la especie se ve al sacarlo). `coach`: pista grande «Mantén» junto a
+   * la barra en vez de la píldora (primer pez del juego).
    */
-  show(label: string, calm = false, rarity: FishRarity | null = null, silhouette: string | null = null): void {
+  show(label: string, calm = false, rarity: FishRarity | null = null, silhouette: string | null = null, coach = false): void {
+    // La pista se decide aunque no haya DOM (pruebas en Node).
+    this.coach = !!coach;
+    this.cue = 'hold';
     if (!this.ensure() || !this.root) return;
     this.visible = true;
     if (this.fish) {
@@ -406,6 +477,9 @@ export class ReelView {
     this.root.classList.toggle('calm', calm);
     this.root.classList.toggle('r-rara', rarity === 'rara');
     this.root.classList.toggle('r-legendaria', rarity === 'legendaria');
+    this.root.classList.toggle('coach', this.coach);
+    this.root.classList.remove('over');
+    this.paintCoach();
     this.hideAt = 0;
     this.root.classList.remove('on');
     void this.root.offsetWidth;
@@ -418,7 +492,12 @@ export class ReelView {
   }
 
   render(g: ReelGame, _dt: number): void {
+    // La pista grande sigue a la tensión (también sin DOM, para las pruebas).
+    const cue = this.coach && g.result === 'playing' ? coachCue(g, this.cue) : this.cue;
+    const changed = cue !== this.cue;
+    this.cue = cue;
     if (!this.root || !this.visible) return;
+    if (changed) this.paintCoach();
     const pct = (v: number) => `${(Math.max(0, Math.min(1, v)) * 100).toFixed(1)}%`;
     if (this.zone) {
       this.zone.style.bottom = pct(g.zoneLo);
@@ -444,6 +523,8 @@ export class ReelView {
       this.title.className = `mg-title mg-end ${good ? 'good' : 'bad'}`;
     }
     this.root.classList.remove('danger', 'jerk');
+    // Con el cartel final, la pista grande ya no dice nada.
+    this.root.classList.add('over');
     this.hideAt = this.clock + 0.7;
   }
 
@@ -457,6 +538,6 @@ export class ReelView {
   hide(): void {
     this.visible = false;
     this.hideAt = 0;
-    if (this.root) this.root.classList.remove('on', 'danger', 'jerk');
+    if (this.root) this.root.classList.remove('on', 'danger', 'jerk', 'over');
   }
 }

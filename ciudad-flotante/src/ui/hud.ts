@@ -289,7 +289,9 @@ export const TUT_CARD: Record<string, { verb: string; glyph?: string; item?: str
   fabricar: { verb: 'Fabrica una caña', item: 'cana', keys: [['E', 'banco']] },
   pescar: { verb: 'Pesca en la borda', glyph: 'fish', keys: [['Clic', 'lanzar'], ['Clic', 'recoger']] },
   cocinar: { verb: 'Asa el pescado', glyph: 'pot', keys: [['E', 'fogón']] },
-  beber: { verb: 'Bebe agua', glyph: 'drop', keys: [['E'], ['R', 'botella']] },
+  // Sin agua encima (con agua, `beberCard`): al depósito, con su flecha. Allí E es «Beber» (prompts.ts;
+  // llenar una botella es la R, que ya es girar y reparar): el verbo dice lo que hace la tecla.
+  beber: { verb: 'Bebe del depósito', glyph: 'drop', keys: [['E']] },
   dormir: { verb: 'Duerme en la cama', glyph: 'bed', keys: [['E']] },
   construir: { verb: 'Construye algo', glyph: 'hammer', keys: [['B'], ['Clic', 'colocar'], ['R', 'girar']] },
   mejorar: { verb: 'Mejora el barco', glyph: 'upgrade', keys: [['B'], ['U']] },
@@ -297,6 +299,18 @@ export const TUT_CARD: Record<string, { verb: string; glyph?: string; item?: str
   timon: { verb: 'Toma el timón', glyph: 'helm', keys: [['E']] },
   reparar: { verb: 'Repara lo roto', glyph: 'wrench', keys: [['R']] },
 };
+
+/**
+ * Tarjeta de «beber» según lo que llevas (ronda 7). Con agua potable en la barra: «Bebe agua» con
+ * su ranura y F, y la botella de icono (como comer; la ranura late, `guideSlot`). Solo en la
+ * mochila: Tab y clic derecho. Sin agua: «Bebe del depósito · E» y la flecha al depósito (guide.ts).
+ */
+export function beberCard(slots: readonly ({ id: string } | null)[]): (typeof TUT_CARD)[string] {
+  const i = slots.slice(0, 8).findIndex((s) => s?.id === 'agua_potable');
+  if (i >= 0) return { verb: 'Bebe agua', item: 'agua_potable', keys: [[String(i + 1)], ['F']] };
+  if (slots.some((s) => s?.id === 'agua_potable')) return { verb: 'Bebe agua', item: 'agua_potable', keys: [['Tab'], ['Clic der.']] };
+  return TUT_CARD['beber']!;
+}
 
 const done_ = (state: string): boolean => state.startsWith('done');
 
@@ -307,6 +321,7 @@ export function guideSlot(slots: readonly ({ id: string } | null)[], step: strin
   const find = (ok: (id: string) => boolean): number => bar.findIndex((s) => !!s && ok(s.id));
   if (step === 'gancho') return find((id) => id === 'gancho');
   if (step === 'pescar') return find((id) => id === 'cana');
+  if (step === 'beber') return find((id) => id === 'agua_potable');
   if (step === 'comer') {
     const i = find((id) => ITEMS[id]?.category === 'comida' && id !== 'pescado_crudo');
     return i >= 0 ? i : find((id) => ITEMS[id]?.category === 'comida' || ITEMS[id]?.category === 'bebida');
@@ -1139,8 +1154,15 @@ export class Hud {
     return this.time - this.heroAt < TUT_HERO_S ? 'hero' : '';
   }
 
+  /** Última tarjeta de «beber» a la vista: el sello la conserva (beberse la última botella no la cambia). */
+  private beberShown: (typeof TUT_CARD)[string] | null = null;
+
   private tutCard(id: string, step: TutorialStep | null, panelOpen: boolean, state: string): VNode {
-    const c = TUT_CARD[id] ?? { verb: step?.title ?? '', glyph: 'star', keys: [] };
+    let c = TUT_CARD[id] ?? { verb: step?.title ?? '', glyph: 'star', keys: [] };
+    if (id === 'beber') {
+      if (done_(state) && this.beberShown) c = this.beberShown;
+      else c = this.beberShown = beberCard(this.ctx.sim.state.player.inventory.slots);
+    }
     // La cinta nunca cuenta hacia atrás: pasos de la cinta ya hechos + 1 (tutorial.ts).
     const chapter = tutorialChapterFor(this.ctx.sim, id === 'bienvenida' ? 'mover' : id);
     // Las teclas laten al aparecer; pasado medio minuto se calman (la tarjeta sigue a la vista).

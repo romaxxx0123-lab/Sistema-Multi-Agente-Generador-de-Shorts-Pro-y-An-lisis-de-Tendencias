@@ -659,3 +659,143 @@ describe('partículas de juego', () => {
     expect(splashOnSea(mid, undefined, 30, hull)).toBe(true);
   });
 });
+
+describe('[ola7] tu gatito se desvanece con tramado (no tapa la pantalla) y el polvillo de noche', async () => {
+  const pa = await import('../src/render/PlayerAvatar');
+  const { dustTint, DUST_NIGHT_TINT } = await import('../src/render/ship/particles');
+  const pose = (fade: number): import('../src/render/PlayerAvatar').AvatarPose => ({
+    x: 0, y: 3.2, z: 0, yaw: 0, speed: 0, onGround: true, sleeping: false, tool: 'gancho', action: 'idle', clothing: null, fade,
+  });
+  const meshes = (root: THREE.Object3D): THREE.Mesh[] => {
+    const out: THREE.Mesh[] = [];
+    root.traverse((o) => {
+      if ((o as THREE.Mesh).isMesh) out.push(o as THREE.Mesh);
+    });
+    return out;
+  };
+  const fakeShader = (): { uniforms: Record<string, { value: unknown }>; vertexShader: string; fragmentShader: string } => ({
+    uniforms: {},
+    vertexShader: 'void main() { gl_Position = vec4(0.0); }',
+    fragmentShader: 'uniform vec3 diffuse;\nvoid main() {\n\tgl_FragColor = vec4( diffuse, 1.0 );\n}',
+  });
+
+  it('el tramado de Bayer 4×4 reparte 16 niveles: con fundido f se descarta la fracción f de los píxeles', () => {
+    const vals = new Set<number>();
+    for (let y = 0; y < 4; y++) for (let x = 0; x < 4; x++) vals.add(pa.ditherThreshold(x + 0.5, y + 0.5));
+    expect(vals.size).toBe(16);
+    for (const v of vals) {
+      expect(v).toBeGreaterThanOrEqual(0);
+      expect(v).toBeLessThan(1);
+      expect(Math.abs(v * 16 - Math.round(v * 16))).toBeLessThan(1e-9);
+    }
+    // Se repite cada 4 píxeles.
+    expect(pa.ditherThreshold(5.5, 6.5)).toBe(pa.ditherThreshold(1.5, 2.5));
+    // Con medio escalón (lo mismo que el shader): un fundido mínimo no agujerea; 1 no deja nada.
+    const goneAt = (f: number): number => {
+      let gone = 0;
+      for (let y = 0; y < 8; y++) for (let x = 0; x < 8; x++) if (pa.ditherThreshold(x + 0.5, y + 0.5) + pa.DITHER_HALF_STEP < f) gone++;
+      return gone / 64;
+    };
+    for (const f of [0.25, 0.5, 0.75]) expect(goneAt(f)).toBeCloseTo(f, 6);
+    expect(goneAt(0.02)).toBe(0);
+    expect(goneAt(0.05)).toBeCloseTo(1 / 16, 6);
+    expect(goneAt(1)).toBe(1);
+    expect(pa.DITHER_GLSL).toContain('mod(');
+    // El shader lleva la misma prueba al principio de main() (y no se inyecta dos veces).
+    const once = pa.injectDither('void main() {\n}');
+    expect(once).toContain('discard');
+    expect(once.indexOf('cfBayer4')).toBeLessThan(once.indexOf('void main'));
+    expect(pa.injectDither(once)).toBe(once);
+  });
+
+  it('tu gatito: cuerpo y contorno de tinta con el mismo tramado; la sombra redonda no; al acabar, los materiales de siempre', () => {
+    setOutlineQuality('alta');
+    setBlobShadows(true);
+    const av = new pa.PlayerAvatar(new THREE.Group());
+    av.update(pose(0), 1 / 30, true);
+    const before = new Map(meshes(av.object).map((m) => [m, m.material as THREE.Material]));
+    const body = meshes(av.object).find((m) => m.name === 'personaje')!;
+    const outline = meshes(av.object).find((m) => m.name === 'personaje-contorno')!;
+    expect(body).toBeTruthy();
+    expect(outline).toBeTruthy();
+    av.update(pose(0.5), 1 / 30, true);
+    expect(av.fade).toBe(0.5);
+    const bm = body.material as THREE.MeshToonMaterial;
+    expect(bm.name.endsWith('-tramado')).toBe(true);
+    expect(pa.ditherBase(bm)).toBe(before.get(body));
+    // Mismo programa para todos los gatitos (clave fija), distinto del material sin tramado.
+    expect(bm.customProgramCacheKey()).not.toBe(before.get(body)!.customProgramCacheKey());
+    const sh = fakeShader();
+    bm.onBeforeCompile(sh as never, {} as THREE.WebGLRenderer);
+    expect((sh.uniforms['uCfFade'] as { value: number }).value).toBe(0.5);
+    expect(sh.fragmentShader).toContain('discard');
+    // Contorno: tramado igual y los uniformes compartidos siguen enlazados (grosor en píxeles).
+    const om = outline.material as THREE.ShaderMaterial;
+    expect(om.name.endsWith('-tramado')).toBe(true);
+    expect(om.uniforms['uViewH']).toBe(outlineUniforms.uViewH);
+    expect(om.uniforms['uPx']).toBe(outlineUniforms.uPx);
+    expect((om.uniforms['uCfFade'] as { value: number }).value).toBe(0.5);
+    expect(om.fragmentShader).toContain('cfBayer4');
+    expect(om.side).toBe(THREE.BackSide);
+    // La sombra redonda (transparente) se queda como está; las sombras de verdad usan su propio material.
+    expect(av.rig.shadowBlob.material).toBe(before.get(av.rig.shadowBlob));
+    expect(body.castShadow).toBe(true);
+    // Otro valor: el mismo material tramado, con el uniforme al día.
+    av.update(pose(0.8), 1 / 30, true);
+    expect(body.material).toBe(bm);
+    expect((sh.uniforms['uCfFade'] as { value: number }).value).toBe(0.8);
+    // Sin fundido: los de siempre.
+    av.update(pose(0), 1 / 30, true);
+    for (const [m, mat] of before) expect(m.material).toBe(mat);
+    av.dispose();
+  });
+
+  it('un gatito resaltado (objetivo) que se desvanece usa la versión tramada de su material resaltado', async () => {
+    const { NpcView } = await import('../src/render/NpcView');
+    const st = createNewGame(3);
+    const root = new THREE.Group();
+    const v = new NpcView(root);
+    const n = st.npcs.find((o) => o.awayUntil === null && o.activity !== 'sleeping' && o.activity !== 'away')!;
+    n.pos = { x: 0, y: 3.2, z: 1.6 };
+    n.path = [];
+    n.activity = 'idle';
+    const cam = new THREE.PerspectiveCamera(70, 16 / 9, 0.05, 100);
+    cam.position.set(0, 3.2 + 1.8, 3.3);
+    v.sync(st, 1 / 60, null, cam);
+    const body = meshes(v.objectOf(n.id)!).find((m) => m.name === 'personaje')!;
+    const plain = body.material as THREE.Material;
+    v.setHighlight(n.id);
+    const lit = body.material as THREE.Material;
+    expect(lit).not.toBe(plain);
+    v.setViewTarget({ x: 0, y: 3.2 + 0.7, z: 0 });
+    for (let i = 0; i < 6; i++) v.sync(st, 1 / 60, null, cam);
+    expect(v.fadeOf(n.id)).toBeGreaterThan(0.2);
+    expect(pa.ditherBase(body.material as THREE.Material)).toBe(lit);
+    v.setViewTarget(null);
+    for (let i = 0; i < 20; i++) v.sync(st, 1 / 60, null, cam);
+    expect(v.fadeOf(n.id)).toBe(0);
+    expect(body.material).toBe(lit);
+    v.reset();
+  });
+
+  it('polvillo de noche: se oscurece con el factor de noche (sin luz propia, de día igual que antes)', () => {
+    expect(dustTint(0).getHex()).toBe(0xffffff);
+    const night = dustTint(1);
+    expect(night.getHex()).toBe(DUST_NIGHT_TINT.getHex());
+    const lum = (c: THREE.Color): number => 0.2126 * c.r + 0.7152 * c.g + 0.0722 * c.b;
+    expect(lum(night)).toBeLessThan(0.1);
+    expect(lum(dustTint(0.5))).toBeLessThan(lum(dustTint(0.2)));
+    expect(dustTint(Number.NaN).getHex()).toBe(0xffffff);
+    const p = new Particles(new THREE.Group());
+    p.emitStep(0, 3.2, 0, 1, 1, 0);
+    const mat = p.dustMesh.material as THREE.MeshBasicMaterial;
+    p.update(1 / 60, new THREE.Vector3(), 3, 1);
+    expect(mat.color.getHex()).toBe(DUST_NIGHT_TINT.getHex());
+    p.update(1 / 60, new THREE.Vector3(), 3, 0);
+    expect(mat.color.getHex()).toBe(0xffffff);
+    // Sin el argumento (llamadas antiguas), de día.
+    p.update(1 / 60, new THREE.Vector3(), 3);
+    expect(mat.color.getHex()).toBe(0xffffff);
+    p.dispose();
+  });
+});

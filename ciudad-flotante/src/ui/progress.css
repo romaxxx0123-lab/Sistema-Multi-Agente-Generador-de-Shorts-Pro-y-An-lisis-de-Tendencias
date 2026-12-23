@@ -1038,3 +1038,427 @@
   height: 16px;
   color: #c0392b;
 }
+
+/* ------------------------------------------------------------------ */
+/* [metas] Tarjeta de meta (fija bajo el reloj, tras el tutorial)       */
+/* ------------------------------------------------------------------ */
+
+.ui-root .pg-goal-host {
+  position: absolute;
+  top: 0;
+  left: 0;
+  z-index: 7;
+  width: 0;
+  height: 0;
+  pointer-events: none;
+  font-family: var(--font-game);
+}
+
+.ui-root .pg-goal {
+  position: absolute;
+  top: 74px;
+  left: 16px;
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  padding: 4px 6px 4px 4px;
+  border: 3px solid var(--line, #12233a);
+  border-radius: 16px;
+  background: linear-gradient(180deg, #fffaf0, #f1dfb6);
+  box-shadow: inset 0 0 0 2px rgba(255, 255, 255, 0.55), 0 4px 0 var(--line-soft, rgba(8, 20, 38, 0.45));
+  color: var(--th-paper-ink, #2c1a0b);
+  white-space: nowrap;
+  transform-origin: 0 0;
+  animation: pg-goal-in 0.45s var(--bounce, cubic-bezier(0.2, 1.6, 0.4, 1)) both;
+}
+
+@keyframes pg-goal-in {
+  from {
+    opacity: 0;
+    transform: translateY(-10px) scale(0.6);
+  }
+}
+
+.ui-root .pg-goal-badge {
+  display: block;
+  flex: none;
+  width: 34px;
+  height: 38px;
+  filter: drop-shadow(0 2px 0 rgba(8, 20, 38, 0.35));
+}
+
+.ui-root .pg-goal-badge svg {
+  display: block;
+  width: 100%;
+  height: 100%;
+}
+
+.ui-root .pg-goal-badge.pg-goal-sea {
+  width: 32px;
+  height: 32px;
+  padding: 4px;
+  border: 3px solid var(--line, #12233a);
+  border-radius: 50%;
+  background: radial-gradient(circle at 40% 35%, #7fd3ff, #2f86c8);
+  color: #fff5dd;
+}
+
+.ui-root .pg-goal-txt {
+  display: flex;
+  flex-direction: column;
+  line-height: 1.02;
+}
+
+.ui-root .pg-goal-txt b {
+  color: #2c1a0b;
+  font-weight: 700;
+  font-size: 16px;
+}
+
+.ui-root .pg-goal-focus {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  color: #7a4a1c;
+  font-weight: 700;
+  font-size: 15px;
+  font-variant-numeric: tabular-nums;
+}
+
+.ui-root .pg-goal-focus .gl {
+  width: 17px;
+  height: 17px;
+  color: #c0392b;
+}
+
+.ui-root .pg-goal-focus.locked {
+  color: #8a7a66;
+}
+
+.ui-root .pg-goal-ring {
+  position: relative;
+  display: inline-flex;
+  flex: none;
+  align-items: center;
+  justify-content: center;
+  width: 38px;
+  height: 38px;
+}
+
+.ui-root .pg-goal-ring svg {
+  position: absolute;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+  transform: rotate(-90deg);
+}
+
+.ui-root .pg-goal-ring circle {
+  fill: none;
+  stroke-width: 5;
+}
+
+.ui-root .pg-goal-ring circle.bg {
+  stroke: rgba(18, 35, 58, 0.18);
+}
+
+.ui-root .pg-goal-ring circle.fg {
+  stroke: var(--rk, #4caf6a);
+  stroke-linecap: round;
+  transition: stroke-dashoffset 0.6s ease;
+}
+
+.ui-root .pg-goal-ring em {
+  position: relative;
+  color: #12233a;
+  font-style: normal;
+  font-weight: 700;
+  font-size: 13px;
+  font-variant-numeric: tabular-nums;
+}
+
+/* Requisito cumplido: latido y palomita de luz; rango nuevo: brillo de latón. */
+.ui-root .pg-goal.pg-goal-tick {
+  animation: pg-goal-tick 0.55s var(--bounce, cubic-bezier(0.2, 1.6, 0.4, 1)) both;
+}
+
+.ui-root .pg-goal.pg-goal-tick .pg-goal-ring {
+  animation: pg-goal-spin 0.7s ease-out both;
+}
+
+.ui-root .pg-goal.pg-goal-up {
+  border-color: #c98d1c;
+  background: linear-gradient(180deg, #fff3c4, #ffd76a);
+  animation: pg-goal-tick 0.6s var(--bounce, cubic-bezier(0.2, 1.6, 0.4, 1)) both;
+}
+
+@keyframes pg-goal-tick {
+  0% {
+    transform: scale(1);
+  }
+  40% {
+    transform: scale(1.16) rotate(-2deg);
+  }
+  100% {
+    transform: scale(1);
+  }
+}
+
+@keyframes pg-goal-spin {
+  from {
+    transform: rotate(-200deg) scale(0.6);
+  }
+}
+
+/* ------------------------------------------------------------------ */
+/* [metas] Obra terminada: «¡Camarote listo!»                           */
+/* ------------------------------------------------------------------ */
+
+.ui-root .pg-work {
+  position: absolute;
+  left: 50%;
+  top: 19%;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  width: 420px;
+  margin-left: -210px;
+  pointer-events: auto;
+  cursor: pointer;
+  animation: pg-work-in 0.5s var(--bounce, cubic-bezier(0.2, 1.6, 0.4, 1)) both;
+}
+
+.ui-root .pg-work.pg-out,
+.ui-root .pg-surprise.pg-out {
+  animation: pg-rank-out 0.4s ease-in forwards;
+}
+
+@keyframes pg-work-in {
+  from {
+    opacity: 0;
+    transform: translateY(-30px) scale(0.5);
+  }
+}
+
+.ui-root .pg-work-rays {
+  position: absolute;
+  top: -34px;
+  left: 50%;
+  width: 230px;
+  height: 230px;
+  margin-left: -115px;
+  border-radius: 50%;
+  background: repeating-conic-gradient(from 0deg, rgba(255, 210, 63, 0.55) 0deg 12deg, rgba(255, 210, 63, 0) 12deg 30deg);
+  mask-image: radial-gradient(circle, #000 30%, transparent 70%);
+  animation: rv-spin 9s linear infinite;
+}
+
+.ui-root .pg-work-seal {
+  position: relative;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  width: 112px;
+  height: 112px;
+  border: 6px solid #2f9e57;
+  border-radius: 50%;
+  outline: 3px dashed #2f9e57;
+  outline-offset: -17px;
+  background: radial-gradient(circle at 40% 35%, #ffffff, #e9f8ec 60%, #c9ecd2);
+  box-shadow: 0 6px 0 rgba(8, 20, 38, 0.45), 0 14px 26px rgba(0, 0, 0, 0.3);
+  color: #2f9e57;
+  animation: pg-slam 0.45s cubic-bezier(0.5, 0, 0.75, 0) 0.12s both;
+}
+
+.ui-root .pg-work-seal svg {
+  width: 54px;
+  height: 54px;
+  stroke-width: 2.4;
+}
+
+.ui-root .pg-work-name {
+  position: relative;
+  margin-top: 10px;
+  padding: 4px 22px 6px;
+  border: 4px solid var(--line, #12233a);
+  border-radius: 14px;
+  background: linear-gradient(180deg, #fffaf0, #f4e3bd);
+  box-shadow: 0 5px 0 var(--line, #12233a);
+  color: #2c1a0b;
+  font-weight: 700;
+  font-size: 30px;
+  animation: pg-pop 0.4s var(--bounce, cubic-bezier(0.2, 1.6, 0.4, 1)) 0.35s both;
+}
+
+.ui-root .pg-work-gift {
+  position: relative;
+  margin-top: 10px;
+}
+
+.ui-root .pg-work-gift .gl {
+  color: #2f9e57;
+}
+
+/* ------------------------------------------------------------------ */
+/* [metas] Sorpresa del día 2: «¡Cofre a la deriva!» y su flecha        */
+/* ------------------------------------------------------------------ */
+
+.ui-root .pg-surprise {
+  position: absolute;
+  left: 50%;
+  top: 22%;
+  display: flex;
+  align-items: center;
+  gap: 14px;
+  padding: 10px 22px 10px 12px;
+  border: 4px solid var(--line, #12233a);
+  border-radius: 18px;
+  background: linear-gradient(180deg, #fff3c4, #ffd76a);
+  box-shadow: 0 6px 0 var(--line, #12233a), 0 14px 26px rgba(0, 0, 0, 0.3);
+  transform: translateX(-50%);
+  pointer-events: auto;
+  cursor: pointer;
+  animation: pg-surprise-in 0.55s var(--bounce, cubic-bezier(0.2, 1.6, 0.4, 1)) both;
+}
+
+@keyframes pg-surprise-in {
+  from {
+    opacity: 0;
+    transform: translate(-50%, -40px) scale(0.5) rotate(-6deg);
+  }
+}
+
+.ui-root .pg-surprise-ico {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  width: 62px;
+  height: 62px;
+  border: 4px solid var(--line, #12233a);
+  border-radius: 50%;
+  background: radial-gradient(circle at 40% 35%, #e9a35a, #a8642a);
+  color: #fff5dd;
+  animation: pg-chest-bob 1.2s ease-in-out infinite;
+}
+
+.ui-root .pg-surprise-ico svg {
+  width: 36px;
+  height: 36px;
+  stroke-width: 2.4;
+}
+
+@keyframes pg-chest-bob {
+  50% {
+    transform: translateY(-5px) rotate(5deg);
+  }
+}
+
+.ui-root .pg-surprise-txt {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+}
+
+.ui-root .pg-surprise-txt b {
+  color: #2c1a0b;
+  font-weight: 700;
+  font-size: 27px;
+  white-space: nowrap;
+}
+
+.ui-root .pg-surprise-how {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+}
+
+.ui-root .pg-surprise-how .ico {
+  width: 28px;
+  height: 28px;
+}
+
+.ui-root .pg-surprise-how .ico svg {
+  width: 100%;
+  height: 100%;
+}
+
+/* Flecha hacia el cofre: sobre él si se ve; en el borde, con los metros, si no. */
+.ui-root .pg-point {
+  position: absolute;
+  top: 0;
+  left: 0;
+  z-index: 6;
+  display: none;
+  flex-direction: column;
+  align-items: center;
+  width: 0;
+  pointer-events: none;
+  font-family: var(--font-game);
+}
+
+.ui-root .pg-point.on {
+  display: flex;
+}
+
+.ui-root .pg-point-arrow {
+  display: block;
+  width: 40px;
+  height: 40px;
+  margin-top: -78px;
+  filter: drop-shadow(0 3px 0 rgba(8, 20, 38, 0.45));
+  animation: pg-point-bob 0.9s ease-in-out infinite;
+}
+
+.ui-root .pg-point-arrow svg {
+  display: block;
+  width: 100%;
+  height: 100%;
+}
+
+.ui-root .pg-point-ico {
+  display: none;
+}
+
+.ui-root .pg-point-dist {
+  margin-top: 2px;
+  padding: 0 8px;
+  border: 2px solid var(--line, #12233a);
+  border-radius: 999px;
+  background: #fffaf0;
+  color: #12233a;
+  font-weight: 700;
+  font-size: 14px;
+  white-space: nowrap;
+}
+
+@keyframes pg-point-bob {
+  50% {
+    transform: translateY(8px);
+  }
+}
+
+.ui-root .pg-point.edge .pg-point-arrow {
+  width: 54px;
+  height: 54px;
+  margin-top: -27px;
+  padding: 6px;
+  border: 3px solid var(--line, #12233a);
+  border-radius: 50%;
+  background: radial-gradient(circle at 40% 35%, #e9a35a, #a8642a);
+  animation: none;
+}
+
+.ui-root .pg-point.edge .pg-point-ico {
+  display: none;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .ui-root .pg-goal,
+  .ui-root .pg-work,
+  .ui-root .pg-work-rays,
+  .ui-root .pg-surprise,
+  .ui-root .pg-surprise-ico,
+  .ui-root .pg-point-arrow {
+    animation: none;
+  }
+}

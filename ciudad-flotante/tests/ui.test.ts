@@ -2361,6 +2361,44 @@ describe('foco: conversación con un habitante y carta náutica del timón', () 
     expect(helmMod.chartSelection(env)).toBeNull();
   });
 
+  it('carta: sin rumbo elegido, una banderita «Piloto» en la región del piloto (sin píldora cortada)', async () => {
+    const { routeOptions } = await import('../src/sim/voyage');
+    const sim = newSim();
+    const { env } = fakeEnv(sim);
+    const v = sim.state.voyage;
+    v.nextChoices = ['sargazos', 'archipielago'];
+    v.chosenNext = null;
+    let view = renderHelm(env);
+    const flag = findByClass(view, 'ch-pilot-flag');
+    expect(flag).toHaveLength(1);
+    expect(flag[0]!.tag).toBe('g');
+    expect(vtext(flag[0])).toBe('Piloto');
+    expect(vtext(view)).not.toContain('Piloto:');
+    expect(findByClass(view, 'ch-pilot')).toHaveLength(0);
+    // Clavada junto a la región a la que seguiría el piloto.
+    const auto = routeOptions(sim).find((o) => o.autopilot)!.id;
+    const [fx, fy] = String(flag[0]!.props['transform']).match(/-?\d+(\.\d+)?/g)!.map(Number);
+    expect(Math.abs(fx! - CHART_POS[auto]!.x)).toBeLessThanOrEqual(16);
+    expect(Math.abs(fy! - CHART_POS[auto]!.y)).toBeLessThanOrEqual(6);
+    // Con rumbo fijado ya no hay bandera.
+    v.chosenNext = auto;
+    view = renderHelm(env);
+    expect(findByClass(view, 'ch-pilot-flag')).toHaveLength(0);
+  });
+
+  it('cartelito corto: debajo si encima taparía el título de su tarjeta (ficha de mejora)', async () => {
+    const { coversCardTitle } = await import('../src/ui/tooltip');
+    const rect = (left: number, top: number, width: number, height: number) => ({ left, top, width, height, right: left + width, bottom: top + height });
+    const title = { getBoundingClientRect: () => rect(100, 100, 200, 24), contains: () => false };
+    const card = { querySelectorAll: () => [title] };
+    const anchor = { closest: () => card, contains: (n: unknown) => n === anchor };
+    // Encima del ancla, justo donde está la cabecera de la ficha: choca.
+    expect(coversCardTitle(anchor as never, { left: 120, top: 96, right: 260, bottom: 126 })).toBe(true);
+    // Más abajo (o fuera de una tarjeta): no choca.
+    expect(coversCardTitle(anchor as never, { left: 120, top: 140, right: 260, bottom: 170 })).toBe(false);
+    expect(coversCardTitle({ closest: () => null } as never, { left: 120, top: 96, right: 260, bottom: 126 })).toBe(false);
+  });
+
   it('carta: los avistamientos son notas clavadas con sus decisiones (Detenerse a rescatar)', () => {
     const sim = newSim();
     const ev = startEvent(sim, 'naufragio');

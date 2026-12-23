@@ -286,7 +286,7 @@ function grantFirstPage(s: GameState): void {
   }
   s.log.push({
     at: s.time,
-    text: `Ordenando las cartas náuticas del puente aparece una hoja doblada: «${ITEMS[item]!.name}». La tienes ${where}: habrá que leerla.`,
+    text: `Una hoja doblada: «${ITEMS[item]!.name}». Está ${where}.`,
     kind: 'info',
   });
   if (s.log.length > 120) s.log.splice(0, s.log.length - 120);

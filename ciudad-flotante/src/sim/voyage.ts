@@ -239,14 +239,6 @@ export function routeOptions(sim: Simulation): RouteOption[] {
   });
 }
 
-/** «A», «A o B», «A, B o C» (rumbos para los textos; el de la capitana, señalado). */
-function routeListText(sim: Simulation, ids: readonly string[]): string {
-  const captain = captainCourseOpen(sim);
-  const parts = ids.map((id) => (captain && id === FINAL_REGION ? `${regionWithArticle(id)}, el rumbo de la capitana` : regionWithArticle(id)));
-  if (parts.length <= 1) return parts[0] ?? '';
-  return `${parts.slice(0, -1).join(', ')} o ${parts[parts.length - 1]}`;
-}
-
 /**
  * Regiones de la carta a las que aún no se puede poner rumbo por ser demasiado peligrosas para
  * estos primeros días, con el motivo (para la interfaz del timón).
@@ -400,7 +392,7 @@ function enterRegion(sim: Simulation, id: string, overflow: number): void {
     return;
   }
   const via = chose ? '' : dangerGated(sim) ? ' (sin rumbo fijado, el piloto busca aguas tranquilas)' : ' (sin rumbo fijado, seguimos la corriente)';
-  sim.log(`Dejamos atrás ${regionWithArticle(prev.id)}. Entramos en ${regionWithArticle(r.id)}${via}. ${r.desc}`, r.danger >= 4 ? 'warn' : 'info');
+  sim.log(`Dejamos atrás ${regionWithArticle(prev.id)}. Entramos en ${regionWithArticle(r.id)}${via}.`, r.danger >= 4 ? 'warn' : 'info');
 }
 
 export function tickVoyage(sim: Simulation, dt: number): void {
@@ -430,9 +422,9 @@ export function tickVoyage(sim: Simulation, dt: number): void {
     v.nextChoices = nextRegions(sim, region);
     if (v.chosenNext && !v.nextChoices.includes(v.chosenNext)) v.chosenNext = null;
     if (v.chosenNext) {
-      sim.log(`Nos acercamos al final de ${regionWithArticle(region.id)}. Rumbo fijado hacia ${regionWithArticle(v.chosenNext)}`, 'info');
+      sim.log(`Fin de ${regionWithArticle(region.id)}: rumbo fijado hacia ${regionWithArticle(v.chosenNext)}`, 'info');
     } else if (v.nextChoices.length > 1) {
-      sim.log(`Nos acercamos al final de ${regionWithArticle(region.id)}: elige rumbo en el timón del puente (${routeListText(sim, v.nextChoices)})`, 'info');
+      sim.log(`Fin de ${regionWithArticle(region.id)}: elige rumbo en el timón`, 'info');
     }
   } else if (v.nextChoices !== null) {
     // El rumbo de la capitana aparece (se acaba de revelar ya cerca del final) o desaparece
@@ -495,7 +487,7 @@ export function chooseRoute(sim: Simulation, regionId: string): ActionResult {
   if (v.chosenNext === regionId) return { ok: true, msg: `Ya llevamos rumbo hacia ${regionWithArticle(regionId)}` };
   v.chosenNext = regionId;
   if (regionId === FINAL_REGION && captainCourseOpen(sim)) {
-    sim.log(`Fijamos el rumbo de la capitana Duarte: hacia ${regionWithArticle(regionId)}`, 'good', false);
+    sim.log(`Rumbo de la capitana: hacia ${regionWithArticle(regionId)}`, 'good', false);
     return { ok: true, msg: `Rumbo fijado: ${r.name}, el rumbo de la capitana` };
   }
   sim.log(`Fijamos rumbo hacia ${regionWithArticle(regionId)}`, 'info', false);

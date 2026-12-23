@@ -38,6 +38,7 @@ import { consume, countItem, createInventory, missingFor } from './inventory';
 import { moduleDisplayName, moduleMult, moduleStat, moduleTier, nextUpgrade } from './moduleStats';
 import { AGENT_RADIUS } from './nav';
 import { PLAYER_RADIUS } from './physics';
+import { onWorkFinished } from './progress';
 import {
   cellMin,
   checkDemolish,
@@ -288,6 +289,8 @@ function finishModule(sim: Simulation, m: ModuleInstance): void {
   sim.log(`Obra terminada: ${def.name}`, 'good');
   const c = moduleCenter(m, sim.state.ship.width);
   sim.bus.emit('sfx', { name: 'obra_terminada', x: c.x, y: c.y + 1, z: c.z });
+  // [metas] El momento: «¡Camarote listo!» en grande y ánimo para la tripulación.
+  onWorkFinished(sim, m);
 }
 
 function finishExpansion(sim: Simulation): void {
@@ -815,4 +818,6 @@ function finishUpgrade(sim: Simulation, m: ModuleInstance): void {
   sim.log(`${before} ${agree(before, 'mejorado')} a ${up.name}`, 'good');
   const c = moduleCenter(m, sim.state.ship.width);
   sim.bus.emit('sfx', { name: 'mejora_terminada', x: c.x, y: c.y + 1, z: c.z });
+  // [metas] El momento de la mejora, como el de una obra nueva.
+  onWorkFinished(sim, m, up.name);
 }

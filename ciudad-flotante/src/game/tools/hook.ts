@@ -8,10 +8,16 @@
  *
  * El desplazamiento visual del resto arrastrado se aplica en `late()`, que se llama justo antes
  * de dibujar (después de que `DebrisView` haya colocado el resto en su posición de simulación).
+ *
+ * Tiro con previsión (ronda 7): con el resto en la mira (aro verde) el garfio no cae donde estaba
+ * el resto al pulsar, sino donde ESTARÁ al caer: su posición más su deriva relativa al barco por el
+ * tiempo del impulso y del vuelo (`driftAhead`). Así, con el barco a 6 nudos, apuntar encima basta.
+ * Mientras siga abierto el paso «gancho» del tutorial engancha con `HOOK_LESSON_BONUS` m de margen.
+ * El fallo dice solo «¡Casi!».
  */
 import * as THREE from 'three';
 import { DEBRIS_NAMES, hullBounds } from '../../sim/debris';
-import { HOOK_RANGE } from '../../sim/constants';
+import { HOOK_RANGE, TIME_SCALE } from '../../sim/constants';
 import type { PromptInfo } from '../types';
 import { clamp01, easeInOutSine, easeOutCubic } from './aim';
 import { finiteVec } from './effects';
@@ -57,6 +63,8 @@ export class HookTool {
   private aimed = false;
   private readonly aimAt = new THREE.Vector3();
   private catchR = 0;
+  /** Tiro con previsión (resto en la mira): `aimAt` sigue la posición prevista del resto al caer. */
+  private lead = false;
   private kind = '';
   /** Tirones con ritmo (restos pesados). */
   haul: HaulRhythm | null = null;
@@ -97,8 +105,22 @@ export class HookTool {
     }
   }
 
-  /** Lanza el garfio a un resto concreto. */
-  throwAt(target: DebrisTarget, aim?: { at: { x: number; y: number; z: number }; radius: number }): void {
+  /** ¿Tiro con previsión en curso? (resto en la mira al lanzar: el garfio va adonde estará). */
+  get leading(): boolean {
+    return this.lead && this.busy;
+  }
+
+  /** Radio de captura del lanzamiento en curso (m; 0 sin puntería). Pruebas y depuración. */
+  get catchRadius(): number {
+    return this.aimed ? this.catchR : 0;
+  }
+
+  /**
+   * Lanza el garfio a un resto concreto. Con `aim` (la diana): si el resto está en la mira (`ok`, el
+   * aro verde; si no se indica, se calcula igual que el aro con el radio dado), el garfio va a la
+   * posición PREVISTA del resto al caer; si no, cae en la diana y engancha si el resto queda cerca.
+   */
+  throwAt(target: DebrisTarget, aim?: { at: { x: number; y: number; z: number }; radius: number; ok?: boolean }): void {
     if (this.busy) return;
     this.targetId = target.debris.id;
     this.targetName = DEBRIS_NAMES[target.debris.kind] ?? 'Resto';
@@ -109,10 +131,31 @@ export class HookTool {
     // Con puntería: cae donde marca la diana; engancha si el resto (que deriva) sigue cerca.
     if (aim && Number.isFinite(aim.at.x) && Number.isFinite(aim.at.y) && Number.isFinite(aim.at.z) && Number.isFinite(aim.radius)) {
       this.aimed = true;
-      this.aimAt.set(aim.at.x, aim.at.y, aim.at.z);
+      this.catchR = hookCatchRadius(aim.radius, hookLessonPending(this.env.ctx.sim));
+      // Aro verde: el resto, adelantado por su deriva durante el vuelo, cae dentro de la diana.
+      const seen = driftAhead(target.debris, this.flightDur, this.driftScale());
+      const green = aim.ok === true || Math.hypot(seen.x - aim.at.x, seen.z - aim.at.z) <= this.catchR;
+      if (green && this.leadPoint(WINDUP + this.flightDur, target.debris)) this.lead = true;
+      else this.aimAt.set(aim.at.x, aim.at.y, aim.at.z);
       this.to.copy(this.aimAt);
-      this.catchR = Math.max(0.5, aim.radius);
     }
+  }
+
+  /** Minutos de juego que pasan por segundo real (la deriva de los restos va en m/min de juego). */
+  private driftScale(): number {
+    const s = (this.env.ctx.sim as { timeScale?: number }).timeScale;
+    return TIME_SCALE * (typeof s === 'number' && Number.isFinite(s) && s > 0 ? s : 1);
+  }
+
+  /** `aimAt` = dónde estará el resto dentro de `secs` s. False si no hay resto o datos no finitos. */
+  private leadPoint(secs: number, debris?: { pos: { x: number; z: number }; vel: { x: number; z: number } }): boolean {
+    const d = debris ?? this.env.ctx.sim.state.debris.find((x) => x.id === this.targetId);
+    if (!d) return false;
+    const p = driftAhead(d, secs, this.driftScale());
+    const y = this.env.waterHeight(p.x, p.z);
+    if (!Number.isFinite(p.x) || !Number.isFinite(p.z) || !Number.isFinite(y)) return false;
+    this.aimAt.set(p.x, y + 0.05, p.z);
+    return true;
   }
 
   /** Clic durante el arrastre: tirón con ritmo (restos pesados). */
@@ -158,6 +201,7 @@ export class HookTool {
     this.pullU = 0;
     this.visU = 0;
     this.aimed = false;
+    this.lead = false;
     this.haul = null;
     this.release = false;
     this.group = null;
@@ -198,6 +242,7 @@ export class HookTool {
     this.group = null;
     this.release = false;
     this.aimed = false;
+    this.lead = false;
     this.haul = null;
     const fx = this.env.fx;
     fx.grapnel.visible = false;
@@ -254,14 +299,19 @@ export class HookTool {
           fx.hookRope.visible = true;
           this.phase = 'flying';
           this.t = 0;
+          // Tiro con previsión: el impulso pudo durar un pelín más (fotogramas); se vuelve a prever.
+          if (this.lead && this.leadPoint(this.flightDur)) this.to.copy(this.aimAt);
           this.env.sfx('gancho', this.env.ctx.sim.state.player.pos);
         }
         break;
       }
       case 'flying': {
-        // El objetivo sigue derivando: el garfio lo persigue (salvo con puntería: va a la diana).
+        // El objetivo sigue derivando: el garfio lo persigue (salvo con puntería: va a la diana). Con
+        // previsión, la diana es dónde estará el resto al caer (fija si la deriva no cambia; si el
+        // barco frena o acelera en pleno vuelo, se corrige sola).
         if (this.targetId !== null && this.aimed) {
           if (!this.env.ctx.sim.state.debris.some((x) => x.id === this.targetId)) this.targetId = null;
+          else if (this.lead && this.leadPoint(Math.max(0, this.flightDur - this.t))) this.to.copy(this.aimAt);
         } else if (this.targetId !== null) {
           const ok = this.debrisPoint(_a);
           if (ok && finiteVec(ok)) this.to.copy(ok);
@@ -355,7 +405,7 @@ export class HookTool {
       const miss = !d || Math.hypot(d.pos.x - w.x, d.pos.z - w.z) > this.catchR;
       if (miss) {
         this.targetId = null;
-        this.env.toast('¡Al agua! Apunta por delante', 'info');
+        this.env.toast(HOOK_MISS_TEXT, 'info');
         this.env.toolUsed('gancho', 'fail');
       } else this.grap.set(d.pos.x, this.env.waterHeight(d.pos.x, d.pos.z) + 0.15, d.pos.z);
     }
@@ -467,6 +517,46 @@ export function hookFlight(dist: number): number {
 
 /** Alcance máximo para mostrar un resto como objetivo (los más lejanos salen como "demasiado lejos"). */
 export const HOOK_SCAN_RANGE = HOOK_RANGE + 14;
+
+/** Aviso del garfio que cae al agua sin enganchar (corto: se recoge y se vuelve a lanzar). */
+export const HOOK_MISS_TEXT = '¡Casi!';
+
+/** Margen extra de captura (m) mientras siga abierto el paso «gancho» del tutorial. */
+export const HOOK_LESSON_BONUS = 1.5;
+
+/** ¿Sigue abierto el paso «gancho» del tutorial? (el primer rescate perdona más). */
+export function hookLessonPending(sim: { state: { tutorial?: { done?: readonly string[]; dismissed?: boolean } } }): boolean {
+  const t = sim?.state?.tutorial;
+  return !!t && !t.dismissed && !(Array.isArray(t.done) && t.done.includes('gancho'));
+}
+
+/** Radio de captura del garfio (m): el de la diana (≥ 0,5) y, en el tutorial del gancho, `HOOK_LESSON_BONUS` más. */
+export function hookCatchRadius(radius: number, lesson: boolean): number {
+  const r = Math.max(0.5, Number.isFinite(radius) ? radius : 0.5);
+  return lesson ? r + HOOK_LESSON_BONUS : r;
+}
+
+/**
+ * Dónde estará un resto dentro de `secs` s reales: su posición más su deriva relativa al barco
+ * (`vel`, en m por minuto de juego; `scale` = minutos de juego por segundo real). Datos no finitos:
+ * sin deriva.
+ */
+export function driftAhead(
+  d: { pos: { x: number; z: number }; vel?: { x: number; z: number } },
+  secs: number,
+  scale: number = TIME_SCALE,
+): { x: number; z: number } {
+  const s = Number.isFinite(secs) ? Math.max(0, secs) : 0;
+  const k = Number.isFinite(scale) ? scale : TIME_SCALE;
+  const vx = Number.isFinite(d.vel?.x) ? d.vel!.x : 0;
+  const vz = Number.isFinite(d.vel?.z) ? d.vel!.z : 0;
+  return { x: d.pos.x + vx * k * s, z: d.pos.z + vz * k * s };
+}
+
+/** Tiempo (s) desde el clic hasta que el garfio cae a `dist` m: impulso más vuelo. */
+export function hookTimeToLand(dist: number): number {
+  return WINDUP + hookFlight(dist);
+}
 
 /** ¿El aviso de un resto recogido solo enumera objetos? (lo cuentan ya los «+N» del HUD). */
 export function quietPickup(msg: string | undefined): boolean {

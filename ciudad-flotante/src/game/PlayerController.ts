@@ -114,13 +114,35 @@ export function edgeFactor(pos: number, size: number, band = EDGE_BAND, minBand 
 const _v = new THREE.Vector3();
 
 /**
- * Cámara a menos de esto (m) del centro de la cabeza del gatito: se oculta (no llena la pantalla).
- * Vuelve a verse pasada AVATAR_SHOW_DIST.
+ * Cámara cerca de la cabezota de tu gatito (m, desde el centro de la cabeza): entero a partir de
+ * AVATAR_FADE_FAR; entre medias se desvanece con un tramado suave (PlayerAvatar.DitherFade); a
+ * AVATAR_FADE_NEAR o menos, invisible (y oculto). Con el brazo de menos de ~1,2 m (pared a la espalda
+ * en la cocina o el camarote) la boina ya no tapa la esquina de la pantalla.
  */
-export const AVATAR_HIDE_DIST = 0.95;
-export const AVATAR_SHOW_DIST = 1.15;
+export const AVATAR_FADE_NEAR = 1.1;
+export const AVATAR_FADE_FAR = 2.0;
 /** Altura del centro de la cabeza del gatito chibi sobre los pies (m). */
-const AVATAR_HEAD_Y = 0.85;
+export const AVATAR_HEAD_Y = 0.85;
+
+/** Fundido de tu gatito (0 entero .. 1 invisible) con la cámara a `headDist` m de su cabezota. */
+export function avatarFadeFor(headDist: number): number {
+  if (!Number.isFinite(headDist)) return 0;
+  const t = Math.max(0, Math.min(1, (AVATAR_FADE_FAR - headDist) / (AVATAR_FADE_FAR - AVATAR_FADE_NEAR)));
+  return t * t * (3 - 2 * t);
+}
+
+/**
+ * Fundido siguiente: sube al momento (tu gatito nunca tapa la vista, ni cuando la cámara choca de
+ * golpe con una pared) y baja suave (vuelve a verse en ~0,3 s, sin parpadeos en el límite).
+ */
+export function nextAvatarFade(current: number, target: number, dt: number): number {
+  const t = Number.isFinite(target) ? Math.max(0, Math.min(1, target)) : 0;
+  const c = Number.isFinite(current) ? current : 0;
+  if (t >= c) return t;
+  const v = c + (t - c) * damp(8, dt);
+  // Por debajo de medio escalón del tramado (16 niveles) ya no se nota: entero.
+  return v - t < 0.03 ? t : v;
+}
 /** Lo que el brazo de cámara puede ir por delante del hueco libre mientras se acerca (m; < CAMERA_RADIUS). */
 const ARM_SLACK = 0.1;
 
@@ -231,8 +253,8 @@ export class PlayerController {
   leanK = 0;
   /** Largo del brazo según el sitio (más corto en interiores), suavizado. */
   private armRoom = ARM_LENGTH;
-  /** La cámara está tan cerca de la cabeza del gatito que se oculta (ver AVATAR_HIDE_DIST). */
-  private avatarTooClose = false;
+  /** Fundido de tu gatito (0..1): cámara pegada a la cabezota o encuadre de una estación. */
+  private avatarFade = 0;
   /** Hombro de la cámara en tercera persona, suavizado (1 derecho, −1 izquierdo). */
   private shoulderSide = 1;
   /** Hombro impuesto un rato (s que quedan) porque el otro lado estaba encajonado. */
@@ -244,6 +266,8 @@ export class PlayerController {
   aimK = 0;
   /** Cuánto encuadre de pesca lleva la cámara de tercera persona (0..1: caña asomada a la borda). */
   fishK = 0;
+  /** Cuánto tope de picado lleva (0..1: caña o gancho asomados a la borda; ver cameraRig.thirdPitch). */
+  pitchCapK = 0;
   /** Momentos de recompensa (tools/reward.ts): cola, reloj y escucha del bus. */
   readonly rewards = new RewardDirector();
   private readonly rewardWatch: RewardWatch;
@@ -727,6 +751,11 @@ export class PlayerController {
     }
   }
 
+  /** Fundido de tu gatito ahora (0 entero .. 1 oculto; pruebas y escenas). */
+  get avatarFadeLevel(): number {
+    return this.avatarFade;
+  }
+
   /** ¿Debe verse el avatar del jugador por el foco (inventario: de frente a tu gatito)? */
   get focusShowsAvatar(): boolean {
     return this.focus.active && !!this.focus.shot?.avatar && this.focus.t > 0.15;
@@ -989,10 +1018,13 @@ export class PlayerController {
     this.aimK += ((aiming ? 1 : 0) - this.aimK) * damp(5, dt);
     if (!aiming && this.aimK < 0.002) this.aimK = 0;
     this.fishK = tool === 'cana' ? lean : 0;
+    // Tope de picado asomado a la borda: con la caña (pescar) y también con el gancho (antes la cámara
+    // bajaba casi a la vertical sobre la boina al apuntar a un resto cercano).
+    this.pitchCapK = tool === 'cana' || tool === 'gancho' ? lean : 0;
     const la = toolArm(leanArm(lean, this.leanRail), this.aimK, this.fishK);
-    // Pescando, la mirada tampoco baja del tope (si no, el ratón tendría un tramo muerto).
-    if (this.fishK > 0.5 && st.pitch + la.pitchBias < FISH_PITCH_MIN) st.pitch = FISH_PITCH_MIN - la.pitchBias;
-    const pitch = Math.max(THIRD_PITCH_MIN, Math.min(THIRD_PITCH_MAX, thirdPitch(st.pitch + la.pitchBias, this.fishK)));
+    // Asomado, la mirada tampoco baja del tope (si no, el ratón tendría un tramo muerto).
+    if (this.pitchCapK > 0.5 && st.pitch + la.pitchBias < FISH_PITCH_MIN) st.pitch = FISH_PITCH_MIN - la.pitchBias;
+    const pitch = Math.max(THIRD_PITCH_MIN, Math.min(THIRD_PITCH_MAX, thirdPitch(st.pitch + la.pitchBias, this.pitchCapK)));
     // Los gatitos no empujan el brazo (la cámara no se mete de golpe en la cabezota cuando uno pasa
     // por detrás): los que quedan en medio o pegados a la cámara se ocultan (NpcView).
     const npcBoxes: AABB[] = [];
@@ -1060,16 +1092,21 @@ export class PlayerController {
     if (moving && this.speed > 0.5 && action === 'idle') want = Math.atan2(-this.vel.x, -this.vel.z);
     this.avatarYaw += wrapAngle(want - this.avatarYaw) * damp(12, dt);
     const focusAvatar = this.focusShowsAvatar;
-    // Cámara pegada a la cabezota (pared detrás, rincón del camarote): el gatito se oculta en vez de
-    // llenar la pantalla (con histéresis, para que no parpadee en el límite).
+    const build = ctx.mode === 'build';
+    // Cámara pegada a la cabezota (pared detrás, rincón del camarote o la cocina, el foco de un panel
+    // muy cerca): el gatito se desvanece con un tramado suave en vez de llenar la pantalla; del todo
+    // pegada, se oculta.
     const cp = this.camera.position;
     const headD = Math.hypot(cp.x - st.pos.x, cp.y - (st.pos.y + AVATAR_HEAD_Y), cp.z - st.pos.z);
-    if (this.avatarTooClose) {
-      if (headD > AVATAR_SHOW_DIST) this.avatarTooClose = false;
-    } else if (headD < AVATAR_HIDE_DIST) this.avatarTooClose = true;
-    // Panel de una estación o del timón con tu gatito delante de la cámara: el mueble solo.
-    const focusHide = this.focus.active && !!this.focus.shot?.hideAvatar && this.focus.t > 0.25;
-    const shown = (ctx.mode === 'build' || focusAvatar || (this.arm > 0.6 && !this.avatarTooClose)) && !focusHide;
+    const nearFade = build || focusAvatar ? 0 : avatarFadeFor(headD);
+    // Panel de una estación o del timón con tu gatito delante de la cámara: se desvanece mientras la
+    // cámara llega al encuadre (el mueble solo).
+    const fh = this.focus.active && this.focus.shot?.hideAvatar ? Math.max(0, Math.min(1, (this.focus.t - 0.05) / 0.3)) : 0;
+    const focusFade = fh * fh * (3 - 2 * fh);
+    this.avatarFade = nextAvatarFade(this.avatarFade, Math.max(nearFade, focusFade), dt);
+    // Tercera persona (el brazo deseado, no el que deja la pared: con la pared detrás el fundido manda).
+    const present = build || focusAvatar || this.armFree > 0.6;
+    const shown = present && this.avatarFade < 0.999;
     const override = ctx.interaction?.avatarTool;
     // Gatitos entre la cámara de tercera persona y el tuyo: se ocultan (NpcView).
     const npcView = ctx.npcView as { setViewTarget?: (p: V3 | null) => void } | undefined;
@@ -1093,6 +1130,7 @@ export class PlayerController {
         // Sin apuntar, la caña al hombro; en la charla, guardada.
         aiming: this.leanK > 0.15 || busy || action !== 'idle',
         stowTool: this.focus.active && this.focus.shot?.kind === 'npc',
+        fade: this.avatarFade,
       },
       dt,
       shown && st.alive,

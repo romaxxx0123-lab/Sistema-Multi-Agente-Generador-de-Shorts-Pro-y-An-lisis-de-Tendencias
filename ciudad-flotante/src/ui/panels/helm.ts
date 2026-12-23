@@ -317,6 +317,22 @@ function shipToken(x: number, y: number): VNode {
   );
 }
 
+/**
+ * Banderita «Piloto» clavada junto a la región a la que seguiría el piloto si no eliges (arriba a la
+ * derecha; cerca del borde derecho de la carta, hacia la izquierda). Sin texto cortado: una palabra.
+ */
+function pilotFlag(x: number, y: number): VNode {
+  const flip = x > 290;
+  return h(
+    'g',
+    { key: 'pilot', class: 'ch-pilot-flag', transform: `translate(${flip ? x - 15 : x + 15} ${y - 5})${flip ? ' scale(-1 1)' : ''}`, 'aria-label': 'Piloto' },
+    h('path', { class: 'ch-pf-pole', d: 'M0 2 L0 -29' }),
+    h('circle', { class: 'ch-pf-knob', cx: 0, cy: -29.5, r: 1.8 }),
+    h('path', { class: 'ch-pf-cloth', d: 'M1 -28 L33 -28 L28 -22.5 L33 -17 L1 -17 Z' }),
+    h('text', { class: 'ch-pf-text', x: 14.5, y: -20.2, 'text-anchor': 'middle', ...(flip ? { transform: 'translate(29 0) scale(-1 1)' } : {}) }, 'Piloto'),
+  );
+}
+
 /** Rosa de los vientos dibujada a tinta. */
 function compassRose(x: number, y: number, r: number): VNode {
   const pts: string[] = [];
@@ -499,6 +515,9 @@ function chart(env: UiEnv, sel: string | null): VNode {
     );
   });
   const ship = curPos ? shipToken(curPos.x, curPos.y) : null;
+  // Sin rumbo elegido: banderita «Piloto» clavada en la región a la que seguiría el piloto.
+  const pilotId = v.nextChoices && !v.chosenNext ? opts.find((o) => o.autopilot)?.id : undefined;
+  const pilotPos = pilotId ? CHART_POS[pilotId] : undefined;
   // Rumbo de la capitana: cinta junto a Puerto Esperanza.
   const captainOpt = opts.find((o) => o.captain);
   return h(
@@ -536,6 +555,7 @@ function chart(env: UiEnv, sel: string | null): VNode {
     routePath,
     chosenPath,
     nodes,
+    pilotPos ? pilotFlag(pilotPos.x, pilotPos.y) : null,
     ship,
     captainOpt && fin ? h('g', { key: 'cap', class: 'captain-badge ch-cap', transform: `translate(${fin.x - 2} ${fin.y - 30})` }, h('rect', { x: -40, y: -8, width: 80, height: 13, rx: 3 }), h('text', { y: 2, 'text-anchor': 'middle' }, CAPTAIN_COURSE_LABEL)) : null,
   );
@@ -655,7 +675,6 @@ export function renderHelm(env: UiEnv): PanelView {
   const hrs = hoursToRegionEnd(sim);
   const anchored = isAnchored(sim);
   const baro = barometer(sim);
-  const opts = routeOptions(sim);
   const mustChoose = !!v.nextChoices && !v.chosenNext;
   const decisions = st.events.active.filter((e) => e.choices.length > 0);
   const merchant = st.events.active.find((e) => e.type === 'mercante');
@@ -669,7 +688,6 @@ export function renderHelm(env: UiEnv): PanelView {
     h('div', { class: 'ch-here', title: region.desc }, gl('anchor'), h('b', null, region.name), dangerMark(region.danger)),
     mustChoose ? h('div', { key: 'must', class: 'ch-must' }, gl('compass'), '¡Elige rumbo!') : v.chosenNext ? h('div', { key: 'set', class: 'ch-set-note' }, gl('check'), `Rumbo a ${REGIONS[v.chosenNext]?.name ?? v.chosenNext}`) : null,
     notices.map((n) => noticeNode(n)),
-    mustChoose ? h('div', { key: 'pilot', class: 'ch-pilot', title: 'Si no eliges, el piloto sigue hacia' }, gl('ship'), `Piloto: ${REGIONS[opts.find((o) => o.autopilot)?.id ?? '']?.name ?? 'a la deriva'}`) : null,
   );
   const notes = h(
     'div',

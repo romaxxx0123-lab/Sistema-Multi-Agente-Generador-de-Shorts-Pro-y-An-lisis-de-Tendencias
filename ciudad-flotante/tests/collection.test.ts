@@ -659,7 +659,8 @@ describe('[pecera] dibujos, tarjeta y página', () => {
     f.click();
     expect(f.phase).toBe('fight');
     expect(f.hooked).not.toBeNull();
-    expect(f.game!.temper).toBe(FISH[f.hooked!.id]!.temper);
+    // El primer pez del juego pelea sin carácter (ronda 7, tests/gancho-pesca.test.ts); luego, el de su especie.
+    expect(f.game!.temper).toBe(f.firstFight ? null : FISH[f.hooked!.id]!.temper);
     expect(sim.state.collection!.hooked?.id).toBe(f.hooked!.id);
     f.setHold(false);
     run(f, 'waiting', REEL_TIME + 1);

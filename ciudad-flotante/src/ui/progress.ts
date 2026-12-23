@@ -18,14 +18,19 @@
 import { ACHIEVEMENT_BY_ID } from '../data/achievements';
 import { RANKS, SHIP_DECOR_DRAWN } from '../data/ranks';
 import { ITEMS } from '../data/items';
+import { moduleDef } from '../data/modules';
 import { registerDebug } from '../game/debug';
 import type { GameContext } from '../game/context';
 import { fireAboard, WAKE_HOUR_FROM, WAKE_HOUR_TO } from '../sim/needs';
-import { onProgressEvent, type DaySummary, type ProgressEvent, type RankView } from '../sim/progress';
+import { nextGoal, OBRA_MOOD, onProgressEvent, type DaySummary, type GoalView, type ProgressEvent, type RankView } from '../sim/progress';
+import { surpriseChest } from '../sim/surprises';
 import { dayOf, hourOf } from '../sim/time';
+import { TUTORIAL_CORE } from '../sim/tutorial';
+import { agree } from '../sim/utilities';
+import * as THREE from 'three';
 import { catchCardShowing } from './collection';
 import { itemName } from './fmt';
-import { glyph, itemIcon, WEATHER_GLYPH } from './icons';
+import { glyph, itemIcon, MODULE_GLYPH, WEATHER_GLYPH } from './icons';
 import { h, patch, type VNode } from './vdom';
 import { gl, kbd } from './widgets';
 import './progress.css';
@@ -102,10 +107,36 @@ export function rewardLabel(id: string, qty: number): string {
 /* Cola y presentación                                                  */
 /* ------------------------------------------------------------------ */
 
-type Item = { kind: 'rango'; rank: number; reward: { id: string; qty: number }[]; decor: string | null } | { kind: 'logro'; id: string } | { kind: 'dia'; summary: DaySummary };
+type Item =
+  | { kind: 'rango'; rank: number; reward: { id: string; qty: number }[]; decor: string | null }
+  | { kind: 'logro'; id: string }
+  | { kind: 'dia'; summary: DaySummary }
+  /** [metas] Obra o mejora terminada: «¡Camarote listo!» con sello y su recompensa. */
+  | { kind: 'obra'; module: string; name: string; upgrade: boolean; mood: number }
+  /** [metas] Sorpresa del día 2: «¡Cofre a la deriva!». */
+  | { kind: 'sorpresa'; id: string };
 
 /** Cuánto dura cada cosa en pantalla (s). */
-export const PROGRESS_TIMING = { rank: 6, stamp: 3.2, stampFast: 2.2, day: 14 };
+export const PROGRESS_TIMING = { rank: 6, stamp: 3.2, stampFast: 2.2, day: 14, obra: 4, sorpresa: 4.5 };
+
+/* ------------------------------------------------------------------ */
+/* [metas] Tarjeta de meta, obra terminada y sorpresa                   */
+/* ------------------------------------------------------------------ */
+
+/** ¿Se ve la tarjeta de meta? Tras los 8 pasos del tutorial (o si se ha quitado la guía). */
+export function goalCardWanted(t: { done: readonly string[]; dismissed?: boolean }): boolean {
+  return !!t.dismissed || TUTORIAL_CORE.every((id) => t.done.includes(id));
+}
+
+/** Rótulo de una obra terminada: «¡Camarote listo!», «¡Cocina lista!». */
+export function workTitle(name: string): string {
+  return `¡${name} ${agree(name, 'listo')}!`;
+}
+
+/** Glifo de un módulo para el sello de la obra (martillo si no tiene). */
+export function workGlyph(type: string): string {
+  return MODULE_GLYPH[type] ?? 'hammer';
+}
 
 /**
  * Tras un aviso serio (fuego, tormenta, sed…), segundos de calma antes de sacar la tarjeta del día
@@ -187,6 +218,17 @@ export class ProgressUi {
   private alarmAt = -99;
   /** Capa común con el HUD: con la clase `pg-hush` se esconde la píldora de la guía. */
   private readonly host: HTMLElement;
+  /** [metas] Tarjeta de meta fija bajo el reloj y su última versión pintada. */
+  private readonly goalEl: HTMLElement;
+  private goalKey = '';
+  private goalRank = -1;
+  private goalDone = -1;
+  /** Segundos que le quedan al latido de «requisito cumplido» ('tick') o «rango nuevo» ('up') de la tarjeta. */
+  private goalFlash = 0;
+  private goalFlashKind: 'tick' | 'up' = 'tick';
+  /** [metas] Flecha hacia el cofre de la sorpresa. */
+  private readonly pointEl: HTMLElement;
+  private readonly v3 = new THREE.Vector3();
 
   constructor(
     parent: HTMLElement,
@@ -201,12 +243,20 @@ export class ProgressUi {
     this.fxEl.className = 'pg-confetti';
     this.fxEl.setAttribute('aria-hidden', 'true');
     parent.appendChild(this.fxEl);
+    this.goalEl = document.createElement('div');
+    this.goalEl.className = 'pg-goal-host';
+    parent.appendChild(this.goalEl);
+    this.pointEl = document.createElement('div');
+    this.pointEl.className = 'pg-point';
+    this.pointEl.setAttribute('aria-hidden', 'true');
+    this.pointEl.innerHTML = `<span class="pg-point-arrow"><svg viewBox="0 0 40 40"><path d="M20 36 6 18h8V4h12v14h8Z" fill="#ffd23f" stroke="#12233a" stroke-width="3" stroke-linejoin="round"/></svg></span><span class="pg-point-ico">${glyph('chest')}</span><b class="pg-point-dist"></b>`;
+    parent.appendChild(this.pointEl);
     onProgressEvent(ctx.bus, (e) => this.onEvent(e));
     ctx.bus.on('notify', (e) => {
       if (e.kind === 'warn' || e.kind === 'danger') this.alarmAt = this.clock;
     });
     this.el.addEventListener('click', (e) => {
-      if ((e.target as Element | null)?.closest?.('.pg-rank, .pg-day-card, .pg-stamp')) this.dismiss();
+      if ((e.target as Element | null)?.closest?.('.pg-rank, .pg-day-card, .pg-stamp, .pg-work, .pg-surprise')) this.dismiss();
     });
     registerDebug('progresoCelebrar', ((on = true) => {
       this.enabled = !!on;
@@ -230,6 +280,16 @@ export class ProgressUi {
       return sum;
     }) as never);
     registerDebug('progresoInsignias', (() => RANKS.map((_, i) => rankBadgeSvg(i))) as never);
+    registerDebug('metaObra', ((type = 'camarote', upgrade = false) => {
+      const t = String(type);
+      this.show({ kind: 'obra', module: t, name: moduleDef(t).name, upgrade: !!upgrade, mood: OBRA_MOOD });
+      return t;
+    }) as never);
+    registerDebug('metaSorpresa', (() => {
+      this.show({ kind: 'sorpresa', id: 'cofre' });
+      return 'cofre';
+    }) as never);
+    registerDebug('meta', (() => ({ meta: nextGoal(ctx.sim), visible: !!this.goalEl.firstElementChild, cofre: surpriseChest(ctx.sim), sorpresa: ctx.sim.state.progress?.surprise ?? null })) as never);
     registerDebug('progreso', (() => ({ rango: ctx.sim.rank(), resumen: ctx.sim.daySummary(), cola: this.queue.length, actual: this.cur?.kind ?? null, activo: this.enabled })) as never);
   }
 
@@ -242,6 +302,13 @@ export class ProgressUi {
     patch(this.el, null);
     this.fxEl.textContent = '';
     this.hush(false);
+    patch(this.goalEl, null);
+    this.goalKey = '';
+    this.goalRank = -1;
+    this.goalDone = -1;
+    this.goalFlash = 0;
+    this.pointEl.classList.toggle('on', false);
+    this.pointEl.classList.toggle('edge', false);
   }
 
   /**
@@ -274,6 +341,12 @@ export class ProgressUi {
     ui?.holdToasts?.(on ? seconds : 0);
   }
 
+  /** Congela los avisos nuevos `seconds` segundos (0: los suelta). */
+  private holdToasts(seconds: number): void {
+    const ui = (this.ctx as { ui?: { holdToasts?: (s: number) => void } }).ui;
+    ui?.holdToasts?.(seconds);
+  }
+
   /** Hay algo en pantalla (tarjeta, insignia o sello). */
   get showing(): boolean {
     return this.cur !== null;
@@ -286,6 +359,9 @@ export class ProgressUi {
     }
     if (e.kind === 'rango') this.queue.push({ kind: 'rango', rank: e.rank, reward: e.reward, decor: e.decor });
     else if (e.kind === 'logro') this.queue.push({ kind: 'logro', id: e.id });
+    // La obra terminada va delante de los sellos que traiga consigo (su logro sale después).
+    else if (e.kind === 'obra') this.queue.unshift({ kind: 'obra', module: e.module, name: e.name, upgrade: e.upgrade, mood: e.mood });
+    else if (e.kind === 'sorpresa') this.queue.unshift({ kind: 'sorpresa', id: e.id });
     // 'dia': el resumen sale al despertar (ver update).
   }
 
@@ -299,12 +375,14 @@ export class ProgressUi {
   /** Cierra lo que haya en pantalla. */
   dismiss(): void {
     if (!this.cur) return;
-    const big = this.cur.kind !== 'logro';
+    const big = this.cur.kind === 'rango' || this.cur.kind === 'dia';
+    const moment = this.cur.kind === 'obra' || this.cur.kind === 'sorpresa';
     this.cur = null;
     this.leave = null;
     patch(this.el, null);
     this.fxEl.textContent = '';
     if (big) this.hush(false);
+    else if (moment) this.holdToasts(0);
   }
 
   /**
@@ -314,6 +392,8 @@ export class ProgressUi {
   update(dt: number, o: { blocked: boolean; sleeping: boolean; panelOpen: boolean; busy?: boolean }): void {
     const step = Number.isFinite(dt) ? Math.max(0, Math.min(0.25, dt)) : 0;
     this.clock += step;
+    this.updateGoal(step, o);
+    this.updatePoint(o);
     // Con un panel abierto (a la derecha) los sellos salen a la izquierda.
     if (this.el.classList.contains('pg-left') !== o.panelOpen) this.el.classList.toggle('pg-left', o.panelOpen);
     if (this.cur) {
@@ -331,7 +411,7 @@ export class ProgressUi {
       this.age += step;
       // Varios sellos seguidos van más deprisa.
       const stamp = this.queue.some((q) => q.kind === 'logro') ? PROGRESS_TIMING.stampFast : PROGRESS_TIMING.stamp;
-      const ttl = this.cur.kind === 'rango' ? PROGRESS_TIMING.rank : this.cur.kind === 'logro' ? stamp : PROGRESS_TIMING.day;
+      const ttl = this.cur.kind === 'rango' ? PROGRESS_TIMING.rank : this.cur.kind === 'logro' ? stamp : this.cur.kind === 'obra' ? PROGRESS_TIMING.obra : this.cur.kind === 'sorpresa' ? PROGRESS_TIMING.sorpresa : PROGRESS_TIMING.day;
       if (this.cur.kind === 'dia') this.tickDay();
       const input = this.ctx.input;
       const key = this.cur.kind !== 'logro' && !o.panelOpen && (input.pressed('KeyE') || input.pressed('Enter'));
@@ -384,9 +464,18 @@ export class ProgressUi {
     // Nodo nuevo cada vez (las animaciones de entrada vuelven a empezar).
     patch(this.el, null);
     // Lo grande (insignia y tarjeta del día) oscurece el fondo y calla la guía y los avisos.
-    if (it.kind === 'logro') this.hush(false);
+    if (it.kind === 'logro' || it.kind === 'obra' || it.kind === 'sorpresa') this.hush(false);
     else this.hush(true, (it.kind === 'rango' ? PROGRESS_TIMING.rank : PROGRESS_TIMING.day) + 0.5);
-    if (it.kind === 'rango') {
+    // Obra lista y sorpresa: un solo mensaje a la vez (los avisos nuevos esperan; el peligro, no).
+    if (it.kind === 'obra' || it.kind === 'sorpresa') this.holdToasts((it.kind === 'obra' ? PROGRESS_TIMING.obra : PROGRESS_TIMING.sorpresa) + 0.4);
+    if (it.kind === 'obra') {
+      patch(this.el, this.workNode(it));
+      // La cortinilla la toca Audio con el evento 'obra' (aunque la celebración no salga).
+      this.sfx('ui_swoosh');
+    } else if (it.kind === 'sorpresa') {
+      patch(this.el, this.surpriseNode());
+      this.sfx('ui_swoosh');
+    } else if (it.kind === 'rango') {
       patch(this.el, this.rankNode(it.rank, it.reward, it.decor));
       this.confetti(RANKS[it.rank]?.color ?? '#ffd23f');
       this.sfx('fanfarria');
@@ -398,6 +487,178 @@ export class ProgressUi {
       patch(this.el, this.dayNode(it.summary));
       this.sfx('ui_swoosh');
     }
+  }
+
+  /* ---------------- [metas] Obra terminada ---------------- */
+
+  private workNode(it: Extract<Item, { kind: 'obra' }>): VNode {
+    const title = workTitle(it.name);
+    return h(
+      'div',
+      { class: 'pg-work', role: 'status', 'aria-label': title },
+      h('div', { class: 'pg-work-rays' }),
+      h('span', { class: 'pg-work-seal', html: glyph(workGlyph(it.module)) }),
+      h('b', { class: 'pg-work-name' }, title),
+      it.mood > 0 ? h('span', { class: 'pg-gift pg-work-gift', style: { '--d': '0.7s' } }, gl('smile'), `+${it.mood} Ánimo`) : null,
+    );
+  }
+
+  /* ---------------- [metas] Sorpresa del día 2 ---------------- */
+
+  private surpriseNode(): VNode {
+    return h(
+      'div',
+      { class: 'pg-surprise', role: 'status', 'aria-label': 'Cofre a la deriva' },
+      h('span', { class: 'pg-surprise-ico', html: glyph('chest') }),
+      h('div', { class: 'pg-surprise-txt' }, h('b', null, '¡Cofre a la deriva!'), h('span', { class: 'pg-surprise-how' }, h('span', { class: 'ico', html: itemIcon('gancho') }), kbd('Clic'))),
+    );
+  }
+
+  /**
+   * Tarjeta de meta fija bajo el reloj (tras los 8 pasos del tutorial): insignia del rango al que se
+   * va, su nombre, el requisito que toca ahora con su cifra y un aro con lo cumplido («1/3»). Se
+   * actualiza sola; al cumplir un requisito late y suena, y al subir de rango brilla (la celebración
+   * grande la saca el evento 'rango').
+   */
+  private updateGoal(dt: number, o: { blocked: boolean; sleeping: boolean; panelOpen: boolean }): void {
+    const st = this.ctx.sim.state;
+    const want = goalCardWanted(st.tutorial) && !o.blocked && !o.panelOpen && !(this.cur && (this.cur.kind === 'rango' || this.cur.kind === 'dia'));
+    if (!want) {
+      if (this.goalEl.firstElementChild) patch(this.goalEl, null);
+      this.goalKey = '';
+      return;
+    }
+    const g = nextGoal(this.ctx.sim);
+    // Requisito cumplido o rango nuevo: latido corto (y un «pop»). Solo si ya se veía la tarjeta.
+    if (this.goalRank >= 0 && (g.rank !== this.goalRank || g.done > this.goalDone)) {
+      this.goalFlashKind = g.rank !== this.goalRank ? 'up' : 'tick';
+      this.goalFlash = this.goalFlashKind === 'up' ? 1.6 : 1.1;
+      this.sfx('ui_pop', this.goalFlashKind === 'up' ? 1.25 : 1.1);
+    }
+    this.goalRank = g.rank;
+    this.goalDone = g.done;
+    this.goalFlash = Math.max(0, this.goalFlash - dt);
+    const flash = this.goalFlash > 0 ? this.goalFlashKind : '';
+    const key = `${g.key}|${g.focus?.text ?? ''}|${Math.round(g.frac * 40)}|${flash}`;
+    if (key !== this.goalKey) {
+      this.goalKey = key;
+      patch(this.goalEl, this.goalNode(g, flash));
+    }
+    // Bajo la columna del reloj (chapitas y tarjeta del tutorial incluidas): se mide cada frame.
+    const col = ((this.host.querySelector?.('.hud-tl') as HTMLElement | null) ??
+      (typeof document !== 'undefined' && typeof document.querySelector === 'function' ? document.querySelector<HTMLElement>('.hud-tl') : null)) as HTMLElement | null;
+    const card = this.goalEl.firstElementChild as HTMLElement | null;
+    if (card && col && typeof col.getBoundingClientRect === 'function' && typeof this.host.getBoundingClientRect === 'function') {
+      const hr = this.host.getBoundingClientRect();
+      const cr = col.getBoundingClientRect();
+      // Las medidas vienen en píxeles de pantalla; `top`/`left` van dentro de la capa con zoom (UI.ts).
+      const z = this.layerZoom();
+      const top = Math.round((cr.bottom - hr.top) / z + 8);
+      const left = Math.round((cr.left - hr.left) / z);
+      const t = `${top}px`;
+      if (card.style.top !== t) card.style.top = t;
+      const l = `${left}px`;
+      if (card.style.left !== l) card.style.left = l;
+    }
+  }
+
+  /** Zoom de la capa de la interfaz (UI.ts lo pone según el tamaño de la ventana; 1 si no hay). */
+  private layerZoom(): number {
+    const raw = this.host.style?.getPropertyValue?.('zoom') ?? '';
+    const z = parseFloat(raw);
+    return Number.isFinite(z) && z > 0 ? z : 1;
+  }
+
+  private goalNode(g: GoalView, flash: string): VNode {
+    const C = 2 * Math.PI * 15;
+    const color = RANKS[g.rank]?.color ?? '#ffd23f';
+    const f = g.focus;
+    return h(
+      'div',
+      { class: `pg-goal${flash ? ` pg-goal-${flash}` : ''}`, role: 'status', 'aria-label': `Meta: ${g.title}${f ? ` · ${f.text}` : ''}`, style: { '--rk': color } },
+      g.kind === 'rango' ? rankBadge(g.rank, 'pg-goal-badge') : h('span', { class: 'pg-goal-badge pg-goal-sea', html: glyph('compass') }),
+      h(
+        'span',
+        { class: 'pg-goal-txt' },
+        h('b', null, g.kind === 'region' ? `Llega a ${g.title}` : g.title),
+        f ? h('span', { class: `pg-goal-focus${f.locked ? ' locked' : ''}` }, gl(f.locked ? 'lock' : f.module ? (MODULE_GLYPH[f.module] ?? f.glyph) : f.glyph), f.text) : null,
+      ),
+      g.kind === 'rango'
+        ? h(
+            'span',
+            { class: 'pg-goal-ring' },
+            h(
+              'svg',
+              { viewBox: '0 0 36 36' },
+              h('circle', { cx: 18, cy: 18, r: 15, class: 'bg' }),
+              h('circle', { cx: 18, cy: 18, r: 15, class: 'fg', 'stroke-dasharray': C.toFixed(1), 'stroke-dashoffset': ((1 - Math.max(0, Math.min(1, g.frac))) * C).toFixed(1) }),
+            ),
+            h('em', null, `${g.done}/${g.total}`),
+          )
+        : null,
+    );
+  }
+
+  /**
+   * Flecha hacia el cofre de la sorpresa mientras espera junto al barco: sobre él si se ve, o en el
+   * borde de la pantalla con los metros si queda fuera (como la flecha de la guía).
+   */
+  private updatePoint(o: { blocked: boolean; sleeping: boolean; panelOpen: boolean }): void {
+    const el = this.pointEl;
+    const chest = o.blocked || o.sleeping || o.panelOpen ? null : surpriseChest(this.ctx.sim);
+    const cam = (this.ctx as { player?: { camera?: THREE.PerspectiveCamera } }).player?.camera;
+    const r = (this.ctx as { renderer?: { worldRoot?: THREE.Object3D; shipRoot?: THREE.Object3D; waterHeight?: (x: number, z: number) => number } }).renderer;
+    if (!chest || !cam || !r?.worldRoot || typeof window === 'undefined' || typeof el.querySelector !== 'function') {
+      if (el.classList.contains('on')) {
+        el.classList.toggle('on', false);
+        el.classList.toggle('edge', false);
+      }
+      return;
+    }
+    const y = (r.waterHeight?.(chest.x, chest.z) ?? 0) + 1.6;
+    const v = this.v3.set(chest.x, y, chest.z);
+    r.worldRoot.localToWorld(v);
+    const camPos = cam.getWorldPosition(new THREE.Vector3());
+    const camDir = cam.getWorldDirection(new THREE.Vector3());
+    const behind = camDir.dot(v.clone().sub(camPos)) < 0;
+    const pl = this.ctx.sim.state.player.pos;
+    const pw = new THREE.Vector3(pl.x, pl.y, pl.z);
+    r.shipRoot?.localToWorld(pw);
+    const dist = Math.max(1, Math.round(Math.hypot(v.x - pw.x, v.z - pw.z)));
+    const ndc = v.clone().project(cam);
+    // La flecha vive en la capa con zoom (0,77 a 800×600, 1,31 a 1920×1080): la pantalla, en sus píxeles.
+    const z = this.layerZoom();
+    const W = window.innerWidth / z;
+    const H = window.innerHeight / z;
+    const inside = !behind && Math.abs(ndc.x) < 0.92 && Math.abs(ndc.y) < 0.88;
+    const distEl = el.querySelector('.pg-point-dist');
+    if (distEl && distEl.textContent !== `${dist} m`) distEl.textContent = `${dist} m`;
+    if (inside) {
+      el.classList.toggle('edge', false);
+      el.style.transform = `translate(${(((ndc.x + 1) / 2) * W).toFixed(1)}px, ${(((1 - ndc.y) / 2) * H).toFixed(1)}px)`;
+      const svg = el.querySelector<SVGElement>('.pg-point-arrow svg');
+      if (svg && svg.style.transform) svg.style.transform = '';
+    } else {
+      let dx = ndc.x;
+      let dy = ndc.y;
+      if (behind) {
+        dx = -dx;
+        dy = -Math.max(0.6, Math.abs(dy));
+      }
+      const len = Math.hypot(dx, dy) || 1;
+      dx /= len;
+      dy /= len;
+      const k = Math.min((W / 2 - 70) / Math.max(1e-3, Math.abs(dx)), (H / 2 - 90) / Math.max(1e-3, Math.abs(dy)));
+      const sx = W / 2 + dx * k;
+      const sy = Math.min(H - 170, H / 2 - dy * k);
+      el.classList.toggle('edge', true);
+      el.style.transform = `translate(${sx.toFixed(1)}px, ${sy.toFixed(1)}px)`;
+      // El dibujo apunta abajo: se gira hacia el cofre.
+      const ang = Math.atan2(dx, dy) + Math.PI;
+      const svg = el.querySelector<SVGElement>('.pg-point-arrow svg');
+      if (svg) svg.style.transform = `rotate(${ang.toFixed(3)}rad)`;
+    }
+    if (!el.classList.contains('on')) el.classList.add('on');
   }
 
   /* ---------------- Rango ---------------- */

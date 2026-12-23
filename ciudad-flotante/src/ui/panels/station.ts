@@ -41,6 +41,8 @@ import { craftFeedback, mainOutput, recipeDetail, recipeRow } from './crafting';
 
 /** A dónde vuela lo encargado: la cola de la estación (o su primera sección). */
 const QUEUE_SEL = '.ui-panels .st-side .queue, .ui-panels .st-side .sec';
+/** Estado local de una estación: `pick` = «Otra receta» pulsado con un trabajo tuyo en marcha. */
+type StationPs = UiEnv['ps'] & { pick?: boolean };
 import type { PanelView } from './index';
 import { helpTip } from './tip';
 import { moveSlotOpts, takeAllFrom, transferHelp, transferView } from './transfer';
@@ -352,21 +354,25 @@ function craftStation(env: UiEnv, m: ModuleInstance, _def: ModuleDef): { body: V
   const ss = sim.stationStatus(m.id);
   const tut = stationTutorial(env, m);
   let selId = env.ps.recipe ?? null;
+  const hinted = tut ? recipes.find((r) => r.recipe.id === tut.recipe && !r.locked) : undefined;
   if (!selId || !recipes.some((r) => r.recipe.id === selId)) {
-    const hinted = tut ? recipes.find((r) => r.recipe.id === tut.recipe && !r.locked) : undefined;
     selId = hinted?.recipe.id ?? recipes.find((r) => r.canCraft)?.recipe.id ?? recipes[0]?.recipe.id ?? null;
   }
+  // Con el tutorial en «Fabrica una caña» (o «Asa el pescado»), su receta sale elegida y la primera
+  // del carrusel: se ve al abrir, sin buscarla entre las doce.
+  const shown = hinted ? [hinted, ...recipes.filter((r) => r !== hinted)] : recipes;
   const sel = recipes.find((r) => r.recipe.id === selId) ?? null;
   const queueFull = m.queue.length >= MAX_QUEUE;
 
   const verb = isKitchen ? 'Cocinar' : isSmoker ? 'Ahumar' : 'Fabricar';
   const more = !!env.ps.more;
+  const ps = env.ps as StationPs;
   // Vista rápida (como el «hazlo tú mismo» de un juego de vida): un carrusel de recetas grandes, la
   // elegida con lo que pide y un único botón grande. Cola, nivel, eficiencia y combustible, en «Más».
   const list = h(
     'div',
     { class: 'rc-list rc-carousel scroll' },
-    recipes.map((a) => {
+    shown.map((a) => {
       const state = a.locked ? 'locked' : a.canCraft ? 'ok' : Object.keys(a.missing).length ? 'missing' : 'blocked';
       return recipeRow(a.recipe, state, a.recipe.id === selId, () => {
         env.ps.recipe = a.recipe.id;
@@ -384,7 +390,14 @@ function craftStation(env: UiEnv, m: ModuleInstance, _def: ModuleDef): { body: V
       sel.reason,
       [
         // «Cocinar» grande con una chapita «×1» (con «Más», al lado sale ×5).
-        btn([verb, h('span', { class: 'st-go-n' }, ' ×1')], (e) => craftFeedback(env, e, mainOutput(r), env.act(quietQueued(sim.queueCraft(m.id, r.id, 1)), 'info'), QUEUE_SEL), {
+        // Encargada otra receta desde «Otra receta», el panel vuelve a centrarse en el trabajo.
+        btn([verb, h('span', { class: 'st-go-n' }, ' ×1')], (e) => {
+          ps.pick = false;
+          // Lo encargado queda elegido: al acabar, la vista completa vuelve con esa receta (no salta al
+          // «Martillo» cuando el tutorial deja de sugerir la caña).
+          env.ps.recipe = r.id;
+          craftFeedback(env, e, mainOutput(r), env.act(quietQueued(sim.queueCraft(m.id, r.id, 1)), 'info'), QUEUE_SEL);
+        }, {
           primary: true,
           cls: 'st-go',
           disabled: !sel.canCraft || queueFull,
@@ -405,12 +418,17 @@ function craftStation(env: UiEnv, m: ModuleInstance, _def: ModuleDef): { body: V
   // Ronda 5: con lo tuyo en marcha, el banco se martillea y el guiso se voltea (aquí mismo).
   const skill = cur && ss?.working ? sim.stationSkill(m.id) : null;
   const flipOpen = skill?.kind === 'vuelta' && skill.state === 'abierta';
+  // Ronda 7: con un trabajo TUYO avanzando, el panel se centra en él (`focus`): sin carrusel, sin
+  // «Fabricar» ni «Más», y el martillo (o la vuelta) en grande a media altura. «Otra receta» (`pick`)
+  // devuelve la vista completa; en ella, mientras trabajas, nada invita a encargar otra (`busy`).
+  const busy = !!cur && !cur.byNpc && !!ss?.working;
+  const focus = busy && !ps.pick;
   // Durante la vuelta, el aro dorado cuenta lo que queda para dársela (se vacía).
   const ringP = flipOpen ? skill.left : Math.max(0, Math.min(1, cur?.progress ?? 0));
   const working = cur
     ? h(
         'div',
-        { class: cx('st-now', ss?.working ? 'on' : 'stopped', skill?.kind === 'martillo' && 'sk-hammer', flipOpen && 'sk-flip'), title: skill ? false : (ss?.status ?? false) },
+        { class: cx('st-now', ss?.working ? 'on' : 'stopped', skill?.kind === 'martillo' && 'sk-hammer', flipOpen && 'sk-flip', focus && 'st-now-big'), title: skill ? false : (ss?.status ?? false) },
         // El tiempo que queda es un aro que se llena alrededor del objeto (sin relojes en texto).
         h(
           'span',
@@ -424,7 +442,7 @@ function craftStation(env: UiEnv, m: ModuleInstance, _def: ModuleDef): { body: V
           // El martillo: una marca que va y viene sobre una barra corta con la zona dorada.
           skill?.kind === 'martillo' ? h('div', { key: 'beat', class: 'st-beat', 'aria-hidden': 'true' }, h('i', { class: 'st-beat-zone' }), h('i', { class: 'st-beat-mark' })) : bar(cur.progress, 'var(--accent)', 'thin'),
         ),
-        skillButton(env, m.id, skill),
+        skillButton(env, m.id, skill, focus),
         skillFxNode(m.id),
         ss?.working ? null : h('span', { key: 'eta', class: 'q-eta' }, gl('alert')),
         jobs.length > 1 ? h('span', { key: 'more', class: 'st-more-n', title: `${jobs.length - 1} más en cola` }, `+${jobs.length - 1}`) : null,
@@ -505,12 +523,37 @@ function craftStation(env: UiEnv, m: ModuleInstance, _def: ModuleDef): { body: V
     more ? 'Menos' : 'Más',
   );
 
-  const tip = tut ? h('div', { class: 'st-tut' }, gl('star'), h('span', null, richKeys(tut.text))) : null;
+  // Mientras martilleas (o guisas) lo tuyo, «Fabricar ×1» no se aconseja: ya lo estás haciendo.
+  const tip = tut && !busy ? h('div', { class: 'st-tut' }, gl('star'), h('span', null, richKeys(tut.text))) : null;
+  if (focus) {
+    return {
+      tabs: null,
+      body: h(
+        'div',
+        { class: 'station-quick st-focus' },
+        working,
+        ready,
+        h(
+          'div',
+          { class: 'st-focus-foot' },
+          btn(
+            'Otra receta',
+            () => {
+              ps.pick = true;
+              env.tip.hide();
+              env.refresh();
+            },
+            { small: true, cls: 'st-other', glyph: 'plus' },
+          ),
+        ),
+      ),
+    };
+  }
   return {
     tabs,
     body: h(
       'div',
-      { class: cx('station-quick', more && 'with-more') },
+      { class: cx('station-quick', more && 'with-more', busy && 'busy') },
       list,
       h('div', { class: 'st-detail' }, tip, detail),
       isKitchen ? fuelQuick(env, m) : null,
@@ -565,20 +608,25 @@ function playSkill(env: UiEnv, moduleId: number, kind: 'martillo' | 'vuelta', ca
   env.refresh();
 }
 
-/** «Martillar [Clic]» o «¡Dale la vuelta! [Clic]» dentro de la ficha «En marcha». */
-function skillButton(env: UiEnv, moduleId: number, skill: StationSkill | null): VNode | null {
+/**
+ * «Martillar [Clic]» o «¡Dale la vuelta! [Clic]» dentro de la ficha «En marcha». En la vista centrada
+ * en el trabajo (`big`), con las dos teclas que sirven dibujadas: Espacio y Clic.
+ */
+function skillButton(env: UiEnv, moduleId: number, skill: StationSkill | null, big = false): VNode | null {
   if (!skill) return null;
   const go = (kind: 'martillo' | 'vuelta') => (e: MouseEvent) => {
     e.stopPropagation();
     const el = e.currentTarget as Element | null;
     playSkill(env, moduleId, kind, el?.closest?.('.st-now') ?? null);
   };
+  const keys = big ? h('span', { class: 'st-skill-keys' }, kbd('Espacio'), kbd('Clic')) : kbd('Clic');
   if (skill.kind === 'martillo') {
     const cool = nowMs() - lastStrikeAt < STRIKE_GAP_MS || skill.coolLeft > 0;
-    return h('button', { key: 'skill', type: 'button', class: cx('st-skill', 'hammer', cool && 'cool'), 'data-skill': 'martillo', onclick: go('martillo') }, gl('hammer'), h('span', { class: 'st-skill-t' }, 'Martillar'), kbd('Clic'));
+    // En la vista centrada, el aro de latón empieza aquí (`data-nav`): Intro también martillea.
+    return h('button', { key: 'skill', type: 'button', class: cx('st-skill', 'hammer', cool && 'cool'), 'data-skill': 'martillo', 'data-nav': big ? '' : false, onclick: go('martillo') }, gl('hammer'), h('span', { class: 'st-skill-t' }, 'Martillar'), keys);
   }
   if (skill.state === 'abierta') {
-    return h('button', { key: 'skill', type: 'button', class: cx('st-skill', 'flip'), 'data-skill': 'vuelta', onclick: go('vuelta') }, gl('pot'), h('span', { class: 'st-skill-t' }, '¡Dale la vuelta!'), kbd('Clic'));
+    return h('button', { key: 'skill', type: 'button', class: cx('st-skill', 'flip'), 'data-skill': 'vuelta', 'data-nav': big ? '' : false, onclick: go('vuelta') }, gl('pot'), h('span', { class: 'st-skill-t' }, '¡Dale la vuelta!'), keys);
   }
   // Ya volteado: una estrellita dorada hasta que sale («en su punto»).
   if (skill.state === 'hecha') return h('span', { key: 'skill', class: 'st-skill-done', 'aria-label': 'En su punto' }, gl('star'));
@@ -599,6 +647,13 @@ function skillFxNode(moduleId: number): VNode | null {
  */
 let skillKeysBound = false;
 let skillKeyEnv: UiEnv | null = null;
+/** Última vez que Espacio o Intro jugaron (o se tragaron tras acabar el trabajo), en ms. */
+let skillKeyAt = -Infinity;
+/**
+ * Al acabar el trabajo vuelve la vista completa con el aro de latón en «Fabricar»: la tecla que seguía
+ * el ritmo del martillo no debe encargar otro sin querer. Hasta este tiempo sin pulsar, se traga.
+ */
+const SKILL_KEY_GRACE_MS = 900;
 
 /** ¿Se puede jugar ahora? Ni en pausa, ni con un menú encima, ni fuera del modo de juego. */
 function skillLive(env: UiEnv | null): boolean {
@@ -624,7 +679,16 @@ function bindSkillKeys(env: UiEnv): void {
       } catch {
         return;
       }
-      if (!el || !skillLive(skillKeyEnv)) return;
+      if (!el) {
+        // Recién acabado (o ya volteado), con la estación aún abierta: la pulsación de más no cae en el aro.
+        if (nowMs() - skillKeyAt < SKILL_KEY_GRACE_MS && document.querySelector('.ui-panels .station-quick')) {
+          skillKeyAt = nowMs();
+          e.preventDefault();
+          e.stopImmediatePropagation();
+        }
+        return;
+      }
+      if (!skillLive(skillKeyEnv)) return;
       // Intro respeta el aro de latón si lo llevaste a otro botón del panel (Fabricar, Cancelar, Más,
       // la leña…): si no, con un trabajo tuyo en marcha no se podían pulsar con el teclado. Sobre la
       // receta elegida (donde se abre el panel), Intro juega; Espacio juega siempre.
@@ -634,7 +698,10 @@ function bindSkillKeys(env: UiEnv): void {
       }
       e.preventDefault();
       e.stopImmediatePropagation();
-      if (!e.repeat) el.click();
+      if (!e.repeat) {
+        skillKeyAt = nowMs();
+        el.click();
+      }
     },
     true,
   );

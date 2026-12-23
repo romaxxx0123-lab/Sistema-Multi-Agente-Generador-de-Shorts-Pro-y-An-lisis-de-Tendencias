@@ -22,9 +22,11 @@ import { MAX_RANK, RANKS, SHIP_DECOR_DRAWN, type RankDef, type RankReq } from '.
 import { nextBlueprint } from './events';
 import { giveToPlayer, itemName } from './helpers';
 import { FRIEND_AT, relationBetween } from './npc';
+import { moduleCenter } from './ship';
 import type { Simulation } from './Simulation';
-import type { GameState, ItemStack } from './types';
+import type { GameState, ItemStack, ModuleInstance } from './types';
 import { dayOf } from './time';
+import { currentRegion, milesToRegionEnd, regionName } from './voyage';
 
 /* ------------------------------------------------------------------ */
 /* Estado                                                               */
@@ -81,6 +83,19 @@ export interface ProgressState {
   todayRank: number | null;
   /** Resumen del último día completado (null hasta que pase el primero). */
   last: DaySummary | null;
+  /** Sorpresa del día 2 (src/sim/surprises.ts): ya ocurrida. Opcional (partidas anteriores). */
+  surprise?: SurpriseState;
+}
+
+/** Sorpresa escrita en la partida (una vez): minuto en que salió y el cofre que espera junto al barco. */
+export interface SurpriseState {
+  /** Minuto de juego en que ocurrió. */
+  at: number;
+  /** Resto (cofre) que sigue esperando junto al costado; null si ya se recogió, se fue o se soltó. */
+  chestId: number | null;
+  /** Sitio fijo del cofre (marco del barco) mientras espera. */
+  x: number;
+  z: number;
 }
 
 /* ------------------------------------------------------------------ */
@@ -308,12 +323,21 @@ export const PROGRESS_EVENT = 'progress';
 export type ProgressEvent =
   | { kind: 'rango'; rank: number; reward: ItemStack[]; decor: string | null }
   | { kind: 'logro'; id: string }
-  | { kind: 'dia'; day: number };
+  | { kind: 'dia'; day: number }
+  /** Obra o mejora terminada: «¡Camarote listo!» con su recompensa (ánimo de la tripulación). */
+  | { kind: 'obra'; module: string; moduleId: number; name: string; upgrade: boolean; mood: number }
+  /** Sorpresa escrita en la partida (día 2): un cofre a la deriva junto al costado. */
+  | { kind: 'sorpresa'; id: 'cofre'; debrisId: number };
 
 type LooseBus = { emit(type: string, payload: unknown): void; on(type: string, fn: (p: unknown) => void): () => void };
 
 function emitProgress(sim: Simulation, e: ProgressEvent): void {
   (sim.bus as unknown as LooseBus).emit(PROGRESS_EVENT, e);
+}
+
+/** Emite un evento de progresión desde otro módulo de la simulación (sorpresas). */
+export function emitProgressEvent(sim: Simulation, e: ProgressEvent): void {
+  emitProgress(sim, e);
 }
 
 /** Suscripción tipada al evento de progresión (devuelve la función para darse de baja). */
@@ -388,6 +412,105 @@ function rankUp(sim: Simulation, p: ProgressState): void {
   const gift = reward.map((r) => (r.id.startsWith('plano_') ? itemName(r.id) : `${r.qty}× ${itemName(r.id)}`)).join(', ');
   sim.log(`¡Nuevo rango: ${def.name}!${gift ? ` Recompensa: ${gift}.` : ''}`, 'good', false);
   emitProgress(sim, { kind: 'rango', rank, reward: reward.map((r) => ({ ...r })), decor: def.reward.decor ?? null });
+}
+
+/* ------------------------------------------------------------------ */
+/* Obra terminada (área metas)                                          */
+/* ------------------------------------------------------------------ */
+
+/** Ánimo que gana la tripulación al terminar una obra o una mejora (recompensa pequeña y fija). */
+export const OBRA_MOOD = 4;
+const OBRA_CHEERS = ['¡Qué bonito!', '¡Miau, nuevo!', '¡Bien hecho!', '¡Qué maravilla!'];
+
+/**
+ * Una obra (o una mejora) acaba de terminar: la tripulación gana `OBRA_MOOD` de ánimo, el gatito más
+ * cercano lo celebra en un bocadillo y la interfaz lo anuncia en grande («¡Camarote listo!»). Lo
+ * llama construction.ts. Sin azar.
+ */
+export function onWorkFinished(sim: Simulation, m: ModuleInstance, upgradeName: string | null = null): void {
+  const st = sim.state;
+  const name = upgradeName ?? moduleDef(m.type).name;
+  const now = st.time;
+  const c = moduleCenter(m, st.ship.width);
+  let best: GameState['npcs'][number] | null = null;
+  let bd = Infinity;
+  for (const n of st.npcs) {
+    if (n.awayUntil !== null || n.needs.health <= 0) continue;
+    n.needs.mood = Math.min(100, n.needs.mood + OBRA_MOOD);
+    const d = Math.hypot(n.pos.x - c.x, n.pos.z - c.z);
+    if (d < bd) {
+      bd = d;
+      best = n;
+    }
+  }
+  if (best) best.say = { text: OBRA_CHEERS[st.player.stats.modulesBuilt % OBRA_CHEERS.length]!, until: now + 4 };
+  emitProgress(sim, { kind: 'obra', module: m.type, moduleId: m.id, name, upgrade: !!upgradeName, mood: OBRA_MOOD });
+}
+
+/* ------------------------------------------------------------------ */
+/* Meta visible tras el tutorial (área metas)                           */
+/* ------------------------------------------------------------------ */
+
+export interface GoalView {
+  /** 'rango': el siguiente rango; 'region': ya en el último rango, la siguiente región. */
+  kind: 'rango' | 'region';
+  /** Rango al que se va (índice) o el actual si es 'region'. */
+  rank: number;
+  /** Nombre corto de la meta («Aldea flotante», «Mar de los Sargazos»). */
+  title: string;
+  /** Requisitos cumplidos de la meta y cuántos son (el contador «1/3»). */
+  done: number;
+  total: number;
+  /** 0..1: avance de la meta (el aro). */
+  frac: number;
+  /** El requisito que toca ahora: glifo, cifra («8/10», «Taller», «12 mi»). */
+  focus: { kind: string; glyph: string; text: string; have: number; need: number; locked: boolean; module?: string } | null;
+  /** Identidad de la meta (cambia al cumplirse un requisito o al subir de rango). */
+  key: string;
+}
+
+/** Cifra corta de un requisito para la tarjeta de meta («8/10», «Taller», «Ánimo 48/55»). */
+function focusText(r: ReqView): string {
+  switch (r.kind) {
+    case 'modulo':
+      return r.label;
+    case 'animo':
+      return `${r.have}/${r.need}`;
+    case 'dias':
+      return `Día ${r.need}`;
+    default:
+      return `${Math.min(r.have, r.need)}/${r.need}`;
+  }
+}
+
+/**
+ * La meta que enseña la tarjeta fija bajo el reloj: el siguiente rango con lo que falta (el primer
+ * requisito sin cumplir que ya se puede hacer), o, en el último rango, llegar a la siguiente región.
+ */
+export function nextGoal(sim: Simulation): GoalView {
+  const view = rankStatus(sim);
+  const nx = view.next;
+  if (nx) {
+    const done = nx.reqs.filter((r) => r.done).length;
+    const pending = nx.reqs.filter((r) => !r.done);
+    const r = pending.find((q) => !q.locked) ?? pending[0] ?? null;
+    const module = r ? RANKS[nx.index]?.reqs[nx.reqs.indexOf(r)]?.module : undefined;
+    return {
+      kind: 'rango',
+      rank: nx.index,
+      title: nx.name,
+      done,
+      total: nx.reqs.length,
+      frac: nx.frac,
+      focus: r ? { kind: r.kind, glyph: r.glyph, text: focusText(r), have: r.have, need: r.need, locked: r.locked, ...(module ? { module } : {}) } : null,
+      key: `r${nx.index}:${done}`,
+    };
+  }
+  const v = sim.state.voyage;
+  const left = Math.max(0, Math.ceil(milesToRegionEnd(sim)));
+  const name = v.chosenNext ? regionName(v.chosenNext) : currentRegion(sim).name;
+  const frac = v.regionLength > 0 ? Math.max(0, Math.min(1, v.regionDistance / v.regionLength)) : 0;
+  return { kind: 'region', rank: view.index, title: name, done: 0, total: 1, frac, focus: { kind: 'millas', glyph: 'compass', text: `${left} mi`, have: 0, need: left, locked: false }, key: `g${name}` };
 }
 
 /** Especies cuya primera captura cae dentro del día `day`. */
@@ -599,5 +722,22 @@ export function sanitizeProgress(raw: unknown): ProgressState | null {
     todayAch: [...new Set(todayAch)],
     todayRank: isNum(tr) && Number.isInteger(tr) && tr >= 1 && tr <= r ? tr : null,
     last: raw['last'] === null || raw['last'] === undefined ? null : sanitizeSummary(raw['last']),
+    ...(sanitizeSurprise(raw['surprise']) ? { surprise: sanitizeSurprise(raw['surprise'])! } : {}),
+  };
+}
+
+/** Valida la sorpresa guardada (null si falta o no vale: entonces puede volver a salir el día 2). */
+export function sanitizeSurprise(raw: unknown): SurpriseState | null {
+  if (!isObj(raw) || !isNum(raw['at']) || (raw['at'] as number) < 0) return null;
+  const id = raw['chestId'];
+  const x = raw['x'];
+  const z = raw['z'];
+  // Sin sitio válido el cofre no se sujeta (si no, iría a parar a (0, 0), dentro del casco).
+  const spot = isNum(x) && isNum(z);
+  return {
+    at: raw['at'] as number,
+    chestId: spot && isNum(id) && Number.isInteger(id) && id >= 0 ? id : null,
+    x: isNum(x) ? x : 0,
+    z: isNum(z) ? z : 0,
   };
 }

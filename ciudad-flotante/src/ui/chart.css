@@ -293,7 +293,6 @@
 .ch-here,
 .ch-must,
 .ch-set-note,
-.ch-pilot,
 .ch-banner-note {
   display: inline-flex;
   align-items: center;
@@ -339,10 +338,59 @@
   font-size: 16px;
   text-shadow: var(--stroke-2);
 }
-.ch-pilot {
-  background: #fff3d6;
-  color: #4a2f17;
-  font-size: 14px;
+/* Banderita «Piloto» clavada junto a la región a la que seguiría el piloto (en la carta, sin cortar). */
+/* Solo opacidad: el `transform` del grupo lo pone la carta (posición de la región). */
+.chart .ch-pilot-flag {
+  pointer-events: none;
+  animation: ch-pf-in 0.4s ease-out 0.35s both;
+}
+@keyframes ch-pf-in {
+  from {
+    opacity: 0;
+  }
+}
+.chart .ch-pf-pole {
+  stroke: #3a210d;
+  stroke-width: 1.6;
+  stroke-linecap: round;
+}
+.chart .ch-pf-knob {
+  fill: #f4c242;
+  stroke: #3a210d;
+  stroke-width: 0.9;
+}
+.chart .ch-pf-cloth {
+  fill: #e5402f;
+  stroke: #3a210d;
+  stroke-width: 1.1;
+  stroke-linejoin: round;
+  transform-box: fill-box;
+  transform-origin: 0 50%;
+  animation: ch-pf-wave 1.6s ease-in-out infinite alternate;
+}
+.chart .ch-pf-text {
+  fill: #fff;
+  stroke: #3a210d;
+  stroke-width: 1.6;
+  paint-order: stroke;
+  font-family: var(--font-game, inherit);
+  font-size: 7.4px;
+  font-weight: 800;
+  letter-spacing: 0.2px;
+}
+@keyframes ch-pf-wave {
+  from {
+    transform: skewY(-3deg) scaleX(0.97);
+  }
+  to {
+    transform: skewY(3deg) scaleX(1);
+  }
+}
+@media (prefers-reduced-motion: reduce) {
+  .chart .ch-pilot-flag,
+  .chart .ch-pf-cloth {
+    animation: none;
+  }
 }
 .ch-banner-note {
   max-width: 100%;
@@ -359,7 +407,6 @@
   background: #ffe8b0;
 }
 .ch-banner-note .gl,
-.ch-pilot .gl,
 .ch-must .gl,
 .ch-set-note .gl {
   width: 18px;

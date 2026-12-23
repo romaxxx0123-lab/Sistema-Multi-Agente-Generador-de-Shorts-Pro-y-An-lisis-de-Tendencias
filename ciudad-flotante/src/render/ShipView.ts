@@ -514,7 +514,7 @@ export class ShipView {
     this.emitAmbient(state, layout, dt, maxLevel);
     this.trackJump(state, dt);
     const wind = this.apparentWind(state);
-    this.particles.update(dt, wind, maxLevel);
+    this.particles.update(dt, wind, maxLevel, night);
     const windStrength = Math.min(1, wind.length() / 6);
     const windYaw = Math.atan2(-wind.z, wind.x);
     for (const f of this.flags) f.update(this.t, windStrength, windYaw);

@@ -45,6 +45,20 @@ export const FISH_PITCH_BIAS = -0.1;
 /** Parte del adelanto del pivote hacia la borda (lean.ts) que se conserva al pescar. */
 export const FISH_SHIFT_K = 0.55;
 
+/**
+ * PUNTERÍA CON LA MIRA (tercera persona): distancia máxima (m) entre los ojos del gatito y el rayo de
+ * la mira para apuntar con ella (si no, se apunta con el rayo de los ojos). Depende del brazo de
+ * cámara actual (`camToEye`, m de la cámara a los ojos): el desvío normal es el hombro (0,55 m; 0,85
+ * apuntando; 1,15 pescando) más la subida, y con el brazo largo crece; un 1,25 fijo dejaba 8 cm de
+ * margen pescando. Con la cámara cerca, el rayo nunca pasa más lejos que la propia cámara.
+ */
+export const AIM_RAY_MIN = 1.25;
+export const AIM_RAY_MAX = 2.6;
+export function aimRayLimit(camToEye: number): number {
+  if (!Number.isFinite(camToEye) || camToEye <= 0) return AIM_RAY_MIN;
+  return Math.max(AIM_RAY_MIN, Math.min(AIM_RAY_MAX, 0.55 + 0.5 * camToEye));
+}
+
 /** Ajustes del brazo (los de `leanArm` en lean.ts: largo relativo, subida, hombro, sesgo y adelanto). */
 export interface ArmTweak {
   length: number;

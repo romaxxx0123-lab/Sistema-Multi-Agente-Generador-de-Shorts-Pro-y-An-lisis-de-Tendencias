@@ -245,7 +245,8 @@ const STEPS: readonly StepDef[] = [
   {
     id: 'beber',
     title: 'Agua potable',
-    text: 'E en el depósito (bodega) · R botella.',
+    // Con una botella encima se bebe ahí mismo (F); sin agua, al depósito (la tarjeta: hud.ts `beberCard`).
+    text: 'Botella · F. Sin agua: depósito · E.',
     // Solo con sed o después de cocinar: nunca como un paso suelto a media mañana.
     when: (sim) => sim.state.player.needs.thirst < THIRSTY || sim.state.tutorial.done.includes('cocinar'),
     now: (sim) => sim.state.player.needs.thirst < NEED_LOW,
@@ -348,6 +349,7 @@ export function tickTutorial(sim: Simulation, _dt: number): void {
   // Pasos que demuestra el propio estado: hojas ya leídas, una mejora encargada o terminada.
   if (!t.done.includes('cuaderno') && (st.story?.pages.length ?? 0) > 0) markTutorial(sim, 'cuaderno');
   if (!t.done.includes('mejorar') && st.ship.modules.some((m) => !!m.upgrade || moduleTier(m) > 1)) markTutorial(sim, 'mejorar');
+  tickBeber(sim);
   // Al despertar, la guía calla unos instantes (`currentTutorial`): primero se despierta uno.
   const asleep = !!st.player.sleeping;
   if (memo.asleep && !asleep) memo.wokeAt = st.time;
@@ -363,6 +365,22 @@ export function tickTutorial(sim: Simulation, _dt: number): void {
   memo.last = { ...p.pos };
   const d = Math.hypot(p.pos.x - memo.origin.x, p.pos.z - memo.origin.z);
   if (d >= MOVE_STEP_METERS || memo.walked >= MOVE_STEP_METERS) markTutorial(sim, 'mover');
+}
+
+/**
+ * «Bebe agua» también se cumple bebiéndose una botella (F o clic derecho en la mochila), no solo en el
+ * depósito: `useItem` da por hecho 'comer' con cualquier bebida. Lo demuestra el estado, como
+ * 'cuaderno': una botella menos y la sed más alta que en el paso anterior. Transitorio (no se guarda).
+ */
+const drinkSeen = new WeakMap<Simulation, { bottles: number; thirst: number }>();
+
+function tickBeber(sim: Simulation): void {
+  const p = sim.state.player;
+  const now = { bottles: countItem(p.inventory, 'agua_potable'), thirst: p.needs.thirst };
+  const prev = drinkSeen.get(sim);
+  drinkSeen.set(sim, now);
+  if (!prev || sim.state.tutorial.done.includes('beber')) return;
+  if (now.bottles < prev.bottles && now.thirst > prev.thirst) markTutorial(sim, 'beber');
 }
 
 /** Marca un paso del tutorial como hecho (lo llaman los sistemas al ocurrir la acción). */

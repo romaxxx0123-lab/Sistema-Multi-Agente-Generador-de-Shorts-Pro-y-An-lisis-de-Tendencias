@@ -27,7 +27,7 @@ import { CharacterRig, lookFromAppearance, type RigPose, type RigTool } from './
 import { bedPose, gameStools, seatsOf, type Seat } from './ship/furniture';
 import { hash01 } from './ship/geo';
 import { insideHull } from './ship/hull';
-import { turnHead } from './PlayerAvatar';
+import { DitherFade, turnHead } from './PlayerAvatar';
 
 interface NpcEntry {
   container: THREE.Group;
@@ -47,7 +47,17 @@ interface NpcEntry {
   notice: number;
   /** Tapa a tu gatito (entre él y la cámara de tercera persona): oculto, aunque sigue siendo sólido. */
   occluded?: boolean;
+  /** Fundido por tapar a tu gatito (0..1, lineal en NPC_FADE_TIME) y fundido total aplicado. */
+  occl?: number;
+  fade?: number;
+  /** Tramado del fundido (se crea la primera vez que hace falta). */
+  dither?: DitherFade;
 }
+
+/** Segundos que tarda un gatito en desvanecerse (o volver) al ponerse entre la cámara y tu gatito. */
+export const NPC_FADE_TIME = 0.2;
+/** Margen (m × talla) por fuera de NPC_NEAR_HIDE en el que un gatito pegado a la cámara se desvanece. */
+export const NPC_NEAR_FADE = 0.45;
 
 /** Duración del saltito de «¡oh!» de un gatito al notar que le miras (s). */
 export const NPC_NOTICE_TIME = 0.32;
@@ -94,6 +104,21 @@ export function cameraInsideNpc(cam: { x: number; y: number; z: number }, x: num
   const top = y + 1.3 * hgt;
   if (cam.y > top + NPC_NEAR_TOP || cam.y < y - 0.3) return false;
   return Math.hypot(cam.x - x, cam.z - z) < NPC_NEAR_HIDE * hgt;
+}
+
+/**
+ * Fundido (0..1) de un gatito con la cámara rozándole: 1 metido en él (`cameraInsideNpc`), 0 a
+ * NPC_NEAR_FADE × talla por fuera, suave entre medias (en vez de desaparecer de golpe).
+ */
+export function npcNearFade(cam: { x: number; y: number; z: number }, x: number, y: number, z: number, height = 1): number {
+  const hgt = Number.isFinite(height) && height > 0 ? height : 1;
+  if (!Number.isFinite(cam.x + cam.y + cam.z + x + y + z)) return 0;
+  const top = y + 1.3 * hgt;
+  if (cam.y > top + NPC_NEAR_TOP || cam.y < y - 0.3) return 0;
+  const r0 = NPC_NEAR_HIDE * hgt;
+  const r1 = r0 + NPC_NEAR_FADE * hgt;
+  const t = Math.max(0, Math.min(1, (r1 - Math.hypot(cam.x - x, cam.z - z)) / (r1 - r0)));
+  return t * t * (3 - 2 * t);
 }
 const _p = new THREE.Vector3();
 const _tip = new THREE.Vector3();
@@ -359,6 +384,11 @@ export class NpcView {
     return !!this.entries.get(id)?.occluded;
   }
 
+  /** Fundido aplicado a un gatito (0 entero .. 1 invisible; pruebas y escenas). */
+  fadeOf(id: string): number {
+    return this.entries.get(id)?.fade ?? 0;
+  }
+
   setQuiet(on: boolean): void {
     this.quiet = !!on;
   }
@@ -464,10 +494,21 @@ export class NpcView {
       const near = cameraInsideNpc(_cam, info.x, info.y, info.z, n.appearance.height);
       const visible = n.activity !== 'away' && (hideAboveLevel === null || level <= hideAboveLevel) && !near;
       e.container.visible = visible;
-      // Entre la cámara y tu gatito: se oculta (el contenedor sigue visible: sigue siendo sólido).
+      // Entre la cámara y tu gatito: se desvanece (tramado, en NPC_FADE_TIME) y, del todo, se oculta
+      // (el contenedor sigue visible: sigue siendo sólido). Pegado a la cámara, se desvanece según la
+      // distancia en vez de desaparecer de golpe.
       const occluded = visible && !talking && this.viewTarget !== null && npcBlocksView(_cam, this.viewTarget, info.x, info.y, info.z, n.appearance.height, e.occluded ? NPC_OCCLUDE_SHOW_R : NPC_OCCLUDE_R);
       e.occluded = occluded;
-      e.rig.root.visible = !occluded;
+      e.occl = Math.max(0, Math.min(1, (e.occl ?? 0) + ((occluded ? 1 : -1) * dt) / NPC_FADE_TIME));
+      const oc = e.occl;
+      const fade = visible ? Math.max(oc * oc * (3 - 2 * oc), npcNearFade(_cam, info.x, info.y, info.z, n.appearance.height)) : 0;
+      e.fade = fade;
+      if (!e.dither && fade > 0.004) {
+        const rig = e.rig;
+        e.dither = new DitherFade(e.container, (o) => o === rig.shadowBlob);
+      }
+      e.dither?.set(fade);
+      e.rig.root.visible = !(occluded && oc >= 1);
       e.container.position.set(info.x, info.y, info.z);
       if (info.snap) e.yaw = info.yaw;
       else e.yaw += wrapAngle(info.yaw - e.yaw) * Math.min(1, dt * 8);
@@ -556,6 +597,7 @@ export class NpcView {
   }
 
   private disposeEntry(e: NpcEntry): void {
+    e.dither?.dispose();
     if (e.line) {
       e.line.geometry.dispose();
       e.line.removeFromParent();

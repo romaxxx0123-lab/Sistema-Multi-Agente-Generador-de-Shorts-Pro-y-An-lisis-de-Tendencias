@@ -81,6 +81,18 @@ export function dustLook(t: number, s0: number, s1: number): { alpha: number; sc
   return { alpha: DUST_ALPHA * (1 - k) * (1 - k * 0.35), scale: s0 + (s1 - s0) * grow };
 }
 
+/**
+ * Tinte del polvillo de noche: el material no tiene luz (brillaría como un farol en la cubierta a
+ * oscuras), así que se oscurece y enfría con el factor de noche (0 día .. 1 noche cerrada).
+ */
+export const DUST_NIGHT_TINT = new THREE.Color('#3b4459');
+
+/** Color por el que se multiplica el polvillo con la noche `night` (0..1): blanco de día. */
+export function dustTint(night: number, out = new THREE.Color()): THREE.Color {
+  const k = Number.isFinite(night) ? Math.max(0, Math.min(1, night)) : 0;
+  return out.setRGB(1, 1, 1).lerp(DUST_NIGHT_TINT, k);
+}
+
 /** Material sin luz y transparente con opacidad por instancia (atributo `aAlpha`). */
 function dustMaterial(): THREE.MeshBasicMaterial {
   const mat = new THREE.MeshBasicMaterial({ color: '#ffffff', transparent: true, depthWrite: false });
@@ -288,8 +300,12 @@ export class Particles {
     });
   }
 
-  /** Avanza y dibuja. `wind` = viento aparente (m/s) en coordenadas del barco. */
-  update(dt: number, wind: THREE.Vector3, maxLevel: number): void {
+  /**
+   * Avanza y dibuja. `wind` = viento aparente (m/s) en coordenadas del barco; `night` (0..1) oscurece
+   * el polvillo (sin luz propia: de noche no debe brillar).
+   */
+  update(dt: number, wind: THREE.Vector3, maxLevel: number, night = 0): void {
+    dustTint(night, (this.dustMesh.material as THREE.MeshBasicMaterial).color);
     // Bocanadas (y polvillo, en su malla)
     let n = 0;
     let nd = 0;

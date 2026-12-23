@@ -1867,3 +1867,11 @@
   width: 19px;
   height: 19px;
 }
+
+/* La ayuda del tutorial («Clic coloca · R gira · B sal») caía detrás de las pestañas del muelle y
+   asomaba como una píldora blanca con teclas cortadas: en construcción ya están las pistas del
+   propio muelle. Y sin pistas, nada (ni un hueco). */
+body:has(.hud.mode-build) .guide-help,
+.bm-root .bm-hints:empty {
+  display: none;
+}

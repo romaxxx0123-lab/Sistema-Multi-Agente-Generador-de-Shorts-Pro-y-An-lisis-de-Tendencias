@@ -220,6 +220,9 @@ export class Audio {
     onProgressEvent(bus, (e) =>
       this.guard(() => {
         if (e.kind === 'rango') this.musicStinger('encargo');
+        // [metas] Obra o mejora terminada: la misma cortinilla alegre; la sorpresa del día 2, la del avistamiento.
+        else if (e.kind === 'obra') this.musicStinger('encargo');
+        else if (e.kind === 'sorpresa') this.musicStinger('avistamiento');
       }),
     );
     bus.on('toolUsed', (e) => this.pendingTools.push({ tool: e.tool, phase: e.phase }));
