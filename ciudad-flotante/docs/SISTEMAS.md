@@ -730,7 +730,7 @@ Implementado en la simulación y probado. Las áreas de presentación deben cone
   - **Caminata tranquila** (`render/ship/characterModel.ts`, `scripts/blender/models/personas.py`): la fase sigue a la distancia con techo de cadencia (`cadence`): andando ~2,1 ciclos/s, corriendo ~2,8, habitantes ~1,5; zancada de andar 0,92 m con rebote, contoneo y brazos en oposición; la carrera con saltito e inclinación. Los pasos suenan al mismo ritmo (`STRIDE_WALK` 0,81, `STRIDE_RUN` 1,02).
   - **Pesca creíble** (`render/PlayerAvatar.ts`, `RodPoser`): la caña con las dos patas, inclinada ~40° sobre la borda hacia el corcho, el sedal con comba; latigazo al lanzar, tirones en la picada, caña curvada y gatito echado atrás en la pelea. Los gatitos de la tripulación que pescan usan la misma capa (`render/NpcView.ts`). Sin carteles mientras vuela o se recoge el corcho.
 - **Pendiente:**
-  - Aporrear el botón del martillo sin mirar acaba fabricando (1 golpe bueno de cada 4, más despacio).
+  - Aporrear el botón del martillo sin mirar acaba fabricando, aunque despacio: tras un golpe flojo la espera se alarga (`MISS_EXTRA_MS`, ~1 s en total), así que a ciegas una caña tarda ~16 s y a ritmo ~3 s.
   - Una vuelta tarde enseña las mismas tres estrellas que una a tiempo.
   - Pegada en diagonal a la borda, la caña puede atravesar un poste de la barandilla.
   - La escena `scripts/escenas/arranque.mjs` falla en los pasos del gancho desde la ronda 7 (la escena, no el juego).

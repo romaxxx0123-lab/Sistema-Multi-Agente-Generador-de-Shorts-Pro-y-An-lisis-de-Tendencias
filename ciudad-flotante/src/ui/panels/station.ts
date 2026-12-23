@@ -1074,6 +1074,11 @@ let skillFxSeq = 0;
 let lastStrikeAt = -Infinity;
 /** Espera de la interfaz entre golpes (un pelo más que `HAMMER_COOLDOWN_MIN` a velocidad normal). */
 export const STRIKE_GAP_MS = 480;
+/**
+ * Lo que se alarga la espera tras un golpe flojo (el clavo doblado hay que enderezarlo): aporrear
+ * sin mirar la barra no compensa (una caña de 4 clavos, ~16 s a ciegas frente a ~3 s a ritmo).
+ */
+export const MISS_EXTRA_MS = 520;
 /** Lo que dura la respuesta del golpe (chispas o clavo doblado). */
 const SKILL_FX_MS = 750;
 
@@ -1100,7 +1105,7 @@ function playSkill(env: UiEnv, moduleId: number, kind: 'martillo' | 'vuelta', ca
     if (t - lastStrikeAt < STRIKE_GAP_MS) return;
     const good = beatOnGold(card);
     if (!sim.hammerStrike(moduleId, good).ok) return;
-    lastStrikeAt = t;
+    lastStrikeAt = good ? t : t + MISS_EXTRA_MS;
     skillFx = { id: ++skillFxSeq, moduleId, cls: good ? 'bien' : 'flojo', at: t };
     // El golpe flojo: «clonc» de chapa (la simulación pone el suyo; este es el de la interfaz).
     if (!good) env.ctx.bus.emit('sfx', { name: 'herramienta_falla', pitch: 1.15 });
