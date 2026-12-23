@@ -418,9 +418,10 @@ const _one = new THREE.Vector3(1, 1, 1);
 const _up = new THREE.Vector3(0, 1, 0);
 
 /** Geometrías fusionadas de un plan: sólido del casco, sólido de los techos y cristal de faroles. */
-export function bakeOutfit(items: OutfitItem[]): { casco: THREE.BufferGeometry | null; techo: THREE.BufferGeometry | null; luz: THREE.BufferGeometry | null; placed: number } {
+export function bakeOutfit(items: OutfitItem[]): { casco: THREE.BufferGeometry | null; techo: THREE.BufferGeometry | null; luz: THREE.BufferGeometry | null; placed: number; lamps: THREE.Vector3[] } {
   const b = { casco: new GeoBuilder(), techo: new GeoBuilder(), luz: new GeoBuilder() };
   let placed = 0;
+  const lamps: THREE.Vector3[] = [];
   for (const it of items) {
     const geo = modelGeometry(it.model);
     if (!geo) continue;
@@ -429,11 +430,16 @@ export function bakeOutfit(items: OutfitItem[]): { casco: THREE.BufferGeometry |
     b[it.layer].appendGeometry(geo, _m);
     const glass = GLASS[it.model];
     const gg = glass ? modelGeometry(glass) : null;
-    if (gg) b.luz.appendGeometry(gg, _m);
+    if (gg) {
+      b.luz.appendGeometry(gg, _m);
+      // centro del cristal: halo del farol de noche (ship/halos.ts)
+      if (!gg.boundingBox) gg.computeBoundingBox();
+      lamps.push(gg.boundingBox!.getCenter(new THREE.Vector3()).applyMatrix4(_m));
+    }
     placed++;
   }
   const done = (g: GeoBuilder): THREE.BufferGeometry | null => (g.isEmpty() ? null : g.build());
-  return { casco: done(b.casco), techo: done(b.techo), luz: done(b.luz), placed };
+  return { casco: done(b.casco), techo: done(b.techo), luz: done(b.luz), placed, lamps };
 }
 
 /**
@@ -446,6 +452,8 @@ export class ShipOutfit {
   private techo: THREE.Mesh | null = null;
   private luz: THREE.Mesh | null = null;
   private key: string | null = null;
+  /** Centro del cristal de cada farol (marco del barco), para sus halos de noche. */
+  lamps: THREE.Vector3[] = [];
   /** Depuración y pruebas: reconstrucciones, piezas colocadas, triángulos, mallas y coste de la última. */
   readonly stats = { rebuilds: 0, items: 0, triangles: 0, meshes: 0, lastMs: 0 };
 
@@ -460,7 +468,8 @@ export class ShipOutfit {
     const t0 = typeof performance !== 'undefined' ? performance.now() : Date.now();
     this.key = key;
     this.clear();
-    const baked = enabled ? bakeOutfit(planOutfit(layout, modules)) : { casco: null, techo: null, luz: null, placed: 0 };
+    const baked = enabled ? bakeOutfit(planOutfit(layout, modules)) : { casco: null, techo: null, luz: null, placed: 0, lamps: [] };
+    this.lamps = baked.lamps;
     const add = (geo: THREE.BufferGeometry | null, mat: THREE.Material, name: string, shadow: boolean): THREE.Mesh | null => {
       if (!geo) return null;
       const mesh = new THREE.Mesh(geo, mat);

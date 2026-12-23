@@ -42,6 +42,7 @@ import { stationDropPoint } from './stations';
 import { markTutorial } from './tutorial';
 import type { Debris, DebrisKind, ItemId, ItemStack, ModuleInstance, NpcState, Vec2, Vec3 } from './types';
 import { onDebrisCollected, onDebrisLost, onFishCaught, isFishBankActive, rollDriftPage } from './events';
+import { openChestTreasure, recordCatch, releaseFish, type CatchResult } from './collection';
 import { spawnSurvivor } from './npc';
 import { clearWarn, gruaWorkRate, isGruaReady, warnOnce } from './utilities';
 
@@ -404,6 +405,8 @@ export function collectDebrisFor(sim: Simulation, debrisId: number, by: 'player'
     if (!allFit) note = ' (no cabía todo: el resto está en una caja a tus pies)';
     st.player.stats.debrisCollected++;
     markTutorial(sim, 'gancho');
+    // Un cofre abierto por el jugador guarda a veces un tesoro de colección (Pecera; RNG propio).
+    if (d.kind === 'cofre') openChestTreasure(sim);
   } else {
     const left: ItemStack[] = [];
     for (const s of items) {
@@ -686,8 +689,12 @@ export function rollCatch(sim: Simulation): ItemStack {
   return { id, qty };
 }
 
-/** El jugador recoge el sedal en el momento justo: captura (necesita caña y estar en la borda). */
-export function catchFish(sim: Simulation): ActionResult {
+/**
+ * El jugador recoge el sedal en el momento justo: captura (necesita caña y estar en la borda).
+ * Si sale pescado, se anota su especie en la Pecera (`fish`, collection.ts, con su propio RNG: lo que
+ * da la captura y la secuencia de `sim.rng` no cambian).
+ */
+export function catchFish(sim: Simulation): CatchResult {
   const p = sim.state.player;
   if (!p.alive) return fail('No puedes hacer nada');
   if (p.sleeping) return fail('Estás durmiendo');
@@ -699,11 +706,13 @@ export function catchFish(sim: Simulation): ActionResult {
   const fish = c.id === 'pescado_crudo' ? c.qty : 0;
   p.stats.fishCaught += fish;
   if (fish > 0) onFishCaught(sim, fish);
+  const caught = fish > 0 ? recordCatch(sim, fish) : undefined;
+  if (!caught) releaseFish(sim);
   markTutorial(sim, 'pescar');
   sim.bus.emit('sfx', { name: fish > 0 ? 'pez' : 'pesca_basura', x: p.pos.x, y: p.pos.y + 1, z: p.pos.z });
   const note = fit ? '' : ' (inventario lleno: está en una caja a tus pies)';
-  if (fish === 2) return { ok: true, msg: `¡Doble captura! 2× ${itemName(c.id)}${note}` };
-  if (fish === 1) return { ok: true, msg: `¡Pescas un pescado!${note}` };
+  if (fish === 2) return { ok: true, msg: `¡Doble captura! 2× ${itemName(c.id)}${note}`, fish: caught };
+  if (fish === 1) return { ok: true, msg: `¡Pescas un pescado!${note}`, fish: caught };
   return { ok: true, msg: `Algo se ha enganchado en el anzuelo: ${c.qty}× ${itemName(c.id)}${note}` };
 }
 

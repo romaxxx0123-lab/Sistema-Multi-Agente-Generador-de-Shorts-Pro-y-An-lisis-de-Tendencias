@@ -42,7 +42,7 @@ import type { GameState, WeatherKind } from '../sim/types';
 import { computeAtmosphere, createAtmosphere, lerpRegionColors, regionColors, type RegionColors } from './world/atmosphere';
 import { Birds } from './world/birds';
 import { arrivalJustHappened, Celebration, fiestaLevel } from './world/celebration';
-import { createGlowShared } from './world/glow';
+import { sceneGlow } from './world/glow';
 import { HarborView } from './world/harbor';
 import { Clouds } from './world/clouds';
 import { waterlineProfile } from './world/hullProfile';
@@ -55,6 +55,7 @@ import { Sky } from './world/sky';
 import { Spray } from './world/spray';
 import { SightingsView } from './world/sightings';
 import { HULL_SAMPLES, hullHalfWidthAt, WaveField, type HullProfile } from './world/waves';
+import { setOutlineQuality, setOutlineViewHeight } from './outline';
 import { installToonShading } from './toon';
 
 // Sombreado cartoon para todos los materiales Lambert: antes de compilar ningún shader.
@@ -108,7 +109,7 @@ export class Renderer {
   private readonly spray = new Spray();
   private readonly marine = new MarineLife();
   /** Uniformes compartidos por los halos de luz (puerto, fuegos). */
-  private readonly glowShared = createGlowShared();
+  private readonly glowShared = sceneGlow();
   private readonly harbor: HarborView;
   private readonly celebration: Celebration;
   private lastArrived = false;
@@ -239,6 +240,8 @@ export class Renderer {
   private applyQuality(q: Quality, recompile: boolean): void {
     this.quality = q;
     const cfg = QUALITY[q];
+    // Contorno de tinta de gatitos y muebles: solo en media y alta.
+    setOutlineQuality(q);
     this.renderer.setPixelRatio(Math.min(window.devicePixelRatio || 1, cfg.pixelRatio));
     this.resize();
     this.renderer.shadowMap.enabled = cfg.shadows;
@@ -266,6 +269,7 @@ export class Renderer {
     const w = Math.max(1, this.container.clientWidth);
     const h = Math.max(1, this.container.clientHeight);
     this.renderer.setSize(w, h);
+    setOutlineViewHeight(h);
     if (this.debugCam) {
       this.debugCam.aspect = w / h;
       this.debugCam.updateProjectionMatrix();

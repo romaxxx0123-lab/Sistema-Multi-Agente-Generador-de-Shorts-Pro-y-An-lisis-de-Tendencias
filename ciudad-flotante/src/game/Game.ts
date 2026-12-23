@@ -599,7 +599,8 @@ export class Game implements GameContext {
     this.input.enabled = wantLock;
     // Sin texto: un icono de ratón con un pulso en el centro mientras haga falta el clic.
     ui.setAwaitingClick(wantLock && this.input.awaitingClick);
-    if (this.input.freeLook && !this.freeLookHintShown) {
+    // Solo jugando: encima de la pausa, de un menú o de un panel el aviso no pinta nada.
+    if (this.input.freeLook && !this.freeLookHintShown && playing && !this.paused && !ui.menuOpen && !ui.panelOpen) {
       this.freeLookHintShown = true;
       ui.toast('Gira con ← → o el borde', 'info');
     }

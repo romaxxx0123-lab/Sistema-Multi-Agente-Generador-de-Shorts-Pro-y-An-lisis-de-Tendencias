@@ -461,6 +461,10 @@ export interface GameState {
   story?: StoryState;
   /** Encargos de la tripulación (ver quests.ts). Ausente en partidas antiguas: se crea al vuelo. */
   quests?: import('./quests').QuestsState;
+  /** Rango de la ciudad, logros y resumen del día (ver progress.ts). Ausente: se crea en silencio al primer tick. */
+  progress?: import('./progress').ProgressState;
+  /** Pecera: peces pescados por especie y tesoros (ver collection.ts). Ausente en partidas antiguas. */
+  collection?: import('./collection').CollectionState;
   nextId: number;
 }
 

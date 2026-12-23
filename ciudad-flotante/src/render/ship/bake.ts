@@ -11,6 +11,7 @@
  * caja envolvente exacta, de la que sale la esfera (contiene todos los vértices: recorte correcto).
  */
 import * as THREE from 'three';
+import { smoothNormals } from '../outline';
 
 export interface BakePart {
   /** Geometría de origen (no indexada; si lo es, se desindexa). Se lee, nunca se modifica. */
@@ -70,9 +71,10 @@ function copyTags(part: BakePart, tags: Int32Array, o: number, cnt: number): voi
 
 /**
  * Fusiona las piezas. `withTags` devuelve además la etiqueta de módulo de cada vértice (las piezas
- * sin `tag` ni `tags` quedan con -1).
+ * sin `tag` ni `tags` quedan con -1). `withOutline` añade `outlineNormal` (normal media de cada
+ * esquina de la pieza, girada como ella) para el contorno de tinta de los muebles (render/outline.ts).
  */
-export function bakeParts(parts: readonly BakePart[], withTags = false): Baked {
+export function bakeParts(parts: readonly BakePart[], withTags = false, withOutline = false): Baked {
   let n = 0;
   for (const p of parts) n += countOf(p.geo);
   if (n === 0) return { geo: null, tags: withTags ? new Int32Array(0) : null, vertices: 0 };
@@ -80,6 +82,7 @@ export function bakeParts(parts: readonly BakePart[], withTags = false): Baked {
   const nrm = new Float32Array(n * 3);
   const col = new Float32Array(n * 3);
   const tags = withTags ? new Int32Array(n).fill(-1) : null;
+  const outl = withOutline ? new Float32Array(n * 3) : null;
   let minX = Infinity;
   let minY = Infinity;
   let minZ = Infinity;
@@ -91,6 +94,7 @@ export function bakeParts(parts: readonly BakePart[], withTags = false): Baked {
     let g = part.geo;
     const cnt = countOf(g);
     if (!cnt) continue;
+    const sm = outl ? smoothNormals(g) : null;
     if (g.index) g = g.toNonIndexed();
     const pa = g.getAttribute('position');
     const na = g.getAttribute('normal');
@@ -118,6 +122,7 @@ export function bakeParts(parts: readonly BakePart[], withTags = false): Baked {
       if (bb.max.z > maxZ) maxZ = bb.max.z;
       copyColors(ca, col, o3, cnt);
       if (tags) copyTags(part, tags, o, cnt);
+      if (outl && sm) outl.set(sm.subarray(0, cnt * 3), o3);
       o += cnt;
       continue;
     }
@@ -154,6 +159,16 @@ export function bakeParts(parts: readonly BakePart[], withTags = false): Baked {
         nrm[j + 2] = -s * x + c * z;
       }
     } else for (let i = 0; i < cnt; i++) nrm[o3 + i * 3 + 1] = 1;
+    if (outl && sm) {
+      for (let i = 0; i < cnt; i++) {
+        const i3 = i * 3;
+        const x = sm[i3]!;
+        const z = sm[i3 + 2]!;
+        outl[o3 + i3] = c * x + s * z;
+        outl[o3 + i3 + 1] = sm[i3 + 1]!;
+        outl[o3 + i3 + 2] = -s * x + c * z;
+      }
+    }
     copyColors(ca, col, o3, cnt);
     if (tags) copyTags(part, tags, o, cnt);
     o += cnt;
@@ -162,6 +177,7 @@ export function bakeParts(parts: readonly BakePart[], withTags = false): Baked {
   geo.setAttribute('position', new THREE.BufferAttribute(pos, 3));
   geo.setAttribute('normal', new THREE.BufferAttribute(nrm, 3));
   geo.setAttribute('color', new THREE.BufferAttribute(col, 3));
+  if (outl) geo.setAttribute('outlineNormal', new THREE.BufferAttribute(outl, 3));
   geo.boundingBox = new THREE.Box3(new THREE.Vector3(minX, minY, minZ), new THREE.Vector3(maxX, maxY, maxZ));
   geo.boundingSphere = geo.boundingBox.getBoundingSphere(new THREE.Sphere());
   return { geo, tags, vertices: n };

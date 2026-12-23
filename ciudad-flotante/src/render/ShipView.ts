@@ -37,6 +37,7 @@ import { moduleTier } from '../sim/moduleStats';
 import { cellMin, getCell, levelOfY, levelY, moduleCells, type CellKind, type PropInstance, type ShipLayout } from '../sim/ship';
 import { daylight } from '../sim/time';
 import type { GameState, ModuleInstance } from '../sim/types';
+import { outlineMaterial, outlinesOn } from './outline';
 import { bakeParts, type BakePart, type Baked } from './ship/bake';
 import { createDynamic, radarActive, type DynContext, type PropDynamic } from './ship/dynamic';
 import { Flag, nameTexture } from './ship/decor';
@@ -255,6 +256,8 @@ export class ShipView {
   private hullKey = '';
   private structKey = '';
   private tintKey = '';
+  /** Contornos de tinta de los muebles visibles (cambia con la calidad). */
+  private outlineOn = outlinesOn();
   private siteKey = '';
   private levels = 0;
   private t = 0;
@@ -399,6 +402,15 @@ export class ShipView {
     this.syncCrates(state);
     // el aparejo exterior cambia a la vez que los niveles (no antes: no flota sobre un techo aún sin construir)
     if (!this.planned.size) this.outfit.sync(layout, state.ship.modules);
+
+    // --- Contornos de tinta de los muebles (según la calidad) ---
+    const olOn = outlinesOn();
+    if (olOn !== this.outlineOn) {
+      this.outlineOn = olOn;
+      this.group.traverse((o) => {
+        if (o.name === OUTLINE_NAME) o.visible = olOn;
+      });
+    }
 
     // --- Visibilidad por nivel / corte ---
     const maxLevel = this.maxVisibleLevel(layout, opts);
@@ -1045,7 +1057,9 @@ export class ShipView {
       const made = ready?.key === gk ? ready : { baked: this.bakeFurniture(plan, layout, modelOf), ids: plan.ids };
       pre?.furn.delete(plan.index);
       if (made !== ready) ready?.baked.geo?.dispose();
-      furn.set(plan.index, place(made, `nivel-${l}-muebles-${plan.index}`, gk, []));
+      const fg = place(made, `nivel-${l}-muebles-${plan.index}`, gk, []);
+      if (fg.mesh) addFurnitureOutline(fg.mesh);
+      furn.set(plan.index, fg);
       this.stats.furnitureBakes++;
     }
     for (const [g, prev] of before) if (furn.get(g) !== prev && prev.mesh) disposeObject(prev.mesh);
@@ -1144,12 +1158,12 @@ export class ShipView {
       }
       if (!decor.isEmpty()) {
         const dg = decor.build(false);
-        const baked = bakeParts([{ geo: dg, tags: decor.tags() }, ...parts], true);
+        const baked = bakeParts([{ geo: dg, tags: decor.tags() }, ...parts], true, true);
         dg.dispose();
         return baked;
       }
     }
-    return bakeParts(parts, true);
+    return bakeParts(parts, true, true);
   }
 
   /** Número estable de cada modelo de prop (firma de los grupos de muebles). */
@@ -1537,6 +1551,23 @@ function disposeChunk(c: StructCache): void {
 }
 
 /** Retira un objeto y libera sus geometrías propias (y materiales propios). */
+/**
+ * Contorno de tinta de un grupo de muebles (render/outline.ts): la misma geometría (con su
+ * `outlineNormal`) por las caras traseras e hinchada; hijo de la malla, oculto en calidad baja.
+ */
+const OUTLINE_NAME = 'contorno-muebles';
+
+function addFurnitureOutline(mesh: THREE.Mesh): void {
+  if (!mesh.geometry.getAttribute('outlineNormal')) return;
+  const ol = new THREE.Mesh(mesh.geometry, outlineMaterial({ smooth: true }));
+  ol.name = OUTLINE_NAME;
+  ol.castShadow = false;
+  ol.receiveShadow = false;
+  ol.visible = outlinesOn();
+  ol.matrixAutoUpdate = false;
+  mesh.add(ol);
+}
+
 function disposeObject(o: THREE.Object3D): void {
   o.removeFromParent();
   o.traverse((c) => {

@@ -29,6 +29,7 @@
  */
 import * as THREE from 'three';
 import { hasModel, modelAnimations, modelObject } from '../assets';
+import { outlineMaterial, outlinesOn } from '../outline';
 import { SICK_MIX, SICK_TINT, type CharacterLook, type RigPose, type RigState } from './character';
 
 /** Nombre del modelo en el .glb. */
@@ -49,6 +50,8 @@ const LID = 'parpado';
 const SHOES = '#3b2a1e';
 /** Pelo pintado con el pelaje (cuerpo, mechones y párpados). */
 const FURRY = new Set(['skin', 'hair', LID]);
+/** Grosor del contorno de tinta por material (1 si no está). */
+const OUTLINE_WEIGHT: Record<string, number> = { detalle: 0, botones: 0, eyes: 0.55, [LID]: 0.55 };
 
 /** Tipos de pelaje: color base, rayas o manchas, blanco del hocico y de los calcetines, puntas. */
 export interface Fur {
@@ -222,6 +225,8 @@ interface Template {
   /** Material de cada vértice (índice en `slots`). */
   slotOf: Uint8Array;
   slots: string[];
+  /** Grosor relativo del contorno de tinta de cada vértice (0 en bigotes, nariz y botones). */
+  outlineWeight: THREE.BufferAttribute;
   /** Vértices (tres por triángulo) de cada pieza: 'cuerpo', 'abrigo' y los huesos de ACCESSORIES. */
   pieces: Map<string, Uint16Array>;
   vertexCount: number;
@@ -399,9 +404,15 @@ function buildTemplate(): Template | null {
     if (!bone) return null;
     restInverse.set(s.bone, rootInv.clone().multiply(bone.matrixWorld).invert());
   }
+  // Contorno: entero en el cuerpo y la ropa, fino en ojos y párpados, ninguno en los detalles
+  // pequeños (bigotes, nariz, boca, botones), que con línea serían manchas oscuras.
+  const ow = new Float32Array(vertexCount);
+  const slotW = slots.map((s) => OUTLINE_WEIGHT[s] ?? 1);
+  for (let v = 0; v < vertexCount; v++) ow[v] = slotW[slotOf[v]!]!;
   return {
     position: new THREE.Float32BufferAttribute(pos, 3),
     normal: new THREE.Float32BufferAttribute(nor, 3),
+    outlineWeight: new THREE.Float32BufferAttribute(ow, 1),
     zone,
     rest,
     furCache: new Map(),
@@ -523,6 +534,11 @@ export class CharacterModel {
   /** Copia del modelo (origen en los pies, frente hacia −z). */
   readonly object: THREE.Group;
   readonly mesh: THREE.SkinnedMesh;
+  /**
+   * Contorno de tinta (render/outline.ts): la misma geometría y el mismo esqueleto, por las caras
+   * traseras e hinchada. Hijo de `mesh` (hereda su visibilidad); oculto en calidad baja.
+   */
+  readonly outline: THREE.SkinnedMesh;
   private geometry = new THREE.BufferGeometry();
   private color: THREE.Float32BufferAttribute;
   /** Índice con sitio para todas las piezas: cada aspecto lo rellena y fija el rango de dibujo. */
@@ -574,6 +590,7 @@ export class CharacterModel {
     this.geometry.setAttribute('skinIndex', tpl.skinIndex);
     this.geometry.setAttribute('skinWeight', tpl.skinWeight);
     this.geometry.setAttribute('color', this.color);
+    this.geometry.setAttribute('outlineWeight', tpl.outlineWeight);
     this.mesh.geometry = this.geometry;
     this.mesh.material = materials()[0];
     this.mesh.name = 'personaje';
@@ -582,6 +599,15 @@ export class CharacterModel {
     // Esfera que abarca cualquier pose (de pie, sentado, tumbado hacia +z, brazos arriba): la de
     // three.js se calcularía una sola vez con la primera pose.
     this.mesh.boundingSphere = new THREE.Sphere(new THREE.Vector3(0, 0.8, 0.45), 1.6);
+    const ol = new THREE.SkinnedMesh(this.geometry, outlineMaterial({ weight: true }));
+    ol.name = 'personaje-contorno';
+    ol.castShadow = false;
+    ol.receiveShadow = false;
+    ol.bind(this.mesh.skeleton, this.mesh.bindMatrix);
+    ol.boundingSphere = this.mesh.boundingSphere;
+    ol.visible = outlinesOn();
+    this.mesh.add(ol);
+    this.outline = ol;
     this.mixer = new THREE.AnimationMixer(obj);
     this.look = look;
     this.fur = furFor(look);
@@ -682,6 +708,8 @@ export class CharacterModel {
     if (on === this.highlighted) return;
     this.highlighted = on;
     this.mesh.material = materials()[on ? 1 : 0];
+    // el objetivo resaltado lleva la línea dorada
+    this.outline.material = outlineMaterial({ weight: true, highlight: on });
   }
 
   /**
@@ -765,6 +793,7 @@ export class CharacterModel {
       }
     }
     this.clip = main;
+    this.outline.visible = outlinesOn();
     this.mixer.update(dt);
     const blink = this.blink(dt);
     this.setEyesClosed(st.pose === 'lie' || blink);
@@ -798,6 +827,7 @@ export class CharacterModel {
     this.geometry.deleteAttribute('normal');
     this.geometry.deleteAttribute('skinIndex');
     this.geometry.deleteAttribute('skinWeight');
+    this.geometry.deleteAttribute('outlineWeight');
     this.geometry.dispose();
     // la textura de huesos del esqueleto (se crea al dibujarlo la primera vez)
     this.mesh.skeleton.dispose();

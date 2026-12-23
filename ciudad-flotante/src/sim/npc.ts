@@ -447,6 +447,11 @@ interface LifeMemo {
   complainAt: number;
   /** Balsas de náufragos de las que alguien ya ha dado la voz de alarma. */
   raftsAlerted: Set<number>;
+  /**
+   * Charlas con el jugador (`holdNpc`): hasta cuándo (minuto de juego) espera cada habitante. Es
+   * estado de presentación: no se guarda y solo lo pone la interfaz mientras el diálogo está abierto.
+   */
+  holds: Map<string, number>;
   stats: NpcDebugStats;
 }
 
@@ -489,6 +494,7 @@ function lifeMemo(sim: Simulation): LifeMemo {
       bedsAt: -Infinity,
       complainAt: -Infinity,
       raftsAlerted: new Set(),
+      holds: new Map(),
       stats: { arrivals: 0, aborts: 0, replans: 0, pathFails: 0, pathSearches: 0, snaps: 0, abortsBy: {}, arrivalsBy: {} },
     };
     memos.set(sim, m);
@@ -4377,6 +4383,16 @@ export function tickNpcs(sim: Simulation, dt: number): void {
         if (!startPlan(sim, npc, e)) memoOf(sim, npc).blocked[e.kind] = now + 5;
       }
     }
+    // Charla con el jugador: se queda quieto y le mira (sin perder su tarea ni su ruta). Lo urgente
+    // (fuego, refugio, sed o hambre graves, agotamiento) no espera.
+    const holdUntil = lm.holds.get(npc.id);
+    if (holdUntil !== undefined) {
+      if (holdUntil <= now || npc.activity === 'sleeping' || td(npc).prio >= PRIO.urgente) lm.holds.delete(npc.id);
+      else {
+        if (!isSeated(npc)) npc.yaw = yawTo(npc.pos, st.player.pos);
+        continue;
+      }
+    }
     // Tarea en curso.
     if (npc.task) {
       if (td(npc).phase === 'go') tickGo(sim, npc, dt);
@@ -4408,6 +4424,18 @@ export function tickNpcs(sim: Simulation, dt: number): void {
   for (const npc of st.npcs) decayRelations(sim, npc, dt);
   alertRafts(sim);
   lm.rev = rev;
+}
+
+/**
+ * El jugador está hablando con este habitante: que espere `minutes` minutos de juego quieto y
+ * mirándole (la interfaz lo renueva mientras dura el diálogo). Devuelve false si no puede atender
+ * (no está a bordo, duerme o anda con algo urgente).
+ */
+export function holdNpc(sim: Simulation, npcId: string, minutes = 2): boolean {
+  const npc = sim.state.npcs.find((n) => n.id === npcId);
+  if (!npc || !isPresent(npc) || npc.activity === 'sleeping' || td(npc).prio >= PRIO.urgente) return false;
+  lifeMemo(sim).holds.set(npcId, sim.state.time + Math.max(0, minutes));
+  return true;
 }
 
 /** ¿El plan es lo mismo que ya está haciendo? (misma tarea, mismo oficio y mismo módulo). */

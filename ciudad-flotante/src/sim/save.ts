@@ -37,6 +37,8 @@ import { addItem } from './inventory';
 import { maxTier, moduleStat } from './moduleStats';
 import { createNewGame, makeNpc } from './newGame';
 import { sanitizeQuests } from './quests';
+import { sanitizeProgress } from './progress';
+import { sanitizeCollection } from './collection';
 import { instantiateModule } from './ship';
 import { dayOf } from './time';
 import type { GameState, Inventory, ModuleInstance, NpcState, Rotation } from './types';
@@ -460,6 +462,21 @@ export function restoreState(raw: unknown): GameState {
     const q = sanitizeQuests(s.quests, s.npcs.map((n) => n.id));
     if (q) s.quests = q;
     else delete s.quests;
+  }
+
+  // --- Rango, logros y resumen del día (opcional): validados; si no valen (o faltan, en partidas
+  // anteriores), el primer tick los crea en silencio con lo que ya se cumple, sin celebrar nada.
+  if ('progress' in s) {
+    const pr = sanitizeProgress(s.progress);
+    if (pr) s.progress = pr;
+    else delete s.progress;
+  }
+
+  // --- Pecera (opcional): especies conocidas con capturas y récord, pez enganchado y tesoros.
+  if ('collection' in s) {
+    const c = sanitizeCollection(s.collection);
+    if (c) s.collection = c;
+    else delete s.collection;
   }
 
   // --- Listas simples.

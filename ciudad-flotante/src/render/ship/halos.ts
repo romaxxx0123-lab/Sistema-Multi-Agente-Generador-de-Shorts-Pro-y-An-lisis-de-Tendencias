@@ -1,0 +1,113 @@
+/**
+ * HALOS DE LAS LUCES DEL BARCO: un resplandor cálido (sprite aditivo, `GlowPoints` de
+ * world/glow.ts) alrededor de cada lámpara y farol, y el reflejo de los faroles de fuera en el agua.
+ * Es lo que hace que de noche el barco "brille" como un juguete encendido, sin luces de verdad
+ * (que costarían sombreado en todo lo que tocan): unos pocos puntos por nivel.
+ *
+ *  - Interiores (lámparas de techo y faroles de la bodega): siempre algo encendidos en la bodega;
+ *    las lámparas de las habitaciones lucen sobre todo al anochecer.
+ *  - Exteriores (apliques junto a las puertas, faroles del aparejo y focos del palo): solo de noche,
+ *    con su estela temblorosa reflejada en el mar.
+ *  - Cada nivel tiene sus puntos: la vista en corte de construcción los oculta con su nivel (los
+ *    faroles del aparejo van con los techos).
+ */
+import * as THREE from 'three';
+import { GlowPoints, type GlowShared, type GlowSpot } from '../world/glow';
+import type { LightSpot } from './structure';
+
+/** Aspecto de cada tipo de luz (colores sRGB, diámetro en metros, parpadeo). */
+export const HALO_LOOK = {
+  room: { color: '#ffd596', size: 0.95, flicker: 0.05 },
+  hold: { color: '#ffb85c', size: 1.05, flicker: 0.45 },
+  deck: { color: '#ffc46b', size: 1.25, flicker: 0.12 },
+  lantern: { color: '#ffbe5c', size: 1.35, flicker: 0.3 },
+  flood: { color: '#fff0cf', size: 2.4, flicker: 0 },
+} as const;
+
+interface LevelHalos {
+  inner: GlowPoints;
+  outer: GlowPoints;
+  mirror: GlowPoints;
+}
+
+/** Halos de las luces del barco, por nivel (cuelgan del grupo del barco). */
+export class ShipHalos {
+  readonly group = new THREE.Group();
+  private levels: LevelHalos[] = [];
+  private key = '';
+
+  constructor(private readonly shared: GlowShared) {
+    this.group.name = 'halos-barco';
+  }
+
+  /** Puntos de cada nivel (para pruebas): interiores, exteriores. */
+  counts(): { inner: number; outer: number }[] {
+    return this.levels.map((l) => ({ inner: l.inner.count, outer: l.outer.count }));
+  }
+
+  /**
+   * Rehace los puntos si cambian las luces: `spots` de la estructura, `lamps` (centros de los
+   * faroles del aparejo, que van con los techos del nivel `levels`) y el foco del palo.
+   */
+  setSpots(spots: readonly LightSpot[], lamps: readonly THREE.Vector3[], flood: THREE.Vector3 | null, levels: number): void {
+    let key = `${levels}|${flood ? `${flood.x.toFixed(2)},${flood.y.toFixed(2)}` : '-'}|`;
+    for (const s of spots) key += `${s.kind[0]}${s.level}:${s.x.toFixed(2)},${s.y.toFixed(2)},${s.z.toFixed(2)};`;
+    for (const p of lamps) key += `f${p.x.toFixed(2)},${p.y.toFixed(2)},${p.z.toFixed(2)};`;
+    if (key === this.key) return;
+    this.key = key;
+    this.clear();
+    for (let l = 0; l <= levels; l++) {
+      const inner: GlowSpot[] = [];
+      const outer: GlowSpot[] = [];
+      for (const s of spots) {
+        if (s.level !== l) continue;
+        const look = HALO_LOOK[s.kind];
+        (s.kind === 'deck' ? outer : inner).push({ p: [s.x, s.y, s.z], color: look.color, size: look.size, flicker: look.flicker });
+      }
+      if (l === levels) for (const p of lamps) outer.push({ p: [p.x, p.y, p.z], color: HALO_LOOK.lantern.color, size: HALO_LOOK.lantern.size, flicker: HALO_LOOK.lantern.flicker });
+      if (l === 1 && flood) outer.push({ p: [flood.x, flood.y, flood.z], color: HALO_LOOK.flood.color, size: HALO_LOOK.flood.size, flicker: 0 });
+      const mk = (list: GlowSpot[], mirror: boolean): GlowPoints => {
+        const g = new GlowPoints(this.shared, list, { minPx: 3, maxPx: 150, fogFloor: 0.4, mirror });
+        g.points.name = mirror ? `reflejos-faroles-${l}` : `halos-${l}`;
+        this.group.add(g.points);
+        return g;
+      };
+      const outerPts = mk(outer, false);
+      // el reflejo comparte la geometría de los exteriores
+      const mirror = new GlowPoints(this.shared, outerPts.geometry, { minPx: 3, maxPx: 150, fogFloor: 0.4, mirror: true });
+      mirror.points.name = `reflejos-faroles-${l}`;
+      this.group.add(mirror.points);
+      this.levels.push({ inner: mk(inner, false), outer: outerPts, mirror });
+    }
+  }
+
+  /**
+   * Intensidad según la noche (0 día … 1 noche cerrada) y visibilidad por nivel (`maxLevel`, el
+   * nivel visible más alto; los faroles del aparejo, con los techos: nivel `levels`).
+   */
+  update(night: number, maxLevel: number): void {
+    const n = THREE.MathUtils.clamp(night, 0, 1);
+    const dusk = THREE.MathUtils.smoothstep(n, 0.3, 0.85);
+    this.levels.forEach((h, l) => {
+      const shown = l <= maxLevel;
+      // bodega: faroles siempre algo encendidos; habitaciones: sobre todo de noche
+      h.inner.intensity = shown ? (l === 0 ? 0.35 + 0.45 * n : 0.15 + 0.55 * dusk) : 0;
+      h.outer.intensity = shown ? 0.95 * dusk : 0;
+      h.mirror.intensity = shown ? 0.8 * dusk : 0;
+    });
+  }
+
+  private clear(): void {
+    for (const h of this.levels) {
+      h.mirror.dispose();
+      h.outer.dispose();
+      h.inner.dispose();
+    }
+    this.levels = [];
+  }
+
+  dispose(): void {
+    this.clear();
+    this.group.removeFromParent();
+  }
+}

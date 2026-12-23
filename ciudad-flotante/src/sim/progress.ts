@@ -1,0 +1,552 @@
+/**
+ * PROGRESIÓN: RANGO DE LA CIUDAD, LOGROS Y RESUMEN DEL DÍA (metas a corto, medio y largo plazo).
+ *
+ *  - Rango (src/data/ranks.ts): de «Balsa a la deriva» a «Ciudad flotante». Cada rango pide cosas
+ *    que se leen del estado (habitantes, instalaciones, ánimo medio, módulos, millas…). Se sube de
+ *    uno en uno y nunca se baja; al subir se da la recompensa (objetos, a veces el siguiente plano y
+ *    un adorno del barco) y se avisa a la interfaz (`PROGRESS_EVENT`, kind 'rango').
+ *  - Logros (src/data/achievements.ts): cada uno mide una métrica y se consigue al llegar a su meta
+ *    (kind 'logro'). Se guarda el minuto en que se consiguió.
+ *  - Resumen del día: al cambiar de día se cierra el anterior con lo hecho (peces, restos,
+ *    fabricados, encargos, millas, habitantes nuevos, logros y rango) en `progress.last`
+ *    (kind 'dia'); la interfaz lo enseña al despertar.
+ *
+ * Partidas sin `state.progress` (anteriores a esta ronda, o recién creadas): el primer tick lo crea
+ * EN SILENCIO con el rango y los logros que ya se cumplen, sin celebrar nada ni dar recompensas.
+ * Determinista: no tira dados (no toca `sim.rng`). Los textos del diario son pocos y cortos.
+ */
+import { ACHIEVEMENTS, type AchievementDef, type AchievementMetric } from '../data/achievements';
+import { moduleDef } from '../data/modules';
+import { MAX_RANK, RANKS, type RankDef, type RankReq } from '../data/ranks';
+import { nextBlueprint } from './events';
+import { giveToPlayer, itemName } from './helpers';
+import { FRIEND_AT, relationBetween } from './npc';
+import type { Simulation } from './Simulation';
+import type { GameState, ItemStack } from './types';
+import { dayOf } from './time';
+
+/* ------------------------------------------------------------------ */
+/* Estado                                                               */
+/* ------------------------------------------------------------------ */
+
+/** Contadores acumulados que se comparan al cerrar el día. */
+export interface DayCounters {
+  fish: number;
+  debris: number;
+  crafted: number;
+  quests: number;
+  /** Millas recorridas en total. */
+  miles: number;
+  built: number;
+  repairs: number;
+  fires: number;
+}
+
+/** Lo hecho en un día (lo que enseña la tarjeta «Día N completado»). */
+export interface DaySummary {
+  /** Día que se completó. */
+  day: number;
+  fish: number;
+  debris: number;
+  crafted: number;
+  quests: number;
+  /** Millas navegadas ese día (entero). */
+  miles: number;
+  built: number;
+  repairs: number;
+  fires: number;
+  /** Habitantes que llegaron ese día (nombres). */
+  newcomers: string[];
+  /** Logros conseguidos ese día (ids). */
+  achievements: string[];
+  /** Rango alcanzado ese día (el más alto) o null. */
+  rank: number | null;
+}
+
+export interface ProgressState {
+  /** Rango actual (índice de RANKS). */
+  rank: number;
+  /** Logros conseguidos: id → minuto de juego en que se consiguió. */
+  achieved: Record<string, number>;
+  /** Día en curso y contadores al empezarlo (para el resumen). */
+  dayN: number;
+  dayBase: DayCounters;
+  /** Logros conseguidos y rango alcanzado en el día en curso. */
+  todayAch: string[];
+  todayRank: number | null;
+  /** Resumen del último día completado (null hasta que pase el primero). */
+  last: DaySummary | null;
+}
+
+/* ------------------------------------------------------------------ */
+/* Métricas                                                             */
+/* ------------------------------------------------------------------ */
+
+/** Módulos que no cuentan como «instalaciones» (pasillos y el puente de serie). */
+const NOT_INSTALLATION = new Set(['escalera', 'puente']);
+
+/** Instalaciones terminadas a bordo (sin escaleras ni el puente). La partida empieza con 7. */
+export function installationCount(st: GameState): number {
+  return st.ship.modules.filter((m) => m.status !== 'construction' && !NOT_INSTALLATION.has(m.type)).length;
+}
+
+/** Instalaciones mejoradas (nivel 2 o más). */
+export function upgradedCount(st: GameState): number {
+  return st.ship.modules.filter((m) => (m.tier ?? 1) >= 2).length;
+}
+
+/** Ánimo medio de la tripulación (0 sin tripulación). */
+export function averageMood(st: GameState): number {
+  if (!st.npcs.length) return 0;
+  return st.npcs.reduce((a, n) => a + n.needs.mood, 0) / st.npcs.length;
+}
+
+/** Parejas de habitantes que son amigos (afinidad ≥ FRIEND_AT). */
+export function friendshipCount(st: GameState): number {
+  let n = 0;
+  for (let i = 0; i < st.npcs.length; i++) for (let j = i + 1; j < st.npcs.length; j++) if (relationBetween(st.npcs[i]!, st.npcs[j]!) >= FRIEND_AT) n++;
+  return n;
+}
+
+function historyCount(st: GameState, type: string, success?: boolean): number {
+  return st.events.history.filter((h) => h.type === type && (success === undefined || h.success === success)).length;
+}
+
+/** Valor actual de una métrica de logro. */
+export function metricValue(st: GameState, m: AchievementMetric): number {
+  const s = st.player.stats;
+  switch (m) {
+    case 'peces':
+      return s.fishCaught;
+    case 'restos':
+      return s.debrisCollected;
+    case 'fabricados':
+      return s.itemsCrafted;
+    case 'construidos':
+      return s.modulesBuilt;
+    case 'reparaciones':
+      return s.repairs;
+    case 'fuegos':
+      return s.firesPutOut;
+    case 'mejoras':
+      return upgradedCount(st);
+    case 'ampliaciones':
+      return st.ship.hullTier;
+    case 'tormentas':
+      return historyCount(st, 'tormenta');
+    case 'rescates':
+      return historyCount(st, 'naufragos', true);
+    case 'hojas':
+      return st.story?.pages.length ?? 0;
+    case 'rumbo':
+      return st.story?.revealed ? 1 : 0;
+    case 'llegada':
+      return st.story?.arrived ? 1 : 0;
+    case 'encargos':
+      return st.quests?.done ?? 0;
+    case 'amistades':
+      return friendshipCount(st);
+    case 'habitantes':
+      return st.npcs.length;
+    case 'millas':
+      return Math.floor(st.voyage.distance);
+    case 'dias':
+      return dayOf(st.time);
+  }
+}
+
+/** Lo que se tiene de un requisito de rango. */
+export function reqValue(st: GameState, r: RankReq): number {
+  switch (r.kind) {
+    case 'habitantes':
+      return st.npcs.length;
+    case 'instalaciones':
+      return installationCount(st);
+    case 'animo':
+      return Math.round(averageMood(st));
+    case 'millas':
+      return Math.floor(st.voyage.distance);
+    case 'dias':
+      return dayOf(st.time);
+    case 'hojas':
+      return st.story?.pages.length ?? 0;
+    case 'modulo':
+      return st.ship.modules.some((m) => m.type === r.module && m.status === 'active') ? 1 : 0;
+    case 'mejoras':
+      return upgradedCount(st);
+    case 'restos':
+      return st.player.stats.debrisCollected;
+  }
+}
+
+function plural(n: number, one: string, many: string): string {
+  return n === 1 ? one : many;
+}
+
+/** Nombre corto de un requisito («3 habitantes», «Huerto», «Ánimo 55»). */
+export function reqLabel(r: RankReq): string {
+  switch (r.kind) {
+    case 'habitantes':
+      return `${r.n} ${plural(r.n, 'habitante', 'habitantes')}`;
+    case 'instalaciones':
+      return `${r.n} instalaciones`;
+    case 'animo':
+      return `Ánimo ${r.n}`;
+    case 'millas':
+      return `${r.n} millas`;
+    case 'dias':
+      return `Día ${r.n}`;
+    case 'hojas':
+      return `${r.n} ${plural(r.n, 'hoja', 'hojas')}`;
+    case 'modulo':
+      return moduleDef(r.module ?? '').name;
+    case 'mejoras':
+      return `${r.n} ${plural(r.n, 'mejora', 'mejoras')}`;
+    case 'restos':
+      return `${r.n} restos`;
+  }
+}
+
+/** Lo que falta de un requisito, corto («+1 habitante», «Taller», «Ánimo 55»). */
+export function reqMissing(r: RankReq, have: number): string {
+  const k = Math.max(0, r.n - have);
+  switch (r.kind) {
+    case 'habitantes':
+      return `+${k} ${plural(k, 'habitante', 'habitantes')}`;
+    case 'instalaciones':
+      return `+${k} ${plural(k, 'instalación', 'instalaciones')}`;
+    case 'mejoras':
+      return `+${k} ${plural(k, 'mejora', 'mejoras')}`;
+    case 'hojas':
+      return `+${k} ${plural(k, 'hoja', 'hojas')}`;
+    case 'restos':
+      return `+${k} restos`;
+    case 'millas':
+      return `${k} millas`;
+    default:
+      return reqLabel(r);
+  }
+}
+
+/** Glifo de cada requisito (src/ui/icons.ts). */
+export const REQ_GLYPH: Record<RankReq['kind'], string> = {
+  habitantes: 'people',
+  instalaciones: 'hammer',
+  animo: 'smile',
+  millas: 'waves',
+  dias: 'sun',
+  hojas: 'page',
+  modulo: 'ship',
+  mejoras: 'upgrade',
+  restos: 'lifebuoy',
+};
+
+function rankMet(st: GameState, rank: RankDef): boolean {
+  return rank.reqs.every((r) => reqValue(st, r) >= r.n);
+}
+
+/** Rango que corresponde al estado subiendo de uno en uno (sin saltarse ninguno). */
+export function computeRank(st: GameState, from = 0): number {
+  let r = Math.max(0, Math.min(MAX_RANK, from));
+  while (r < MAX_RANK && rankMet(st, RANKS[r + 1]!)) r++;
+  return r;
+}
+
+function counters(st: GameState): DayCounters {
+  const s = st.player.stats;
+  return {
+    fish: s.fishCaught,
+    debris: s.debrisCollected,
+    crafted: s.itemsCrafted,
+    quests: st.quests?.done ?? 0,
+    miles: st.voyage.distance,
+    built: s.modulesBuilt,
+    repairs: s.repairs,
+    fires: s.firesPutOut,
+  };
+}
+
+/* ------------------------------------------------------------------ */
+/* Creación (en silencio)                                               */
+/* ------------------------------------------------------------------ */
+
+/** Estado de progreso de una partida tal como está: rango y logros ya cumplidos, sin celebrar. */
+export function createProgress(st: GameState): ProgressState {
+  const achieved: Record<string, number> = {};
+  for (const a of ACHIEVEMENTS) if (metricValue(st, a.metric) >= a.goal) achieved[a.id] = st.time;
+  return { rank: computeRank(st), achieved, dayN: dayOf(st.time), dayBase: counters(st), todayAch: [], todayRank: null, last: null };
+}
+
+/** Progreso de la partida (se crea en silencio si falta). */
+export function progressOf(sim: Simulation): ProgressState {
+  return (sim.state.progress ??= createProgress(sim.state));
+}
+
+/* ------------------------------------------------------------------ */
+/* Evento del bus                                                       */
+/* ------------------------------------------------------------------ */
+
+/** Nombre del evento del bus de la progresión (la UI se suscribe con `onProgressEvent`). */
+export const PROGRESS_EVENT = 'progress';
+
+export type ProgressEvent =
+  | { kind: 'rango'; rank: number; reward: ItemStack[]; decor: string | null }
+  | { kind: 'logro'; id: string }
+  | { kind: 'dia'; day: number };
+
+type LooseBus = { emit(type: string, payload: unknown): void; on(type: string, fn: (p: unknown) => void): () => void };
+
+function emitProgress(sim: Simulation, e: ProgressEvent): void {
+  (sim.bus as unknown as LooseBus).emit(PROGRESS_EVENT, e);
+}
+
+/** Suscripción tipada al evento de progresión (devuelve la función para darse de baja). */
+export function onProgressEvent(bus: unknown, fn: (e: ProgressEvent) => void): () => void {
+  return (bus as LooseBus).on(PROGRESS_EVENT, (p) => fn(p as ProgressEvent));
+}
+
+/* ------------------------------------------------------------------ */
+/* Tick                                                                 */
+/* ------------------------------------------------------------------ */
+
+export function tickProgress(sim: Simulation): void {
+  const st = sim.state;
+  if (!st.player.alive) return;
+  if (!st.progress) {
+    st.progress = createProgress(st);
+    return;
+  }
+  const p = st.progress;
+  const day = dayOf(st.time);
+  if (day !== p.dayN) closeDay(sim, p, day);
+  for (const a of ACHIEVEMENTS) {
+    if (p.achieved[a.id] !== undefined) continue;
+    if (metricValue(st, a.metric) >= a.goal) unlockAchievement(sim, p, a);
+  }
+  // Un rango por tick: cada subida se celebra (y se paga) por separado.
+  if (p.rank < MAX_RANK && rankMet(st, RANKS[p.rank + 1]!)) rankUp(sim, p);
+}
+
+function unlockAchievement(sim: Simulation, p: ProgressState, a: AchievementDef): void {
+  p.achieved[a.id] = sim.state.time;
+  p.todayAch.push(a.id);
+  emitProgress(sim, { kind: 'logro', id: a.id });
+}
+
+/** Recompensa concreta de un rango (el plano siguiente se resuelve en el momento). */
+export function rankReward(sim: Simulation, rank: number): ItemStack[] {
+  const def = RANKS[rank];
+  if (!def) return [];
+  const out = def.reward.items.map((s) => ({ ...s }));
+  if (def.reward.blueprint) {
+    const bp = nextBlueprint(sim);
+    if (bp) out.unshift({ id: bp, qty: 1 });
+  }
+  return out;
+}
+
+function rankUp(sim: Simulation, p: ProgressState): void {
+  const rank = p.rank + 1;
+  const def = RANKS[rank]!;
+  const reward = rankReward(sim, rank);
+  p.rank = rank;
+  p.todayRank = rank;
+  for (const r of reward) giveToPlayer(sim, r.id, r.qty, true);
+  const gift = reward.map((r) => (r.id.startsWith('plano_') ? itemName(r.id) : `${r.qty}× ${itemName(r.id)}`)).join(', ');
+  sim.log(`¡Nuevo rango: ${def.name}!${gift ? ` Recompensa: ${gift}.` : ''}`, 'good', false);
+  emitProgress(sim, { kind: 'rango', rank, reward: reward.map((r) => ({ ...r })), decor: def.reward.decor ?? null });
+}
+
+/** Cierra el día en curso (lo hecho desde que empezó) y empieza `day`. */
+function closeDay(sim: Simulation, p: ProgressState, day: number): void {
+  const st = sim.state;
+  const now = counters(st);
+  const b = p.dayBase;
+  const done = p.dayN;
+  // Un salto de varios días (depuración) solo resume el último que se completó.
+  p.last = {
+    day: done,
+    fish: Math.max(0, now.fish - b.fish),
+    debris: Math.max(0, now.debris - b.debris),
+    crafted: Math.max(0, now.crafted - b.crafted),
+    quests: Math.max(0, now.quests - b.quests),
+    miles: Math.max(0, Math.round(now.miles - b.miles)),
+    built: Math.max(0, now.built - b.built),
+    repairs: Math.max(0, now.repairs - b.repairs),
+    fires: Math.max(0, now.fires - b.fires),
+    newcomers: st.npcs.filter((n) => n.joinedDay === done).map((n) => n.name),
+    achievements: [...p.todayAch],
+    rank: p.todayRank,
+  };
+  p.dayN = day;
+  p.dayBase = now;
+  p.todayAch = [];
+  p.todayRank = null;
+  emitProgress(sim, { kind: 'dia', day: done });
+}
+
+/* ------------------------------------------------------------------ */
+/* Vistas para la interfaz                                              */
+/* ------------------------------------------------------------------ */
+
+export interface ReqView {
+  kind: RankReq['kind'];
+  label: string;
+  glyph: string;
+  have: number;
+  need: number;
+  done: boolean;
+  /** Lo que falta, corto («+1 habitante»). */
+  missing: string;
+}
+
+export interface RankView {
+  index: number;
+  id: string;
+  name: string;
+  motto: string;
+  color: string;
+  /** Adornos del barco estrenados hasta este rango. */
+  decor: string[];
+  next: null | {
+    index: number;
+    id: string;
+    name: string;
+    color: string;
+    reqs: ReqView[];
+    /** 0..1: requisitos cumplidos (con avance parcial de los numéricos). */
+    frac: number;
+    /** Lo que falta en una línea («+1 habitante · Taller»). */
+    missingText: string;
+    /** Recompensa (sin resolver el plano: «Plano» genérico si lo da). */
+    reward: ItemStack[];
+    blueprint: boolean;
+    decorLabel: string | null;
+  };
+}
+
+/** Rango actual y lo que falta para el siguiente. */
+export function rankStatus(sim: Simulation): RankView {
+  const st = sim.state;
+  const rank = st.progress?.rank ?? computeRank(st);
+  const def = RANKS[rank]!;
+  const decor = RANKS.slice(0, rank + 1)
+    .map((r) => r.reward.decor)
+    .filter((d): d is string => !!d);
+  const view: RankView = { index: rank, id: def.id, name: def.name, motto: def.motto, color: def.color, decor, next: null };
+  const nd = RANKS[rank + 1];
+  if (nd) {
+    const reqs: ReqView[] = nd.reqs.map((r) => {
+      const have = reqValue(st, r);
+      return { kind: r.kind, label: reqLabel(r), glyph: REQ_GLYPH[r.kind], have, need: r.n, done: have >= r.n, missing: reqMissing(r, have) };
+    });
+    const frac = reqs.length ? reqs.reduce((a, r) => a + Math.max(0, Math.min(1, r.need > 0 ? r.have / r.need : 1)), 0) / reqs.length : 1;
+    view.next = {
+      index: rank + 1,
+      id: nd.id,
+      name: nd.name,
+      color: nd.color,
+      reqs,
+      frac,
+      missingText: reqs
+        .filter((r) => !r.done)
+        .map((r) => r.missing)
+        .join(' · '),
+      reward: nd.reward.items.map((s) => ({ ...s })),
+      blueprint: !!nd.reward.blueprint,
+      decorLabel: nd.reward.decorLabel ?? null,
+    };
+  }
+  return view;
+}
+
+export interface AchievementView {
+  id: string;
+  name: string;
+  glyph: string;
+  hint: string;
+  color: string;
+  done: boolean;
+  /** Minuto de juego en que se consiguió (null si no). */
+  at: number | null;
+  have: number;
+  goal: number;
+}
+
+/** Todos los logros, en el orden del catálogo, con su estado. */
+export function achievementList(sim: Simulation): AchievementView[] {
+  const st = sim.state;
+  const got = st.progress?.achieved ?? {};
+  return ACHIEVEMENTS.map((a) => {
+    const at = got[a.id];
+    const have = Math.min(a.goal, metricValue(st, a.metric));
+    return { id: a.id, name: a.name, glyph: a.glyph, hint: a.hint, color: a.color, done: at !== undefined, at: at ?? null, have: at !== undefined ? a.goal : have, goal: a.goal };
+  });
+}
+
+/** Último resumen de día (null si aún no ha terminado ninguno). */
+export function lastDaySummary(sim: Simulation): DaySummary | null {
+  return sim.state.progress?.last ?? null;
+}
+
+/* ------------------------------------------------------------------ */
+/* Guardado                                                             */
+/* ------------------------------------------------------------------ */
+
+const isNum = (v: unknown): v is number => typeof v === 'number' && Number.isFinite(v);
+const isObj = (v: unknown): v is Record<string, unknown> => typeof v === 'object' && v !== null && !Array.isArray(v);
+const KNOWN = new Set(ACHIEVEMENTS.map((a) => a.id));
+const COUNTER_KEYS = ['fish', 'debris', 'crafted', 'quests', 'miles', 'built', 'repairs', 'fires'] as const;
+
+function sanitizeCounters(raw: unknown): DayCounters | null {
+  if (!isObj(raw)) return null;
+  const out = {} as DayCounters;
+  for (const k of COUNTER_KEYS) {
+    const v = raw[k];
+    if (!isNum(v) || v < 0) return null;
+    out[k] = v;
+  }
+  return out;
+}
+
+function sanitizeSummary(raw: unknown): DaySummary | null {
+  if (!isObj(raw) || !isNum(raw['day']) || (raw['day'] as number) < 1) return null;
+  const out: DaySummary = { day: Math.floor(raw['day'] as number), fish: 0, debris: 0, crafted: 0, quests: 0, miles: 0, built: 0, repairs: 0, fires: 0, newcomers: [], achievements: [], rank: null };
+  for (const k of COUNTER_KEYS) {
+    const v = raw[k];
+    if (isNum(v) && v >= 0) out[k] = Math.floor(v);
+  }
+  if (Array.isArray(raw['newcomers'])) out.newcomers = (raw['newcomers'] as unknown[]).filter((x): x is string => typeof x === 'string').slice(0, 12);
+  if (Array.isArray(raw['achievements'])) out.achievements = (raw['achievements'] as unknown[]).filter((x): x is string => typeof x === 'string' && KNOWN.has(x));
+  const rk = raw['rank'];
+  if (isNum(rk) && Number.isInteger(rk) && rk >= 1 && rk <= MAX_RANK) out.rank = rk;
+  return out;
+}
+
+/**
+ * Valida el campo `progress` de una partida guardada. null si no vale: se descarta y el primer tick
+ * lo vuelve a crear en silencio (con el rango y los logros que ya se cumplan).
+ */
+export function sanitizeProgress(raw: unknown): ProgressState | null {
+  if (!isObj(raw)) return null;
+  const rank = raw['rank'];
+  if (!isNum(rank) || !Number.isInteger(rank) || rank < 0) return null;
+  const dayN = raw['dayN'];
+  if (!isNum(dayN) || dayN < 1) return null;
+  const base = sanitizeCounters(raw['dayBase']);
+  if (!base) return null;
+  const achieved: Record<string, number> = {};
+  if (isObj(raw['achieved'])) for (const [id, at] of Object.entries(raw['achieved'])) if (KNOWN.has(id) && isNum(at)) achieved[id] = at;
+  const todayAch = Array.isArray(raw['todayAch']) ? (raw['todayAch'] as unknown[]).filter((x): x is string => typeof x === 'string' && achieved[x] !== undefined) : [];
+  const tr = raw['todayRank'];
+  const r = Math.min(MAX_RANK, rank);
+  return {
+    rank: r,
+    achieved,
+    dayN: Math.floor(dayN),
+    dayBase: base,
+    todayAch: [...new Set(todayAch)],
+    todayRank: isNum(tr) && Number.isInteger(tr) && tr >= 1 && tr <= r ? tr : null,
+    last: raw['last'] === null || raw['last'] === undefined ? null : sanitizeSummary(raw['last']),
+  };
+}

@@ -17,11 +17,13 @@ import type { GameState, Inventory, ItemId, NpcRole, Rotation } from './types';
 import { dayOf, hourOf } from './time';
 
 import * as actions from './actions';
+import * as collection from './collection';
 import * as construction from './construction';
 import * as debris from './debris';
 import * as events from './events';
 import * as needs from './needs';
 import * as quests from './quests';
+import * as progress from './progress';
 import * as npc from './npc';
 import * as stations from './stations';
 import * as tutorial from './tutorial';
@@ -176,6 +178,7 @@ export class Simulation {
     debris.tickDebris(this, dt);
     events.tickEvents(this, dt);
     quests.tickQuests(this);
+    progress.tickProgress(this);
     tutorial.tickTutorial(this, dt);
   }
 
@@ -305,7 +308,8 @@ export class Simulation {
   fishBiteDelay(): number {
     return debris.fishBiteDelay(this);
   }
-  catchFish(): ActionResult {
+  /** Saca lo que ha picado; si es pescado, lo anota en la Pecera (`fish`: especie, talla, ¿nuevo?, ¿récord?). */
+  catchFish(): collection.CatchResult {
     return debris.catchFish(this);
   }
   fillBucket(): ActionResult {
@@ -316,6 +320,11 @@ export class Simulation {
   }
 
   /* ================= COMANDOS: habitantes y eventos ================= */
+
+  /** Mientras dura una charla con el jugador, el habitante espera quieto mirándole (ver npc.holdNpc). */
+  holdNpc(npcId: string, minutes = 2): boolean {
+    return npc.holdNpc(this, npcId, minutes);
+  }
 
   talkTo(npcId: string): NpcTalk | null {
     return npc.talkTo(this, npcId);
@@ -349,6 +358,36 @@ export class Simulation {
   /** Pide un encargo ya (depuración y escenas); `npcId` fuerza quién lo pide. */
   offerQuest(npcId?: string): quests.Quest | null {
     return quests.offerQuest(this, npcId);
+  }
+
+  /* ================= Progresión: rango de la ciudad, logros y resumen del día (progress.ts) ================= */
+
+  /** Rango actual y lo que falta para el siguiente (requisitos con lo que se tiene). */
+  rank(): progress.RankView {
+    return progress.rankStatus(this);
+  }
+  /** Todos los logros con su estado (conseguidos con su minuto; el resto con pista y avance). */
+  achievements(): progress.AchievementView[] {
+    return progress.achievementList(this);
+  }
+  /** Resumen del último día completado (null hasta que termine el primero). */
+  daySummary(): progress.DaySummary | null {
+    return progress.lastDaySummary(this);
+  }
+
+  /* ================= COMANDOS: Pecera, colección de peces y tesoros (collection.ts) ================= */
+
+  /** Empieza la pelea con el pez: decide la especie y la talla (su RNG propio, no `rng`). */
+  hookFish(): collection.HookedView | null {
+    return collection.hookFish(this);
+  }
+  /** El pez enganchado se escapa o se rompe el sedal. */
+  releaseFish(): void {
+    collection.releaseFish(this);
+  }
+  /** Página Pecera: especies (pescadas o no, con récord y capturas) y tesoros. */
+  fishCollection(): collection.CollectionView {
+    return collection.collectionView(this);
   }
 
   /* ================= Utilidades para UI ================= */

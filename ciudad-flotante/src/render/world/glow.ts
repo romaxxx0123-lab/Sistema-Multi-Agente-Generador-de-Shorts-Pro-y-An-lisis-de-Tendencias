@@ -85,6 +85,17 @@ export function createGlowShared(): GlowShared {
   return { uTime: { value: 0 }, uViewH: { value: 720 }, uPix: { value: 1 }, uFogDensity: { value: 0.0005 }, uWaterY: { value: 1 } };
 }
 
+let sceneShared: GlowShared | null = null;
+
+/**
+ * Uniformes de halos de la escena (uno para todo el juego): los usa el Renderer (puerto, fuegos) y
+ * también la vista del barco (faroles y lámparas), y el Renderer los rellena cada frame.
+ */
+export function sceneGlow(): GlowShared {
+  sceneShared ??= createGlowShared();
+  return sceneShared;
+}
+
 const GLOW_VERT = /* glsl */ `
 attribute vec3 aColor;
 attribute float aSize;
