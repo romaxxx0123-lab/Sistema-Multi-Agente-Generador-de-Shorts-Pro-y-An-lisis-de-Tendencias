@@ -116,7 +116,7 @@ const _v = new THREE.Vector3();
 /** Segundos tras despertar sin avisos desactivados en el HUD. */
 export const WAKE_QUIET = 4;
 /** Segundos jugando en primera persona antes del consejo de la tecla V. */
-export const V_TIP_AFTER = 40;
+export const V_TIP_AFTER = 30;
 const V_TIP_KEY = 'cf-consejo-v';
 
 /**
@@ -268,7 +268,7 @@ export class PlayerController {
 
   /**
    * Consejo de la tecla V, una sola vez (se recuerda en el navegador): tras un rato jugando en
-   * primera persona, «V · Ver a tu gatito».
+   * primera persona, «Pulsa V para ver a tu gatito».
    */
   private updateViewTip(dt: number, canControl: boolean): void {
     if (this.vTipDone) return;
@@ -313,9 +313,16 @@ export class PlayerController {
       }
     }
     const ev = this.rewards.update(dt, free, keep);
+    // Partida nueva o cargada a mitad de un momento (el director se vacía sin 'end'): el gatito
+    // deja el trofeo igualmente.
+    if (!this.rewards.active && ev !== 'end' && this.avatar.celebrating) {
+      this.avatar.celebrate(false);
+      ctx.npcView?.setQuiet?.(false);
+    }
     if (ev === 'start') this.startReward();
     else if (ev === 'end') {
       this.avatar.celebrate(false);
+      ctx.npcView?.setQuiet?.(false);
       // Si se ha saltado antes de tiempo, los avisos retenidos salen ya.
       if (this.time - this.rewardAt < REWARD_TIME - 0.15) (ctx.ui as { holdToasts?: (s: number) => void } | undefined)?.holdToasts?.(0);
     }
@@ -332,6 +339,7 @@ export class PlayerController {
       obj = null;
     }
     this.avatar.celebrate(true, obj);
+    ctx.npcView?.setQuiet?.(true);
     this.rewardAt = this.time;
     this.vel.x = 0;
     this.vel.z = 0;
@@ -344,7 +352,7 @@ export class PlayerController {
     const p = ctx.sim.state.player.pos;
     if (fx?.particles && ctx.renderer?.shipRoot) {
       const at = ctx.renderer.shipRoot.localToWorld(new THREE.Vector3(p.x, p.y + 1.55, p.z));
-      fx.particles.burst(at, { count: 26, color: '#ffe070', color2: '#fff6c8', speed: 2.1, up: 2.6, life: 0.9, size: 0.06, gravity: 2.5 });
+      fx.particles.burst(at, { count: 30, color: '#ffc928', color2: '#ffffff', speed: 1.8, up: 2.2, life: 0.85, size: 0.035, gravity: 2.5 });
     }
   }
 

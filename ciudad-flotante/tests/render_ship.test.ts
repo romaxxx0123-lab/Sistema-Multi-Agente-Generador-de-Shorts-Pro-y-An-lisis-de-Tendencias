@@ -1324,3 +1324,44 @@ describe('definiciones usadas por la vista', () => {
     expect(moduleDef('grua').edge).toBe(true);
   });
 });
+
+describe('bocadillo: marcador «!» de petición', () => {
+  it('un «!» suelto es un marcador dorado que bota y se ve desde más lejos que un bocadillo', async () => {
+    const { SpeechBubble } = await import('../src/render/ship/bubble');
+    const THREE = await import('three');
+    // Lienzo de mentira (en Node no hay DOM): basta con que acepte las órdenes de dibujo.
+    const ctx2d: unknown = new Proxy(
+      {},
+      {
+        get: (_t, k) =>
+          k === 'measureText' ? () => ({ width: 40 }) : k === 'createLinearGradient' ? () => ({ addColorStop: () => {} }) : () => {},
+        set: () => true,
+      },
+    );
+    const g = globalThis as { document?: unknown };
+    const prevDoc = g.document;
+    g.document = { createElement: () => ({ width: 0, height: 0, getContext: () => ctx2d }) };
+    const b = new SpeechBubble();
+    g.document = prevDoc;
+    const pos = new THREE.Vector3(0, 2, 0);
+    // A 26 m un bocadillo normal ya no se ve…
+    b.set('Hola, grumete');
+    b.update(pos, new THREE.Vector3(26, 2, 0), true, 0.016);
+    expect(b.sprite.visible).toBe(false);
+    // …pero el «!» sí, algo más pequeño en pantalla y por encima de la cabeza.
+    const sayScale = b.sprite.scale.y;
+    b.set('!');
+    b.update(pos, new THREE.Vector3(26, 2, 0), true, 0.016);
+    expect(b.sprite.visible).toBe(true);
+    expect(b.sprite.scale.y).toBeLessThan(sayScale);
+    expect(b.sprite.position.y).toBeGreaterThan(pos.y);
+    // Bota: la altura cambia con el tiempo.
+    const y0 = b.sprite.position.y;
+    b.update(pos, new THREE.Vector3(5, 2, 0), true, 0.25);
+    expect(b.sprite.position.y).not.toBeCloseTo(y0, 4);
+    b.set(null);
+    b.update(pos, new THREE.Vector3(5, 2, 0), true, 0.016);
+    expect(b.sprite.visible).toBe(false);
+    b.dispose();
+  });
+});

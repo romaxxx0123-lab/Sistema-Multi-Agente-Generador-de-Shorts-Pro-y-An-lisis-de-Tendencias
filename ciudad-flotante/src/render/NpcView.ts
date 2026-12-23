@@ -283,6 +283,13 @@ export class NpcView {
    * El jugador mira de cerca a este gatito: gira la cabeza hacia `at` (la cámara, coordenadas del
    * barco). Durante la charla mira a la cámara igual. null = nadie.
    */
+  /** Bocadillos callados (momento de recompensa: que ningún «¡Buenos días!» tape a tu gatito). */
+  private quiet = false;
+
+  setQuiet(on: boolean): void {
+    this.quiet = !!on;
+  }
+
   setAttention(id: string | null, at: { x: number; y: number; z: number } | null): void {
     this.attention = id && at && Number.isFinite(at.x) && Number.isFinite(at.y) && Number.isFinite(at.z) ? { id, x: at.x, y: at.y, z: at.z } : null;
   }
@@ -407,7 +414,7 @@ export class NpcView {
       // bocadillo
       const saying = n.say && state.time < n.say.until && !near ? n.say.text : null;
       e.bubble.setFov(fov);
-      e.bubble.set(talking ? null : saying, info.pose === 'lie');
+      e.bubble.set(talking || this.quiet ? null : saying, info.pose === 'lie');
       // encima de la cabezota del gatito chibi (con las orejas): ~1,27 m de pie, subido al asiento
       // algo más, de rodillas o en el suelo algo menos y tumbado a ras de la cama
       const headY = info.pose === 'lie' ? 0.7 : (BUBBLE_HEAD_Y[info.pose] ?? 1.45) * n.appearance.height;

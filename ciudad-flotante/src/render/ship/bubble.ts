@@ -9,6 +9,11 @@ const CW = 512;
 const CH = 200;
 const FONT = "'Nunito', 'Trebuchet MS', 'Segoe UI', sans-serif";
 
+/** Fracción de la altura de la vista que ocupa el lienzo según lo que enseña. */
+function frameFrac(mode: 'none' | 'say' | 'zzz' | 'callout'): number {
+  return mode === 'zzz' ? 0.075 : mode === 'callout' ? 0.11 : 0.15;
+}
+
 /** Parte un texto en líneas de como mucho `max` caracteres (sin cortar palabras si se puede). */
 export function wrapText(text: string, max: number, maxLines: number): string[] {
   const words = text.trim().split(/\s+/);
@@ -38,7 +43,7 @@ export class SpeechBubble {
   private texture: THREE.CanvasTexture | null = null;
   private material: THREE.SpriteMaterial;
   private text = '';
-  private mode: 'none' | 'say' | 'zzz' = 'none';
+  private mode: 'none' | 'say' | 'zzz' | 'callout' = 'none';
   private t = 0;
   private fov = 72;
 
@@ -65,7 +70,7 @@ export class SpeechBubble {
   setFov(fovDeg: number): void {
     if (Math.abs(fovDeg - this.fov) < 0.5) return;
     this.fov = fovDeg;
-    this.setScreenSize(fovDeg, this.mode === 'zzz' ? 0.075 : 0.15);
+    this.setScreenSize(fovDeg, frameFrac(this.mode));
   }
 
   /** Tamaño en pantalla: fracción de la altura de la vista que ocupa el lienzo del bocadillo. */
@@ -74,15 +79,67 @@ export class SpeechBubble {
     this.sprite.scale.set((h * CW) / CH, h, 1);
   }
 
-  /** Muestra un texto (null = nada) o el "Zzz" de dormir. */
+  /**
+   * Muestra un texto (null = nada) o el "Zzz" de dormir. Un «!» suelto (el gatito te pide algo,
+   * `CALLOUT` de sim/tutorial.ts) es un marcador dorado que bota, visible desde más lejos.
+   */
   set(text: string | null, sleeping = false): void {
-    const mode = text ? 'say' : sleeping ? 'zzz' : 'none';
+    const mode = text === '!' ? 'callout' : text ? 'say' : sleeping ? 'zzz' : 'none';
     if (mode === this.mode && (mode !== 'say' || text === this.text)) return;
-    if (mode !== this.mode) this.setScreenSize(this.fov, mode === 'zzz' ? 0.075 : 0.15);
+    if (mode !== this.mode) this.setScreenSize(this.fov, frameFrac(mode));
     this.mode = mode;
     this.text = text ?? '';
     if (mode === 'say') this.draw(this.text);
     else if (mode === 'zzz') this.drawZzz();
+    else if (mode === 'callout') this.drawCallout();
+  }
+
+  /** Marcador de petición: medallón dorado con «!» y contorno de tinta (como los encargos). */
+  private drawCallout(): void {
+    const ctx = this.ctx;
+    if (!ctx || !this.texture) return;
+    ctx.clearRect(0, 0, CW, CH);
+    const cx = CW / 2;
+    const r = 62;
+    const cy = CH - r - 26;
+    // Sombra, pico hacia la cabeza y medallón.
+    ctx.fillStyle = 'rgba(20, 30, 40, 0.3)';
+    ctx.beginPath();
+    ctx.arc(cx + 3, cy + 6, r, 0, Math.PI * 2);
+    ctx.fill();
+    const g = ctx.createLinearGradient(0, cy - r, 0, cy + r);
+    g.addColorStop(0, '#ffe58f');
+    g.addColorStop(0.55, '#f6c23e');
+    g.addColorStop(1, '#d9901c');
+    ctx.fillStyle = g;
+    ctx.strokeStyle = '#3a2a12';
+    ctx.lineWidth = 7;
+    ctx.beginPath();
+    ctx.moveTo(cx - 18, cy + r - 8);
+    ctx.lineTo(cx, CH - 6);
+    ctx.lineTo(cx + 18, cy + r - 8);
+    ctx.closePath();
+    ctx.fill();
+    ctx.stroke();
+    ctx.beginPath();
+    ctx.arc(cx, cy, r, 0, Math.PI * 2);
+    ctx.fill();
+    ctx.stroke();
+    // Brillo.
+    ctx.fillStyle = 'rgba(255, 252, 225, 0.75)';
+    ctx.beginPath();
+    ctx.ellipse(cx - 20, cy - 30, 22, 11, -0.5, 0, Math.PI * 2);
+    ctx.fill();
+    // «!»
+    ctx.font = `900 96px ${FONT}`;
+    ctx.textAlign = 'center';
+    ctx.textBaseline = 'middle';
+    ctx.lineWidth = 10;
+    ctx.strokeStyle = '#3a2a12';
+    ctx.strokeText('!', cx, cy + 4);
+    ctx.fillStyle = '#fffdf2';
+    ctx.fillText('!', cx, cy + 4);
+    this.texture.needsUpdate = true;
   }
 
   private draw(text: string): void {
@@ -160,12 +217,15 @@ export class SpeechBubble {
       return;
     }
     const d = pos.distanceTo(cam);
-    const far = this.mode === 'zzz' ? 11 : 20;
+    const far = this.mode === 'zzz' ? 11 : this.mode === 'callout' ? 32 : 20;
     const fade = THREE.MathUtils.clamp((far - d) / 5, 0, 1);
     this.sprite.visible = fade > 0.01;
     this.material.opacity = fade;
     this.sprite.position.copy(pos);
-    if (this.mode === 'zzz') {
+    if (this.mode === 'callout') {
+      // Bote suave, como los marcadores de encargo.
+      this.sprite.position.y += 0.08 + Math.abs(Math.sin(this.t * 3.2)) * 0.14;
+    } else if (this.mode === 'zzz') {
       this.sprite.position.y += Math.sin(this.t * 1.5) * 0.06;
       this.material.opacity = fade * (0.65 + 0.25 * Math.sin(this.t * 2));
     }

@@ -206,7 +206,7 @@ export class PlayerAvatar {
       const s = (0.4 + 0.6 * pop + Math.sin(Math.min(1, this.cheerT / 0.35) * Math.PI) * 0.18) * this.cheer;
       this.trophy.visible = visible && this.cheer > 0.05;
       this.trophy.scale.setScalar(Math.max(0.001, s));
-      this.trophy.position.set(x, y + 1.72 + Math.sin(this.cheerT * 3.2) * 0.04, z);
+      this.trophy.position.set(x, y + 1.64 + Math.sin(this.cheerT * 3.2) * 0.04, z);
       // De perfil a la cámara (que está delante del gatito) y meneándose; los objetos giran despacio.
       const spin = this.trophy.userData['spin'] === false ? Math.sin(this.cheerT * 2.2) * 0.35 : this.cheerT * 1.6;
       this.trophy.rotation.set(0, yaw + spin, Math.sin(this.cheerT * 3.1) * 0.14);

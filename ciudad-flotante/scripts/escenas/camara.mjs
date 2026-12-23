@@ -35,6 +35,12 @@ export default async (page, h) => {
   await h.step(20);
   await ev(() => { if (__game.ctx.ui.panelOpen) __game.ctx.ui.closePanel(); __game.cmd.setHour(10); });
 
+  // 0) Consejo de la V (una vez) tras un rato en primera persona.
+  await ev(() => { try { localStorage.removeItem('cf-consejo-v'); } catch {} __game.cmd.teleport(4, 3.2, 3); __game.cmd.look(-Math.PI / 2, -0.05); __game.ctx.player.vTipDone = false; __game.ctx.player.firstPersonTime = 29.6; });
+  // Puede esperar en la cola del carril de avisos a que salgan los del arranque.
+  const tip = await stepUntil(page, `(g.ctx.ui.hud?.toasts ?? []).some((t) => /Pulsa V/.test(t.text))`, 600);
+  check('consejo «Pulsa V para ver a tu gatito»', tip?.ok, `${tip?.f} frames`);
+
   // 1) Asomarse a la borda con la caña (primera persona).
   await ev(() => { __game.cmd.herramienta('cana'); __game.cmd.teleport(6, 3.2, 6.7); __game.cmd.look(Math.PI, -0.4); });
   await h.step(60);

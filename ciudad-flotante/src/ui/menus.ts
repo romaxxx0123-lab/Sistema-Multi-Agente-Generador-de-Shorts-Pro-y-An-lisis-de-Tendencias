@@ -1241,6 +1241,7 @@ export class Menus {
       group('Mochila', 'box', [
         row(keycap('Arrastrar', true), 'swap', 'Mover'),
         row(keycap('Clic der.', true), 'hand', 'Usar'),
+        row(keycap('Mantener', true), 'hand', 'De una en una'),
         row([keycap('Mayús', true), keycap('Clic', true)], 'box', 'Pasar todo'),
         row(keycap('F1'), 'info', 'Consejos'),
       ]),
