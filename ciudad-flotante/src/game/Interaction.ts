@@ -1130,8 +1130,9 @@ export class Interaction implements ToolEnv {
         if (!r) return null;
         const text = tool === 'cana' ? 'Lanzar la caña' : 'Llenar el cubo de agua de mar';
         if (r.ok) return { key: 'Clic', text };
-        // Solo se insiste cuando está cerca de la borda.
-        if (r.edgeDist <= 3.5 && r.reason) return { key: 'Clic', text, sub: r.reason, disabled: true };
+        // Solo se insiste en cubierta y cerca de la borda: dentro (camarotes, bodega) el aviso gris
+        // tapaba lo que importa, como hablar con el gatito que tienes delante.
+        if (r.edgeDist <= 3.5 && r.reason && !/^(Sal|Sube) a cubierta/.test(r.reason)) return { key: 'Clic', text, sub: r.reason, disabled: true };
         return null;
       }
       default:

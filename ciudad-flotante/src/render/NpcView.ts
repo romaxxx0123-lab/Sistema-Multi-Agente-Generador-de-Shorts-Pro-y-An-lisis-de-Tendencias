@@ -74,17 +74,24 @@ export interface NpcPoseInfo {
 
 const _cam = new THREE.Vector3();
 const _camW = new THREE.Vector3();
-/** Un gatito a menos de esto (m) de la cámara se oculta: no se ve su cabezota cortada por el plano cercano. */
-export const NPC_NEAR_HIDE = 0.6;
+/**
+ * Un gatito cuyo eje queda a menos de esto (m, en horizontal) de la cámara se oculta: la cabezota
+ * chibi es más ancha que el cuerpo y, tan cerca, llena la pantalla cortada por el plano cercano.
+ */
+export const NPC_NEAR_HIDE = 0.85;
+/** Margen por encima de la coronilla en el que la cámara aún «toca» al gatito. */
+const NPC_NEAR_TOP = 0.4;
 
 /**
- * ¿Está la cámara (`cam`, coordenadas del barco) metida en el gatito? Distancia al eje del cuerpo
- * (de los pies a la coronilla, ~1,3 m × talla) menor que NPC_NEAR_HIDE.
+ * ¿Está la cámara (`cam`, coordenadas del barco) metida en el gatito? A la altura del cuerpo (de los
+ * pies a la coronilla, ~1,3 m × talla, más un margen por encima), distancia horizontal al eje menor
+ * que NPC_NEAR_HIDE × talla.
  */
 export function cameraInsideNpc(cam: { x: number; y: number; z: number }, x: number, y: number, z: number, height = 1): boolean {
-  const top = y + 1.3 * (Number.isFinite(height) ? height : 1);
-  const dy = cam.y < y ? y - cam.y : cam.y > top ? cam.y - top : 0;
-  return Math.hypot(cam.x - x, cam.z - z, dy) < NPC_NEAR_HIDE;
+  const hgt = Number.isFinite(height) && height > 0 ? height : 1;
+  const top = y + 1.3 * hgt;
+  if (cam.y > top + NPC_NEAR_TOP || cam.y < y - 0.3) return false;
+  return Math.hypot(cam.x - x, cam.z - z) < NPC_NEAR_HIDE * hgt;
 }
 const _p = new THREE.Vector3();
 const _tip = new THREE.Vector3();
