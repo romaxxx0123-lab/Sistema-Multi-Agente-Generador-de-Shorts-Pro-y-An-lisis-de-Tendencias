@@ -671,7 +671,7 @@ export function collectionPage(env: UiEnv): VNode {
             'data-nav': true,
             class: 'pz-chip pz-chip-now',
             title: 'Especies nuevas que pican aquí ahora',
-            'aria-label': `${fresh.length} especies nuevas pican aquí ahora`,
+            'aria-label': fresh.length === 1 ? 'Una especie nueva pica aquí ahora' : `${fresh.length} especies nuevas pican aquí ahora`,
             onclick: () => {
               const i = fresh.findIndex((e) => e.sp.id === pick);
               pick = fresh[(i + 1) % fresh.length]!.sp.id;

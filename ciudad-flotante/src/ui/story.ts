@@ -309,6 +309,12 @@ export function arrivalStats(_sim: Simulation, sum: ArrivalSummary): ArrivalStat
   ];
 }
 
+/** La primera frase de un texto («Tu ciudad flotante ya no está sola.»). */
+export function firstSentence(text: string): string {
+  const m = /^.+?[.!?…](?=\s|$)/.exec(text.trim());
+  return m ? m[0] : text.trim();
+}
+
 /** «Ana», «Ana y Luis», «Ana, Luis y Marta». */
 export function listNames(names: readonly string[]): string {
   if (names.length <= 1) return names[0] ?? '';
@@ -328,7 +334,10 @@ export function arrivalView(
   options?: VNode | null,
 ): VNode {
   ensureNotebookFont();
-  const stats = arrivalStats(sim, sum);
+  // Chapitas solo de lo conseguido (sin «0 peces»): los días, las millas, la tripulación y el barco, siempre.
+  const stats = arrivalStats(sim, sum).filter((s) => !/^0( |$)/.test(s.value));
+  // El epílogo, en una línea: la primera frase (entero, al pasar el ratón).
+  const epilogue = firstSentence(sum.epilogue);
   const newcomers = new Set(sum.newcomers);
   const veterans = sum.crew.filter((n) => !newcomers.has(n));
   const market = sum.marketEventId;
@@ -356,7 +365,7 @@ export function arrivalView(
         veterans.length ? h('div', null, gl('people'), h('span', null, h('b', null, 'Llegáis a puerto: '), `tú, ${listNames(veterans)}.`)) : h('div', null, gl('person'), h('span', null, 'Llegas sin más compañía que el barco que has levantado.')),
         sum.newcomers.length ? h('div', { class: 'good' }, gl('heart'), h('span', null, h('b', null, sum.newcomers.length === 1 ? 'Se une al llegar: ' : 'Se unen al llegar: '), `${listNames(sum.newcomers)}.`)) : null,
       ),
-      h('p', { class: 'arr-epilogue' }, sum.epilogue),
+      h('p', { class: 'arr-epilogue', title: sum.epilogue }, epilogue),
     ),
     options ??
       h(

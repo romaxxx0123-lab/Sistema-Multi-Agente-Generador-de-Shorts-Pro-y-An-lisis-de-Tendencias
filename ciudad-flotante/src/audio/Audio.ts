@@ -59,6 +59,7 @@ import { runAudioSelfTest } from './selftest';
 import { SFX, resolveSfx, type SfxBus, type SfxOpts } from './sfx';
 import { shownTutorialCompleted } from '../sim/tutorial';
 import { QUEST_EVENT } from '../sim/quests';
+import { onProgressEvent } from '../sim/progress';
 import { hourOf } from '../sim/time';
 import type { GameMode } from '../game/types';
 import { MOODS, MusicDirector, STINGERS, type MusicInput, type MusicMood, type StingerName } from './music';
@@ -212,6 +213,13 @@ export class Audio {
     (bus as unknown as { on(type: string, fn: (p: unknown) => void): () => void }).on(QUEST_EVENT, (p) =>
       this.guard(() => {
         if ((p as { kind?: string } | null)?.kind === 'cumplido') this.musicStinger('encargo');
+      }),
+    );
+    // Subida de rango de la ciudad (progress.ts): cortinilla de celebración (la fanfarria del mismo
+    // frame sobra; los logros ya suenan con su sello).
+    onProgressEvent(bus, (e) =>
+      this.guard(() => {
+        if (e.kind === 'rango') this.musicStinger('encargo');
       }),
     );
     bus.on('toolUsed', (e) => this.pendingTools.push({ tool: e.tool, phase: e.phase }));

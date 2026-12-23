@@ -26,6 +26,7 @@ import {
   fishTime,
   HOOK_FRESH,
   hookFish,
+  newSpeciesIn,
   onCollectionEvent,
   openChestTreasure,
   recordCatch,
@@ -152,6 +153,23 @@ describe('[pecera] especie según región, hora y tiempo', () => {
     expect(seqA).not.toEqual(seqC);
     expect(a.rng.state).toBe(before);
     expect(a.state.collection!.seq).toBe(40);
+  });
+});
+
+describe('[pecera] especies por descubrir en cada región', () => {
+  it('cuenta las que viven allí y aún no se han pescado (sin tocar nada)', () => {
+    const sim = fishing(12);
+    const all = newSpeciesIn(sim, 'cementerio').map((s) => s.id);
+    expect(all).toContain('pez_fantasma');
+    expect(all).toContain('sardina');
+    expect(all).not.toContain('pez_payaso');
+    expect(sim.state.collection).toBeUndefined();
+    sim.state.collection = emptyCollection();
+    sim.state.collection.fish['sardina'] = { n: 1, best: 15, first: 0 };
+    const after = newSpeciesIn(sim, 'cementerio').map((s) => s.id);
+    expect(after).not.toContain('sardina');
+    expect(after.length).toBe(all.length - 1);
+    for (const r of REGIONS) expect(newSpeciesIn(sim, r.id).length).toBeGreaterThan(0);
   });
 });
 

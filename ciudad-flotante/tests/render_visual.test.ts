@@ -10,7 +10,7 @@ import { OUTLINE, outlineMaterial, outlinesOn, outlineUniforms, setOutlineQualit
 import { gradeFor, sfxSplash, splashOnSea } from '../src/render/Renderer';
 import { waterlineProfile } from '../src/render/world/hullProfile';
 import { ShipView } from '../src/render/ShipView';
-import { bakeParts } from '../src/render/ship/bake';
+import { bakeParts, groundShade } from '../src/render/ship/bake';
 import { CharacterRig, blobShadowsOn, lookFromAppearance, setBlobShadows, type CharacterLook, type RigState } from '../src/render/ship/character';
 import { HALO_LOOK, ShipHalos } from '../src/render/ship/halos';
 import { Particles } from '../src/render/ship/particles';
@@ -171,6 +171,36 @@ describe('contorno de tinta', () => {
     view.sync(state, computeLayout(state.ship), OPTS, 1 / 60, camera);
     for (const o of outlines) expect(o.visible).toBe(true);
     view.dispose();
+  });
+});
+
+describe('sombreado de pie de las paredes', () => {
+  it('oscurece el pie de las caras verticales que arrancan de un suelo; ni suelos, ni escalones, ni lo que flota', () => {
+    const quad = (w: number, h: number, y0: number, vertical: boolean): THREE.BufferGeometry => {
+      const g = new THREE.PlaneGeometry(w, h).toNonIndexed();
+      if (!vertical) g.rotateX(-Math.PI / 2);
+      g.translate(0, vertical ? y0 + h / 2 : y0, 0);
+      g.setAttribute('color', new THREE.Float32BufferAttribute(new Float32Array(g.getAttribute('position').count * 3).fill(1), 3));
+      return g;
+    };
+    const shade = (g: THREE.BufferGeometry): number[] => {
+      groundShade(g, 0.8);
+      const c = g.getAttribute('color');
+      const p = g.getAttribute('position');
+      const out: number[] = [];
+      for (let i = 0; i < c.count; i++) out.push(+(c.getX(i) * 10 + p.getY(i) * 0).toFixed(3));
+      return out;
+    };
+    // pared de la cubierta (3,2 → 6,4): pie oscuro, arriba igual
+    const wall = quad(2, 3.2, 3.2, true);
+    shade(wall);
+    const p = wall.getAttribute('position');
+    const c = wall.getAttribute('color');
+    for (let i = 0; i < p.count; i++) expect(c.getX(i)).toBeCloseTo(p.getY(i) < 3.3 ? 0.8 : 1, 5);
+    // suelo, escalón bajo y panel que no toca el suelo: sin cambios
+    for (const g of [quad(2, 2, 3.2, false), quad(1, 0.2, 3.2, true), quad(1, 1, 4.1, true)]) expect(shade(g).every((v) => v === 10)).toBe(true);
+    // geometría indexada: no se toca
+    expect(groundShade(new THREE.PlaneGeometry(1, 1))).toBe(0);
   });
 });
 

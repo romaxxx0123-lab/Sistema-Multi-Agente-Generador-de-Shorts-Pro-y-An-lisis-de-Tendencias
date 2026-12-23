@@ -25,7 +25,7 @@ export interface PanelState {
   /** Confirmación pendiente (clave de la acción). */
   confirm?: string | null;
   /** Diario: vista activa ('log' = diario de a bordo, 'cuaderno' = cuaderno del Albatros). */
-  diary?: 'log' | 'cuaderno';
+  diary?: 'log' | 'cuaderno' | 'pecera' | 'logros';
   /** Cuaderno: hoja abierta. */
   page?: number | null;
   /** Estaciones: pliegue «Más» abierto (cola, nivel, estado y fogón completo). */

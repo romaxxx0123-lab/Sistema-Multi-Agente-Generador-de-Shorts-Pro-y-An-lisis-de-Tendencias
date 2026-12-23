@@ -138,6 +138,15 @@ export function bitingNow(sim: Simulation): FishSpecies[] {
   return FISH_SPECIES.filter((sp) => speciesBites(sp, st.voyage.regionId, fishTime(st.time), st.weather.kind));
 }
 
+/**
+ * Especies aún sin pescar que viven en una región (a cualquier hora y con cualquier tiempo): para
+ * que la carta náutica o el HUD señalen adónde ir a completar la Pecera. Solo lee.
+ */
+export function newSpeciesIn(sim: Simulation, regionId: string): FishSpecies[] {
+  const got = sim.state.collection?.fish ?? {};
+  return FISH_SPECIES.filter((sp) => (!sp.regions || sp.regions.includes(regionId)) && !(got[sp.id]?.n > 0));
+}
+
 /** Elige especie y talla con el RNG propio (avanza `seq`). */
 export function rollFish(sim: Simulation): HookedFish {
   const c = ensureCollection(sim);

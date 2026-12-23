@@ -65,7 +65,7 @@ import { relationTone, renderNpc } from '../src/ui/panels/npc';
 import { gruaObjective, quietQueued, renderStation, upgradeLine } from '../src/ui/panels/station';
 import { DEBRIS_NAMES } from '../src/sim/debris';
 import { renderTrade } from '../src/ui/panels/trade';
-import { arrivalStats, arrivalView, defaultPage, listNames, newPages, PageReader, pageDestination, paragraphs, readingSeconds } from '../src/ui/story';
+import { arrivalStats, arrivalView, defaultPage, firstSentence, listNames, newPages, PageReader, pageDestination, paragraphs, readingSeconds } from '../src/ui/story';
 
 /* ------------------------------------------------------------------ */
 /* Utilidades                                                          */
@@ -1135,7 +1135,12 @@ describe('c2-ui: relaciones, cuaderno y llegada', () => {
     const t = vtext(view);
     expect(t).toContain('Puerto Esperanza');
     for (const p of sum.paragraphs) expect(t).toContain(p);
-    expect(t).toContain(sum.epilogue);
+    // El epílogo, en una línea (la primera frase; entero en el título).
+    expect(t).toContain(firstSentence(sum.epilogue));
+    expect(findByClass(view, 'arr-epilogue')[0]!.props['title']).toBe(sum.epilogue);
+    // Chapitas solo de lo conseguido: hay restos (37) pero ningún pez.
+    expect(t).toContain('Restos rescatados');
+    expect(t).not.toContain('Peces pescados');
     expect(t).toContain('Seguir navegando');
     if (sum.newcomers.length) expect(t).toContain(listNames(sum.newcomers));
     // Los botones llaman a sus acciones (el del mercado, con el evento del muelle).
