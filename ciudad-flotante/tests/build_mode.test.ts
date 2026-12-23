@@ -1209,8 +1209,9 @@ describe('construcción: barra por categorías', () => {
     expect(html.match(/class="bm-tab on"/g)?.length).toBe(1);
     expect(html).toMatch(/class="bm-tab on" data-act="cat" data-v="agua"/);
     // Mayús + Tab con la tecla Mayús dibujada (glifo SVG), no el símbolo «⇧» de la fuente.
-    expect(html).toContain('title="Mayús + Tab"');
-    expect(html).toContain('title="Agua (Tab)"');
+    // Sin tooltips del navegador (tienen aire de web): el nombre va en la propia pestaña.
+    expect(html).not.toContain('title=');
+    expect(html).toContain('aria-label="Agua"');
     expect(html).not.toContain('⇧');
     expect(tabsHtml('agua', 'demolish')).not.toContain('bm-tab on');
     expect(tabsHtml('agua', 'upgrade')).not.toContain('bm-tab on');
@@ -1284,10 +1285,12 @@ describe('construcción: barra por categorías', () => {
     expect(lh).toContain('locked');
   });
 
-  it('herramientas redondas con su tecla en el title (la letra, solo con la ayuda); Girar apagado sin pieza', () => {
+  it('herramientas redondas con su tecla en el cartelito propio (la letra, solo con la ayuda); Girar apagado sin pieza', () => {
     const h = toolsHtml('build', false);
     for (const k of ['R', 'U', 'X', 'F', 'B']) expect(h).toContain(`<span class="bm-tool-key">${k}</span>`);
-    for (const t of ['Girar (R)', 'Mejorar (U)', 'Demoler (X)', 'Vista (F)', 'Salir (B)']) expect(h).toContain(`title="${t}"`);
+    for (const t of ['Girar · R', 'Mejorar · U', 'Demoler · X', 'Vista · F', 'Salir · B']) expect(h).toContain(`data-label="${t}"`);
+    for (const t of ['Girar (R)', 'Mejorar (U)', 'Demoler (X)', 'Vista (F)', 'Salir (B)']) expect(h).toContain(`aria-label="${t}"`);
+    expect(h).not.toContain('title=');
     expect(h).toContain('bm-toolbtn rotate off');
     expect(toolsHtml('build', true)).not.toContain(' off');
     expect(toolsHtml('demolish', true)).toContain('bm-toolbtn demolish on');

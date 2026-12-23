@@ -245,10 +245,10 @@ export type PaletteTool = 'build' | 'demolish' | 'upgrade';
 export function tabsHtml(category: ModuleCategory, tool: PaletteTool): string {
   const tabs = CATEGORIES.map((c) => {
     const on = c.id === category && tool === 'build';
-    return `<button type="button" class="bm-tab${on ? ' on' : ''}" data-act="cat" data-v="${c.id}" aria-label="${esc(c.label)}" aria-pressed="${on}" data-label="${esc(c.label)}" title="${esc(`${c.label} (Tab)`)}">${gl(c.glyph, 'bm-gl bm-tab-gl')}<span class="bm-tab-lbl">${esc(c.label)}</span></button>`;
+    return `<button type="button" class="bm-tab${on ? ' on' : ''}" data-act="cat" data-v="${c.id}" aria-label="${esc(c.label)}" aria-pressed="${on}" data-label="${esc(c.label)}">${gl(c.glyph, 'bm-gl bm-tab-gl')}<span class="bm-tab-lbl">${esc(c.label)}</span></button>`;
   }).join('');
   // Mayús dibujada (glifo SVG), no el símbolo «⇧» de la fuente del sistema.
-  return `<span class="bm-bumper l" aria-hidden="true"><span class="kbd" title="Mayús + Tab">${gl('shift')}Tab</span></span>${tabs}<span class="bm-bumper r" aria-hidden="true">${kbd('Tab')}</span>`;
+  return `<span class="bm-bumper l" aria-hidden="true"><span class="kbd">${gl('shift')}Tab</span></span>${tabs}<span class="bm-bumper r" aria-hidden="true">${kbd('Tab')}</span>`;
 }
 
 const TOOLS: { act: string; glyph: string; label: string; key: string }[] = [
@@ -268,7 +268,7 @@ export function toolsHtml(tool: PaletteTool, rotateEnabled: boolean): string {
     const on = (t.act === 'upgrade' && tool === 'upgrade') || (t.act === 'demolish' && tool === 'demolish');
     const off = t.act === 'rotate' && !rotateEnabled;
     const cls = ['bm-toolbtn', t.act, on ? 'on' : '', off ? 'off' : ''].filter(Boolean).join(' ');
-    return `<button type="button" class="${cls}" data-act="${t.act}" data-label="${esc(t.label)}" aria-label="${esc(`${t.label} (${t.key})`)}" title="${esc(`${t.label} (${t.key})`)}" aria-pressed="${on}">${gl(t.glyph, 'bm-gl bm-tool-gl')}<span class="bm-tool-key">${t.key}</span></button>`;
+    return `<button type="button" class="${cls}" data-act="${t.act}" data-label="${esc(`${t.label} · ${t.key}`)}" aria-label="${esc(`${t.label} (${t.key})`)}" aria-pressed="${on}">${gl(t.glyph, 'bm-gl bm-tool-gl')}<span class="bm-tool-key">${t.key}</span></button>`;
   }).join('');
 }
 

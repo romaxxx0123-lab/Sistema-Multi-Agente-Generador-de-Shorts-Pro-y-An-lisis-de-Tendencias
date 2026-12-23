@@ -1026,7 +1026,7 @@ describe('c2-ui: paneles de estación por nivel y módulos nuevos', () => {
     expect(more).toContain('Nv 1/2');
   });
 
-  it('vivero: estado, avance hacia el siguiente pescado, consumo e interruptor; bandeja con «Tomar todo»', () => {
+  it('vivero: estado, avance hacia el siguiente pescado, consumo e interruptor; bandeja con «Recoger»', () => {
     const sim = newSim();
     const { env } = fakeEnv(sim);
     const m = placeModule(sim, 'vivero', 1);
@@ -1034,7 +1034,7 @@ describe('c2-ui: paneles de estación por nivel y módulos nuevos', () => {
     expect(t).toContain('Siguiente pescado');
     expect(t).toMatch(/un pescado cada \d/);
     expect(t).toContain('kW mientras cría');
-    expect(t).toContain('Tomar todo');
+    expect(t).toContain('Recoger');
     expect(findByClass(renderStation(env, m.id), 'switch').length).toBe(1);
   });
 
@@ -1048,7 +1048,7 @@ describe('c2-ui: paneles de estación por nivel y módulos nuevos', () => {
     expect(t).toMatch(new RegExp(`trabaja por (babor|estribor) · alcance ${Math.round(gs.range)} m`));
     expect(t).toContain('Objetivo');
     expect(t).toContain('Restos a su alcance');
-    expect(t).toContain('Tomar todo');
+    expect(t).toContain('Recoger');
   });
 
   it('grúa: el objetivo no dice «ninguno» si hay restos a su alcance mientras recoge el cable o iza', () => {

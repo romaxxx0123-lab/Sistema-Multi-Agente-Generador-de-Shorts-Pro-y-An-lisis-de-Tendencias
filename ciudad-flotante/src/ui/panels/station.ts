@@ -993,12 +993,12 @@ function genericBody(env: UiEnv, m: ModuleInstance, _def: ModuleDef): VNode {
 /* Producción automática: vivero de peces y grúa de rescate            */
 /* ================================================================== */
 
-/** Bandeja de salida con «Tomar todo» (vivero, grúa). */
+/** Bandeja de salida con «Recoger» (vivero, grúa), como en el banco. */
 function outputTray(env: UiEnv, m: ModuleInstance, note: string, max = 6, cols = 6): VNode {
   const ref: InvRef = { kind: 'module', id: m.id, slot: 'inventory' };
   const used = m.inventory ? m.inventory.slots.filter((s) => !!s).length : 0;
   return section(
-    h('span', { class: 'sec-row', title: note }, h('span', null, gl('box'), 'Bandeja'), btn('Tomar todo', () => takeAllFrom(env, ref), { small: true, disabled: used === 0 })),
+    h('span', { class: 'sec-row', title: note }, h('span', null, gl('box'), 'Bandeja'), btn('Recoger', () => takeAllFrom(env, ref), { small: true, disabled: used === 0 })),
     trayRow(env, m, max, cols),
   );
 }

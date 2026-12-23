@@ -1035,7 +1035,7 @@
     min-height: 132px;
   }
 
-  .bm-keys {
+  .bm-keys:not(:has(> .bm-keys-toggle)) {
     display: none;
   }
 }
