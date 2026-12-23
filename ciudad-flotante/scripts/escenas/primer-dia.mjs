@@ -166,15 +166,24 @@ export default async (page, h) => {
   const thirst1 = await ev(() => __game.state.player.needs.thirst);
   check('bajar a la bodega y beber con E', thirst1 > thirst0 || thirst0 > 97, `${thirst0.toFixed(0)} → ${thirst1.toFixed(0)}`);
   if (await ev(() => __game.ctx.ui.panelOpen)) await closePanel(page, h);
+  // Que acabe el trago (0,8 s) antes de comer.
+  await h.step(50);
   if (PHASE < 8) return finish();
 
-  // 9. Comer desde la barra rápida con F
-  const foodSlot = await ev(() => __game.state.player.inventory.slots.findIndex((s) => s && s.id === 'pescado_asado'));
+  // 9. Comer desde la barra rápida con F (la comida cogida de la bandeja va a la barra rápida:
+  // si estaba llena, la barra cede un material a la mochila).
+  let foodSlot = await ev(() => __game.state.player.inventory.slots.findIndex((s) => s && s.id === 'pescado_asado'));
+  check('el pescado asado queda en la barra rápida', foodSlot >= 0 && foodSlot < 8, `ranura ${foodSlot}`);
+  if (foodSlot >= 8) {
+    // Respaldo: llevarlo a la última ranura de la barra (intercambio).
+    await ev((i) => __game.sim.moveItem({ kind: 'player' }, i, { kind: 'player' }, 7), foodSlot);
+    foodSlot = await ev(() => __game.state.player.inventory.slots.findIndex((s) => s && s.id === 'pescado_asado'));
+  }
   const hunger0 = await ev(() => __game.state.player.needs.hunger);
   if (foodSlot >= 0 && foodSlot < 8) {
     await press(page, h, `Digit${foodSlot + 1}`);
     await press(page, h, 'KeyF');
-    await h.step(10);
+    await h.step(30);
   }
   const hunger1 = await ev(() => __game.state.player.needs.hunger);
   check('comer con F desde la barra rápida', hunger1 > hunger0, `${hunger0.toFixed(0)} → ${hunger1.toFixed(0)}`);

@@ -29,6 +29,7 @@ import { approachVelocity, NPC_RADIUS, NPC_SQUEEZE_TIME, NpcCollider, pushOutOfO
 import { chooseBed, cratePrompt, crateQuick, holdPrompt, npcPrompt, propAction, propPrompt, propQuick, sitePrompt } from '../src/game/tools/prompts';
 import { canHookFrom, railFacing, scanDebris, scanFire, scanFocus, scanRepair, type Aim } from '../src/game/tools/targets';
 import { equipPop, FIDGET_DUR, FIDGET_EVERY, fidgetPose, samplePose, ViewModel } from '../src/game/tools/viewmodel';
+import { TRANSITION_TIMING } from '../src/ui/transition';
 
 function aimAt(sim: Simulation, feet: V3, target: V3): Aim {
   const eye = { x: feet.x, y: feet.y + EYE_HEIGHT, z: feet.z };
@@ -171,6 +172,24 @@ describe('selección de objetivos', () => {
     // Desde la bodega, justo debajo, no se le puede hablar.
     const below = scanFocus(aimAt(sim, { x: npc.pos.x + 2, y: 0, z: npc.pos.z }, { x: npc.pos.x, y: 1.4, z: npc.pos.z }));
     expect(below?.npc?.id === npc.id).toBe(false);
+  });
+
+  it('un gatito plantado en el sitio de uso del fogón no le roba la E: manda el mueble; mirándole a la cara, se le habla', () => {
+    const marina = sim.state.npcs.find((n) => n.name === 'Marina')!;
+    marina.pos = { x: -10.25, y: LEVEL_H, z: 6.75 };
+    const feet = { x: -10.25, y: LEVEL_H, z: 5.2 };
+    // Apuntando al fogón a través de Marina: la cocina.
+    const f = scanFocus(aimAt(sim, feet, { x: -9.8, y: LEVEL_H + 0.84, z: 7.1 }));
+    expect(f?.kind).toBe('prop');
+    expect(f?.prop?.interact).toBe('cocina');
+    // A la cabeza (por encima del mueble): hablar con ella.
+    const head = scanFocus(aimAt(sim, feet, { x: -10.25, y: LEVEL_H + 1.35, z: 6.75 }));
+    expect(head?.kind).toBe('npc');
+    expect(head?.npc?.id).toBe(marina.id);
+    // Lejos de cualquier mueble, el gatito sigue ganando (preferencia de siempre).
+    marina.pos = { x: -10, y: LEVEL_H, z: 2 };
+    const open = scanFocus(aimAt(sim, { x: -10, y: LEVEL_H, z: 0.4 }, { x: -10, y: LEVEL_H + 0.8, z: 2 }));
+    expect(open?.kind).toBe('npc');
   });
 
   it('las cajas sueltas y las obras se pueden enfocar', () => {
@@ -1910,6 +1929,33 @@ describe('[foco] cámara que encuadra lo que se usa (paneles ligados al mundo)',
       checked++;
     }
     expect(checked).toBeGreaterThan(3);
+  });
+
+  it('estación vista de lado: encuadra el mueble al que se mira y desde su frente (no un tablero liso)', () => {
+    const sim = newSim();
+    const desp = sim.layout.props.find((pp) => pp.kind === 'despensa')!;
+    const fogon = sim.layout.props.find((pp) => pp.kind === 'fogon')!;
+    // El jugador, pegado al costado de la despensa (donde se atascaba la escena del primer día).
+    Object.assign(sim.state.player.pos, { x: -11.94, y: desp.y, z: 7.01 });
+    const eye = eyeLooking(sim, { x: desp.x, y: desp.y + 1, z: desp.z });
+    const shot = focus.focusShot({ req: { kind: 'station', moduleId: desp.moduleId }, state: sim.state, layout: sim.layout, eye, fov: 72, aspect: 16 / 9, viewWidth: 1280 })!;
+    expect(shot).not.toBeNull();
+    expect(Math.hypot(shot.target.x - desp.x, shot.target.z - desp.z)).toBeLessThan(0.01);
+    // La cámara queda por delante del mueble (su frente mira a −z local).
+    const front = { x: -Math.sin(desp.yaw), z: -Math.cos(desp.yaw) };
+    expect((shot.pose.x - desp.x) * front.x + (shot.pose.z - desp.z) * front.z).toBeGreaterThan(0.4);
+    // Mirando al fogón, se encuadra el fogón.
+    const eye2 = eyeLooking(sim, { x: fogon.x, y: fogon.y + 0.8, z: fogon.z });
+    const shot2 = focus.focusShot({ req: { kind: 'station', moduleId: fogon.moduleId }, state: sim.state, layout: sim.layout, eye: eye2, fov: 72, aspect: 16 / 9, viewWidth: 1280 })!;
+    expect(Math.hypot(shot2.target.x - fogon.x, shot2.target.z - fogon.z)).toBeLessThan(0.01);
+  });
+
+  it('sin balanceo de cámara, el foco corta tras un parpadeo corto (≈0,2 s) y no a pantalla descubierta', () => {
+    const t = TRANSITION_TIMING.parpadeo;
+    expect(t.inDur + t.hold + t.outDur).toBeGreaterThanOrEqual(0.15);
+    expect(t.inDur + t.hold + t.outDur).toBeLessThanOrEqual(0.25);
+    expect(focus.focusKey(null)).toBe('');
+    expect(focus.focusKey({ kind: 'npc', target: { x: 0, y: 0, z: 0 }, pose: { x: 0, y: 0, z: 0, yaw: 0, pitch: 0, fov: 60 }, avatar: false, npcId: 'a', fallback: false })).toBe('npc:a');
   });
 
   it('inventario: de frente a tu gatito si hay sitio; encerrado entre paredes, el mundo se queda como está', () => {

@@ -21,7 +21,7 @@ export const HALO_LOOK = {
   hold: { color: '#ffb85c', size: 1.2, flicker: 0.45 },
   deck: { color: '#ffc46b', size: 1.7, flicker: 0.12 },
   lantern: { color: '#ffbe5c', size: 1.8, flicker: 0.3 },
-  flood: { color: '#fff0cf', size: 3.0, flicker: 0 },
+  flood: { color: '#ffe9c2', size: 2.0, flicker: 0 },
 } as const;
 
 interface LevelHalos {

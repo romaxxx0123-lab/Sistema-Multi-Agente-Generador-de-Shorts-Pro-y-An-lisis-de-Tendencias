@@ -1,0 +1,346 @@
+/**
+ * Pulido visual (ola 2, área visual): contorno de tinta de gatitos y muebles (sin contornos en
+ * calidad baja), halos de lámparas y faroles con su reflejo, gradación de color por hora,
+ * polvillo al caer de un salto y salpicaduras del corcho y del gancho.
+ */
+import * as THREE from 'three';
+import { afterEach, beforeAll, describe, expect, it } from 'vitest';
+import { preloadModels } from '../src/render/assets';
+import { OUTLINE, outlineMaterial, outlinesOn, outlineUniforms, setOutlineQuality, setOutlineViewHeight, smoothNormals } from '../src/render/outline';
+import { gradeFor, sfxSplash } from '../src/render/Renderer';
+import { ShipView } from '../src/render/ShipView';
+import { bakeParts } from '../src/render/ship/bake';
+import { CharacterRig, lookFromAppearance, type CharacterLook, type RigState } from '../src/render/ship/character';
+import { HALO_LOOK, ShipHalos } from '../src/render/ship/halos';
+import { Particles } from '../src/render/ship/particles';
+import { GRADE, colorGradeActive, installColorGrade, setColorGrade } from '../src/render/toon';
+import { createGlowShared } from '../src/render/world/glow';
+import { RIPPLE_LIFE, Ripples } from '../src/render/world/ripples';
+import { DebrisView } from '../src/render/DebrisView';
+import { spawnDebris } from '../src/sim/debris';
+import { Simulation } from '../src/sim/Simulation';
+import { computeLayout } from '../src/sim/ship';
+import { createNewGame } from '../src/sim/newGame';
+import type { GameState } from '../src/sim/types';
+
+const look = (o: Partial<CharacterLook> = {}): CharacterLook => ({ ...lookFromAppearance({ skin: 1, shirt: 2, pants: 1, hair: 0, hat: false, height: 1 }, 4), hairStyle: 0, ...o });
+
+function run(rig: CharacterRig, st: RigState, seconds: number, dt = 1 / 30): void {
+  for (let t = 0; t < seconds - 1e-9; t += dt) rig.animate(st, dt);
+  rig.root.updateMatrixWorld(true);
+}
+
+const camera = new THREE.PerspectiveCamera(70, 16 / 9, 0.1, 1000);
+camera.position.set(0, 5, 0);
+const OPTS = { hideAboveLevel: null, cutaway: false, highlight: null };
+
+function newView(): { view: ShipView; root: THREE.Group; state: GameState } {
+  const root = new THREE.Group();
+  const view = new ShipView(root);
+  view.rebuildBudgetMs = Infinity;
+  return { view, root, state: createNewGame(3) };
+}
+
+beforeAll(async () => {
+  await preloadModels();
+});
+
+afterEach(() => {
+  // las pruebas de juego corren sin Renderer: como en calidad baja, sin contornos
+  setOutlineQuality('baja');
+  setColorGrade([0, 0, 0], [0, 0, 0], 0);
+});
+
+describe('contorno de tinta', () => {
+  it('solo en calidad media y alta', () => {
+    setOutlineQuality('baja');
+    expect(outlinesOn()).toBe(false);
+    setOutlineQuality('media');
+    expect(outlinesOn()).toBe(true);
+    setOutlineQuality('alta');
+    expect(outlinesOn()).toBe(true);
+    setOutlineViewHeight(900);
+    expect(outlineUniforms.uViewH.value).toBe(900);
+    setOutlineViewHeight(Number.NaN);
+    expect(outlineUniforms.uViewH.value).toBe(900);
+  });
+
+  it('material: caras traseras, tinta azul exacta (sin tono), niebla y grosor según la distancia', () => {
+    const m = outlineMaterial();
+    expect(m.side).toBe(THREE.BackSide);
+    expect(m.toneMapped).toBe(false);
+    expect(m.fog).toBe(true);
+    expect((m.uniforms['uColor']!.value as THREE.Color).getHexString()).toBe(new THREE.Color(OUTLINE.ink).getHexString());
+    expect(outlineMaterial({ highlight: true })).not.toBe(m);
+    expect(outlineMaterial()).toBe(m);
+    // de cerca más gruesa que de lejos, y se desvanece antes de 80 m
+    expect(OUTLINE.nearPx).toBeGreaterThan(OUTLINE.farPx);
+    expect(OUTLINE.fadeEnd).toBeLessThanOrEqual(80);
+    expect(m.uniforms['uPx']).toBe(outlineUniforms.uPx);
+    expect(outlineMaterial({ smooth: true }).defines['OUTLINE_SMOOTH']).toBe('');
+  });
+
+  it('normales lisas: en cada esquina de una caja, la media de sus tres caras', () => {
+    const box = new THREE.BoxGeometry(1, 1, 1);
+    const n = smoothNormals(box);
+    expect(n.length).toBe(box.index!.count * 3);
+    const pos = box.getAttribute('position');
+    for (let i = 0; i < box.index!.count; i++) {
+      const v = box.index!.getX(i);
+      const k = 1 / Math.sqrt(3);
+      expect(n[i * 3]).toBeCloseTo(Math.sign(pos.getX(v)) * k, 4);
+      expect(n[i * 3 + 1]).toBeCloseTo(Math.sign(pos.getY(v)) * k, 4);
+      expect(n[i * 3 + 2]).toBeCloseTo(Math.sign(pos.getZ(v)) * k, 4);
+    }
+    expect(smoothNormals(box)).toBe(n);
+  });
+
+  it('bakeParts con contorno: outlineNormal girada como la pieza; sin pedirla, no hay atributo', () => {
+    const box = new THREE.BoxGeometry(1, 1, 1);
+    const plain = bakeParts([{ geo: box, yaw: Math.PI / 2, x: 3 }]);
+    expect(plain.geo!.getAttribute('outlineNormal')).toBeUndefined();
+    const b = bakeParts([{ geo: box, yaw: Math.PI / 2, x: 3 }], false, true);
+    const on = b.geo!.getAttribute('outlineNormal');
+    const pos = b.geo!.getAttribute('position');
+    expect(on.count).toBe(pos.count);
+    for (let i = 0; i < on.count; i++) {
+      // la normal lisa apunta desde el centro de la pieza hacia la esquina
+      const d = new THREE.Vector3(pos.getX(i) - 3, pos.getY(i), pos.getZ(i)).normalize();
+      expect(new THREE.Vector3(on.getX(i), on.getY(i), on.getZ(i)).dot(d)).toBeGreaterThan(0.999);
+    }
+  });
+
+  it('gatito: contorno con su misma geometría y esqueleto, oculto en baja y dorado al resaltarlo', () => {
+    setOutlineQuality('baja');
+    const rig = new CharacterRig(look(), 3);
+    expect(rig.model).not.toBeNull();
+    const m = rig.model!;
+    run(rig, { pose: 'stand', speed: 0 }, 0.2);
+    expect(m.outline.parent).toBe(m.mesh);
+    expect(m.outline.geometry).toBe(m.mesh.geometry);
+    expect(m.outline.skeleton).toBe(m.mesh.skeleton);
+    expect(m.outline.castShadow).toBe(false);
+    expect(m.outline.visible).toBe(false);
+    setOutlineQuality('media');
+    run(rig, { pose: 'walk', speed: 1.4 }, 0.1);
+    expect(m.outline.visible).toBe(true);
+    // bigotes, nariz y botones sin línea; el cuerpo con línea entera
+    const w = m.mesh.geometry.getAttribute('outlineWeight');
+    expect(w).toBeTruthy();
+    let zero = 0;
+    let one = 0;
+    for (let i = 0; i < w.count; i++) {
+      if (w.getX(i) === 0) zero++;
+      if (w.getX(i) === 1) one++;
+    }
+    expect(one).toBeGreaterThan(w.count / 2);
+    expect(zero).toBeGreaterThan(0);
+    const ink = m.outline.material;
+    m.setHighlight(true);
+    expect(m.outline.material).not.toBe(ink);
+    expect(((m.outline.material as THREE.ShaderMaterial).uniforms['uColor']!.value as THREE.Color).getHexString()).toBe(new THREE.Color(OUTLINE.highlight).getHexString());
+    m.setHighlight(false);
+    expect(m.outline.material).toBe(ink);
+    rig.dispose();
+  });
+
+  it('muebles: cada grupo lleva su contorno (misma geometría), que sigue a la calidad', () => {
+    setOutlineQuality('baja');
+    const { view, root, state } = newView();
+    view.sync(state, computeLayout(state.ship), OPTS, 1 / 60, camera);
+    const outlines: THREE.Mesh[] = [];
+    root.traverse((o) => {
+      if (o.name === 'contorno-muebles') outlines.push(o as THREE.Mesh);
+    });
+    expect(outlines.length).toBeGreaterThan(0);
+    for (const o of outlines) {
+      expect(o.parent!.name).toMatch(/^nivel-\d+-muebles-/);
+      expect(o.geometry).toBe((o.parent as THREE.Mesh).geometry);
+      expect(o.geometry.getAttribute('outlineNormal')).toBeTruthy();
+      expect(o.visible).toBe(false);
+    }
+    setOutlineQuality('alta');
+    view.sync(state, computeLayout(state.ship), OPTS, 1 / 60, camera);
+    for (const o of outlines) expect(o.visible).toBe(true);
+    view.dispose();
+  });
+});
+
+describe('contorno de los restos flotantes', () => {
+  it('cada resto lleva su contorno (sin añadir hijos al grupo) y se vuelve dorado al apuntarlo', () => {
+    const sim = new Simulation(createNewGame(5));
+    spawnDebris(sim, 'barril', { x: 20, z: 4 });
+    const root = new THREE.Group();
+    const view = new DebrisView(root);
+    setOutlineQuality('media');
+    view.sync(sim.state, 1 / 60, () => 1);
+    const groups = root.children.filter((c) => c.userData['debrisId'] !== undefined);
+    expect(groups.length).toBeGreaterThan(0);
+    for (const g of groups) {
+      const model = g.children.find((c) => (c as THREE.Mesh).isMesh) as THREE.Mesh;
+      const ol = model.children.find((c) => c.name === 'contorno-resto') as THREE.Mesh;
+      expect(ol).toBeTruthy();
+      expect(ol.geometry).toBe(model.geometry);
+      expect(model.geometry.getAttribute('outlineNormal').count).toBe(model.geometry.getAttribute('position').count);
+      expect(ol.visible).toBe(true);
+    }
+    const id = groups[0]!.userData['debrisId'] as number;
+    view.setHighlight(id);
+    const ol = (groups[0]!.children[0] as THREE.Mesh).children[0] as THREE.Mesh;
+    expect(((ol.material as THREE.ShaderMaterial).uniforms['uColor']!.value as THREE.Color).getHexString()).toBe(new THREE.Color(OUTLINE.highlight).getHexString());
+    setOutlineQuality('baja');
+    view.sync(sim.state, 1 / 60, () => 1);
+    expect(ol.visible).toBe(false);
+    view.reset();
+  });
+});
+
+describe('halos de lámparas y faroles', () => {
+  it('de noche lucen los de fuera (con reflejo); de día solo la bodega; con el corte se ocultan', () => {
+    const { view, root, state } = newView();
+    const layout = computeLayout(state.ship);
+    state.time = Math.floor(state.time / 1440) * 1440 + 23 * 60;
+    view.sync(state, layout, OPTS, 1 / 60, camera);
+    const counts = view.halos.counts();
+    expect(counts.length).toBe(layout.levels + 1);
+    expect(counts.reduce((a, c) => a + c.outer, 0), 'apliques y faroles de fuera').toBeGreaterThan(0);
+    expect(counts[0]!.inner, 'faroles de la bodega').toBeGreaterThan(0);
+    const lit = (name: RegExp): THREE.Points[] => {
+      const out: THREE.Points[] = [];
+      root.traverse((o) => {
+        if (name.test(o.name) && o.visible) out.push(o as THREE.Points);
+      });
+      return out;
+    };
+    expect(lit(/^halos-fuera-/).length).toBeGreaterThan(0);
+    expect(lit(/^reflejos-faroles-/).length).toBeGreaterThan(0);
+    // mediodía: sin halos de fuera ni reflejos
+    state.time = Math.floor(state.time / 1440) * 1440 + 12 * 60;
+    view.sync(state, layout, OPTS, 1 / 60, camera);
+    expect(lit(/^halos-fuera-/).length).toBe(0);
+    expect(lit(/^reflejos-faroles-/).length).toBe(0);
+    expect(lit(/^halos-dentro-0/).length, 'la bodega siempre tiene sus faroles').toBe(1);
+    // noche con la vista en corte por debajo de la cubierta: nada por encima de la bodega
+    state.time += 11 * 60;
+    view.sync(state, layout, { ...OPTS, hideAboveLevel: 0 }, 1 / 60, camera);
+    for (const p of [...lit(/^halos-(dentro|fuera)-/), ...lit(/^reflejos-faroles-/)]) expect(p.name.endsWith('-0'), p.name).toBe(true);
+    view.dispose();
+  });
+
+  it('solo rehace los puntos cuando cambian las luces', () => {
+    const h = new ShipHalos(createGlowShared());
+    const spots = [{ x: 1, y: 4, z: 2, level: 1, kind: 'deck' as const, moduleId: null }];
+    const lamps = [new THREE.Vector3(0, 9, 3)];
+    h.setSpots(spots, lamps, null, 2);
+    const first = h.group.children.slice();
+    h.setSpots(spots, lamps, null, 2);
+    expect(h.group.children).toEqual(first);
+    h.setSpots([...spots], [lamps[0]!.clone()], null, 2);
+    expect(h.group.children).toEqual(first);
+    h.setSpots([...spots, { x: 3, y: 4, z: 2, level: 1, kind: 'room', moduleId: 1 }], lamps, null, 2);
+    expect(h.counts()[1]).toEqual({ inner: 1, outer: 1 });
+    expect(h.counts()[2]).toEqual({ inner: 0, outer: 1 });
+    expect(HALO_LOOK.lantern.size).toBeGreaterThan(HALO_LOOK.room.size);
+    h.dispose();
+  });
+});
+
+describe('gradación de color por hora', () => {
+  it('se instala en el tone mapping y todos los materiales comparten el mismo búfer', () => {
+    expect(installColorGrade()).toBe(true);
+    expect(colorGradeActive()).toBe(true);
+    expect(THREE.ShaderChunk.tonemapping_pars_fragment).toContain('color = toonGrade( color );');
+    const lib = THREE.ShaderLib.lambert.uniforms as Record<string, THREE.IUniform>;
+    expect(lib['toonGradeLo']!.value).toBe(GRADE.lo);
+    // al compilar, cada material clona las plantillas: el Float32Array se queda por referencia
+    const clone = THREE.UniformsUtils.clone(THREE.ShaderLib.toon.uniforms) as Record<string, THREE.IUniform>;
+    expect(clone['toonGradeHi']!.value).toBe(GRADE.hi);
+    setColorGrade([0.1, 0.2, 0.3], [-0.1, 0, 0.1], 0.05);
+    expect(Array.from(clone['toonGradeLo']!.value as Float32Array).map((v) => +v.toFixed(3))).toEqual([0.1, 0.2, 0.3, 0.05]);
+    // instalar dos veces no duplica el código
+    installColorGrade();
+    expect(THREE.ShaderChunk.tonemapping_pars_fragment.split('toonGrade( color )').length).toBe(2);
+  });
+
+  it('día vivo, atardecer cálido, noche con sombras azules y luces cálidas, tormenta apagada', () => {
+    const day = gradeFor(1, 0, 0, 0);
+    const dusk = gradeFor(0.6, 1, 0, 0);
+    const night = gradeFor(0, 0, 0, 0);
+    const storm = gradeFor(0.8, 0, 1, 1);
+    for (const g of [day, dusk, night, storm]) for (const v of [...g.lo, ...g.hi, g.sat]) expect(Math.abs(v)).toBeLessThan(0.25);
+    expect(day.sat).toBeGreaterThan(0);
+    expect(dusk.hi[0]).toBeGreaterThan(dusk.hi[2]);
+    expect(dusk.hi[0]).toBeGreaterThan(day.hi[0]);
+    expect(night.lo[2]).toBeGreaterThan(night.lo[0]);
+    expect(night.lo[2]).toBeGreaterThan(day.lo[2]);
+    expect(night.hi[0]).toBeGreaterThan(night.hi[2]);
+    expect(storm.sat).toBeLessThan(0);
+  });
+});
+
+describe('partículas de juego', () => {
+  it('polvillo: un corro de bocanadas a ras de suelo que se deshace en menos de un segundo', () => {
+    const p = new Particles(new THREE.Group());
+    p.emitDust(1, 3.2, 2, 1, 1);
+    expect(p.puffCount).toBeGreaterThanOrEqual(8);
+    const wind = new THREE.Vector3(5, 0, 0);
+    p.update(0.1, wind, 3);
+    expect(p.puffMesh.count).toBe(p.puffCount);
+    for (let i = 0; i < 12; i++) p.update(0.1, wind, 3);
+    expect(p.puffCount).toBe(0);
+    p.dispose();
+  });
+
+  it('al caer de un salto sale polvo de la cubierta; al andar o bajar escaleras, no', () => {
+    const { view, state } = newView();
+    const layout = computeLayout(state.ship);
+    const dt = 1 / 60;
+    const pos = state.player.pos;
+    const y0 = pos.y;
+    view.sync(state, layout, OPTS, dt, camera);
+    // bajar una escalera corriendo: −2 m/s
+    for (let i = 0; i < 40; i++) {
+      pos.y -= 2 * dt;
+      view.sync(state, layout, OPTS, dt, camera);
+    }
+    pos.y = y0;
+    view.sync(state, layout, OPTS, 0, camera);
+    expect(view.stats.dustPuffs).toBe(0);
+    // salto: sube con 5 m/s, cae con gravedad y vuelve a pisar
+    let vy = 5;
+    for (let i = 0; i < 120; i++) {
+      vy -= 14 * dt;
+      pos.y = Math.max(y0, pos.y + vy * dt);
+      view.sync(state, layout, OPTS, dt, camera);
+    }
+    expect(view.stats.dustPuffs).toBe(1);
+    view.dispose();
+  });
+
+  it('aros de espuma: se abren siguiendo el agua, se van a popa con ella y se apagan', () => {
+    const r = new Ripples();
+    r.spawn(5, 3, false);
+    r.spawn(8, -2, true);
+    expect(r.active).toBe(3);
+    const water = (x: number): number => 1 + 0.1 * Math.sin(x);
+    r.update(0.3, 0.5, water);
+    const vis = r.group.children.filter((c) => c.visible) as THREE.Mesh[];
+    expect(vis.length).toBeGreaterThanOrEqual(2);
+    for (const m of vis) {
+      expect(m.position.y).toBeCloseTo(water(m.position.x) + 0.04, 5);
+      expect(m.scale.x).toBeGreaterThan(0.2);
+      expect((m.material as THREE.MeshBasicMaterial).opacity).toBeLessThan(0.85);
+    }
+    expect(vis.some((m) => Math.abs(m.position.x - 4.5) < 1e-6)).toBe(true);
+    for (let t = 0; t < RIPPLE_LIFE + 0.5; t += 0.1) r.update(0.1, 0, water);
+    expect(r.active).toBe(0);
+    expect(r.group.children.every((c) => !c.visible)).toBe(true);
+    r.dispose();
+  });
+
+  it('el corcho y el gancho salpican; los demás sonidos, no', () => {
+    expect(sfxSplash('chapoteo_corcho')).toBe(false);
+    expect(sfxSplash('chapoteo')).toBe(true);
+    expect(sfxSplash('martillo')).toBeNull();
+  });
+});

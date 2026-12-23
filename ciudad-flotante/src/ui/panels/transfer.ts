@@ -79,7 +79,7 @@ export function playerSlotFor(inv: Inventory, id: ItemId): number | undefined {
  * Hace sitio en la barra rápida para una herramienta: si está llena, pasa a la mochila lo menos
  * útil que no sea herramienta. Devuelve la ranura libre de la barra (o -1 si no se puede).
  */
-export function makeHotbarRoom(env: UiEnv): number {
+export function makeHotbarRoom(env: UiEnv, below = Infinity): number {
   const sim = env.ctx.sim;
   const inv = sim.state.player.inventory;
   const free = firstFree(inv, 0, HOTBAR_SLOTS);
@@ -93,6 +93,7 @@ export function makeHotbarRoom(env: UiEnv): number {
     const cat = s ? ITEMS[s.id]?.category : undefined;
     if (!s || cat === 'herramienta') continue;
     const r = YIELD_RANK[cat ?? ''] ?? 9;
+    if (r >= below) continue;
     if (r < bestRank) {
       best = i;
       bestRank = r;
@@ -140,18 +141,23 @@ function moveOne(env: UiEnv, from: InvRef, slot: number, to: InvRef, qty: number
   const id = s.id;
   const pinv = sim.state.player.inventory;
   let target = playerSlotFor(pinv, id);
-  // Una herramienta recién fabricada (o sacada del almacén) tiene que poder empuñarse con 1-8.
+  const cat = ITEMS[id]?.category;
+  const tool = cat === 'herramienta';
+  // Una herramienta recién fabricada (o sacada del almacén) tiene que poder empuñarse con 1-8, y la
+  // comida o la bebida recién hecha, tomarse con F: si la barra está llena, cede lo menos útil
+  // (a la comida solo le ceden materiales, piezas, semillas, combustible, planos, ropa o medicinas).
   let yielded: { id: ItemId; qty: number } | null = null;
-  if (ITEMS[id]?.category === 'herramienta' && (target === undefined || target >= HOTBAR_SLOTS)) {
+  const food = cat === 'comida' || cat === 'bebida';
+  if ((tool && (target === undefined || target >= HOTBAR_SLOTS)) || (food && target !== undefined && target >= HOTBAR_SLOTS)) {
     const before = pinv.slots.map((x) => (x ? { ...x } : null));
-    const room = makeHotbarRoom(env);
+    const room = makeHotbarRoom(env, tool ? Infinity : YIELD_RANK['comida']);
     if (room >= 0) {
       target = room;
       yielded = before[room] ?? null;
     }
   }
   const res = sim.moveItem(from, slot, to, target, qty);
-  if (res.ok && !res.msg && ITEMS[id]?.category === 'herramienta' && target !== undefined && target < HOTBAR_SLOTS) {
+  if (res.ok && !res.msg && (tool || (food && yielded)) && target !== undefined && target < HOTBAR_SLOTS) {
     const note = `${itemName(id)} en la barra rápida (tecla ${target + 1})`;
     return { ok: true, msg: yielded ? `${note}. A la mochila: ${qtyName(yielded.id, yielded.qty)}` : note };
   }

@@ -9,7 +9,7 @@
 import * as THREE from 'three';
 import { LEVEL_H, WALL_H } from '../../sim/constants';
 
-export type PuffKind = 'smoke' | 'darkSmoke' | 'steam' | 'exhaust';
+export type PuffKind = 'smoke' | 'darkSmoke' | 'steam' | 'exhaust' | 'dust';
 export type SparkKind = 'spark' | 'ember' | 'drip';
 
 interface Puff {
@@ -53,6 +53,8 @@ const PUFF_COLORS: Record<PuffKind, THREE.Color> = {
   darkSmoke: new THREE.Color('#3b3f44'),
   steam: new THREE.Color('#f2f4f3'),
   exhaust: new THREE.Color('#6c7378'),
+  /** Polvillo de la cubierta al saltar y caer (madera clara, casi crema). */
+  dust: new THREE.Color('#f1e2c2'),
 };
 const SPARK_COLORS: Record<SparkKind, THREE.Color> = {
   spark: new THREE.Color('#ffe08a'),
@@ -106,6 +108,37 @@ export class Particles {
 
   get puffCount(): number {
     return this.puffs.length;
+  }
+
+  /**
+   * Polvillo al caer de un salto (o al despegar, más pequeño): un corro de bocanadas que salen a ras
+   * del suelo hacia fuera y se deshacen en menos de un segundo.
+   */
+  emitDust(x: number, y: number, z: number, level: number, strength = 1): void {
+    const n = Math.round(5 + 4 * Math.min(1, strength));
+    const a0 = this.rnd() * Math.PI * 2;
+    for (let i = 0; i < n; i++) {
+      if (this.puffs.length >= MAX_PUFFS) this.puffs.shift();
+      const a = a0 + (i / n) * Math.PI * 2 + (this.rnd() - 0.5) * 0.5;
+      const sp = (0.9 + this.rnd() * 0.8) * (0.6 + 0.6 * strength);
+      this.puffs.push({
+        x: x + Math.cos(a) * 0.18,
+        y: y + 0.06,
+        z: z + Math.sin(a) * 0.18,
+        vx: Math.cos(a) * sp,
+        vy: 0.25 + this.rnd() * 0.35,
+        vz: Math.sin(a) * sp,
+        age: 0,
+        life: 0.45 + this.rnd() * 0.35,
+        s0: 0.07,
+        s1: (0.2 + this.rnd() * 0.1) * (0.7 + 0.5 * strength),
+        rot: this.rnd() * 6,
+        level,
+        color: PUFF_COLORS.dust.clone().multiplyScalar(0.94 + this.rnd() * 0.1),
+        drag: 0.15,
+        ceil: Infinity,
+      });
+    }
   }
 
   /** Emite una bocanada. `sheltered` = bajo techo: no la arrastra el viento y se disipa antes. */
@@ -166,6 +199,11 @@ export class Particles {
       p.vx += (wind.x - p.vx) * k * dt * 1.2;
       p.vz += (wind.z - p.vz) * k * dt * 1.2;
       p.vy *= 1 - 0.35 * dt;
+      if (p.drag < 0.2 && p.ceil === Infinity) {
+        // polvillo: frena enseguida (rozamiento con el aire a ras de suelo)
+        p.vx *= 1 - Math.min(1, 4 * dt);
+        p.vz *= 1 - Math.min(1, 4 * dt);
+      }
       p.x += p.vx * dt;
       p.y += p.vy * dt;
       p.z += p.vz * dt;

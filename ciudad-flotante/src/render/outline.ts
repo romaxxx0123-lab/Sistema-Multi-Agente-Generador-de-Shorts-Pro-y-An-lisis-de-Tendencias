@@ -177,37 +177,50 @@ export function smoothNormals(geo: THREE.BufferGeometry): Float32Array {
     return out;
   }
   const vi = (i: number): number => (idx ? idx.getX(i) : i);
-  // Suma de normales por posición: tabla hash abierta con claves enteras (rápida y sin cadenas).
+  // Suma de normales por posición: clave numérica exacta (sin cadenas) con la posición al milímetro.
   const keys = new Map<number, number>();
   const slotOf = new Int32Array(n);
   const sums: number[] = [];
-  const posKey: number[] = [];
   for (let i = 0; i < n; i++) {
     const v = vi(i);
-    const qx = Math.round(pa.getX(v) * 1000);
-    const qy = Math.round(pa.getY(v) * 1000);
-    const qz = Math.round(pa.getZ(v) * 1000);
-    // hash de 3 enteros (las colisiones raras solo mezclan dos normales: la línea apenas cambia)
-    const h = ((qx * 73856093) ^ (qy * 19349663) ^ (qz * 83492791)) | 0;
+    // ±65 m al milímetro: 17 bits por eje, 51 en total (exacto en un double)
+    const qx = THREE.MathUtils.clamp(Math.round(pa.getX(v) * 1000), -65535, 65535) + 65536;
+    const qy = THREE.MathUtils.clamp(Math.round(pa.getY(v) * 1000), -65535, 65535) + 65536;
+    const qz = THREE.MathUtils.clamp(Math.round(pa.getZ(v) * 1000), -65535, 65535) + 65536;
+    const h = (qx * 131072 + qy) * 131072 + qz;
     let s = keys.get(h);
     if (s === undefined) {
       s = sums.length / 3;
       keys.set(h, s);
       sums.push(0, 0, 0);
-      posKey.push(h);
     }
     slotOf[i] = s;
-    let nx = 0;
-    let ny = 1;
-    let nz = 0;
-    if (na) {
-      nx = na.getX(v);
-      ny = na.getY(v);
-      nz = na.getZ(v);
+  }
+  // Cada cara aporta su normal pesada por el ángulo de su esquina (una cara partida en dos
+  // triángulos pesa lo mismo que una entera: en la esquina de una caja salen las tres por igual).
+  const A = new THREE.Vector3();
+  const B = new THREE.Vector3();
+  const C = new THREE.Vector3();
+  const e1 = new THREE.Vector3();
+  const e2 = new THREE.Vector3();
+  for (let t = 0; t + 2 < n; t += 3) {
+    A.fromBufferAttribute(pa, vi(t));
+    B.fromBufferAttribute(pa, vi(t + 1));
+    C.fromBufferAttribute(pa, vi(t + 2));
+    for (let k = 0; k < 3; k++) {
+      const i = t + k;
+      const [P, Q, R] = k === 0 ? [A, B, C] : k === 1 ? [B, C, A] : [C, A, B];
+      e1.subVectors(Q, P);
+      e2.subVectors(R, P);
+      const l1 = e1.length();
+      const l2 = e2.length();
+      const ang = l1 > 1e-9 && l2 > 1e-9 ? Math.acos(THREE.MathUtils.clamp(e1.dot(e2) / (l1 * l2), -1, 1)) : 0;
+      const v = vi(i);
+      const s = slotOf[i]! * 3;
+      sums[s] += (na ? na.getX(v) : 0) * ang;
+      sums[s + 1] += (na ? na.getY(v) : 1) * ang;
+      sums[s + 2] += (na ? na.getZ(v) : 0) * ang;
     }
-    sums[s * 3] += nx;
-    sums[s * 3 + 1] += ny;
-    sums[s * 3 + 2] += nz;
   }
   for (let i = 0; i < n; i++) {
     const s = slotOf[i]! * 3;
@@ -229,3 +242,22 @@ export function smoothNormals(geo: THREE.BufferGeometry): Float32Array {
   smoothCache.set(geo, out);
   return out;
 }
+
+/**
+ * Añade (una vez) el atributo `outlineNormal` a una geometría de facetas planas, indexada o no,
+ * para dibujarle contorno con `outlineMaterial({ smooth: true })`.
+ */
+export function ensureOutlineNormals(geo: THREE.BufferGeometry): void {
+  if (geo.getAttribute('outlineNormal')) return;
+  const pa = geo.getAttribute('position');
+  if (!pa) return;
+  const sm = smoothNormals(geo);
+  const idx = geo.index;
+  let arr = sm;
+  if (idx) {
+    arr = new Float32Array(pa.count * 3);
+    for (let i = 0; i < idx.count; i++) arr.set(sm.subarray(i * 3, i * 3 + 3), idx.getX(i) * 3);
+  }
+  geo.setAttribute('outlineNormal', new THREE.BufferAttribute(arr, 3));
+}
+

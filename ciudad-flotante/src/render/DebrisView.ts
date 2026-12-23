@@ -7,6 +7,7 @@
 import * as THREE from 'three';
 import { registerDebug } from '../game/debug';
 import type { DebrisKind, GameState } from '../sim/types';
+import { ensureOutlineNormals, outlineMaterial, outlinesOn } from './outline';
 import { CharacterRig, lookFromAppearance } from './ship/character';
 import { DEBRIS_RADIUS, debrisGeometry, setBlenderDebrisModels } from './ship/debrisModels';
 import { hash01 } from './ship/geo';
@@ -15,6 +16,8 @@ interface DebrisEntry {
   id: number;
   group: THREE.Group;
   model: THREE.Mesh;
+  /** Contorno de tinta (hijo del modelo, misma geometría; oculto en calidad baja). */
+  outline: THREE.Mesh;
   mat: THREE.MeshLambertMaterial;
   kind: DebrisKind;
   survivors: CharacterRig[];
@@ -57,7 +60,11 @@ export class DebrisView {
 
   /** Vuelve a pedir la geometría de cada resto (tras cambiar entre Blender y procedimental). */
   refreshModels(): void {
-    for (const e of this.meshes.values()) e.model.geometry = debrisGeometry(e.kind, e.id);
+    for (const e of this.meshes.values()) {
+      e.model.geometry = debrisGeometry(e.kind, e.id);
+      ensureOutlineNormals(e.model.geometry);
+      e.outline.geometry = e.model.geometry;
+    }
   }
 
   reset(): void {
@@ -79,12 +86,14 @@ export class DebrisView {
   private applyHighlight(e: DebrisEntry | undefined, on: boolean): void {
     if (!e) return;
     e.mat.emissive.set(on ? '#6b5323' : '#000000');
+    e.outline.material = outlineMaterial({ smooth: true, highlight: on });
     for (const s of e.survivors) s.setHighlight(on);
   }
 
   sync(state: GameState, dtReal: number, waterHeight: (x: number, z: number) => number): void {
     const dt = Math.min(0.1, Math.max(0, dtReal));
     this.t += dt;
+    const olOn = outlinesOn();
     const alive = new Set<number>();
     for (const d of state.debris) {
       alive.add(d.id);
@@ -95,6 +104,7 @@ export class DebrisView {
         if (this.highlightId === d.id) this.applyHighlight(e, true);
       }
       e.age += dt;
+      e.outline.visible = olOn;
       const { x, z } = d.pos;
       const h = waterHeight(x, z);
       const r = Math.min(1.2, DEBRIS_RADIUS[d.kind]);
@@ -143,6 +153,12 @@ export class DebrisView {
     model.castShadow = true;
     model.receiveShadow = true;
     group.add(model);
+    ensureOutlineNormals(model.geometry);
+    const outline = new THREE.Mesh(model.geometry, outlineMaterial({ smooth: true }));
+    outline.name = 'contorno-resto';
+    outline.castShadow = false;
+    outline.visible = outlinesOn();
+    model.add(outline);
     const rigs: CharacterRig[] = [];
     if (kind === 'balsa') {
       const n = Math.max(1, Math.min(3, survivors || 1));
@@ -158,7 +174,7 @@ export class DebrisView {
       }
     }
     this.worldRoot.add(group);
-    return { id, group, model, mat, kind, survivors: rigs, tiltX: 0, tiltZ: 0, age: 0 };
+    return { id, group, model, outline, mat, kind, survivors: rigs, tiltX: 0, tiltZ: 0, age: 0 };
   }
 
   private disposeEntry(e: DebrisEntry): void {

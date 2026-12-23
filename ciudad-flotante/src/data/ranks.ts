@@ -100,7 +100,7 @@ export const RANKS: RankDef[] = [
     id: 'pueblo',
     name: 'Pueblo flotante',
     motto: 'Luz y trabajo para todos',
-    color: '#e8a63a',
+    color: '#2aa6a0',
     reqs: [
       { kind: 'habitantes', n: 4 },
       { kind: 'instalaciones', n: 13 },

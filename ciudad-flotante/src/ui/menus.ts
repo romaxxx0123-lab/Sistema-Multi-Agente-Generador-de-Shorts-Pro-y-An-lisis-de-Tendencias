@@ -24,6 +24,7 @@ import type { UiEnv } from './env';
 import { realDate } from './fmt';
 import { WEATHER_GLYPH } from './icons';
 import { latestPlayableSave, sortedSaves } from './model';
+import { listPitch, tabPitch } from './pitch';
 import type { TransitionKind } from './transition';
 import { cx, h, patch, type VInput, type VNode } from './vdom';
 import { arrivalView } from './story';
@@ -201,8 +202,8 @@ export class Menus {
     return `${this.root}/${this.sub ?? ''}${tabbed ? `:${this.tab}` : ''}${this.confirm ? '?' : ''}`;
   }
 
-  private sfx(name: string): void {
-    this.ctx.bus?.emit('sfx', { name });
+  private sfx(name: string, pitch?: number): void {
+    this.ctx.bus?.emit('sfx', pitch === undefined || pitch === 1 ? { name } : { name, pitch });
   }
 
   /* ================================================================== */
@@ -315,7 +316,7 @@ export class Menus {
     const now = typeof performance !== 'undefined' ? performance.now() : Date.now();
     if (now - this.lastHover > 70) {
       this.lastHover = now;
-      this.sfx('ui_hover');
+      this.sfx('ui_hover', listPitch(i));
     }
     this.refresh();
   }
@@ -339,13 +340,13 @@ export class Menus {
 
   private switchTab(dir: 1 | -1): void {
     const i = TABS.findIndex((t) => t.id === this.tab);
-    this.setTab(TABS[(i + dir + TABS.length) % TABS.length]!.id);
+    this.setTab(TABS[(i + dir + TABS.length) % TABS.length]!.id, dir);
   }
 
-  private setTab(t: SettingsTab): void {
+  private setTab(t: SettingsTab, dir = 1): void {
     if (t === this.tab) return;
     this.tab = t;
-    this.sfx('ui_tab');
+    this.sfx('ui_tab', tabPitch(dir));
     this.sel = this.selBy.get(this.screenKey()) ?? -1;
     this.refresh();
   }

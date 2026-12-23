@@ -50,6 +50,7 @@ import { Lightning } from './world/lightning';
 import { MarineLife } from './world/marine';
 import { Ocean } from './world/ocean';
 import { Rain } from './world/rain';
+import { Ripples } from './world/ripples';
 import { ShipMotion } from './world/shipMotion';
 import { Sky } from './world/sky';
 import { Spray } from './world/spray';
@@ -82,7 +83,7 @@ export function gradeFor(day: number, golden: number, storm: number, overcast: n
     0.008 * clear + 0.025 * gold + 0.015 * night,
     -0.012 * clear - 0.08 * gold - 0.07 * night,
   ];
-  const sat = 0.07 * clear * day + 0.08 * gold - 0.04 * night - 0.14 * clamp(storm, 0, 1);
+  const sat = 0.07 * clear * day + 0.08 * gold + 0.02 * night - 0.14 * clamp(storm, 0, 1);
   return { lo, hi, sat };
 }
 
@@ -103,6 +104,13 @@ const WEATHER_PRESETS: Record<WeatherKind, { cloudiness: number; rain: number; f
 };
 
 const num = (v: number, d: number): number => (Number.isFinite(v) ? v : d);
+
+/** Salpicadura de un sonido del bus: grande (gancho), pequeña (corcho) o ninguna (null). */
+export function sfxSplash(name: string): boolean | null {
+  if (name === 'chapoteo') return true;
+  if (name === 'chapoteo_corcho') return false;
+  return null;
+}
 
 /** Antialias (MSAA del contexto) que pide cada calidad. */
 export function antialiasFor(q: Quality): boolean {
@@ -132,6 +140,11 @@ export class Renderer {
   private readonly sightings: SightingsView;
   private readonly birds: Birds;
   private readonly spray = new Spray();
+  /** Aros de espuma de las salpicaduras (corcho, gancho). */
+  private readonly ripples = new Ripples();
+  /** Último sonido atendido (el mismo aviso puede llegar por dos suscripciones). */
+  private lastSfx: object | null = null;
+  private sfxHooked = false;
   private readonly marine = new MarineLife();
   /** Uniformes compartidos por los halos de luz (puerto, fuegos). */
   private readonly glowShared = sceneGlow();
@@ -166,7 +179,10 @@ export class Renderer {
   private forceFish = false;
   /** `waterHeight` ligada (se pasa a los subsistemas sin crear cierres en cada frame). */
   private readonly waterFn = (x: number, z: number): number => this.waterHeight(x, z);
-  private readonly splashFn = (x: number, y: number, z: number, big: boolean): void => this.spray.burst(x, y, z, big ? 14 : 6, big ? 3.2 : 2, big ? 1.8 : 1);
+  private readonly splashFn = (x: number, y: number, z: number, big: boolean): void => {
+    this.spray.burst(x, y, z, big ? 14 : 6, big ? 3.2 : 2, big ? 1.8 : 1);
+    if (big) this.ripples.spawn(x, z, true);
+  };
 
   constructor(
     readonly container: HTMLElement,
@@ -213,7 +229,7 @@ export class Renderer {
     this.worldRoot.add(this.harbor.root);
     this.celebration = new Celebration(this.glowShared);
     this.scene.add(this.celebration.group);
-    this.scene.add(this.sky.group, this.ocean.mesh, this.clouds.mesh, this.rain.lines, this.rain.splashes, this.lightning.mesh, this.birds.mesh, this.spray.points, this.marine.fishMesh, this.marine.dolphinMesh);
+    this.scene.add(this.sky.group, this.ocean.mesh, this.clouds.mesh, this.rain.lines, this.rain.splashes, this.lightning.mesh, this.birds.mesh, this.spray.points, this.ripples.group, this.marine.fishMesh, this.marine.dolphinMesh);
     this.applyQuality(quality, false);
     this.registerDebug();
   }
@@ -242,6 +258,46 @@ export class Renderer {
   get celebrating(): boolean {
     return this.celebration.active;
   }
+
+  /**
+   * Efecto visual de un sonido puntual del bus 'sfx' (el juego lo conecta: `bus.on('sfx', (e) =>
+   * renderer.onSfx(e))`): el corcho al caer al agua y el gancho al zambullirse salpican. Devuelve si
+   * hubo efecto.
+   */
+  onSfx(e: { name: string; x?: number; y?: number; z?: number }): boolean {
+    if (e === this.lastSfx) return false;
+    this.lastSfx = e;
+    if (e.x === undefined || e.z === undefined || !Number.isFinite(e.x) || !Number.isFinite(e.z)) return false;
+    const big = sfxSplash(e.name);
+    if (big === null) return false;
+    this.splash(e.x, e.z, big);
+    return true;
+  }
+
+  /** Salpicadura en el agua en (x, z) del marco del océano: gotas y un aro de espuma que se abre. */
+  splash(x: number, z: number, big: boolean): void {
+    const y = this.waterHeight(x, z);
+    this.spray.burst(x, y, z, big ? 14 : 8, big ? 2.6 : 1.7, big ? 1.5 : 0.9);
+    this.ripples.spawn(x, z, big);
+    this.splashes++;
+  }
+
+  /**
+   * Puente provisional con el bus de sonidos: hasta que el juego conecte `onSfx` (núcleo), la vista
+   * se suscribe sola a través del objeto del juego publicado en `window.__game` (siempre existe).
+   * Si luego se conecta también por el núcleo, `onSfx` descarta el aviso repetido.
+   */
+  private hookSfx(): void {
+    if (this.sfxHooked || typeof window === 'undefined') return;
+    type SfxEv = { name: string; x?: number; y?: number; z?: number };
+    const bus = (window as unknown as { __game?: { ctx?: { bus?: { on?: (t: 'sfx', h: (e: SfxEv) => void) => unknown } } } }).__game?.ctx?.bus;
+    if (!bus?.on) return;
+    this.sfxHooked = true;
+    bus.on('sfx', (e) => this.onSfx(e));
+  }
+
+  /** Salpicaduras hechas (pruebas). */
+  splashes = 0;
 
   /** Altura del agua (coordenadas del océano, barco en el origen). Misma función que el shader. */
   waterHeight(x: number, z: number): number {
@@ -441,6 +497,10 @@ export class Renderer {
     this.rainColor.copy(atm.fogColor).lerp(atm.hemiSky, 0.3).multiplyScalar(0.85 + 0.6 * atm.day);
     this.rain.update(dt, num(w.rain, 0), wx * 1.2 - driftPerMin, wz * 1.2, this.camPos, this.shipRoot.matrixWorld, this.rainColor, WATERLINE_Y - 0.4, this.waterFn, this.renderer.getPixelRatio());
 
+    // --- Salpicaduras (corcho, gancho) ---
+    this.hookSfx();
+    this.ripples.update(dt, ds, this.waterFn);
+
     // --- Rociones de proa con mar movido ---
     this.bow.set(this.hull.xMax - 1.5, WATERLINE_Y, 0).applyMatrix4(this.shipRoot.matrixWorld);
     const rough = THREE.MathUtils.smoothstep(this.waves.ampTotal, 0.42, 1.2);
@@ -501,6 +561,7 @@ export class Renderer {
     this.celebration.dispose();
     this.birds.dispose();
     this.spray.dispose();
+    this.ripples.dispose();
     this.marine.dispose();
     this.sun.shadow.map?.dispose();
     this.renderer.dispose();
@@ -564,6 +625,8 @@ export class Renderer {
       return id;
     }) as never);
     registerDebug('mundo', (() => this.debugInfo()) as never);
+    // Salpicadura del corcho (false) o del gancho (true) en (x, z): salpicar(6, 9, true).
+    registerDebug('salpicar', ((x = 6, z = 9, big = true) => this.splash(x, z, !!big)) as never);
     // Fuerza un grupo de delfines junto a la proa (pruebas visuales).
     registerDebug('delfines', ((s = 40) => this.marine.startPod(s)) as never);
     // Fuerza (o quita) el banco de peces visual: peces('si') / peces().

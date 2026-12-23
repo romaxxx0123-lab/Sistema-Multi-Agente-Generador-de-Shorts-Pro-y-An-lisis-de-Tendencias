@@ -32,7 +32,7 @@ import type { GameContext } from './context';
 import { boxAt, damp, lookDir, wrapAngle, type V3 } from './tools/aim';
 import { approachVelocity, NPC_RADIUS, NpcCollider, steerAround, stepAssist, type Obstacle } from './tools/locomotion';
 import { ARM_LENGTH, computeArm, THIRD_PITCH_MAX, THIRD_PITCH_MIN, verticalLimits } from './tools/cameraRig';
-import { FocusDriver, focusShot, type CamPose, type FocusShot } from './tools/focus';
+import { FocusDriver, focusKey, focusShot, type CamPose, type FocusShot } from './tools/focus';
 
 /** Velocidades (m/s). */
 export const WALK_SPEED = 3.4;
@@ -171,6 +171,9 @@ export class PlayerController {
    * inventario): ver tools/focus.ts. Se aplica después de colocar la cámara del jugador.
    */
   readonly focus = new FocusDriver();
+  /** Sin balanceo de cámara: encuadre que se ve (clave) y si se espera al parpadeo para cortar. */
+  private cutKey = '';
+  private cutPending = false;
 
   /** Fase de los pasos (π por pisada) para el cabeceo y el modelo en mano. */
   bobPhase = 0;
@@ -461,7 +464,29 @@ export class PlayerController {
         shot = null;
       }
     }
-    this.focus.update(dt, shot, ctx.settings.cameraMotion ?? 1);
+    const motion = ctx.settings.cameraMotion ?? 1;
+    // Sin balanceo (cameraMotion = 0) el foco no se desliza: el corte se hace tras un parpadeo
+    // corto (transición 'parpadeo', ~0,2 s), con la pantalla tapada. Mientras se tapa, la cámara
+    // se queda como estaba.
+    let hold = false;
+    if (!(motion > 0.001)) {
+      const key = focusKey(shot);
+      if (key !== this.cutKey) {
+        const ui = ctx.ui;
+        if (!this.cutPending && ui && typeof ui.transition === 'function' && !ui.transitioning && st.alive && !st.sleeping && ctx.mode === 'play') {
+          this.cutPending = true;
+          ui.transition('parpadeo', () => {
+            this.cutPending = false;
+          });
+        }
+        if (this.cutPending) hold = true;
+        else this.cutKey = key;
+      }
+    } else {
+      this.cutKey = focusKey(shot);
+      this.cutPending = false;
+    }
+    if (!hold) this.focus.update(dt, shot, motion);
     const talking = req?.kind === 'npc' && this.focus.shot?.npcId ? this.focus.shot.npcId : null;
     ctx.npcView?.setTalking?.(talking, st.pos, this.focus.age);
     if (!this.focus.active) return;

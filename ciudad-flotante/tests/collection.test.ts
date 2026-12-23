@@ -3,7 +3,19 @@
  * tiempo con su RNG propio, pez enganchado, récords, nuevo/repetido, tesoros de los cofres, guardado
  * y carga, y que la economía de la pesca (lo que da y la secuencia de `sim.rng`) no cambia.
  */
+import * as THREE from 'three';
 import { describe, expect, it } from 'vitest';
+import type { FishTemper } from '../src/data/fish';
+import type { GameContext } from '../src/game/context';
+import { ToolEffects } from '../src/game/tools/effects';
+import type { ToolEnv } from '../src/game/tools/env';
+import { FishingTool } from '../src/game/tools/fishing';
+import { fightLabel, REEL_TIME, ReelGame } from '../src/game/tools/minigame';
+import type { RailInfo } from '../src/game/tools/targets';
+import type { ViewModel } from '../src/game/tools/viewmodel';
+import { cardDuration, cardStamp, collectionPage, fishHint, fishSvg, showCatchCard, treasureSvg } from '../src/ui/collection';
+import type { UiEnv } from '../src/ui/env';
+import type { VNode } from '../src/ui/vdom';
 import { FISH, FISH_IDS, FISH_SPECIES, RARITY_STARS, REGION_SHORT, TREASURES } from '../src/data/fish';
 import { REGIONS } from '../src/data/regions';
 import {
@@ -345,5 +357,202 @@ describe('[pecera] guardado y carga', () => {
     expect(again.fishCollection().caught).toBe(1);
     expect(sanitizeCollection(null)).toBeNull();
     expect(sanitizeCollection({})).toEqual(emptyCollection());
+  });
+});
+
+/* ------------------------------------------------------------------ */
+/* Presentación: carácter en la pelea, dibujos, tarjeta y página        */
+/* ------------------------------------------------------------------ */
+
+function lcg(seed: number): () => number {
+  let s = seed >>> 0;
+  return () => {
+    s = (Math.imul(s, 1664525) + 1013904223) >>> 0;
+    return s / 4294967296;
+  };
+}
+
+function playReel(g: ReelGame, strat: (g: ReelGame) => boolean, fps = 60): ReelGame {
+  for (let i = 0; i < REEL_TIME * fps + 10 && g.result === 'playing'; i++) g.step(1 / fps, strat(g));
+  return g;
+}
+
+/** Cuánto recorre el centro de la zona verde en la pelea (lo que corre el pez). */
+function zoneTravel(g: ReelGame): number {
+  let d = 0;
+  for (let t = 1.5; t < REEL_TIME; t += 0.02) d += Math.abs(g.centerAt(t + 0.02) - g.centerAt(t));
+  return d;
+}
+
+describe('[pecera] carácter del pez en la pelea', () => {
+  it('sin carácter la pelea es la de siempre; con él, cada uno se juega distinto y se puede ganar', () => {
+    const a = playReel(new ReelGame(lcg(7), 0.5), (g) => g.autoHold());
+    const b = playReel(new ReelGame(lcg(7), 0.5, null), (g) => g.autoHold());
+    expect({ r: a.result, t: a.t, p: a.progress }).toEqual({ r: b.result, t: b.t, p: b.progress });
+    const tempers: FishTemper[] = ['tranquilo', 'rapido', 'tirones', 'nervioso'];
+    for (const temper of tempers) {
+      for (const vivo of [0.2, 0.55, 0.9]) {
+        const g = playReel(new ReelGame(lcg(11), vivo, temper), (x) => x.autoHold());
+        expect(g.result, `${temper} ${vivo}`).toBe('caught');
+      }
+    }
+    expect(zoneTravel(new ReelGame(lcg(3), 0.5, 'rapido'))).toBeGreaterThan(zoneTravel(new ReelGame(lcg(3), 0.5, 'tranquilo')) * 1.5);
+    expect(zoneTravel(new ReelGame(lcg(3), 0.5, 'nervioso'))).toBeGreaterThan(zoneTravel(new ReelGame(lcg(3), 0.5)));
+  });
+
+  it('tirones: la tensión sube de golpe cada poco (aflojar a tiempo); sin soltar se rompe antes', () => {
+    const g = new ReelGame(lcg(5), 0.4, 'tirones');
+    let jumped = 0;
+    let prev = g.tension;
+    for (let i = 0; i < 5 * 60; i++) {
+      g.step(1 / 60, false);
+      if (g.jerking && g.tension > prev) jumped++;
+      prev = g.tension;
+    }
+    expect(g.jerks).toBeGreaterThanOrEqual(2);
+    expect(jumped).toBeGreaterThan(0);
+    const calm = playReel(new ReelGame(lcg(5), 0.4), () => true);
+    const jerky = playReel(new ReelGame(lcg(5), 0.4, 'tirones'), () => true);
+    expect(calm.result).toBe('snapped');
+    expect(jerky.result).toBe('snapped');
+    expect(jerky.t).toBeLessThanOrEqual(calm.t);
+  });
+
+  it('el titular de la pelea anuncia el carácter (la especie se ve al sacarlo)', () => {
+    expect(fightLabel('rapido', 'comun', 0.5)).toBe('¡Pez rápido!');
+    expect(fightLabel('tirones', 'rara', 0.5)).toBe('¡Da tirones!');
+    expect(fightLabel('nervioso', 'poco_comun', 0.5)).toBe('¡Pez nervioso!');
+    expect(fightLabel('tranquilo', 'comun', 0.9)).toBe('¡Pez grande!');
+    expect(fightLabel('rapido', 'legendaria', 0.1)).toBe('¡Algo brilla!');
+    expect(fightLabel(null, null, 0.9)).toBe('¡Pez grande!');
+  });
+});
+
+describe('[pecera] dibujos, tarjeta y página', () => {
+  it('cada especie y tesoro tiene su dibujo SVG (sin valores rotos) y recortes propios por sitio', () => {
+    for (const sp of FISH_SPECIES) {
+      const s = fishSvg(sp.id, 'pz');
+      expect(s.startsWith('<svg')).toBe(true);
+      expect(s).not.toMatch(/undefined|NaN/);
+      expect(s).toContain(sp.look.body);
+      const ids = [...s.matchAll(/id="([^"]+)"/g)].map((m) => m[1]);
+      for (const id of ids) expect(fishSvg(sp.id, 'det')).not.toContain(`id="${id}"`);
+    }
+    for (const t of TREASURES) {
+      const s = treasureSvg(t.id);
+      expect(s.startsWith('<svg')).toBe(true);
+      expect(s).not.toMatch(/undefined|NaN/);
+    }
+    // Formas distintas: no hay dos especies con el mismo dibujo.
+    expect(new Set(FISH_SPECIES.map((sp) => fishSvg(sp.id, 'u'))).size).toBe(FISH_SPECIES.length);
+  });
+
+  it('pistas cortas, sello y duración de la tarjeta', () => {
+    expect(fishHint(FISH['sardina']!).where).toBe('Todo el mar');
+    expect(fishHint(FISH['anguila']!).where).toBe('Sargazos +2');
+    expect(fishHint(FISH['pez_fantasma']!)).toMatchObject({ when: ['noche'], weather: ['niebla'] });
+    expect(cardStamp({ isNew: true, isRecord: false })).toBe('¡Nuevo!');
+    expect(cardStamp({ isNew: false, isRecord: true })).toBe('¡Récord!');
+    expect(cardStamp({ isNew: false, isRecord: false })).toBeNull();
+    expect(cardDuration({ isNew: true, rarity: 'legendaria' })).toBeGreaterThan(cardDuration({ isNew: true, rarity: 'comun' }));
+    expect(cardDuration({ isNew: false, isRecord: false })).toBeLessThan(cardDuration({ isNew: false, isRecord: true }));
+    // Sin navegador, la tarjeta no hace nada (ni falla).
+    expect(() => showCatchCard({ id: 'caballa', name: 'Caballa', rarity: 'comun', cm: 30, qty: 1, isNew: true, isRecord: false, prevBest: 0, count: 1, caught: 1, total: 20 })).not.toThrow();
+  });
+
+  it('página Pecera: todas las especies, las pescadas con récord y capturas, las otras en silueta con pista', () => {
+    const sim = fishing(40, { region: 'templadas', hour: 23 });
+    sim.state.collection = emptyCollection();
+    sim.state.collection.fish['caballa'] = { n: 5, best: 39, first: 0 };
+    sim.state.collection.fish['calamar'] = { n: 2, best: 41, first: 0 };
+    sim.state.collection.treasures = { moneda: 1 };
+    let refreshed = 0;
+    const env = { ctx: { sim, bus: sim.bus }, refresh: () => refreshed++ } as unknown as UiEnv;
+    const page = collectionPage(env);
+    const all: VNode[] = [];
+    const walk = (n: VNode | string): void => {
+      if (typeof n === 'string') return;
+      all.push(n);
+      n.children.forEach(walk);
+    };
+    walk(page);
+    const cls = (n: VNode) => String(n.props['class'] ?? '');
+    const text = (n: VNode | string): string => (typeof n === 'string' ? n : n.children.map(text).join(''));
+    const cells = all.filter((n) => /(^|\s)pz-cell(\s|$)/.test(cls(n)));
+    expect(cells.length).toBe(FISH_SPECIES.length);
+    expect(cells.filter((n) => /is-caught/.test(cls(n))).length).toBe(2);
+    const cab = cells.find((n) => n.key === 'caballa')!;
+    expect(text(cab)).toContain('Caballa');
+    expect(text(cab)).toContain('39');
+    const unknown = cells.find((n) => n.key === 'pez_fantasma')!;
+    expect(text(unknown)).toContain('?');
+    expect(text(unknown)).not.toContain('Pez fantasma');
+    expect(String(unknown.props['aria-label'])).toMatch(/sin pescar/i);
+    // Las que faltan y pican ahora (noche en Templadas: la sardina sí, el calamar ya está) llevan burbuja.
+    const sardina = cells.find((n) => n.key === 'sardina')!;
+    expect(/is-now/.test(cls(sardina))).toBe(true);
+    expect(text(page)).toContain('2/20'.replace('20', String(FISH_SPECIES.length)));
+    expect(all.filter((n) => /(^|\s)pz-tr(\s|$)/.test(cls(n))).length).toBe(TREASURES.length);
+    // Elegir una especie repinta.
+    (cab.props['onclick'] as () => void)();
+    expect(refreshed).toBe(1);
+  });
+
+  it('la caña pelea con el pez enganchado (carácter y rareza) y lo suelta si se escapa', () => {
+    const sim = fishing(50, { region: 'templadas', hour: 12 });
+    let released = 0;
+    const realRelease = sim.releaseFish.bind(sim);
+    sim.releaseFish = () => {
+      released++;
+      realRelease();
+    };
+    const toasts: string[] = [];
+    const env: ToolEnv = {
+      ctx: { sim, bus: sim.bus } as unknown as GameContext,
+      vm: { play() {}, stop() {}, setPart() {}, kick() {} } as unknown as ViewModel,
+      fx: new ToolEffects(new THREE.Scene()),
+      handWorld: (_a, out) => out.set(0, 4.5, 6.5),
+      shipToWorld: (x, y, z, out) => out.set(x, y, z),
+      waterHeight: () => 0,
+      sfx() {},
+      toast: (t) => {
+        toasts.push(t);
+      },
+      toolUsed() {},
+    };
+    const rail = { ok: true, reason: null, nx: 0, nz: 1, edgeX: 0, edgeZ: 7, edgeDist: 0.5, posOk: true } as RailInfo;
+    const run = (f: FishingTool, phase: string, max = 30) => {
+      for (let t = 0; f.phase !== phase && t < max; t += 1 / 60) {
+        f.update(1 / 60);
+        f.late(1 / 60);
+      }
+    };
+    const f = new FishingTool(env, lcg(3));
+    f.cast(rail, { x: 0, y: 0, z: 1 });
+    run(f, 'bite');
+    f.click();
+    expect(f.phase).toBe('fight');
+    expect(f.hooked).not.toBeNull();
+    expect(f.game!.temper).toBe(FISH[f.hooked!.id]!.temper);
+    expect(sim.state.collection!.hooked?.id).toBe(f.hooked!.id);
+    f.setHold(false);
+    run(f, 'waiting', REEL_TIME + 1);
+    expect(f.lastFight?.result).toBe('escaped');
+    expect(released).toBe(1);
+    expect(sim.state.collection!.hooked).toBeUndefined();
+    // Otra picada, jugada bien: sale el pez enganchado (sin el aviso de texto: va en su tarjeta).
+    run(f, 'bite');
+    f.click();
+    const id = f.hooked!.id;
+    for (let t = 0; f.phase === 'fight' && t < REEL_TIME + 1; t += 1 / 60) {
+      f.setHold(f.game!.autoHold());
+      f.update(1 / 60);
+      f.late(1 / 60);
+    }
+    expect(f.lastFight?.result).toBe('caught');
+    const got = sim.fishCollection().entries.filter((e) => e.caught).map((e) => e.sp.id);
+    if (sim.state.player.stats.fishCaught > 0) expect(got).toContain(id);
+    expect(toasts.some((t) => /^¡Pescas un pescado!/.test(t))).toBe(false);
+    env.fx.dispose();
   });
 });

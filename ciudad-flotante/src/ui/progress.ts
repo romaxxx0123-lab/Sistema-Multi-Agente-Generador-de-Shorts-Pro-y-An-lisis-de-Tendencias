@@ -147,6 +147,8 @@ export class ProgressUi {
   enabled = !automated();
   /** Contadores de la tarjeta del día ya «sonados» (para el pop de cada uno). */
   private popped = 0;
+  /** Segundos de la salida en curso (null si aún no sale). */
+  private leave: number | null = null;
 
   constructor(
     parent: HTMLElement,
@@ -185,6 +187,7 @@ export class ProgressUi {
       this.show({ kind: 'dia', summary: sum });
       return sum;
     }) as never);
+    registerDebug('progresoInsignias', (() => RANKS.map((_, i) => rankBadgeSvg(i))) as never);
     registerDebug('progreso', (() => ({ rango: ctx.sim.rank(), resumen: ctx.sim.daySummary(), cola: this.queue.length, actual: this.cur?.kind ?? null, activo: this.enabled })) as never);
   }
 
@@ -229,6 +232,7 @@ export class ProgressUi {
   dismiss(): void {
     if (!this.cur) return;
     this.cur = null;
+    this.leave = null;
     patch(this.el, null);
     this.fxEl.textContent = '';
   }
@@ -257,7 +261,16 @@ export class ProgressUi {
         if (input.pressed('KeyE')) input.consume('KeyE');
         if (input.pressed('Enter')) input.consume('Enter');
       }
-      if (this.age >= ttl || key) this.dismiss();
+      // La salida se anima los últimos 0,4 s (tiempo de juego: con pocos fps no se adelanta).
+      const root = this.el.firstElementChild;
+      if ((this.age >= ttl - 0.4 || key) && root && !root.classList.contains('pg-out')) {
+        root.classList.add('pg-out');
+        this.leave = key ? 0.3 : Math.max(0, ttl - this.age);
+      }
+      if (this.leave !== null) {
+        this.leave -= step;
+        if (this.leave <= 0) this.dismiss();
+      }
       return;
     }
     if (!this.enabled || o.blocked || o.sleeping) return;
@@ -283,6 +296,9 @@ export class ProgressUi {
     this.cur = it;
     this.age = 0;
     this.popped = 0;
+    this.leave = null;
+    // Nodo nuevo cada vez (las animaciones de entrada vuelven a empezar).
+    patch(this.el, null);
     if (it.kind === 'rango') {
       patch(this.el, this.rankNode(it.rank, it.reward, it.decor));
       this.confetti(RANKS[it.rank]?.color ?? '#ffd23f');

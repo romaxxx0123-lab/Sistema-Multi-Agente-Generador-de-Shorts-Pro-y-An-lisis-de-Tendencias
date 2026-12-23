@@ -7,6 +7,8 @@
  *  - 'fundido': fundido a negro y vuelta.
  *  - 'sueno': fundido a negro con «Zzz» que suben (al quedarse dormido).
  *  - 'amanecer': empieza tapado con el color del alba y se aclara (al despertar).
+ *  - 'parpadeo': fundido a negro muy corto (~0,2 s) para los cortes de cámara sin balanceo
+ *    (foco de cámara con el ajuste `cameraMotion` a 0).
  *
  * No depende de `animationend` ni de transiciones CSS: avanza con `update(dt)` desde el bucle de la
  * interfaz (y `finish()` la termina de golpe), así que funciona igual en las pruebas sin navegador.
@@ -14,7 +16,7 @@
  */
 import { h, patch, type VNode } from './vdom';
 
-export type TransitionKind = 'iris' | 'fundido' | 'sueno' | 'amanecer';
+export type TransitionKind = 'iris' | 'fundido' | 'sueno' | 'amanecer' | 'parpadeo';
 
 export interface TransitionTiming {
   /** Segundos cerrando (tapando). */
@@ -31,6 +33,7 @@ export const TRANSITION_TIMING: Record<TransitionKind, TransitionTiming> = {
   fundido: { inDur: 0.4, hold: 0.15, outDur: 0.5 },
   sueno: { inDur: 0.7, hold: 0.9, outDur: 0.8 },
   amanecer: { inDur: 0, hold: 0.25, outDur: 1.3 },
+  parpadeo: { inDur: 0.08, hold: 0.03, outDur: 0.1 },
 };
 
 type Phase = 'in' | 'hold' | 'out';

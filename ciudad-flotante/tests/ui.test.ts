@@ -469,6 +469,37 @@ describe('paneles: pilas, combustible, guardar y avisos', () => {
     expect(sim2.state.player.inventory.slots[5]?.id).toBe('llave_inglesa');
   });
 
+  it('la comida de la bandeja de la cocina va a la barra rápida (para comer con F) aunque esté llena de materiales', () => {
+    const sim = newSim();
+    const { env } = fakeEnv(sim);
+    const coc = mod(sim, 'cocina');
+    const tray: InvRef = { kind: 'module', id: coc.id, slot: 'inventory' };
+    const pinv = sim.state.player.inventory;
+    pinv.slots[3] = { id: 'conserva', qty: 1 };
+    pinv.slots[4] = { id: 'agua_potable', qty: 1 };
+    pinv.slots[5] = { id: 'madera', qty: 4 };
+    pinv.slots[6] = { id: 'tela', qty: 2 };
+    pinv.slots[7] = { id: 'tornillos', qty: 2 };
+    coc.inventory!.slots[0] = { id: 'pescado_asado', qty: 1 };
+    quickMove(env, tray, 0, PLAYER, 'stack');
+    const k = pinv.slots.findIndex((x) => x?.id === 'pescado_asado');
+    expect(k).toBeGreaterThanOrEqual(0);
+    expect(k).toBeLessThan(HOTBAR_SLOTS);
+    // Cede un material; la otra comida, la bebida y las herramientas siguen a mano. Nada se pierde.
+    for (const id of ['gancho', 'martillo', 'cubo', 'conserva', 'agua_potable']) expect(pinv.slots.slice(0, HOTBAR_SLOTS).some((x) => x?.id === id), id).toBe(true);
+    expect(countItem(pinv, 'madera') + countItem(pinv, 'tela') + countItem(pinv, 'tornillos')).toBe(8);
+    // Con la barra llena de herramientas y comida, a la mochila (no desplaza nada útil).
+    const sim2 = newSim();
+    const e2 = fakeEnv(sim2).env;
+    const c2 = mod(sim2, 'cocina');
+    const p2 = sim2.state.player.inventory;
+    for (let i = 3; i < HOTBAR_SLOTS; i++) p2.slots[i] = { id: 'conserva', qty: 1 + i };
+    p2.slots[3] = { id: 'agua_potable', qty: 1 };
+    c2.inventory!.slots[0] = { id: 'pescado_asado', qty: 1 };
+    quickMove(e2, { kind: 'module', id: c2.id, slot: 'inventory' }, 0, PLAYER, 'stack');
+    expect(p2.slots.findIndex((x) => x?.id === 'pescado_asado')).toBeGreaterThanOrEqual(HOTBAR_SLOTS);
+  });
+
   it('«Tomar todo» coloca herramientas y comida en la barra y los materiales en la mochila', () => {
     const sim = newSim();
     const { env, toasts } = fakeEnv(sim);

@@ -68,7 +68,11 @@
   margin-left: -280px;
   pointer-events: auto;
   cursor: pointer;
-  animation: pg-rank-out 0.45s ease-in 5.55s forwards;
+}
+
+/* Salida (la pone progress.ts al final de su tiempo en pantalla, medido en tiempo de juego). */
+.ui-root .pg-rank.pg-out {
+  animation: pg-rank-out 0.4s ease-in forwards;
 }
 
 @keyframes pg-rank-out {
@@ -298,9 +302,22 @@
   pointer-events: auto;
   cursor: pointer;
   transform: rotate(-2deg);
-  animation:
-    pg-tag-in 0.4s var(--bounce) both,
-    pg-tag-out 0.35s ease-in 2.85s forwards;
+  animation: pg-tag-in 0.4s var(--bounce) both;
+}
+
+.ui-root .pg-stamp.pg-out,
+.ui-root .pg-day.pg-out .pg-day-card {
+  animation: pg-tag-out 0.35s ease-in forwards;
+}
+
+.ui-root .pg-day.pg-out {
+  animation: pg-fade-out 0.35s ease-in forwards;
+}
+
+@keyframes pg-fade-out {
+  to {
+    opacity: 0;
+  }
 }
 
 /* Con un panel abierto (a la derecha), el sello sale a la izquierda. */
@@ -405,9 +422,7 @@
   pointer-events: auto;
   cursor: pointer;
   transform: rotate(-1.5deg);
-  animation:
-    pg-card-in 0.7s var(--bounce) both,
-    pg-tag-out 0.4s ease-in 13.6s forwards;
+  animation: pg-card-in 0.7s var(--bounce) both;
 }
 
 @keyframes pg-card-in {

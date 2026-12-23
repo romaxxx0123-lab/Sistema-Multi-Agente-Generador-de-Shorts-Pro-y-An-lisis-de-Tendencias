@@ -114,6 +114,8 @@ export class Interaction implements ToolEnv {
   private readonly hook: HookTool;
   private readonly fishing: FishingTool;
   private timed: TimedAction | null = null;
+  /** F o clic derecho pulsados mientras aún se come o se bebe: se toma al acabar (segundos de margen). */
+  private useBuffer = 0;
   /** Obra en la que se está ayudando con el martillo (-1 = ampliación del casco). */
   private building: { id: number; hits: number } | null = null;
   /** E pulsada sobre un objetivo con acción directa: al soltar se hace; si se mantiene, panel. */
@@ -457,6 +459,7 @@ export class Interaction implements ToolEnv {
     this.timed = null;
     this.building = null;
     this.eHold = null;
+    this.useBuffer = 0;
   }
 
   /* ================================================================== */
@@ -539,7 +542,14 @@ export class Interaction implements ToolEnv {
     }
 
     // --- Clic derecho / F: consumible ---
-    if ((input.pressed('Mouse2') || input.pressed('KeyF')) && !this.timed && !this.hook.busy && !this.fishing.busy) this.consume(heldId);
+    // Pulsado mientras aún se come o se bebe, no se pierde: se toma en cuanto se acaba.
+    const usePressed = input.pressed('Mouse2') || input.pressed('KeyF');
+    if (usePressed && this.timed?.kind === 'eat') this.useBuffer = Math.max(0, this.timed.dur - this.timed.t) + 0.3;
+    else if (this.useBuffer > 0) this.useBuffer = Math.max(0, this.useBuffer - dt);
+    if ((usePressed || this.useBuffer > 0) && !this.timed && !this.hook.busy && !this.fishing.busy) {
+      this.useBuffer = 0;
+      this.consume(heldId);
+    }
   }
 
   /** Acción directa de la tecla E sobre el objetivo (null = E abre su panel al momento). */

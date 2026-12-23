@@ -6,6 +6,11 @@
  * corcho se hunde: hay BITE_WINDOW s para hacer clic → `sim.catchFish()`) → `reeling`
  * (el pez sale del agua hacia la mano) → `retract` (el corcho vuelve a la punta).
  * Si no se hace clic a tiempo: "Se ha escapado" y se sigue esperando otra picada.
+ *
+ * Pecera (src/sim/collection.ts): al empezar la pelea, `sim.hookFish()` decide la especie y su talla,
+ * que marcan el carácter del pez en la pelea (rápido, tirones, nervioso…) y su viveza; al sacarlo,
+ * `catchFish` devuelve la captura anotada y sale la tarjeta grande (`showCatchCard`). Si se escapa o
+ * se rompe el sedal, `sim.releaseFish()`.
  */
 import * as THREE from 'three';
 import type { PromptInfo } from '../types';
@@ -13,7 +18,9 @@ import { clamp01, easeOutCubic, type V3 } from './aim';
 import { finiteVec } from './effects';
 import type { ToolEnv } from './env';
 import type { RailInfo } from './targets';
-import { fishLabel, fishVivo, ReelGame, ReelView } from './minigame';
+import { fightLabel, fishLabel, fishVivo, ReelGame, ReelView } from './minigame';
+import type { CatchResult, HookedView } from '../../sim/collection';
+import { showCatchCard, watchCollection } from '../../ui/collection';
 
 /**
  * `fight`: tras el clic en la picada, pelea con el pez (ver `ReelGame`): mantener el clic tira,
@@ -66,10 +73,16 @@ export class FishingTool {
   private readonly view = new ReelView();
   private reelSfx = 0;
 
+  /** Pez enganchado en la pelea en curso (especie y talla de la Pecera). */
+  hooked: HookedView | null = null;
+
   constructor(
     private readonly env: ToolEnv,
     private readonly rng: () => number = Math.random,
-  ) {}
+  ) {
+    // Tarjetas de los tesoros de los cofres (evento de la Pecera en el bus).
+    watchCollection((env.ctx as { bus?: Parameters<typeof watchCollection>[0] }).bus);
+  }
 
   get busy(): boolean {
     return this.phase !== 'idle';
@@ -137,17 +150,23 @@ export class FishingTool {
     this.holding = !!down;
   }
 
-  /** Empieza la pelea: el pez es más vivo cuanto más grande y cuantos más días se llevan. */
+  /**
+   * Empieza la pelea: el pez es más vivo cuanto más grande, más raro y cuantos más días se llevan, y
+   * pelea según el carácter de su especie (la decide la Pecera al picar).
+   */
   private startFight(): void {
-    const size = clamp01(this.rng());
-    const days = this.env.ctx.sim.state.player.stats?.daysSurvived ?? 0;
-    this.game = new ReelGame(this.rng, fishVivo(days, size));
+    const sim = this.env.ctx.sim;
+    const hooked = typeof sim.hookFish === 'function' ? sim.hookFish() : null;
+    this.hooked = hooked;
+    const size = hooked ? hooked.size : clamp01(this.rng());
+    const days = sim.state.player.stats?.daysSurvived ?? 0;
+    this.game = new ReelGame(this.rng, Math.min(1, fishVivo(days, size) + (hooked?.vivo ?? 0)), hooked?.temper ?? null);
     this.phase = 'fight';
     this.t = 0;
     this.reelSfx = 0;
     this.holding = true;
     const motion = (this.env.ctx as { settings?: { cameraMotion?: number } }).settings?.cameraMotion;
-    this.view.show(fishLabel(size), motion === 0);
+    this.view.show(hooked ? fightLabel(hooked.temper, hooked.rarity, size) : fishLabel(size), motion === 0, hooked?.rarity ?? null);
     this.env.vm.kick(0.8);
     this.env.sfx('carrete', this.env.ctx.sim.state.player.pos);
   }
@@ -164,6 +183,7 @@ export class FishingTool {
       return;
     }
     this.streak = 0;
+    this.releaseHooked();
     this.env.toolUsed('cana', 'fail');
     this.env.sfx(g.result === 'snapped' ? 'sedal_roto' : 'escapado', { x: this.tx, y: this.bob.y, z: this.tz });
     if (g.result === 'snapped') {
@@ -179,12 +199,21 @@ export class FishingTool {
     }
   }
 
+  /** El pez enganchado se pierde (escapa, sedal roto o se recoge la caña). */
+  private releaseHooked(): void {
+    if (!this.hooked) return;
+    this.hooked = null;
+    const sim = this.env.ctx.sim;
+    if (typeof sim.releaseFish === 'function') sim.releaseFish();
+  }
+
   cancel(message?: string): void {
     if (!this.busy) return;
     if (message) this.env.toast(message, 'info');
     if (this.game) {
       this.game = null;
       this.view.hide();
+      this.releaseHooked();
     }
     if (this.phase === 'casting') {
       this.finish();
@@ -216,6 +245,7 @@ export class FishingTool {
     this.fishFlying = 0;
     if (this.game) this.view.hide();
     this.game = null;
+    this.releaseHooked();
     this.env.vm.setPart('colgante', true);
     this.env.vm.stop();
   }
@@ -233,16 +263,23 @@ export class FishingTool {
 
   private catchNow(perfect = false): void {
     const sim = this.env.ctx.sim;
+    const bus = (this.env.ctx as { bus?: Parameters<typeof showCatchCard>[1] }).bus ?? null;
     const before = sim.state.player.stats.fishCaught;
-    const res = sim.catchFish();
+    const res: CatchResult = sim.catchFish();
+    this.hooked = null;
     if (res.ok) {
-      this.env.toast(res.msg ?? '¡Captura!', 'good');
+      // Un pez sale en su tarjeta grande (especie y talla): el aviso solo si no cabía en la mochila.
+      if (res.fish) {
+        showCatchCard(res.fish, bus);
+        if (res.msg && /caja/.test(res.msg)) this.env.toast(res.msg, 'good');
+      } else this.env.toast(res.msg ?? '¡Captura!', 'good');
       if (perfect) {
         // Premio a la pelea perfecta: otra tirada de la sim (con su misma probabilidad) y racha.
         this.streak++;
-        const extra = sim.catchFish();
+        const extra: CatchResult = sim.catchFish();
         this.env.toast(this.streak > 1 ? `¡Perfecta! Racha ×${this.streak}` : '¡Perfecta! +1 tirada', 'good');
-        if (extra.ok && extra.msg) this.env.toast(extra.msg, 'good');
+        if (extra.ok && extra.fish) showCatchCard(extra.fish, bus, true);
+        else if (extra.ok && extra.msg) this.env.toast(extra.msg, 'good');
         this.env.toolUsed('cana', 'hit');
         this.env.sfx('pesca_perfecta', sim.state.player.pos);
         this.env.fx.particles.burst(this.bob, { count: 22, color: '#ffe070', color2: '#8fe06a', speed: 2.2, up: 4, life: 0.8, size: 0.08, gravity: 7, floor: this.bob.y - 0.3 });

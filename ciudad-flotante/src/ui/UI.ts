@@ -26,6 +26,7 @@ import { Hud } from './hud';
 import { Intro, introWanted } from './intro';
 import { Menus } from './menus';
 import { Transition, type TransitionKind } from './transition';
+import { listPitch, tabPitch } from './pitch';
 import { renderPanel } from './panels/index';
 import { newPages, PageReader, pageDestination } from './story';
 import { ProgressUi } from './progress';
@@ -257,6 +258,8 @@ export class UI {
   private navByKey = false;
   private cursorKey = '';
   private lastHoverSfx = 0;
+  /** Tono de la próxima lengüeta (1 hacia atrás, 1,06 hacia delante). */
+  private tabPitch = 1;
   private lastHoverEl: Element | null = null;
   /** Pestaña activa del panel montado (para el sentido del deslizamiento al cambiar). */
   private tabIdx = -1;
@@ -389,7 +392,10 @@ export class UI {
           if ((e as MouseEvent).detail !== 0 || !b.closest('.ui-menus')) b.blur();
           // Las lengüetas de los paneles pasan página con su propio sonido.
           // (Los menús ponen sus propios sonidos: aceptar, lengüeta, error.)
-          if (!b.closest('.ui-menus')) this.sfx(b.classList.contains('tab') && b.closest('.ui-panels') ? 'ui_tab' : 'ui_clic');
+          if (!b.closest('.ui-menus')) {
+            if (b.classList.contains('tab') && b.closest('.ui-panels')) this.sfx('ui_tab', this.tabPitch);
+            else this.sfx('ui_clic');
+          }
         } else if (!this.quietClick && (e.target as Element | null)?.closest?.('.ui-panels .inv-slot:not(.empty), .ui-panels .rc-row')) {
           // Ranuras y recetas (no son botones): un «pop» al cogerlas o elegirlas.
           this.sfx('ui_pop');
@@ -727,7 +733,8 @@ export class UI {
     this.wasSleeping = sl;
     // Al despertar, la tarjeta del día (si pasó uno) sale tras el amanecer.
     if (!sl) this.progress.onWake();
-    if (!p.alive || (this.ctx.mode !== 'play' && this.ctx.mode !== 'build') || this.fx.active) return;
+    // Un parpadeo del foco de cámara no se come el fundido del sueño (run lo termina antes).
+    if (!p.alive || (this.ctx.mode !== 'play' && this.ctx.mode !== 'build') || (this.fx.active && this.fx.current !== 'parpadeo')) return;
     this.fx.run(sl ? 'sueno' : 'amanecer');
   }
 
@@ -764,19 +771,28 @@ export class UI {
   }
 
   /** Sonido de interfaz (sin posición): lo reproduce el área de audio si lo conoce. */
-  private sfx(name: string): void {
-    this.ctx.bus.emit('sfx', { name });
+  private sfx(name: string, pitch?: number): void {
+    this.ctx.bus.emit('sfx', pitch === undefined || pitch === 1 ? { name } : { name, pitch });
   }
 
   /* ------------------------------------------------------------------ */
   /* Cursor de selección y teclado dentro de los paneles                 */
   /* ------------------------------------------------------------------ */
 
-  private hoverSfx(): void {
+  /**
+   * «Tic» al mover el cursor por una lista: sube medio tono suave por cada puesto (1 + 0,03·índice,
+   * hasta el 10.º), así se oye por dónde va la selección.
+   */
+  private hoverSfx(el?: Element | null): void {
     const now = performance.now();
     if (now - this.lastHoverSfx < HOVER_SFX_GAP) return;
     this.lastHoverSfx = now;
-    this.sfx('ui_hover');
+    let i = 0;
+    if (el) {
+      const items = this.navItems();
+      i = Math.max(0, items.indexOf(el));
+    }
+    this.sfx('ui_hover', listPitch(i));
   }
 
   /** Conversación y timón llevan su propio cursor y teclado (área «foco»): ahí no se pinta el aro. */
@@ -791,7 +807,7 @@ export class UI {
     const over = t?.closest?.(PANEL_HOVER_SEL) ?? null;
     if (over !== this.lastHoverEl) {
       this.lastHoverEl = over;
-      if (over && !over.matches(':disabled')) this.hoverSfx();
+      if (over && !over.matches(':disabled')) this.hoverSfx(over.closest(PANEL_NAV_SEL));
     }
     const nav = t?.closest?.(PANEL_NAV_SEL) ?? null;
     if (nav && nav !== this.navEl && nav.closest('.ui-panels .pn')) {
@@ -860,8 +876,9 @@ export class UI {
     if (!items.length) return;
     const cur = this.navEl && this.navEl.isConnected && items.includes(this.navEl) ? this.navEl : null;
     if (!cur) {
-      this.setNav(this.preferredNav(), true);
-      this.hoverSfx();
+      const first = this.preferredNav();
+      this.setNav(first, true);
+      this.hoverSfx(first);
       return;
     }
     const box = (el: Element): NavBox<Element> => {
@@ -882,7 +899,7 @@ export class UI {
     }
     this.setNav(next, true);
     (next as HTMLElement).scrollIntoView?.({ block: 'nearest', inline: 'nearest' });
-    this.hoverSfx();
+    this.hoverSfx(next);
   }
 
   /** Intro/Espacio: la acción de la opción elegida (en una receta ya elegida, su acción principal). */
@@ -910,7 +927,7 @@ export class UI {
       const first = this.panelLayer.querySelector('.it-actions .btn:not(:disabled)');
       if (first) {
         this.setNav(first, true);
-        this.hoverSfx();
+        this.hoverSfx(first);
         return;
       }
       this.sfx('ui_error');
@@ -942,7 +959,13 @@ export class UI {
     let i = tabs.findIndex((t) => t.classList.contains('active'));
     if (i < 0) i = 0;
     const next = tabs[(i + step + tabs.length) % tabs.length]!;
-    next.click();
+    // La lengüeta suena un poco más aguda hacia delante (E) que hacia atrás (Q).
+    this.tabPitch = tabPitch(step);
+    try {
+      next.click();
+    } finally {
+      this.tabPitch = 1;
+    }
     return true;
   }
 

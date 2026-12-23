@@ -71,6 +71,8 @@ export interface ProgressState {
   /** Día en curso y contadores al empezarlo (para el resumen). */
   dayN: number;
   dayBase: DayCounters;
+  /** Habitantes a bordo al empezar el día (ids): los que no estaban son los recién llegados. */
+  dayCrew?: string[];
   /** Logros conseguidos y rango alcanzado en el día en curso. */
   todayAch: string[];
   todayRank: number | null;
@@ -274,7 +276,7 @@ function counters(st: GameState): DayCounters {
 export function createProgress(st: GameState): ProgressState {
   const achieved: Record<string, number> = {};
   for (const a of ACHIEVEMENTS) if (metricValue(st, a.metric) >= a.goal) achieved[a.id] = st.time;
-  return { rank: computeRank(st), achieved, dayN: dayOf(st.time), dayBase: counters(st), todayAch: [], todayRank: null, last: null };
+  return { rank: computeRank(st), achieved, dayN: dayOf(st.time), dayBase: counters(st), dayCrew: st.npcs.map((n) => n.id), todayAch: [], todayRank: null, last: null };
 }
 
 /** Progreso de la partida (se crea en silencio si falta). */
@@ -318,7 +320,13 @@ export function tickProgress(sim: Simulation): void {
   }
   const p = st.progress;
   const day = dayOf(st.time);
-  if (day !== p.dayN) closeDay(sim, p, day);
+  if (day > p.dayN) closeDay(sim, p, day);
+  else if (day < p.dayN) {
+    // El reloj ha ido hacia atrás (depuración): se empieza el día de nuevo, sin resumen.
+    p.dayN = day;
+    p.dayBase = counters(st);
+    p.dayCrew = st.npcs.map((n) => n.id);
+  }
   for (const a of ACHIEVEMENTS) {
     if (p.achieved[a.id] !== undefined) continue;
     if (metricValue(st, a.metric) >= a.goal) unlockAchievement(sim, p, a);
@@ -374,12 +382,13 @@ function closeDay(sim: Simulation, p: ProgressState, day: number): void {
     built: Math.max(0, now.built - b.built),
     repairs: Math.max(0, now.repairs - b.repairs),
     fires: Math.max(0, now.fires - b.fires),
-    newcomers: st.npcs.filter((n) => n.joinedDay === done).map((n) => n.name),
+    newcomers: st.npcs.filter((n) => (p.dayCrew ? !p.dayCrew.includes(n.id) : n.joinedDay === done && done > 1)).map((n) => n.name),
     achievements: [...p.todayAch],
     rank: p.todayRank,
   };
   p.dayN = day;
   p.dayBase = now;
+  p.dayCrew = st.npcs.map((n) => n.id);
   p.todayAch = [];
   p.todayRank = null;
   emitProgress(sim, { kind: 'dia', day: done });
@@ -540,11 +549,14 @@ export function sanitizeProgress(raw: unknown): ProgressState | null {
   const todayAch = Array.isArray(raw['todayAch']) ? (raw['todayAch'] as unknown[]).filter((x): x is string => typeof x === 'string' && achieved[x] !== undefined) : [];
   const tr = raw['todayRank'];
   const r = Math.min(MAX_RANK, rank);
+  const crew = raw['dayCrew'];
+  const crewOk = Array.isArray(crew) && crew.every((x) => typeof x === 'string');
   return {
     rank: r,
     achieved,
     dayN: Math.floor(dayN),
     dayBase: base,
+    ...(crewOk ? { dayCrew: [...(crew as string[])] } : {}),
     todayAch: [...new Set(todayAch)],
     todayRank: isNum(tr) && Number.isInteger(tr) && tr >= 1 && tr <= r ? tr : null,
     last: raw['last'] === null || raw['last'] === undefined ? null : sanitizeSummary(raw['last']),

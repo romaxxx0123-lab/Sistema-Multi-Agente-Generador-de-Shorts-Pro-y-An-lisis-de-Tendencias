@@ -17,6 +17,7 @@ import type { NpcRole, NpcState } from '../../sim/types';
 import type { UiEnv } from '../env';
 import { duration, itemName, signed } from '../fmt';
 import { shade } from '../icons';
+import { listPitch, tabPitch } from '../pitch';
 import { cx, h, type VNode } from '../vdom';
 import { empty, gl, grid, icon } from '../widgets';
 import type { PanelView } from './index';
@@ -266,11 +267,11 @@ export function uiSfx(env: UiEnv, name: string, pitch?: number): void {
 
 let lastHover = 0;
 /** Sonido de hover (como mucho uno cada 70 ms). */
-export function hoverSfx(env: UiEnv): void {
+export function hoverSfx(env: UiEnv, index = 0): void {
   const now = clock();
   if (now - lastHover < 70) return;
   lastHover = now;
-  uiSfx(env, 'ui_hover');
+  uiSfx(env, 'ui_hover', listPitch(index));
 }
 
 /** Opciones de la conversación, en orden: cuidados, Charlar, Dar objeto, Entregar y Ficha. */
@@ -339,7 +340,7 @@ export function dialogOptions(env: UiEnv, npc: NpcState): DialogOption[] {
     run: () => {
       env.ps.tab = 'ficha';
       env.ps.giving = false;
-      uiSfx(env, 'ui_tab');
+      uiSfx(env, 'ui_tab', tabPitch(1));
       env.refresh();
     },
   });
@@ -428,7 +429,7 @@ function fichaRun(env: UiEnv, npc: NpcState, key: string): void {
   const sim = env.ctx.sim;
   if (key === 'back') {
     env.ps.tab = undefined;
-    uiSfx(env, 'ui_tab');
+    uiSfx(env, 'ui_tab', tabPitch(-1));
     env.refresh();
   } else if (key === 'bye') {
     env.close();
@@ -465,7 +466,7 @@ export function dialogKey(env: UiEnv, npcId: string, code: string): boolean {
       const i = st.fsel ? keys.indexOf(st.fsel) : -1;
       const back = code === 'ArrowLeft' || code === 'ArrowUp' || code === 'KeyA' || code === 'KeyW';
       st.fsel = keys[i < 0 ? (back ? keys.length - 1 : 0) : (i + (back ? keys.length - 1 : 1)) % keys.length] ?? null;
-      uiSfx(env, 'ui_hover');
+      uiSfx(env, 'ui_hover', listPitch(st.fsel ? keys.indexOf(st.fsel) : 0));
       env.refresh();
       return true;
     }
@@ -490,7 +491,7 @@ export function dialogKey(env: UiEnv, npcId: string, code: string): boolean {
     const next = moveCursor(st.cursor, opts.length, code);
     if (next !== st.cursor) {
       st.cursor = next;
-      uiSfx(env, 'ui_hover');
+      uiSfx(env, 'ui_hover', listPitch(next));
       env.refresh();
     }
     return true;

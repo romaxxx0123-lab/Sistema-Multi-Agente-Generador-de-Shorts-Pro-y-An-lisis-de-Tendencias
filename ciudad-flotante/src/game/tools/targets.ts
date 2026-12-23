@@ -31,6 +31,12 @@ export const FOCUS_RAY = INTERACT_RANGE + 1.4;
 export const SAME_LEVEL_DY = 1.25;
 /** Distancia (m, en planta) a un módulo para ofrecer repararlo. */
 export const REPAIR_RANGE = 2.2;
+/**
+ * Un gatito plantado delante de un mueble (en su sitio de uso, p. ej. Marina en el fogón) no le
+ * roba la E: si la mira atraviesa al gatito y alcanza el mueble a menos de esta distancia por
+ * detrás, manda el mueble. Para hablarle, se le mira a la cabeza (por encima del mueble).
+ */
+export const NPC_SHIELD = 1.6;
 
 export interface Aim {
   sim: Simulation;
@@ -206,13 +212,18 @@ export function scanFocus(aim: Aim): Focus | null {
   const consider = (f: Focus): void => {
     if (!best || f.score < best.score) best = f;
   };
+  /** El mueble que atraviesa la mira (el más cercano), para no perderlo tras un gatito. */
+  let propHit: Focus | null = null;
 
   // Muebles interactivos.
   for (const p of layout.props) {
     if (!p.interact || !sameLevel(aim, p.y)) continue;
     const box = propBox(p);
     const r = rate(aim, { box, dist: distXZToAabb(pos.x, pos.z, box) }, walls);
-    if (r) consider({ kind: 'prop', key: `prop:${p.key}`, ...r, dist: distXZToAabb(pos.x, pos.z, box), prop: p, moduleId: p.moduleId });
+    if (!r) continue;
+    const f: Focus = { kind: 'prop', key: `prop:${p.key}`, ...r, dist: distXZToAabb(pos.x, pos.z, box), prop: p, moduleId: p.moduleId };
+    consider(f);
+    if (r.direct && (!propHit || f.score < propHit.score)) propHit = f;
   }
 
   // Habitantes presentes.
@@ -224,6 +235,10 @@ export function scanFocus(aim: Aim): Focus | null {
     // Ligera preferencia por las personas frente a los muebles en empate.
     if (r) consider({ kind: 'npc', key: `npc:${n.id}`, ...r, score: r.score - 0.01, dist: d, npc: n });
   }
+  // Gatito delante del mueble al que se apunta: manda el mueble (ver NPC_SHIELD).
+  const npcFirst = best as Focus | null;
+  const hitProp = propHit as Focus | null;
+  if (npcFirst?.kind === 'npc' && npcFirst.direct && hitProp && (hitProp.score - (npcFirst.score + 0.01)) / 0.02 < NPC_SHIELD) best = hitProp;
 
   // Cajas sueltas.
   for (const c of st.crates) {

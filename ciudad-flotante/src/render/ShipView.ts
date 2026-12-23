@@ -260,6 +260,8 @@ export class ShipView {
   private tintKey = '';
   /** Halos de lámparas y faroles (y su reflejo en el agua), de noche. */
   readonly halos: ShipHalos;
+  /** Seguimiento del salto del jugador (polvillo al caer). */
+  private jump: { y: number | null; vy: number; air: number } = { y: null, vy: 0, air: 0 };
   /** Contornos de tinta de los muebles visibles (cambia con la calidad). */
   private outlineOn = outlinesOn();
   private siteKey = '';
@@ -295,7 +297,7 @@ export class ShipView {
    * `stagedFrames` = frames dedicados a adelantar trabajo; `lastBakedVertices` = vértices
    * fusionados para el último cambio.
    */
-  readonly stats = { rebuilds: 0, levelRebuilds: 0, lastRebuildLevels: 0, structRebuilds: 0, solidBakes: 0, furnitureBakes: 0, prebakes: 0, siteBuilds: 0, stagedFrames: 0, lastBakedVertices: 0, lastStructMs: 0, tintPasses: 0, hullRebuilds: 0, lastRebuildMs: 0, staticMeshes: 0, triangles: 0 };
+  readonly stats = { dustPuffs: 0, rebuilds: 0, levelRebuilds: 0, lastRebuildLevels: 0, structRebuilds: 0, solidBakes: 0, furnitureBakes: 0, prebakes: 0, siteBuilds: 0, stagedFrames: 0, lastBakedVertices: 0, lastStructMs: 0, tintPasses: 0, hullRebuilds: 0, lastRebuildMs: 0, staticMeshes: 0, triangles: 0 };
 
   constructor(readonly root: THREE.Group) {
     this.group.name = 'barco';
@@ -448,6 +450,7 @@ export class ShipView {
     }
     this.fires.update(state, layout, this.t, dt, maxLevel, this.particles, lights);
     this.emitAmbient(state, layout, dt, maxLevel);
+    this.trackJump(state, dt);
     const wind = this.apparentWind(state);
     this.particles.update(dt, wind, maxLevel);
     const windStrength = Math.min(1, wind.length() / 6);
@@ -1279,6 +1282,38 @@ export class ShipView {
     const moving = v.anchoredUntil === null ? (VISUAL_DRIFT * v.speed) / 6 : 0;
     const w = state.weather;
     return new THREE.Vector3(-moving + Math.cos(w.windDir) * w.wind * 4, 0, Math.sin(w.windDir) * w.wind * 4);
+  }
+
+  /**
+   * Polvillo de la cubierta al saltar y al caer: la vista sigue la altura del jugador (su física es
+   * de presentación) y reconoce el impulso del salto o una caída de verdad; al volver a pisar
+   * suelta un corro de polvo. Bajar escaleras corriendo no cuenta (no llega a esas velocidades).
+   */
+  private trackJump(state: GameState, dt: number): void {
+    const p = state.player.pos;
+    const j = this.jump;
+    if (!(dt > 0) || j.y === null || Math.abs(p.y - j.y) > 1.5) {
+      // primer frame, pausa o teletransporte
+      j.y = p.y;
+      j.vy = 0;
+      j.air = 0;
+      return;
+    }
+    const vy = (p.y - j.y) / dt;
+    j.y = p.y;
+    if (j.air === 0 && (vy > 2.6 || vy < -4.5)) {
+      j.air = 1e-3;
+      // despegue: un soplo pequeño
+      if (vy > 0 && state.player.alive) this.particles.emitDust(p.x, p.y - vy * dt, p.z, levelOfY(p.y), 0.35);
+    } else if (j.air > 0) {
+      j.air += dt;
+      if (Math.abs(vy) < 0.4 && j.vy < -1 && j.air > 0.15) {
+        this.particles.emitDust(p.x, p.y, p.z, levelOfY(p.y), Math.min(1, -j.vy / 6));
+        this.stats.dustPuffs++;
+        j.air = 0;
+      } else if (j.air > 4) j.air = 0;
+    }
+    j.vy = vy;
   }
 
   private emitAmbient(state: GameState, layout: ShipLayout, dt: number, maxLevel: number): void {

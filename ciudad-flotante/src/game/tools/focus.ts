@@ -143,6 +143,7 @@ function framingFor(inp: FocusInput): Framing | null {
       if (!props.length) return null;
       let point: V3;
       let size = 0.6;
+      let yaw: number | null = null;
       if (req.kind === 'helm' && props.length > 1) {
         // Entre la rueda y la mesa de cartas (las dos del mismo puente, la más cercana al jugador).
         const near = props.reduce((a, b) => (Math.hypot(a.x - pl.x, a.z - pl.z) <= Math.hypot(b.x - pl.x, b.z - pl.z) ? a : b));
@@ -152,12 +153,27 @@ function framingFor(inp: FocusInput): Framing | null {
         point = { x: cx, y: near.y + 0.95, z: cz };
         size = Math.max(...same.map((p) => Math.hypot(p.x - cx, p.z - cz))) + 0.6;
       } else {
-        const p = props.reduce((a, b) => (Math.hypot(a.x - pl.x, a.z - pl.z) <= Math.hypot(b.x - pl.x, b.z - pl.z) ? a : b));
+        // El mueble al que se mira (el de la E: fogón o despensa); a igualdad, el más cercano.
+        const fwd = lookDir(inp.eye.yaw, 0);
+        const aimScore = (q: (typeof props)[number]): number => {
+          const dx = q.x - eye.x;
+          const dz = q.z - eye.z;
+          const d = Math.hypot(dx, dz) || 1e-3;
+          return (1 - (dx * fwd.x + dz * fwd.z) / d) * 4 + d * 0.15;
+        };
+        const p = props.reduce((a, b) => (aimScore(a) <= aimScore(b) ? a : b));
         point = { x: p.x, y: p.y + Math.max(0.35, Math.min(1.25, p.height * 0.55)), z: p.z };
         size = Math.max(p.hx, p.hz);
+        // Se mira desde delante del mueble (su frente da a −z local), girando hacia el lado del
+        // jugador como mucho 40°: de lado o por detrás se veía un tablero liso.
+        if (Number.isFinite(p.yaw)) {
+          const front = wrap(p.yaw + Math.PI);
+          const side = wrap(yawTo(eye, point) - front);
+          yaw = front + Math.max(-0.7, Math.min(0.7, side)) - 0.22;
+        }
       }
       const dist = Math.max(1.5, Math.min(3.4, 1.15 + size * 1.7));
-      return { ...base, point, dist, pitch: -0.34, yaw: yawTo(eye, point) - 0.22, tries: [0, 0.22, -0.45, 0.6, -0.8], fovK: 0.85 };
+      return { ...base, point, dist, pitch: -0.34, yaw: yaw ?? yawTo(eye, point) - 0.22, tries: [0, 0.22, -0.45, 0.6, -0.8], fovK: 0.85 };
     }
     case 'crate': {
       const c = state.crates.find((o) => o.id === req.crateId);
@@ -180,6 +196,11 @@ function framingFor(inp: FocusInput): Framing | null {
     default:
       return null;
   }
+}
+
+/** Identidad de un encuadre (cambia al pasar de un puesto o de un habitante a otro); '' sin encuadre. */
+export function focusKey(shot: FocusShot | null): string {
+  return shot ? `${shot.kind}:${shot.npcId ?? ''}` : '';
 }
 
 /**
@@ -279,7 +300,7 @@ export class FocusDriver {
    */
   update(dt: number, shot: FocusShot | null, motion = 1): void {
     const step = Number.isFinite(dt) ? Math.max(0, dt) : 0;
-    const key = shot ? `${shot.kind}:${shot.npcId ?? ''}` : '';
+    const key = focusKey(shot);
     if (shot) {
       if (key !== this.lastKey) {
         this.age = 0;
