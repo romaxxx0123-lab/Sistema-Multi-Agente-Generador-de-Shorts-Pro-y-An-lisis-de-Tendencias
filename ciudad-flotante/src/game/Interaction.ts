@@ -43,7 +43,7 @@ import { aimRayLimit } from './tools/cameraRig';
 import { ToolEffects } from './tools/effects';
 import type { ToolEnv } from './tools/env';
 import { dryCastPoint, FishingTool } from './tools/fishing';
-import { HOOK_SCAN_RANGE, hookFlight, HookTool } from './tools/hook';
+import { HOOK_SCAN_RANGE, hookFlight, HookTool, quietPickup } from './tools/hook';
 import { finiteVec } from './tools/effects';
 import { MARKER_HULL_GAP, outOfHull, visibleFraction } from './tools/hullView';
 import { cratePrompt, crateFits, crateQuick, holdPrompt, npcPrompt, propAction, propPrompt, propQuick, sitePrompt, type QuickAction } from './tools/prompts';
@@ -67,7 +67,7 @@ import {
 } from './tools/targets';
 import { ViewModel } from './tools/viewmodel';
 import { shakeCrosshair } from '../ui/hud';
-import { Thoughts, thoughtForText, type Thought } from './thought';
+import { overflowThought, Thoughts, thoughtForText, type Thought } from './thought';
 
 /** Acción con duración (reparar, llenar o volcar el cubo, comer…). */
 interface TimedAction {
@@ -266,6 +266,16 @@ export class Interaction implements ToolEnv {
   }
 
   toast(text: string, kind: NotifyKind): void {
+    // Lo conseguido que no cabe en la mochila: el aviso dice solo lo conseguido y lo demás se ve (la
+    // mochila tachada y el objeto que rebota y cae a tus pies), sin «(no cabía todo…)».
+    const over = kind === 'good' ? overflowThought(text) : null;
+    if (over) {
+      this.think(over.thought);
+      text = over.text;
+      // Un rescate normal no dice nada (lo cuentan los objetos que vuelan a la mochila): con la
+      // burbuja de la mochila llena, tampoco hace falta «Recuperas 2× Tornillería».
+      if (quietPickup(text)) return;
+    }
     // El mismo aviso repetido en ráfaga (clics seguidos) solo se muestra una vez por segundo.
     const key = `${kind}|${text}`;
     const last = this.toastAt.get(key) ?? -Infinity;

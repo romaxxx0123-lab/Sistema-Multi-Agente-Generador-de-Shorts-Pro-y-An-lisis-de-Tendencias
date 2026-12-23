@@ -44,7 +44,9 @@ def main():
     ap.add_argument('--cols', type=int, default=4)
     a = ap.parse_args()
     names = json.loads(a.items)
-    ids = [i for i in a.ids.split(',') if i] or sorted(f[:-4] for f in os.listdir(a.dir) if f.endswith(('.png', '.webp')) and '.' not in f[:-5])
+    # Sin --ids, todos los <id>.png / <id>.webp de la carpeta (no los intermedios <id>.obj.png).
+    stems = (os.path.splitext(f)[0] for f in os.listdir(a.dir) if f.endswith(('.png', '.webp')))
+    ids = [i for i in a.ids.split(',') if i] or sorted({s for s in stems if '.' not in s})
     cols = min(a.cols, max(1, len(ids)))
     rows = (len(ids) + cols - 1) // cols
     sheet = Image.new('RGBA', (cols * CELL_W + 12, rows * CELL_H + 12), BG + (255,))

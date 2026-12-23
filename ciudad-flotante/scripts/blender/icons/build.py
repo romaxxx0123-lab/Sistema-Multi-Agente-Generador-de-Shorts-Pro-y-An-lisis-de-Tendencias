@@ -20,7 +20,8 @@ DE DÓNDE SALE CADA ICONO (en este orden):
   1. scripts/blender/icons/items/<categoría>.py con `ICONS = {id: construir | (construir, pose) |
      (construir, pose, estilo)}` (ver studio.py). Un id en dos archivos es un error.
   2. Respaldo: el modelo de mano/mundo de scripts/blender/models/herramientas.py (respaldo.py).
-Si un constructor de icons/items/ falla, se avisa, se usa el respaldo y el proceso acaba con error.
+Si un constructor de icons/items/ falla, se avisa y el proceso acaba con error; se usa el respaldo
+salvo en src/assets/icons cuando ya hay un icono de ese objeto (se deja el que había).
 """
 import importlib.util
 import json
@@ -134,6 +135,10 @@ def main():
     ap.add_argument('--solo-respaldo', action='store_true', help='ignora icons/items/ (solo los modelos de herramientas.py)')
     ap.add_argument('--muestras', type=int, default=0, help='muestras de Cycles del objeto (por defecto las de STYLE)')
     args = ap.parse_args(argv)
+    if studio.bpy is None:
+        print(f'{sys.executable} no tiene bpy (Blender como módulo de Python). Usa `npm run icons` '
+              '(instala Blender con scripts/blender/setup.sh si falta) o BLENDER_PY=<python con bpy>.', file=sys.stderr)
+        return 3
 
     items = read_items()
     unknown = [i for i in args.ids if i not in items]
@@ -148,6 +153,10 @@ def main():
     hoja_tmp = None
     if args.hoja and not png_dir:
         hoja_tmp = png_dir = tempfile.mkdtemp(prefix='cf-iconos-png-')
+    # Sin carpeta de PNG, los intermedios (PNG de 256 px y los pases de 512 px de studio.py) van a
+    # una carpeta propia de esta ejecución: dos ejecuciones a la vez no se pisan /tmp/<id>.png y, si
+    # un render falla a medias, no quedan PNG sueltos en /tmp.
+    scratch = None if png_dir else tempfile.mkdtemp(prefix='cf-iconos-tmp-')
 
     custom, errors = ({}, []) if args.solo_respaldo else load_icon_modules()
     for e in errors:
@@ -162,7 +171,7 @@ def main():
     t_all = time.time()
     for n, i in enumerate(ids, 1):
         webp = os.path.join(out, f'{i}.webp')
-        png = os.path.join(png_dir or tempfile.gettempdir(), f'{i}.png')
+        png = os.path.join(png_dir or scratch, f'{i}.png')
         tries = []
         if i in custom:
             b, pose, style, src = custom[i]
@@ -175,6 +184,11 @@ def main():
             failed.append(i)
             continue
         for k, (b, pose, style, src) in enumerate(tries):
+            if k > 0 and official and i in custom and os.path.exists(webp):
+                # Un constructor de icons/items/ roto no debe sustituir en src/assets/icons el render
+                # bueno que ya había por el del respaldo (los tests lo darían por bueno).
+                print(f'[{n}/{len(ids)}] {i}: se deja el icono que había (no se cambia por el respaldo)', file=sys.stderr)
+                break
             try:
                 if args.muestras:
                     style = dict(style or {}, samples=args.muestras)
@@ -196,7 +210,12 @@ def main():
             if i not in failed:
                 failed.append(i)
 
-    manifest = write_manifest(manifest_path, items, args.size, {})
+    if scratch:
+        import shutil
+        shutil.rmtree(scratch, ignore_errors=True)
+    # Se vuelve a aplicar todo lo de esta ejecución: si otra ejecución escribió el manifiesto entre
+    # medias (leer-mezclar-escribir sin cerrojo), sus cambios y los nuestros quedan los dos.
+    manifest = write_manifest(manifest_path, items, args.size, done)
     total = sum(v['bytes'] for v in manifest['items'].values())
     print(f'{len(ids) - len(failed)}/{len(ids)} iconos en {time.time() - t_all:.0f} s → {out} '
           f'({len(manifest["items"])} en el manifiesto, {total / 1024:.0f} KB)')

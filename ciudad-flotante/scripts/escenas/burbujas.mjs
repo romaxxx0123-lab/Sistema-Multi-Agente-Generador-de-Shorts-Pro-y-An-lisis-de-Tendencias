@@ -110,15 +110,22 @@ export default async (page, h) => {
   });
   await settle();
 
-  // D) El banco sin material: burbuja de la madera tachada y su ficha tiembla en rojo.
+  // D) El banco sin material: burbuja de la madera tachada y su ficha tiembla en rojo. De verdad: sin
+  // madera ni cuerda (mochila y almacenes), el botón queda en gris y se pulsa E como una jugadora.
+  await ev(() => {
+    const ids = ['madera', 'cuerda'];
+    const inv = __game.state.player.inventory;
+    for (let i = 0; i < inv.slots.length; i++) if (inv.slots[i] && ids.includes(inv.slots[i].id)) inv.slots[i] = null;
+    for (const m of __game.state.ship.modules) if (m.inventory) for (let i = 0; i < m.inventory.slots.length; i++) if (m.inventory.slots[i] && ids.includes(m.inventory.slots[i].id)) m.inventory.slots[i] = null;
+  });
   await useProp(page, h, '6:0', { label: 'banco' });
   await h.step(40);
   const panel = await ev(() => __game.ctx.ui.panelOpen);
   check('banco: panel abierto', panel);
-  const short = await ev(() => [...document.querySelectorAll('.wb-mat[data-item]')].map((n) => ({ id: n.getAttribute('data-item'), name: (n.getAttribute('title') ?? '').split(':')[0] })));
-  // El mensaje de la simulación al fabricar sin material (UI.act lo pasa por ui.toast).
-  await ev((name) => __game.ctx.ui.toast(`Faltan: 9× ${name}`, 'warn'), short[0]?.name ?? 'Madera');
+  const short = await ev(() => [...document.querySelectorAll('.wb-mat.short[data-item]')].map((n) => ({ id: n.getAttribute('data-item'), name: (n.getAttribute('title') ?? '').split(':')[0] })));
+  await page.keyboard.press('KeyE');
   await h.step(4);
+  await page.waitForTimeout(250);
   s = await look();
   check('banco: burbuja del material tachado', s.bubble && /falta/.test(s.cls ?? ''), JSON.stringify({ live: s.live, short }));
   check('banco: su ficha tiembla en rojo', s.chip.length > 0 && s.chip[0] === short[0]?.id, JSON.stringify({ chip: s.chip, short }));

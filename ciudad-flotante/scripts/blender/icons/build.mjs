@@ -17,6 +17,11 @@ const ROOT = resolve(BLENDER, '..', '..');
 
 const venv = process.env.BLENDER_VENV ?? join(homedir(), '.cache/ciudad-flotante/blender');
 let py = process.env.BLENDER_PY ?? join(venv, 'bin/python');
+if (process.env.BLENDER_PY && !existsSync(py)) {
+  // Una ruta explícita que no existe es un error, no una invitación a usar (o instalar) otro Python.
+  console.error(`BLENDER_PY=${py} no existe. Quítala para usar el Blender de ${venv} (setup.sh lo instala) o apúntala a un Python con bpy.`);
+  process.exit(1);
+}
 if (!existsSync(py)) {
   const r = spawnSync('bash', [join(BLENDER, 'setup.sh')], { stdio: 'inherit' });
   if (r.status !== 0) process.exit(r.status ?? 1);

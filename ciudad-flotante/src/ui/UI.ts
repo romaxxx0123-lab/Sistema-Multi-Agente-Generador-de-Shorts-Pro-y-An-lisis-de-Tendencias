@@ -53,7 +53,7 @@ import '../build/build-game.css';
 import './hud-game.css';
 import './station-game.css';
 import { dismissCatchCards, recentNewSpecies, setCardToastHold, updateCatchCards } from './collection';
-import { thoughtForNotice, thoughtForText } from '../game/thought';
+import { overflowThought, thoughtForNotice, thoughtForText } from '../game/thought';
 
 /**
  * Segundos de celebración que se ven (despierto, sin pausa y al aire libre o en el puente) antes de
@@ -626,6 +626,12 @@ export class UI {
   }
 
   toast(text: string, kind: 'info' | 'good' | 'warn' | 'danger' = 'info'): void {
+    // Fabricado o recibido que no cabe en la mochila: sin «(no cabía todo…)», la burbuja de la mochila.
+    const over = kind === 'good' ? overflowThought(text) : null;
+    if (over && this.ctx.interaction?.think) {
+      this.ctx.interaction.think(over.thought);
+      text = over.text;
+    }
     // Mostrar, no decir: los fallos (paneles, estaciones, inventario) son una burbuja con icono, un
     // gesto y la ficha que falta temblando, no una frase en el carril (game/thought.ts).
     const th = kind === 'warn' ? thoughtForText(text) : null;

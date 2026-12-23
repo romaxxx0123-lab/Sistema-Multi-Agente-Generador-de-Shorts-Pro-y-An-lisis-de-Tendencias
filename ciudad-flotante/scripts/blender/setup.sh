@@ -1,6 +1,7 @@
 #!/usr/bin/env bash
 # Instala Blender como módulo de Python (bpy, sin interfaz) en un entorno virtual propio.
-# Solo hace falta para regenerar los modelos (npm run models); el juego usa los .glb ya generados.
+# Solo hace falta para regenerar los modelos (npm run models) y los iconos (npm run icons); el juego
+# usa los .glb y los .webp ya generados.
 set -euo pipefail
 VENV="${BLENDER_VENV:-$HOME/.cache/ciudad-flotante/blender}"
 BPY_VERSION="${BPY_VERSION:-5.2.3}"

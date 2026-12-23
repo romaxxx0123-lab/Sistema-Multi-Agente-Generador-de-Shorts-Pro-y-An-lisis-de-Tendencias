@@ -150,6 +150,9 @@ type Rule = readonly [RegExp, (m: RegExpExecArray) => Thought | null];
  * `null` en la regla: no es un fallo para burbuja (sigue su camino normal).
  */
 const RULES: readonly Rule[] = [
+  // Para qué sirve un repuesto que se intenta «usar» desde la mochila (sim `partUse`): no es que falte
+  // (lo llevas), es una explicación; sin esto saldría el kit tachado o los pasitos de «acércate».
+  [/se gasta al (?:reparar|construir)|es un repuesto|sirve para construir/i, () => null],
   // Necesidades que bloquean (la cama, comer o beber sin ganas).
   [/demasiada sed|bebe antes/i, () => thoughtFor('sed')],
   [/demasiada hambre|come antes/i, () => thoughtFor('hambre')],
@@ -263,6 +266,9 @@ const NOTICE_RULES: readonly Rule[] = [
   [/cielo abierto|luz del sol/i, () => thoughtFor('falta', { glyph: 'sun' })],
   [/atravesar una habitación|(?:entrada|salida)(?: superior)?(?: de la escalera)? (?:no puede|debe)|No cabe escalera/i, () => thoughtFor('no', { glyph: 'stairs' })],
   [/Partiría la cubierta/i, () => thoughtFor('no', { glyph: 'hull' })],
+  // La puerta que no da a ningún sitio o que dejaría a otros sin paso: la salida tachada.
+  [/^Sin acceso|quedaría tapada|deja libre el paso|único paso|Déjale espacio|zona del barco sin acceso/i, () => thoughtFor('no', { glyph: 'exit' })],
+  [/^Sin energía suficiente/i, () => thoughtFor('falta', { glyph: 'power' })],
   [/^Solo se construye en/i, () => thoughtFor('donde', { glyph: 'ruler' })],
 ];
 
@@ -275,6 +281,26 @@ export function thoughtForNotice(text: string, kind: string): Thought | null {
     if (m) return fn(m);
   }
   return null;
+}
+
+/** Coletilla de la simulación cuando lo conseguido no cabe en la mochila (va a una caja a tus pies). */
+const OVERFLOW = /\s*\(no cabía todo: el resto está en una caja a tus pies\)\s*$/i;
+
+/**
+ * Un éxito con la coletilla «(no cabía todo: el resto está en una caja a tus pies)»: el aviso se queda
+ * con lo conseguido («Recuperas 2× Tornillería») y lo que no cabe es la burbuja de la mochila tachada
+ * con el objeto que rebota y cae a sus pies. null si el texto no la lleva.
+ */
+export function overflowThought(text: string): { text: string; thought: Thought } | null {
+  if (!OVERFLOW.test(text)) return null;
+  const clean = text.replace(OVERFLOW, '');
+  const t = thoughtFor('lleno');
+  // Lo último que se recibe («Entregas 2× Madera y recibes 1× Cuerda» → la cuerda).
+  let last: string | null = null;
+  for (const m of clean.matchAll(/\d+\s*×\s*([^,·()]+?)(?=\s*(?:,|·|\sy\s|$))/g)) last = m[1]!;
+  const id = last ? itemByName(last) : null;
+  if (id) t.bounce = id;
+  return { text: clean, thought: t };
 }
 
 /**
@@ -301,6 +327,8 @@ export function promptSubThought(sub: string | undefined): Thought | null {
   if (/^Apagado$/i.test(s)) return { glyph: 'power', mark: 'no' };
   if (/^(?:Sin combustible|Falta leña|Sin leña)/i.test(s)) return thoughtFor('falta', { item: 'madera' });
   if (/^Acércate a la cama/i.test(s)) return thoughtFor('lejos', { glyph: 'bed' });
+  // El cubo junto a la borda mirando a cubierta (o sin borda a mano): las olas con la interrogación.
+  if (/^Mira hacia el agua$|Acércate a la borda|junto a la borda/i.test(s)) return thoughtFor('donde', { glyph: 'waves' });
   if (/está durmiendo ahí$/i.test(s)) return thoughtFor('espera', { glyph: 'moon' });
   if (/^Esa cama es de/i.test(s)) return null;
   return null;
@@ -506,6 +534,12 @@ export class ThoughtView {
     } else {
       x = spot.x;
       y = spot.y;
+    }
+    // Nunca cortada por el borde (la cabezota cerca del borde de arriba, el gatito desmayado visto
+    // desde arriba…): la burbuja ocupa ~100 px por encima del punto y ~100 px hacia su lado.
+    if (w > 220 && h > 160) {
+      y = Math.max(112, Math.min(h - 8, y));
+      x = side > 0 ? Math.max(8, Math.min(w - 100, x)) : Math.max(100, Math.min(w - 8, x));
     }
     // Se va con un encogimiento corto al final de su vida.
     const age = now - live.born;

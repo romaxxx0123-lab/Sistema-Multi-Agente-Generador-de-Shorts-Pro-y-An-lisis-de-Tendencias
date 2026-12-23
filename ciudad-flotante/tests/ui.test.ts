@@ -175,6 +175,34 @@ describe('iconos', () => {
     expect(total).toBeLessThan(900 * 1024);
   });
 
+  it('iconos 3D: cada WebP es un render propio (256 px con alfa) y no sobra ninguno', () => {
+    // Las cadenas de itemIcon siempre son distintas (cada blob URL es único), así que «distinto»
+    // hay que comprobarlo en los bytes: dos objetos con el mismo render pasarían los tests de arriba.
+    const webp = import.meta.glob('../src/assets/icons/*.webp', { query: '?inline', import: 'default', eager: true }) as Record<string, string>;
+    const ids = Object.keys(webp).map((p) => p.slice(p.lastIndexOf('/') + 1, -'.webp'.length));
+    const known = new Set<string>(ITEM_IDS);
+    // Un WebP de un objeto que ya no existe (o renombrado) iría en el HTML sin que nadie lo use.
+    expect(ids.filter((id) => !known.has(id)), 'WebP sin objeto en src/data/items.ts').toEqual([]);
+    type Manifest = { items: Record<string, { bytes: number }> };
+    const manifest = Object.values(import.meta.glob('../src/assets/icons/manifest.json', { import: 'default', eager: true }))[0] as Manifest;
+    const byData = new Map<string, string>();
+    for (const id of ids) {
+      const url = webp[`../src/assets/icons/${id}.webp`]!;
+      const data = url.slice(url.indexOf(',') + 1);
+      // El manifiesto apunta el WebP que hay de verdad (no uno de otra ejecución o cambiado a mano).
+      const bytes = (data.length * 3) / 4 - (data.endsWith('==') ? 2 : data.endsWith('=') ? 1 : 0);
+      expect(manifest.items[id]?.bytes, `${id}: el manifiesto no corresponde al WebP (si había un \`npm run icons\` en marcha, repite al acabar)`).toBe(bytes);
+      expect(byData.has(data), `${id} es el mismo render que ${byData.get(data)}`).toBe(false);
+      byData.set(data, id);
+      // Cabecera RIFF/WEBP extendida (VP8X): bandera de alfa y lienzo de 256×256.
+      const head = atob(data.slice(0, 40));
+      const u24 = (o: number): number => head.charCodeAt(o) | (head.charCodeAt(o + 1) << 8) | (head.charCodeAt(o + 2) << 16);
+      expect(head.slice(0, 4) + head.slice(8, 16), id).toBe('RIFFWEBPVP8X');
+      expect(head.charCodeAt(20) & 0x10, `${id} sin canal alfa`).toBe(0x10);
+      expect([u24(24) + 1, u24(27) + 1], id).toEqual([256, 256]);
+    }
+  });
+
   it('el respaldo pintado sigue entero: cada objeto tiene su dibujo, bien formado y distinto', () => {
     const seen = new Map<string, string>();
     for (const id of ITEM_IDS) {

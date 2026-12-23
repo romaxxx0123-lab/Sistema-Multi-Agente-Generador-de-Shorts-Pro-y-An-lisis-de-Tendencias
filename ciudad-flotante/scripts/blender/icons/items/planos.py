@@ -9,7 +9,10 @@ acento del módulo (el mismo de la interfaz: items.ts / icons.ts) con el emblema
 oscurecido, y el resto del plano enrollado a la derecha, atado con una cinta del mismo acento. Los
 emblemas son los de EMBLEMS de src/ui/icons.ts (mismas coordenadas SVG, centro (19, 25), disco de
 radio 8,5), algo más gruesos para que se lean a 48 px; el sol pasa a disco + rayos (para no
-confundirse con el engranaje) y la grúa a grúa torre con gancho.
+confundirse con el engranaje) y la grúa a grúa torre con cabeza en punta y una caja colgando (con
+gancho en J se leía «TJ»). Las piezas blancas del emblema (y las del ribete) se unen con un
+booleano antes de renderizar (_union): si no, el Bevel del sombreado marcaba costuras donde se
+cruzan los trazos.
 
 PÁGINAS: hoja de diario envejecida con el borde derecho rasgado, el lomo y los agujeros de la
 encuadernación, renglones de tinta en relieve y un sello de lacre grande con el número de página
@@ -38,6 +41,7 @@ BLUEPRINT_LINE = '#9cc0e6'   # líneas del dibujo
 PAPER_BACK = '#e8eef3'       # revés del papel (espiral de las testas)
 EMBLEM_WHITE = '#f8f5ee'
 EDGE = 0.75                  # ribete del emblema (unidades SVG del icono, disco de radio 8,5)
+EDGE_EMBLEM = {'crane': 0.55, 'sun': 0.45}  # ribete más fino donde las piezas o los huecos del emblema son pequeños (en los rayos del sol el ribete de 0,75 ensuciaba)
 
 PAGE = '#f1e7c9'             # papel del cuaderno (#e9d8a6 en items.ts, compensado para la saturación ×1,3)
 PAGE_EDGE = '#cdb78a'        # lomo rasgado
@@ -263,19 +267,22 @@ def _fish():
 
 
 def _crane():
-    """Grúa torre: torre, pluma con contrapeso, tirante, cable y gancho, sobre su base (todo dentro
-    del disco)."""
-    def g(pts):
-        return [(19 + (x - 19) * 0.92, 25 + (y - 25) * 0.92 - 0.6) for x, y in pts]
-    hook = _arc((23.4, 26.0), 1.8, -75, 190, 14)
+    """Grúa torre levantando una caja: mástil sobre su base, cabeza en punta con los tirantes, pluma
+    larga a la derecha con el cable y la caja colgando, y contrapluma corta con el contrapeso. La
+    caja colgada (en vez del gancho en J) y la cabeza en punta evitan que se lea como las letras
+    «TJ» de la versión anterior; el ribete es más fino (EDGE_EMBLEM) para que no rellene los huecos.
+    Todo dentro del disco (radio ≤ 7,7)."""
+    mx, jy, top, hx = 15.9, 22.1, 19.5, 23.2
     return [
-        ('stroke', g([(16.4, 31.0), (16.4, 18.4)]), 2.5, 'w'),
-        ('stroke', g([(13.0, 19.2), (25.8, 19.2)]), 2.1, 'w'),
-        ('stroke', g([(16.4, 23.0), (20.4, 19.2)]), 1.5, 'w'),
-        ('poly', g([(12.2, 19.6), (15.0, 19.6), (15.0, 22.6), (12.2, 22.6)]), 'w'),
-        ('stroke', g([(23.9, 19.6), (23.9, 24.2)]), 1.35, 'w'),
-        ('stroke', g([(23.6, 24.3)] + hook[1:]), 1.55, 'w'),
-        ('poly', g([(16.4 + x, 31.6 + y) for x, y in _rounded_rect(6.6, 2.3, 0.6)]), 'w'),
+        ('stroke', [(mx, 29.6), (mx, top)], 2.3, 'w'),                                          # mástil
+        ('stroke', [(13.3, jy), (24.7, jy)], 1.9, 'w'),                                         # pluma y contrapluma
+        ('stroke', [(mx, top + 0.3), (24.0, jy - 0.5)], 0.95, 'w'),                             # tirante de la pluma
+        ('stroke', [(mx, top + 0.3), (13.6, jy - 0.5)], 0.95, 'w'),                             # tirante de la contrapluma
+        ('poly', [(13.45 + x, 23.9 + y) for x, y in _rounded_rect(2.1, 2.4, 0.45)], 'w'),       # contrapeso
+        ('stroke', [(hx, jy + 0.4), (hx, 25.4)], 1.1, 'w'),                                     # cable
+        ('poly', [(hx + x, 27.0 + y) for x, y in _rounded_rect(3.5, 2.8, 0.5)], 'w'),           # caja
+        ('stroke', [(hx - 1.1, 27.0), (hx + 1.1, 27.0)], 0.6, 'a', 'lift'),                    # fleje de la caja
+        ('poly', [(mx + 0.1 + x, 30.0 + y) for x, y in _rounded_rect(4.0, 1.3, 0.5)], 'w'),     # base
     ]
 
 
@@ -301,6 +308,31 @@ def _shade(hexcolor, f):
     h = hexcolor.lstrip('#')
     rgb = [min(255, int(int(h[i:i + 2], 16) * f)) for i in (0, 2, 4)]
     return '#%02x%02x%02x' % tuple(rgb)
+
+
+def _union(objs, name):
+    """Une piezas que se solapan en una sola malla sin paredes interiores (booleano EXACT con
+    autointersección y sin operando). Sin esto, el Bevel del sombreado marca una costura oscura
+    donde un trazo del emblema se mete en otro (grúa, radar, barco, hoja). Si el booleano no deja
+    una malla válida, se quedan las piezas unidas tal cual (como antes, con costuras)."""
+    if len(objs) < 2:
+        return objs
+    ob = cf.join(objs, name)
+    before = len(ob.data.polygons)
+    try:
+        mod = ob.modifiers.new('union', 'BOOLEAN')
+        mod.operation = 'UNION'
+        mod.solver = 'EXACT'
+        mod.operand_type = 'COLLECTION'
+        mod.use_self = True
+        cf.apply_modifiers(ob)
+    except Exception as e:  # noqa: BLE001
+        print(f'  aviso: unión del emblema fallida ({e}); se queda sin unir')
+        ob.modifiers.clear()
+    if not ob.data.polygons:
+        print('  aviso: la unión del emblema dejó la malla vacía')
+    print(f'  unión {name}: {before} → {len(ob.data.polygons)} caras')
+    return [ob]
 
 
 def plano(accent, emblem):
@@ -330,6 +362,8 @@ def plano(accent, emblem):
     ring = _ring(_circle((cx, cy), R + 0.0045, 48), R - 0.0005, 0.0045, z, EMBLEM_WHITE, c=(cx, cy), name='aro')
     parts.append(ring)
     k = R / 8.5
+    edge = EDGE_EMBLEM.get(emblem, EDGE)
+    whites, rims = [], []
     ze = z + hd
     he = 0.0065
     for item in EMBLEMS[emblem]():
@@ -343,22 +377,24 @@ def plano(accent, emblem):
 
         def tx(p):
             return (cx + (p[0] + off[0] - 19) * k, cy - (p[1] + off[1] - 25) * k)
+        dest = whites if (color == 'w' and not lift) else parts
         if kind == 'poly':
-            parts.append(_prism([tx(p) for p in data], he + lift, ze - 0.001, col, 'emblema'))
+            dest.append(_prism([tx(p) for p in data], he + lift, ze - 0.001, col, 'emblema'))
         elif kind == 'ring':
-            parts.append(_ring([tx(p) for p in data], item[2] * k, he + lift, ze - 0.001, col, c=(cx, cy), name='emblema'))
+            dest.append(_ring([tx(p) for p in data], item[2] * k, he + lift, ze - 0.001, col, c=(cx, cy), name='emblema'))
         else:
-            parts.append(_prism([tx(p) for p in _stroke(data, item[2])], he + lift, ze - 0.001, col, 'emblema'))
+            dest.append(_prism([tx(p) for p in _stroke(data, item[2])], he + lift, ze - 0.001, col, 'emblema'))
         # Ribete del acento oscurecido alrededor de la base del emblema blanco: lo despega del disco
         # (sobre todo en los acentos claros: amarillo, celeste, melocotón) y se lee a 48 px.
         if color == 'w' and not lift:
             dk = _shade(accent, 0.5)
             if kind == 'poly':
-                parts.append(_prism([tx(p) for p in _offset(data, EDGE)], he * 0.5, ze - 0.001, dk, 'ribete'))
+                rims.append(_prism([tx(p) for p in _offset(data, edge)], he * 0.5, ze - 0.001, dk, 'ribete'))
             elif kind == 'ring':
-                parts.append(_ring([tx(p) for p in _offset(data, EDGE)], (item[2] - EDGE) * k, he * 0.5, ze - 0.001, dk, c=(cx, cy), name='ribete'))
+                rims.append(_ring([tx(p) for p in _offset(data, edge)], (item[2] - edge) * k, he * 0.5, ze - 0.001, dk, c=(cx, cy), name='ribete'))
             else:
-                parts.append(_prism([tx(p) for p in _stroke(data, item[2] + 2 * EDGE)], he * 0.5, ze - 0.001, dk, 'ribete'))
+                rims.append(_prism([tx(p) for p in _stroke(data, item[2] + 2 * edge)], he * 0.5, ze - 0.001, dk, 'ribete'))
+    parts += _union(whites, 'emblema') + _union(rims, 'ribete')
     # Rollo a la derecha (a lo largo de Y), con la espiral clara en las testas.
     Rr, L = 0.033, D + 0.016
     x0 = W / 2 + 0.014

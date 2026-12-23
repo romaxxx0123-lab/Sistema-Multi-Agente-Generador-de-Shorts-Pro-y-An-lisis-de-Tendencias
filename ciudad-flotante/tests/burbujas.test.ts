@@ -12,6 +12,7 @@ import {
   thoughtFor,
   thoughtForNotice,
   thoughtForText,
+  overflowThought,
   thoughtHtml,
   thoughtKey,
   Thoughts,
@@ -108,8 +109,32 @@ describe('mensajes de fallo → burbuja (sin frase en pantalla)', () => {
     }
   });
 
+  it('lo conseguido que no cabe: el aviso dice solo lo conseguido y la mochila tachada con lo que rebota', () => {
+    expect(overflowThought('Recuperas 2× Tornillería (no cabía todo: el resto está en una caja a tus pies)')).toMatchObject({
+      text: 'Recuperas 2× Tornillería',
+      thought: { glyph: 'bag', mark: 'no', bounce: 'tornillos' },
+    });
+    expect(overflowThought('Entregas 3× Madera y recibes 1× Cuerda (no cabía todo: el resto está en una caja a tus pies)')?.thought.bounce).toBe('cuerda');
+    expect(overflowThought('Recuperas 2× Tornillería')).toBeNull();
+  });
+
+  it('«usar» un repuesto desde la mochila no es que falte (lo llevas): sigue su explicación, sin kit tachado ni pasitos', () => {
+    for (const t of [
+      'El kit de reparación se gasta al reparar estructuras: acércate a lo dañado con un martillo y pulsa R',
+      'La pieza mecánica se gasta al reparar máquinas: acércate a la máquina averiada con una llave inglesa y pulsa R',
+      'La célula solar sirve para construir paneles solares (modo construcción, B)',
+    ]) {
+      expect(thoughtForText(t)).toBeNull();
+    }
+    // Lo que sí es que falte, al reparar, sigue siendo la burbuja del kit o de la pieza tachados.
+    expect(thoughtForText('Necesitas un kit de reparación: fabrícalo en el banco de trabajo')).toMatchObject({ item: 'kit_reparacion', mark: 'falta' });
+    expect(thoughtForText('Necesitas una pieza mecánica: el taller con energía la fabrica')).toMatchObject({ item: 'pieza_mecanica', mark: 'falta' });
+  });
+
   it('avisos de la simulación: mochila llena (con el objeto que rebota), cocina sin leña y el modo construcción', () => {
     expect(thoughtForNotice('Inventario lleno: 2× Madera en una caja a tus pies', 'warn')).toMatchObject({ glyph: 'bag', mark: 'no', bounce: 'madera' });
+    // Construir con la puerta hacia ningún sitio: la salida tachada, no la frase.
+    expect(thoughtForNotice('Sin acceso: la puerta debe dar a una zona transitable', 'warn')).toMatchObject({ glyph: 'exit', mark: 'no' });
     expect(thoughtForNotice('La cocina no tiene combustible: echa leña o un bidón en el fogón', 'warn')).toMatchObject({ item: 'madera', mark: 'falta' });
     expect(thoughtForNotice('Faltan: 4× Madera, 2× Cuerda', 'warn')).toMatchObject({ item: 'madera', mark: 'falta' });
     expect(thoughtForNotice('Sin soporte: debe apoyarse sobre una habitación cerrada', 'warn')).toMatchObject({ mark: 'falta' });
@@ -135,6 +160,8 @@ describe('segunda línea del aviso de acción: icono en vez de frase', () => {
     expect(promptSubThought('Sin combustible')).toMatchObject({ item: 'madera', mark: 'falta' });
     expect(promptSubThought('Sin energía')).toMatchObject({ glyph: 'power', mark: 'falta' });
     expect(promptSubThought('Aún no tienes sueño')).toMatchObject({ glyph: 'bed', mark: 'no' });
+    // El cubo junto a la borda mirando a cubierta: las olas con la interrogación, sin «Mira hacia el agua».
+    expect(promptSubThought('Mira hacia el agua')).toMatchObject({ glyph: 'waves', mark: 'donde' });
     // Lo que no es un bloqueo sigue como texto corto.
     expect(promptSubThought('Cama de Marina')).toBeNull();
     expect(promptSubThought('Martilleando… 2')).toBeNull();
@@ -262,6 +289,17 @@ describe('ya no hay avisos de texto para los fallos', () => {
     expect(toasts).toEqual(['¡Sedal roto!']);
     // Depuración: se ve que fue burbuja.
     expect(ia.recentToasts.some((t) => t.startsWith('[burbuja] Necesitas un martillo'))).toBe(true);
+  });
+
+  it('lo conseguido que no cabe: burbuja de la mochila con lo que rebota y sin «(no cabía todo…)» en el aviso', () => {
+    const { ia, toasts } = harness();
+    // El rescate normal no dice nada (vuelan los objetos): con la mochila llena, solo la burbuja.
+    ia.toast('Recuperas 2× Tornillería (no cabía todo: el resto está en una caja a tus pies)', 'good');
+    expect(toasts).toEqual([]);
+    expect(ia.thoughts.current?.thought).toMatchObject({ glyph: 'bag', mark: 'no', bounce: 'tornillos' });
+    // Otros éxitos se quedan con lo conseguido, sin la coletilla.
+    ia.toast('Entregas 3× Madera y recibes 1× Cuerda (no cabía todo: el resto está en una caja a tus pies)', 'good');
+    expect(toasts).toEqual(['Entregas 3× Madera y recibes 1× Cuerda']);
   });
 
   it('el mismo fallo en ráfaga no repite la burbuja', () => {

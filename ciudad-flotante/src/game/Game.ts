@@ -682,7 +682,8 @@ export class Game implements GameContext {
     let head: THREE.Vector3 | null = null;
     if (live?.anchor) head = this.renderer.shipRoot.localToWorld(new THREE.Vector3(live.anchor.x, live.anchor.y, live.anchor.z));
     else if (live && this._mode === 'play' && !this.player.firstPersonView && this.avatar.object.visible && !this.ui.panelOpen) {
-      head = this.avatar.object.localToWorld(new THREE.Vector3(0, THOUGHT_HEAD_Y, 0));
+      // Tumbado (durmiendo o desmayado) la cabezota está a ras de cubierta, no a 1,45 m.
+      head = this.avatar.object.localToWorld(new THREE.Vector3(0, this.sim.state.player.sleeping ? 0.45 : THOUGHT_HEAD_Y, 0));
     }
     // Con el panel de una estación abierto, la burbuja sale junto a la ficha del material que falta.
     let screen: { x: number; y: number } | null = null;

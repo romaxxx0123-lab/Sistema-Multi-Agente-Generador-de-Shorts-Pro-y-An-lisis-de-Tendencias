@@ -40,7 +40,8 @@ import { ingredientRows, moduleSubtitle, radioMessages, upgradeEffectsText } fro
 import { cx, h, type VInput, type VNode } from '../vdom';
 import { bar, btn, chip, empty, gl, icon, kbd, meter, section, slot } from '../widgets';
 import { craftFeedback, mainOutput } from './crafting';
-import { chipShaking } from '../hud';
+import { chipShaking, hudReact } from '../hud';
+import { thoughtFor } from '../../game/thought';
 
 /** A dónde vuela lo encargado: al pedestal de la receta (donde se va a hacer). */
 const QUEUE_SEL = '.ui-panels .wb-stage';
@@ -738,7 +739,8 @@ function recipeHero(env: UiEnv, m: ModuleInstance, a: RecipeAvailability, o: Her
       class: cx('btn', 'primary', 'st-go', 'wb-go', o.busy && 'quiet', o.hint && can && 'hint'),
       'data-act': o.act,
       disabled: !can,
-      title: a.reason ? (o.note ? `${a.reason}. ${o.note}` : a.reason) : (o.note ?? false),
+      // Sin «Faltan: 2× Madera…» al pasar el ratón: lo dicen las fichas en rojo (mostrar, no decir).
+      title: a.reason && !/^Faltan/.test(a.reason) ? (o.note ? `${a.reason}. ${o.note}` : a.reason) : (o.note ?? false),
       onclick: (e: MouseEvent) => {
         e.stopPropagation();
         if (can) o.order(e, qty);
@@ -1139,6 +1141,12 @@ function skillLive(env: UiEnv | null): boolean {
   return !!c && !c.paused && !c.ui?.menuOpen && (!c.mode || c.mode === 'play');
 }
 
+/** Fabricar sin material: burbuja del material tachado (game/thought.ts) y su ficha que tiembla. */
+function missingFx(env: UiEnv | null, item: string): void {
+  const inter = (env?.ctx as { interaction?: { think?: (t: ReturnType<typeof thoughtFor>) => boolean } } | undefined)?.interaction;
+  if (inter?.think?.(thoughtFor('falta', { item }))) hudReact('chip', item);
+}
+
 /** Aplastamiento (o meneo, si no se puede) de lo pulsado con el teclado. */
 function keyPressFx(el: Element, denied: boolean): void {
   const cls = denied ? 'nav-deny' : 'nav-press';
@@ -1197,6 +1205,9 @@ function bindSkillKeys(env: UiEnv): void {
           skillKeyEnv?.ctx.bus.emit('sfx', { name: 'ui_error' });
           const what = go ?? wb.querySelector('.wb-flip-wait') ?? wb;
           keyPressFx(what, true);
+          // Falta material: el gatito lo piensa (la burbuja sale sobre su ficha) y la ficha tiembla en rojo.
+          const miss = go ? wb.querySelector('.wb-mat.short[data-item]')?.getAttribute('data-item') : null;
+          if (miss) missingFx(skillKeyEnv, miss);
         }
         return;
       }

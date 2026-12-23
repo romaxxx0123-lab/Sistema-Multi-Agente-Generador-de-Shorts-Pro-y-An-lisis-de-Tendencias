@@ -148,7 +148,7 @@
     },
     "plano_solar": {
       "fuente": "icons/items/planos.py",
-      "bytes": 13808
+      "bytes": 13924
     },
     "plano_enfermeria": {
       "fuente": "icons/items/planos.py",
@@ -156,7 +156,7 @@
     },
     "plano_casco": {
       "fuente": "icons/items/planos.py",
-      "bytes": 12690
+      "bytes": 12626
     },
     "plano_invernadero": {
       "fuente": "icons/items/planos.py",
@@ -164,15 +164,15 @@
     },
     "plano_acuicultura": {
       "fuente": "icons/items/planos.py",
-      "bytes": 12358
+      "bytes": 12392
     },
     "plano_grua": {
       "fuente": "icons/items/planos.py",
-      "bytes": 13360
+      "bytes": 13074
     },
     "plano_radar": {
       "fuente": "icons/items/planos.py",
-      "bytes": 13436
+      "bytes": 13174
     },
     "plano_motor": {
       "fuente": "icons/items/planos.py",
