@@ -14,7 +14,7 @@
  * `progresoLogro` y `progresoResumen` lo muestran a demanda.
  */
 import { ACHIEVEMENT_BY_ID } from '../data/achievements';
-import { RANKS } from '../data/ranks';
+import { RANKS, SHIP_DECOR_DRAWN } from '../data/ranks';
 import { ITEMS } from '../data/items';
 import { registerDebug } from '../game/debug';
 import type { GameContext } from '../game/context';
@@ -100,7 +100,7 @@ export function rewardLabel(id: string, qty: number): string {
 type Item = { kind: 'rango'; rank: number; reward: { id: string; qty: number }[]; decor: string | null } | { kind: 'logro'; id: string } | { kind: 'dia'; summary: DaySummary };
 
 /** Cuánto dura cada cosa en pantalla (s). */
-export const PROGRESS_TIMING = { rank: 6, stamp: 3.2, day: 14 };
+export const PROGRESS_TIMING = { rank: 6, stamp: 3.2, stampFast: 2.2, day: 14 };
 
 /** Contadores de la tarjeta del día (orden y glifo). */
 export const DAY_TILES: { key: keyof Pick<DaySummary, 'miles' | 'fish' | 'debris' | 'crafted' | 'quests' | 'built' | 'repairs' | 'fires'>; glyph: string; label: string }[] = [
@@ -252,8 +252,15 @@ export class ProgressUi {
         this.dismiss();
         return;
       }
+      // Abrir un panel retira la insignia o la tarjeta del día (ya se han visto); los sellos siguen.
+      if (o.panelOpen && this.cur.kind !== 'logro') {
+        this.dismiss();
+        return;
+      }
       this.age += step;
-      const ttl = this.cur.kind === 'rango' ? PROGRESS_TIMING.rank : this.cur.kind === 'logro' ? PROGRESS_TIMING.stamp : PROGRESS_TIMING.day;
+      // Varios sellos seguidos van más deprisa.
+      const stamp = this.queue.some((q) => q.kind === 'logro') ? PROGRESS_TIMING.stampFast : PROGRESS_TIMING.stamp;
+      const ttl = this.cur.kind === 'rango' ? PROGRESS_TIMING.rank : this.cur.kind === 'logro' ? stamp : PROGRESS_TIMING.day;
       if (this.cur.kind === 'dia') this.tickDay();
       const input = this.ctx.input;
       const key = this.cur.kind !== 'logro' && !o.panelOpen && (input.pressed('KeyE') || input.pressed('Enter'));
@@ -317,7 +324,8 @@ export class ProgressUi {
 
   private rankNode(rank: number, reward: { id: string; qty: number }[], decor: string | null): VNode {
     const def = RANKS[rank]!;
-    const decorLabel = def.reward.decorLabel ?? null;
+    // El adorno solo se anuncia si el barco lo dibuja de verdad.
+    const decorLabel = decor && SHIP_DECOR_DRAWN.has(decor) ? (def.reward.decorLabel ?? null) : null;
     return h(
       'div',
       { class: 'pg-rank', role: 'status', 'aria-label': `Nuevo rango: ${def.name}`, style: { '--rk': def.color } },
@@ -399,6 +407,7 @@ export class ProgressUi {
           ? h(
               'div',
               { class: 'pg-day-stamps' },
+              h('small', null, 'Logros'),
               achs.slice(0, 5).map((a, i) => h('span', { key: a.id, class: 'pg-mini-stamp', title: a.name, style: { '--c': a.color, '--d': `${0.5 + (tiles.length + i) * 0.22}s` }, html: glyph(a.glyph) })),
               achs.length > 5 ? h('span', { class: 'pg-more' }, `+${achs.length - 5}`) : null,
             )

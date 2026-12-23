@@ -7,7 +7,7 @@
  */
 import { describe, expect, it } from 'vitest';
 import { ACHIEVEMENTS, ACHIEVEMENT_BY_ID, type AchievementMetric } from '../src/data/achievements';
-import { MAX_RANK, RANKS } from '../src/data/ranks';
+import { MAX_RANK, RANKS, SHIP_DECOR_DRAWN } from '../src/data/ranks';
 import { BLUEPRINT_ORDER } from '../src/data/loot';
 import { ITEMS } from '../src/data/items';
 import { collectDebrisFor } from '../src/sim/debris';
@@ -22,6 +22,7 @@ import {
   metricValue,
   onProgressEvent,
   progressOf,
+  RANK_MOOD,
   rankReward,
   rankStatus,
   reqMissing,
@@ -216,9 +217,13 @@ describe('progresión: rango de la ciudad', () => {
     expect(st.progress!.rank).toBe(0);
     expect(rankStatus(sim).next!.missingText).toBe('+1 restos');
     const screws = countItem(st.player.inventory, 'tornillos');
+    const moods = st.npcs.map((n) => n.needs.mood);
     st.player.stats.debrisCollected = 5;
     tickProgress(sim);
     expect(st.progress!.rank).toBe(1);
+    // La tripulación lo celebra (ánimo y bocadillo).
+    st.npcs.forEach((n, i) => expect(n.needs.mood).toBe(Math.min(100, moods[i]! + RANK_MOOD)));
+    expect(st.npcs[0]!.say?.text).toBe('¡Hurra!');
     expect(countItem(st.player.inventory, 'tornillos')).toBe(screws + 6);
     expect(st.log.at(-1)!.text).toContain('Barco refugio');
     const up = evs.find((e) => e.kind === 'rango');
@@ -251,6 +256,17 @@ describe('progresión: rango de la ciudad', () => {
     expect(evs.filter((e) => e.kind === 'rango').map((e) => (e as { rank: number }).rank)).toEqual([1, 2, 3]);
   });
 
+  it('el adorno del barco solo se anuncia si el render lo dibuja (sin promesas de mentira)', () => {
+    const sim = fresh();
+    expect(rankStatus(sim).next!.decorLabel).toBeNull();
+    SHIP_DECOR_DRAWN.add('banderines');
+    try {
+      expect(rankStatus(sim).next!.decorLabel).toBe('Banderines');
+    } finally {
+      SHIP_DECOR_DRAWN.delete('banderines');
+    }
+  });
+
   it('el Pueblo flotante da el siguiente plano aún no aprendido', () => {
     const sim = fresh();
     const r = rankReward(sim, 3);
@@ -274,6 +290,10 @@ describe('progresión: rango de la ciudad', () => {
     expect(v.next!.missingText).toBe('+2 habitantes · +6 instalaciones · Generador · Ánimo 55');
     expect(v.next!.frac).toBeGreaterThan(0);
     expect(v.next!.frac).toBeLessThan(1);
+    // El generador necesita su plano: se marca hasta aprenderlo.
+    expect(v.next!.reqs.find((q) => q.kind === 'modulo')!.locked).toBe(true);
+    st.unlocks.push('energia');
+    expect(rankStatus(sim).next!.reqs.find((q) => q.kind === 'modulo')!.locked).toBe(false);
     expect(reqMissing({ kind: 'habitantes', n: 3 }, 2)).toBe('+1 habitante');
     expect(reqMissing({ kind: 'millas', n: 1500 }, 1200)).toBe('300 millas');
     st.progress!.rank = MAX_RANK;
@@ -738,6 +758,27 @@ describe('progresión: cola de celebraciones en pantalla', () => {
       // Despertar otra vez sin día nuevo: nada.
       t.ui.onWake();
       t.run(0.5);
+      expect(t.shown()).toBe('');
+    } finally {
+      t.restore();
+    }
+  });
+
+  it('con un panel abierto solo salen los sellos (a la izquierda); abrir uno retira la insignia', async () => {
+    const t = await setup();
+    try {
+      t.sim.state.player.stats.fishCaught = 1;
+      addModule(t.sim, 'huerto');
+      t.sim.state.player.stats.debrisCollected = 5;
+      tickProgress(t.sim);
+      t.run(0.2, { panelOpen: true });
+      expect(t.shown()).toContain('pg-stamp');
+      t.run(7, { panelOpen: true });
+      // Los dos sellos ya salieron; la insignia espera a que se cierre el panel.
+      expect(t.shown()).toBe('');
+      t.run(0.2);
+      expect(t.shown()).toContain('pg-rank');
+      t.run(0.2, { panelOpen: true });
       expect(t.shown()).toBe('');
     } finally {
       t.restore();

@@ -72,6 +72,8 @@ export class FishingTool {
   lastFight: { result: string; perfect: boolean } | null = null;
   private readonly view = new ReelView();
   private reelSfx = 0;
+  /** Tirones del pez ya sentidos (sacudida y sonido en cada uno nuevo). */
+  private jerksSeen = 0;
 
   /** Pez enganchado en la pelea en curso (especie y talla de la Pecera). */
   hooked: HookedView | null = null;
@@ -167,6 +169,12 @@ export class FishingTool {
     this.holding = true;
     const motion = (this.env.ctx as { settings?: { cameraMotion?: number } }).settings?.cameraMotion;
     this.view.show(hooked ? fightLabel(hooked.temper, hooked.rarity, size) : fishLabel(size), motion === 0, hooked?.rarity ?? null);
+    this.jerksSeen = 0;
+    // Un pez raro o legendario se anuncia con destellos en el corcho.
+    if (hooked && (hooked.rarity === 'rara' || hooked.rarity === 'legendaria')) {
+      const gold = hooked.rarity === 'legendaria';
+      this.env.fx.particles.burst(this.bob, { count: gold ? 26 : 14, color: gold ? '#ffe070' : '#c39bff', color2: '#ffffff', speed: 1.8, up: 3.4, life: 0.9, size: 0.08, gravity: 5, floor: this.bob.y - 0.3 });
+    }
     this.env.vm.kick(0.8);
     this.env.sfx('carrete', this.env.ctx.sim.state.player.pos);
   }
@@ -378,6 +386,14 @@ export class FishingTool {
         }
         const res = g.step(dt, this.auto ? g.autoHold() : this.holding);
         this.view.render(g, dt);
+        // Tirón del pez: la caña da un respingo, suena el sedal y salpica.
+        if (g.jerks > this.jerksSeen) {
+          this.jerksSeen = g.jerks;
+          this.env.vm.kick(0.7);
+          this.env.sfx('tiron', { x: this.tx, y: this.bob.y, z: this.tz });
+          fx.ripples.spawn(this.bob, 1, 0.7);
+          fx.particles.burst(this.bob, { count: 8, color: '#e8f4f2', speed: 1.4, up: 2.4, life: 0.45, size: 0.06, gravity: 8, floor: this.bob.y - 0.2 });
+        }
         // El corcho se hunde y da tirones tanto más fuertes cuanto más vivo es el pez.
         const k = 0.1 + g.vivo * 0.22;
         const sink = -0.18 - Math.abs(Math.sin(this.t * (10 + g.vivo * 8))) * 0.1 - g.danger * 0.08;

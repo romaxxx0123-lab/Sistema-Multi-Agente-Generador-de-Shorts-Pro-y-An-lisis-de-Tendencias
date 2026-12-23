@@ -1617,7 +1617,7 @@ describe('c2-ui: lector de hojas y menús (con un mini-DOM)', () => {
     for (let guard = 0; intro.playing && !intro.logoVisible && guard < 400; guard++) intro.update(0.1);
     expect(intro.logoVisible).toBe(true);
     expect(intro.shot.index).toBe(shots.length - 1);
-    expect(blips).toContain('ui_ok');
+    expect(blips).toContain('logo_fanfarria');
     // Sin saltarla, acaba sola tras todos los planos.
     for (let t = 0; t < total + 1; t += 0.1) intro.update(0.1);
     expect(done).toBe(1);

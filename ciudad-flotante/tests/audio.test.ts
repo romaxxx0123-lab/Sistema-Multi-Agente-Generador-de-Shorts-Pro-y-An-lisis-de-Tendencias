@@ -1950,8 +1950,11 @@ describe('[interfaz] sonidos de juego y voz de los gatitos', () => {
     expect(f0(1.5) / f0(1)).toBeCloseTo(1.5, 6);
     expect(f0(0.7) / f0(1)).toBeCloseTo(0.7, 6);
     expect(f0(99)).toBeCloseTo(f0(2.5), 6);
-    const ends = new Set([1, 2, 3, 4, 5, 6].map((seed) => Math.round((schedule('voz_gato', {}, seed).end - 0.25) * 1000)));
+    // (Sílabas de 26–40 ms: se mide la variedad con doce letras.)
+    const ends = new Set([1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12].map((seed) => Math.round((schedule('voz_gato', {}, seed).end - 0.25) * 1000)));
     expect(ends.size).toBeGreaterThan(3);
+    // Sílaba muy corta: las letras llegan cada ~66 ms y no se pisan (≤ 50 ms de sonido).
+    for (const ms of ends) expect(ms, 'duración de la sílaba (ms)').toBeLessThanOrEqual(50);
   });
 
   it('el pitch sube la escala de los tics de interfaz', () => {

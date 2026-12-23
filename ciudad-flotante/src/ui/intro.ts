@@ -239,7 +239,8 @@ export class Intro {
     // Último plano: cae el logotipo del juego.
     if (!this.logoShown && this.idx === this.shots.length - 1 && this.t >= LOGO_AT) {
       this.logoShown = true;
-      this.sfx('ui_ok');
+      // Golpe de título: fanfarria corta con el gancho del leitmotiv.
+      this.sfx('logo_fanfarria');
     }
     this.place(shotPose(shot, this.t));
     this.paint();

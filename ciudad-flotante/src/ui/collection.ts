@@ -45,11 +45,13 @@ function sparkle(x: number, y: number, r: number): string {
 function classicFish(sp: FishSpecies, uid: string, tall = 1, extras: { before?: string; after?: string } = {}): string {
   const L = sp.look;
   const Y = (y: number) => (40 + (y - 40) * tall).toFixed(1);
+  /** Aletas: dentro del dibujo aunque el cuerpo sea alto. */
+  const Yf = (y: number) => Math.max(3.5, Math.min(76.5, 40 + (y - 40) * tall)).toFixed(1);
   const body = `M24 40 C30 ${Y(22)} 50 ${Y(15)} 70 ${Y(16)} C86 ${Y(17)} 98 ${Y(28)} 102 ${Y(38)} C103 ${Y(41)} 102 ${Y(44)} 100 ${Y(46)} C94 ${Y(58)} 80 ${Y(64)} 64 ${Y(64)} C44 ${Y(64)} 30 ${Y(56)} 24 40 Z`;
   const belly = `M28 ${Y(46)} C40 ${Y(58)} 54 ${Y(63)} 66 ${Y(63)} C80 ${Y(63)} 92 ${Y(57)} 100 ${Y(46)} C88 ${Y(52)} 74 ${Y(54)} 62 ${Y(54)} C50 ${Y(54)} 38 ${Y(51)} 28 ${Y(46)} Z`;
   const tail = sp.id === 'atun' || sp.id === 'pez_espada' ? `M30 40 C22 30 14 18 6 12 C14 26 14 54 6 68 C14 62 22 50 30 40 Z` : `M30 40 C22 32 14 24 7 20 C12 32 12 48 7 60 C14 56 22 48 30 40 Z`;
-  const dorsal = sp.id === 'pez_espada' ? `M44 ${Y(21)} C44 0 60 -2 74 ${Y(18)} Z` : `M48 ${Y(19)} C52 ${Y(7)} 64 ${Y(5)} 75 ${Y(17)} Z`;
-  const anal = `M52 ${Y(61)} C54 ${Y(71)} 62 ${Y(73)} 69 ${Y(63)} Z`;
+  const dorsal = sp.id === 'pez_espada' ? `M44 ${Y(21)} C44 2 60 0 74 ${Y(18)} Z` : `M48 ${Y(19)} C52 ${Yf(7)} 64 ${Yf(5)} 75 ${Y(17)} Z`;
+  const anal = `M52 ${Y(61)} C54 ${Yf(71)} 62 ${Yf(73)} 69 ${Y(63)} Z`;
   let pattern = '';
   switch (L.pattern) {
     case 'manchas':
@@ -350,7 +352,7 @@ export function fishSvg(id: string, uid = 'x'): string {
   let body: string;
   switch (sp.look.shape) {
     case 'alto':
-      body = classicFish(sp, u, 1.3);
+      body = classicFish(sp, u, 1.22);
       break;
     case 'globo':
       body = puffer(sp);
@@ -483,6 +485,8 @@ function cardHtml(d: CardData): { html: string; cls: string; label: string; dur:
       `<div class="cf-foot"><span class="cf-size">${glyph('ruler')}<b>${c.cm}</b> cm</span>` +
       `<span class="cf-count">${glyph('fish')}<b>${c.caught}/${c.total}</b></span></div>` +
       (c.isRecord && c.prevBest > 0 ? `<div class="cf-prev">Antes: ${c.prevBest} cm</div>` : '') +
+      // Las primeras especies enseñan dónde se ve la colección.
+      (c.isNew && c.caught <= 3 ? `<div class="cf-hint"><span class="kbd">J</span>${glyph('book')}<span>Diario › Pecera</span></div>` : '') +
       `</div>` +
       (stamp ? `<div class="cf-stamp ${c.isNew ? 'new' : 'rec'}">${stamp}</div>` : ''),
     cls: cx('cf-catch', `r-${c.rarity}`, c.isNew && 'is-new', c.isRecord && 'is-record'),
@@ -612,9 +616,9 @@ export function collectionPage(env: UiEnv): VNode {
   const head = h(
     'div',
     { class: 'pz-head' },
-    h('div', { class: 'pz-count', 'aria-label': `Especies: ${v.caught} de ${v.total}` }, ico('fish'), h('b', null, `${v.caught}`), h('span', null, `/${v.total}`)),
+    h('div', { class: cx('pz-count', v.caught >= v.total && 'done'), 'aria-label': `Especies: ${v.caught} de ${v.total}` }, ico(v.caught >= v.total ? 'star' : 'fish'), h('b', null, `${v.caught}`), h('span', null, `/${v.total}`)),
     h('div', { class: 'pz-bar' }, h('i', { style: { width: `${(pct * 100).toFixed(1)}%` } })),
-    h('div', { class: 'pz-chip', title: 'Peces pescados' }, ico('ruler'), h('b', null, `${v.catches}`)),
+    h('div', { class: 'pz-chip', title: 'Peces pescados', 'aria-label': `Peces pescados: ${v.catches}` }, ico('fish'), h('b', null, `×${v.catches}`)),
     h('div', { class: 'pz-chip', title: 'Tesoros' }, ico('chest'), h('b', null, `${v.treasuresFound}/${v.treasures.length}`)),
   );
   const cells = v.entries.map((e) =>
@@ -623,6 +627,7 @@ export function collectionPage(env: UiEnv): VNode {
       {
         key: e.sp.id,
         type: 'button',
+        'data-nav': true,
         class: cx('pz-cell', `r-${e.sp.rarity}`, e.caught ? 'is-caught' : 'is-unknown', e.now && 'is-now', pick === e.sp.id && 'is-pick'),
         'aria-label': e.caught ? `${e.sp.name}: récord ${e.best} cm, ${e.n} capturas` : `Especie sin pescar. ${fishHint(e.sp).where}`,
         onclick: () => {
@@ -655,7 +660,7 @@ export function collectionPage(env: UiEnv): VNode {
       ),
     ),
   );
-  return h('div', { class: 'pecera' }, head, h('div', { class: 'pz-layout' }, h('div', { class: 'pz-tank scroll' }, h('div', { class: 'pz-grid' }, cells), vitrina), detail(v)));
+  return h('div', { class: 'pecera' }, head, h('div', { class: 'pz-layout' }, h('div', { class: 'pz-tank scroll' }, h('div', { class: 'pz-grid' }, cells)), h('div', { class: 'pz-side' }, detail(v), vitrina)));
 }
 
 /* ================================================================== */
@@ -695,4 +700,14 @@ registerDebug('pecera', ((which: string[] | number = 9, treasures = 2) => {
   });
   col.treasures = Object.fromEntries(TREASURES.slice(0, treasures).map((t) => [t.id, 1]));
   return { caught: Object.keys(col.fish).length, treasures: Object.keys(col.treasures).filter((t) => !!TREASURE[t]).length };
+}) as never);
+
+// `tesoro('brujula')`: enseña la tarjeta de un tesoro (quita las de antes).
+registerDebug('tesoro', ((id = 'brujula', isNew = true) => {
+  clearCards();
+  const def = TREASURE[id] ?? TREASURES[0]!;
+  const col = dbg().sim?.state.collection;
+  const found = col?.treasures ? Object.keys(col.treasures).length : 1;
+  showTreasureCard({ kind: 'tesoro', id: def.id, name: def.name, isNew: !!isNew, found: Math.max(1, found), total: TREASURES.length }, dbg().ctx?.bus ?? null);
+  return cardLog.slice(-1);
 }) as never);

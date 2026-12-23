@@ -281,6 +281,38 @@
   color: #7a5a38;
 }
 
+.cf-hint {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  margin-top: 8px;
+  padding: 2px 10px 2px 4px;
+  border-radius: 999px;
+  background: rgba(18, 35, 58, 0.82);
+  color: #fff6e2;
+  font-size: 13px;
+  font-weight: 700;
+}
+
+.cf-hint .kbd {
+  display: inline-grid;
+  place-items: center;
+  min-width: 20px;
+  height: 20px;
+  padding: 0 4px;
+  border: 2px solid var(--line, #12233a);
+  border-radius: 6px;
+  background: #ffe070;
+  color: #3d2a1a;
+  box-shadow: 0 2px 0 #c98d1c;
+}
+
+.cf-hint svg {
+  width: 15px;
+  height: 15px;
+  color: #ffe28a;
+}
+
 .cf-stamp {
   position: absolute;
   right: -18px;
@@ -355,6 +387,13 @@
   box-shadow: 0 3px 0 var(--line, #12233a);
   color: #fff;
   text-shadow: var(--stroke-2);
+}
+
+.pz-count.done {
+  background: linear-gradient(180deg, #ffe070, #f5a524);
+  box-shadow:
+    0 3px 0 var(--line, #12233a),
+    0 0 14px rgba(255, 224, 112, 0.9);
 }
 
 .pz-count .gl {
@@ -445,7 +484,14 @@
 .pz-grid {
   display: grid;
   grid-template-columns: repeat(5, minmax(0, 1fr));
-  gap: 6px 4px;
+  gap: 4px 4px;
+}
+
+.pz-side {
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+  min-height: 0;
 }
 
 .pz-cell {
@@ -453,9 +499,9 @@
   display: flex;
   flex-direction: column;
   align-items: center;
-  gap: 2px;
+  gap: 1px;
   min-width: 0;
-  padding: 4px 2px 5px;
+  padding: 3px 2px 4px;
   border: 3px solid transparent;
   border-radius: 14px;
   background: rgba(255, 255, 255, 0.08);
@@ -483,8 +529,8 @@
 .pz-port {
   display: grid;
   place-items: center;
-  width: 66px;
-  height: 66px;
+  width: 60px;
+  height: 60px;
   overflow: hidden;
   border: 5px solid #f4c242;
   border-radius: 50%;
@@ -498,8 +544,8 @@
 }
 
 .pz-port svg {
-  width: 60px;
-  height: 40px;
+  width: 56px;
+  height: 37px;
   overflow: visible;
 }
 
@@ -554,7 +600,7 @@
 
 .pz-q {
   position: absolute;
-  top: 18px;
+  top: 15px;
   left: 50%;
   transform: translateX(-50%);
   color: #fff6e2;
@@ -653,13 +699,13 @@
   height: 13px;
 }
 
-/* Vitrina de tesoros: estante de madera bajo el agua. */
+/* Vitrina de tesoros: estante de madera junto a la ficha. */
 .pz-treasures {
   display: flex;
+  flex-direction: column;
   align-items: center;
-  gap: 8px;
-  margin-top: 12px;
-  padding: 6px 10px;
+  gap: 6px;
+  padding: 6px 8px 8px;
   border: 3px solid var(--line, #12233a);
   border-radius: 14px;
   background: linear-gradient(180deg, #e2a564, #c27a3c 70%, #9a5a28);
@@ -684,10 +730,9 @@
 }
 
 .pz-tr-row {
-  display: flex;
-  flex: 1;
-  justify-content: space-around;
-  gap: 4px;
+  display: grid;
+  grid-template-columns: repeat(3, 44px);
+  gap: 6px 10px;
 }
 
 .pz-tr {
@@ -718,7 +763,6 @@
   flex-direction: column;
   align-items: center;
   gap: 4px;
-  align-self: start;
   padding: 10px 10px 12px;
   border: 4px solid var(--line, #12233a);
   border-radius: 18px;

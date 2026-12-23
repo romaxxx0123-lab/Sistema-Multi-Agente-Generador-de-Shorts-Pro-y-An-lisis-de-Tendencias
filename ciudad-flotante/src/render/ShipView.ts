@@ -34,10 +34,10 @@ import { moduleDef } from '../data/modules';
 import type { HighlightTarget } from '../game/types';
 import { CELL, LEVEL_H, SHIP_ORIGIN_X, VISUAL_DRIFT, WALL_H } from '../sim/constants';
 import { moduleTier } from '../sim/moduleStats';
-import { cellMin, getCell, levelOfY, levelY, moduleCells, type CellKind, type PropInstance, type ShipLayout } from '../sim/ship';
+import { cellMin, getCell, levelOfY, levelY, moduleCells, pointToCell, type CellKind, type PropInstance, type ShipLayout } from '../sim/ship';
 import { daylight } from '../sim/time';
 import type { GameState, ModuleInstance } from '../sim/types';
-import { outlineMaterial, outlinesOn } from './outline';
+import { OUTLINE, outlineMaterial, outlinesOn } from './outline';
 import { ShipHalos } from './ship/halos';
 import { sceneGlow } from './world/glow';
 import { bakeParts, type BakePart, type Baked } from './ship/bake';
@@ -465,10 +465,13 @@ export class ShipView {
 
     // --- Luces interiores ---
     for (const s of this.lightSpots) {
+      // las ventanas solo llevan halo (ship/halos.ts), no luz
+      if (s.kind === 'window') continue;
       const mod = s.moduleId !== null ? modById.get(s.moduleId) : undefined;
       const dim = mod && mod.status === 'broken' ? 0.4 : 1;
       const lounge = s.kind === 'room' && mod?.type === 'sala_comun';
-      const intensity = s.kind === 'room' ? (3.2 + 4.5 * night) * (lounge ? 1.12 : 1) : s.kind === 'hold' ? 4.0 + 3.0 * night : night > 0.35 ? 4.5 * night : 0;
+      // de día también: las habitaciones son cálidas, no grises (la luz del cielo entra azulada)
+      const intensity = s.kind === 'room' ? (4.6 + 3.1 * night) * (lounge ? 1.12 : 1) : s.kind === 'hold' ? 4.0 + 3.0 * night : night > 0.35 ? 4.5 * night : 0;
       lights.push({
         id: `${s.kind}:${s.x.toFixed(1)}:${s.y.toFixed(1)}:${s.z.toFixed(1)}`,
         x: s.x,
@@ -489,9 +492,14 @@ export class ShipView {
     camera.getWorldPosition(_v);
     this.group.worldToLocal(_v);
     this.lightPool.update(lights, _v, maxLevel, dt);
+    // contornos de grupos de muebles más allá de donde se desvanece la línea: ni se dibujan
+    if (olOn) this.cullOutlines(_v);
     // halos de lámparas y faroles (los del aparejo van con los techos)
     this.halos.setSpots(this.lightSpots, this.outfit.lamps, this.hull ? this.hull.anchors.floodlight : null, layout.levels);
-    this.halos.update(night, maxLevel);
+    // dentro de una habitación, las ventanas no brillan hacia dentro
+    const camAt = pointToCell(_v.x, _v.z, layout.width);
+    const camCell = getCell(layout, levelOfY(_v.y - 1), camAt.x, camAt.z);
+    this.halos.update(night, maxLevel, camCell?.kind === 'room');
 
     // --- Resaltado ---
     this.updateHighlight(state, layout, opts.highlight, maxLevel);
@@ -1284,6 +1292,19 @@ export class ShipView {
     return new THREE.Vector3(-moving + Math.cos(w.windDir) * w.wind * 4, 0, Math.sin(w.windDir) * w.wind * 4);
   }
 
+  /** Oculta el contorno de los grupos de muebles cuya esfera queda entera más lejos que el fundido. */
+  private cullOutlines(cam: THREE.Vector3): void {
+    for (const b of this.levelBuilds) {
+      if (!b) continue;
+      for (const f of b.furn.values()) {
+        const ol = f.mesh?.userData['outline'] as THREE.Mesh | undefined;
+        const sph = f.mesh?.geometry.boundingSphere;
+        if (!ol || !sph) continue;
+        ol.visible = cam.distanceTo(sph.center) - sph.radius < OUTLINE.fadeEnd;
+      }
+    }
+  }
+
   /**
    * Polvillo de la cubierta al saltar y al caer: la vista sigue la altura del jugador (su física es
    * de presentación) y reconoce el impulso del salto o una caída de verdad; al volver a pisar
@@ -1611,6 +1632,7 @@ function addFurnitureOutline(mesh: THREE.Mesh): void {
   ol.visible = outlinesOn();
   ol.matrixAutoUpdate = false;
   mesh.add(ol);
+  mesh.userData['outline'] = ol;
 }
 
 function disposeObject(o: THREE.Object3D): void {

@@ -41,8 +41,11 @@ export interface LightSpot {
   y: number;
   z: number;
   level: number;
-  /** 'room' lámpara de techo, 'hold' farol de bodega, 'deck' aplique exterior (solo de noche). */
-  kind: 'room' | 'hold' | 'deck';
+  /**
+   * 'room' lámpara de techo, 'hold' farol de bodega, 'deck' aplique exterior (solo de noche),
+   * 'window' centro de una ventana exterior, por fuera (solo su halo cálido de noche; no es luz).
+   */
+  kind: 'room' | 'hold' | 'deck' | 'window';
   moduleId: number | null;
 }
 
@@ -433,6 +436,8 @@ export function buildStructure(inp: StructureInput): { lights: LightSpot[] } {
         if (!windowBlocked(w, wx0, wz0, wx1, wz1, wy0)) {
           openings.push({ u0: ucW - ww / 2, u1: ucW + ww / 2, y0: wy0, y1: wy1 });
           wins.push({ uc: ucW, w: ww, y0: wy0, y1: wy1, mull: bridge ? 3 : 1 });
+          // halo cálido de la ventana encendida, un palmo por fuera (el exterior es −normal)
+          lights.push({ x: fr.mx + fr.ex * ucW - w.nx * 0.2, y: w.y0 + (wy0 + wy1) / 2, z: fr.mz + fr.ez * ucW - w.nz * 0.2, level: w.level, kind: 'window', moduleId: w.moduleId });
         }
       }
       inFrame([lb.solid, lb.glassOut, lb.glassIn], fr.mx, w.y0, fr.mz, fr.yaw, () => {

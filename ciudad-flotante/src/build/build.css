@@ -114,9 +114,7 @@
   animation: bm-in-left 0.28s ease-out;
 }
 
-.bm-levels-title,
-.bm-keys-title,
-.bm-sum-title {
+.bm-keys-title {
   display: flex;
   align-items: center;
   gap: 7px;
@@ -165,17 +163,6 @@
   border-color: #b5824a;
 }
 
-.bm-level-n {
-  display: inline-grid;
-  place-items: center;
-  width: 20px;
-  height: 20px;
-  border-radius: 5px;
-  background: rgba(0, 0, 0, 0.22);
-  font-size: 12px;
-  font-weight: 900;
-}
-
 .bm-levels-keys {
   display: flex;
   gap: 5px;
@@ -205,38 +192,6 @@
   display: flex;
   flex-direction: column;
   gap: 5px;
-}
-
-.bm-sum-title {
-  color: var(--accent);
-}
-
-.bm-row {
-  display: flex;
-  align-items: center;
-  gap: 7px;
-  font-size: 13.5px;
-  font-weight: 700;
-}
-
-.bm-row .lbl {
-  color: var(--ink-dim);
-}
-
-.bm-row .val {
-  margin-left: auto;
-  font-variant-numeric: tabular-nums;
-  text-align: right;
-}
-
-.bm-row.sub {
-  font-size: 12.5px;
-  padding-left: 4px;
-}
-
-.bm-row.dim,
-.bm-row .dim {
-  color: var(--ink-faint);
 }
 
 .bm-root .good {
@@ -446,11 +401,6 @@
   background: rgba(255, 255, 255, 0.025);
 }
 
-.bm-card.locked > :not(.bm-card-lock) {
-  filter: grayscale(1);
-  opacity: 0.5;
-}
-
 .bm-card.locked:hover {
   transform: none;
   border-color: var(--slot-border);
@@ -458,28 +408,6 @@
 
 .bm-card.poor .bm-card-name {
   color: var(--ink-dim);
-}
-
-.bm-card-head {
-  display: flex;
-  align-items: center;
-  gap: 7px;
-}
-
-.bm-card-ico {
-  display: inline-grid;
-  place-items: center;
-  width: 30px;
-  height: 30px;
-  border-radius: 8px;
-  background: rgba(224, 164, 88, 0.16);
-  color: var(--accent);
-  flex: none;
-}
-
-.bm-card.sel .bm-card-ico {
-  background: var(--accent);
-  color: var(--accent-ink);
 }
 
 .bm-card-name {
@@ -496,17 +424,6 @@
   border: 1px solid var(--panel-border);
   border-radius: 4px;
   padding: 0 5px;
-}
-
-.bm-card-desc {
-  font-size: 11.5px;
-  line-height: 1.3;
-  color: var(--ink-dim);
-  display: -webkit-box;
-  -webkit-line-clamp: 2;
-  -webkit-box-orient: vertical;
-  overflow: hidden;
-  min-height: 2.6em;
 }
 
 .bm-card-cost {
@@ -585,58 +502,12 @@
   color: var(--warn);
 }
 
-.bm-card-foot {
-  margin-top: auto;
-  display: flex;
-  align-items: center;
-  gap: 4px;
-  font-size: 11px;
-  font-weight: 700;
-  color: var(--ink-faint);
-}
-
-.bm-card-lock {
-  display: flex;
-  align-items: center;
-  gap: 5px;
-  margin-top: auto;
-  font-size: 11.5px;
-  font-weight: 800;
-  color: var(--warn);
-  line-height: 1.2;
-  white-space: nowrap;
-}
-
-.bm-card-lock span {
-  overflow: hidden;
-  text-overflow: ellipsis;
-}
-
-.bm-card-lock.warn {
-  color: var(--ink-dim);
-}
-
 .bm-card.na {
   opacity: 0.7;
 }
 
-.bm-card-prog {
-  min-height: 2.6em;
-  display: flex;
-  flex-direction: column;
-  gap: 4px;
-  font-size: 11.5px;
-  font-weight: 700;
-  color: var(--warn);
-}
-
 .bm-card.bm-expand {
   flex-basis: 252px;
-}
-
-.bm-expand .bm-card-ico {
-  background: rgba(47, 163, 198, 0.2);
-  color: var(--sea);
 }
 
 .bm-expand.busy {
@@ -762,11 +633,6 @@
   font-size: 13.5px;
 }
 
-.bm-upcard.up-ok .bm-card-ico {
-  background: rgba(255, 209, 102, 0.22);
-  color: var(--bm-brass);
-}
-
 .bm-upcard.up-ok {
   border-color: rgba(255, 209, 102, 0.45);
 }
@@ -780,15 +646,6 @@
   background: rgba(255, 255, 255, 0.025);
 }
 
-.bm-upcard.up-max .bm-card-ico {
-  background: rgba(138, 198, 107, 0.16);
-  color: var(--good);
-}
-
-.bm-upcard .bm-card-lock span {
-  white-space: normal;
-}
-
 .bm-up-prog {
   color: var(--warn);
   font-variant-numeric: tabular-nums;
@@ -799,41 +656,13 @@
   border-color: rgba(255, 107, 87, 0.65);
 }
 
-.bm-upcard.paused .bm-up-prog,
-.bm-upcard .bm-card-lock.bad {
+.bm-upcard.paused .bm-up-prog {
   color: var(--bm-bad);
 }
 
 /* Número del atajo tras las placas de nivel (lista de mejoras). */
 .bm-pips + .bm-card-key {
   margin-left: 4px;
-}
-
-.bm-card.bm-uphelp {
-  flex-basis: 214px;
-  cursor: default;
-  border-style: dashed;
-  background: rgba(255, 209, 102, 0.05);
-}
-
-.bm-card.bm-uphelp:hover {
-  transform: none;
-  background: rgba(255, 209, 102, 0.05);
-  border-color: var(--slot-border);
-}
-
-.bm-uphelp .bm-card-ico {
-  background: rgba(255, 209, 102, 0.2);
-  color: var(--bm-brass);
-}
-
-.bm-uphelp .bm-card-desc {
-  -webkit-line-clamp: 5;
-}
-
-.bm-uphelp .bm-card-foot .kbd {
-  font-size: 10px;
-  white-space: nowrap;
 }
 
 .bm-key .kbd {
@@ -1202,10 +1031,6 @@
 
 /* Pantallas bajas: la paleta y los atajos se compactan. */
 @media (max-height: 640px) {
-  .bm-card-desc {
-    display: none;
-  }
-
   .bm-card {
     min-height: 132px;
   }

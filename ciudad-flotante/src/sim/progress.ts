@@ -17,7 +17,7 @@
  */
 import { ACHIEVEMENTS, type AchievementDef, type AchievementMetric } from '../data/achievements';
 import { moduleDef } from '../data/modules';
-import { MAX_RANK, RANKS, type RankDef, type RankReq } from '../data/ranks';
+import { MAX_RANK, RANKS, SHIP_DECOR_DRAWN, type RankDef, type RankReq } from '../data/ranks';
 import { nextBlueprint } from './events';
 import { giveToPlayer, itemName } from './helpers';
 import { FRIEND_AT, relationBetween } from './npc';
@@ -353,6 +353,10 @@ export function rankReward(sim: Simulation, rank: number): ItemStack[] {
   return out;
 }
 
+/** Ánimo que gana la tripulación al subir de rango. */
+export const RANK_MOOD = 6;
+const CHEERS = ['¡Hurra!', '¡Miau, qué bien!', '¡Viva el barco!', '¡Bravo!'];
+
 function rankUp(sim: Simulation, p: ProgressState): void {
   const rank = p.rank + 1;
   const def = RANKS[rank]!;
@@ -360,6 +364,13 @@ function rankUp(sim: Simulation, p: ProgressState): void {
   p.rank = rank;
   p.todayRank = rank;
   for (const r of reward) giveToPlayer(sim, r.id, r.qty, true);
+  // La tripulación lo celebra: un poco de ánimo y un «¡Hurra!» en bocadillo.
+  const now = sim.state.time;
+  sim.state.npcs.forEach((n, i) => {
+    if (n.awayUntil !== null || n.needs.health <= 0) return;
+    n.needs.mood = Math.min(100, n.needs.mood + RANK_MOOD);
+    n.say = { text: CHEERS[i % CHEERS.length]!, until: now + 4 };
+  });
   const gift = reward.map((r) => (r.id.startsWith('plano_') ? itemName(r.id) : `${r.qty}× ${itemName(r.id)}`)).join(', ');
   sim.log(`¡Nuevo rango: ${def.name}!${gift ? ` Recompensa: ${gift}.` : ''}`, 'good', false);
   emitProgress(sim, { kind: 'rango', rank, reward: reward.map((r) => ({ ...r })), decor: def.reward.decor ?? null });
@@ -407,6 +418,8 @@ export interface ReqView {
   done: boolean;
   /** Lo que falta, corto («+1 habitante»). */
   missing: string;
+  /** Módulo que aún no se puede construir (falta su plano). */
+  locked: boolean;
 }
 
 export interface RankView {
@@ -447,7 +460,9 @@ export function rankStatus(sim: Simulation): RankView {
   if (nd) {
     const reqs: ReqView[] = nd.reqs.map((r) => {
       const have = reqValue(st, r);
-      return { kind: r.kind, label: reqLabel(r), glyph: REQ_GLYPH[r.kind], have, need: r.n, done: have >= r.n, missing: reqMissing(r, have) };
+      const unlock = r.kind === 'modulo' ? moduleDef(r.module ?? '').unlock : null;
+      const locked = have < r.n && !!unlock && !st.unlocks.includes(unlock);
+      return { kind: r.kind, label: reqLabel(r), glyph: REQ_GLYPH[r.kind], have, need: r.n, done: have >= r.n, missing: reqMissing(r, have), locked };
     });
     const frac = reqs.length ? reqs.reduce((a, r) => a + Math.max(0, Math.min(1, r.need > 0 ? r.have / r.need : 1)), 0) / reqs.length : 1;
     view.next = {
@@ -463,7 +478,7 @@ export function rankStatus(sim: Simulation): RankView {
         .join(' · '),
       reward: nd.reward.items.map((s) => ({ ...s })),
       blueprint: !!nd.reward.blueprint,
-      decorLabel: nd.reward.decorLabel ?? null,
+      decorLabel: nd.reward.decor && SHIP_DECOR_DRAWN.has(nd.reward.decor) ? (nd.reward.decorLabel ?? null) : null,
     };
   }
   return view;

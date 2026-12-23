@@ -946,7 +946,9 @@ export class Hud {
   private toastsNode(compact: boolean, menu: boolean): VNode {
     // Con un panel abierto, solo el aviso más reciente (no tapa las pestañas); con un menú, solo peligros.
     const all = menu ? this.toasts.filter((t) => t.kind === 'danger') : this.toasts;
-    const list = compact ? all.slice(-1) : all;
+    // Con un panel abierto, un solo aviso: el peligro más reciente si lo hay (no lo tapa un «+1»).
+    const danger = all.filter((t) => t.kind === 'danger');
+    const list = compact ? (danger.length ? danger : all).slice(-1) : all;
     return h(
       'div',
       { key: 'toasts', class: cx('hud-toasts', compact && 'compact'), role: 'status', 'aria-live': 'polite' },

@@ -571,6 +571,15 @@
   margin-top: 12px;
 }
 
+.ui-root .pg-day-stamps small {
+  margin-right: 4px;
+  color: #7a5532;
+  font-weight: 700;
+  font-size: 13px;
+  letter-spacing: 0.06em;
+  text-transform: uppercase;
+}
+
 .ui-root .pg-mini-stamp {
   display: flex;
   align-items: center;
@@ -728,6 +737,11 @@
   color: #0f2a0b;
 }
 
+.ui-root .rk-req.locked {
+  border-style: dashed;
+  color: var(--ink-faint);
+}
+
 .ui-root .rk-req em {
   color: var(--brass-hi);
   font-style: normal;
@@ -812,8 +826,8 @@
 
 .ui-root .ach-grid {
   display: grid;
-  grid-template-columns: repeat(4, 1fr);
-  gap: 10px;
+  grid-template-columns: repeat(5, 1fr);
+  gap: 8px;
   padding: 2px 4px 8px 2px;
 }
 
@@ -822,8 +836,8 @@
   display: flex;
   flex-direction: column;
   align-items: center;
-  gap: 4px;
-  padding: 10px 6px 8px;
+  gap: 3px;
+  padding: 8px 5px 7px;
   border: 3px solid var(--line);
   border-radius: 14px;
   background: linear-gradient(180deg, #fffaf0, #f1dfb6);
@@ -837,8 +851,8 @@
   display: flex;
   align-items: center;
   justify-content: center;
-  width: 54px;
-  height: 54px;
+  width: 46px;
+  height: 46px;
   border: 3px solid var(--line);
   border-radius: 50%;
   background: radial-gradient(circle at 35% 30%, rgba(255, 255, 255, 0.55), rgba(255, 255, 255, 0) 45%), var(--c, #3f8fd0);
@@ -848,8 +862,8 @@
 }
 
 .ui-root .ach-seal svg {
-  width: 28px;
-  height: 28px;
+  width: 24px;
+  height: 24px;
   stroke-width: 2.6;
 }
 
@@ -901,4 +915,71 @@
   display: block;
   height: 100%;
   background: var(--brass);
+}
+
+/* La ficha de rango ocupa todo el ancho de la pestaña Barco (encima de las dos columnas). */
+.ui-root .ship-layout > .rk-card {
+  grid-column: 1 / -1;
+  align-self: start;
+  margin-bottom: 0;
+}
+
+.ui-root .ship-layout:has(> .rk-card) {
+  align-content: start;
+}
+
+/* Postal de pausa con el rango: un poco más alta, sigue centrada. */
+.ui-root .gm-postcard:has(.pc-rank) {
+  margin-top: -205px;
+}
+
+/* Premio del siguiente rango (ficha de la pestaña Barco). */
+.ui-root .rk-gift {
+  display: flex;
+  flex-wrap: wrap;
+  grid-column: 2;
+  align-items: center;
+  gap: 6px;
+  margin-top: 2px;
+}
+
+.ui-root .rk-gift .rk-gift-star {
+  width: 20px;
+  height: 20px;
+  color: var(--brass-hi);
+}
+
+.ui-root .rk-gift-it {
+  display: inline-flex;
+  align-items: center;
+  gap: 3px;
+  padding: 1px 8px 1px 3px;
+  border: 2px solid var(--line);
+  border-radius: 10px;
+  background: linear-gradient(180deg, #fffaf0, #f1dfb6);
+  color: var(--th-paper-ink);
+  font-family: var(--font-game);
+  font-weight: 700;
+  font-size: 13px;
+}
+
+.ui-root .rk-gift-it .ico {
+  width: 24px;
+  height: 24px;
+}
+
+.ui-root .rk-gift-it .ico svg {
+  width: 100%;
+  height: 100%;
+}
+
+.ui-root .rk-gift-it.decor {
+  padding-left: 6px;
+  background: linear-gradient(180deg, var(--brass-hi), var(--brass));
+}
+
+.ui-root .rk-gift-it.decor .gl {
+  width: 16px;
+  height: 16px;
+  color: #c0392b;
 }

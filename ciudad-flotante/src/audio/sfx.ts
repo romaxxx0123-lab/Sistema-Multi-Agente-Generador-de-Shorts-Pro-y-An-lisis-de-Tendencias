@@ -781,16 +781,17 @@ const MEW_VOWELS: readonly (readonly [number, number, number])[] = [
 function vozGato(s: Synth, o: SfxOpts): number {
   const p = pitchOf(o);
   const f0 = 520 * p * vary(s, 0.04);
-  const dur = rr(s, 0.075, 0.11);
+  // Sílaba muy corta (≤ 50 ms en total): las letras llegan cada ~66 ms y no deben solaparse.
+  const dur = rr(s, 0.026, 0.04);
   const [f1, f2a, f2b] = MEW_VOWELS[Math.floor(s.rand() * MEW_VOWELS.length)]!;
   const t0 = s.t;
-  const end = t0 + dur + 0.03;
+  const end = t0 + dur + 0.008;
   const env = s.ctx.createGain();
   env.gain.setValueAtTime(0, t0);
-  env.gain.linearRampToValueAtTime(1, t0 + 0.012);
+  env.gain.linearRampToValueAtTime(1, t0 + 0.006);
   env.gain.setValueAtTime(1, t0 + dur * 0.55);
   env.gain.exponentialRampToValueAtTime(0.0001, t0 + dur);
-  env.gain.setValueAtTime(0, t0 + dur + 0.01);
+  env.gain.setValueAtTime(0, t0 + dur + 0.004);
   env.connect(s.out);
   const osc = s.ctx.createOscillator();
   osc.type = 'sawtooth';
@@ -816,7 +817,7 @@ function vozGato(s: Synth, o: SfxOpts): number {
   osc.start(t0);
   osc.stop(end);
   // Un poco de tono puro debajo: voz de gatito, no de radio.
-  const e2 = tone(s, { freq: f0, freqTo: f0 * 0.9, glide: dur, attack: 0.01, hold: dur * 0.4, decay: dur * 0.5, gain: 0.16 });
+  const e2 = tone(s, { freq: f0, freqTo: f0 * 0.9, glide: dur, attack: 0.005, hold: dur * 0.3, decay: dur * 0.3, gain: 0.16 });
   return Math.max(end, e2);
 }
 
@@ -856,6 +857,36 @@ function fanfarria(s: Synth): number {
   ends.push(tone(s, { at: 0.5, freq: N.C5 / 2, attack: 0.05, hold: 0.6, decay: 0.5, gain: 0.12 }));
   [N.C6, N.E6, N.G6].forEach((f, i) => ends.push(marimba(s, { at: 0.55 + i * 0.06, freq: f * 2, gain: 0.06, decay: 0.5 })));
   ends.push(tone(s, { at: 0.6, freq: N.C6 * 2, attack: 0.2, hold: 0.4, decay: 0.6, gain: 0.025, vibrato: [6, 10] }));
+  return max(...ends);
+}
+
+/**
+ * Golpe de título al caer el logotipo al final de la intro: el gancho del leitmotiv (sol → MI)
+ * en metales, con un acorde de do mayor que se abre y un brillo de marimba (≈ 1,4 s).
+ */
+function logoFanfarria(s: Synth): number {
+  const ends: number[] = [];
+  ends.push(brass(s, { at: 0, freq: N.G4, dur: 0.12, gain: 0.12 }));
+  ends.push(brass(s, { at: 0.13, freq: N.E5, dur: 0.22, gain: 0.13 }));
+  for (const f of [N.C5, N.E5, N.G5, N.C6]) ends.push(brass(s, { at: 0.38, freq: f, dur: 0.62, gain: 0.075 }));
+  ends.push(tone(s, { at: 0.38, freq: N.C5 / 2, attack: 0.03, hold: 0.45, decay: 0.5, gain: 0.12 }));
+  ends.push(tone(s, { at: 0.36, freq: N.C5 / 4, freqTo: N.C5 / 4.4, glide: 0.25, attack: 0.004, decay: 0.3, gain: 0.2 }));
+  [N.G5, N.C6, N.E6, N.G6].forEach((f, i) => ends.push(marimba(s, { at: 0.42 + i * 0.05, freq: f, gain: 0.07, decay: 0.45 })));
+  return max(...ends);
+}
+
+/**
+ * Nana del fundido de dormir: cuatro notas de caja de música, lentas y bajitas (do–la–sol–mi en
+ * 3/4, el leitmotiv al revés), sobre un colchón de seno grave (≈ 2,4 s).
+ */
+function nana(s: Synth): number {
+  const ends: number[] = [];
+  [N.C6, N.A5, N.G5, N.E5].forEach((f, i) => {
+    ends.push(marimba(s, { at: i * 0.42, freq: f, gain: 0.11, decay: 0.9 }));
+    ends.push(tone(s, { at: i * 0.42, freq: f * 2, attack: 0.004, decay: 0.5, gain: 0.025 }));
+  });
+  ends.push(tone(s, { at: 0, freq: N.C5 / 2, attack: 0.5, hold: 0.9, decay: 1.0, gain: 0.05 }));
+  ends.push(tone(s, { at: 0.2, freq: N.G4 / 2, attack: 0.6, hold: 0.8, decay: 1.0, gain: 0.035 }));
   return max(...ends);
 }
 
@@ -1386,6 +1417,8 @@ export const SFX: Record<string, SfxDef> = {
   tutorial: def({ ...UI, play: tutorial, gain: 0.32, gap: 0.5 }),
   objeto: def({ ...UI, play: objeto, gain: 0.25, gap: 0.12, priority: 1 }),
   fanfarria: def({ ...UI, play: fanfarria, gain: 0.5, gap: 1, priority: 3 }),
+  logo_fanfarria: def({ ...UI, play: logoFanfarria, gain: 0.5, gap: 2, priority: 3 }),
+  nana: def({ ...UI, play: nana, gain: 0.4, gap: 3, priority: 2 }),
   llegada: def({ ...UI, play: llegada, gain: 0.65, gap: 20, priority: 3 }),
   campana: def({ ...UI, play: campana, gain: 0.24, gap: 1, priority: 2 }),
   sirena: def({ ...UI, play: sirena, gain: 0.43, gap: 3, priority: 2, bus: 'ext' }),

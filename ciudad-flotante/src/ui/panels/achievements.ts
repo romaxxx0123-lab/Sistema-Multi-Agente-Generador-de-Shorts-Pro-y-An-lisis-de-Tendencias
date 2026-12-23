@@ -11,7 +11,8 @@
 import type { Simulation } from '../../sim/Simulation';
 import { dayOf } from '../../sim/time';
 import type { UiEnv } from '../env';
-import { glyph } from '../icons';
+import { itemName } from '../fmt';
+import { glyph, itemIcon } from '../icons';
 import { rankBadge } from '../progress';
 import { cx, h, type VNode } from '../vdom';
 import { bar, gl } from '../widgets';
@@ -35,10 +36,10 @@ export function achievementsView(env: UiEnv): VNode {
             class: cx('ach', !a.done && 'locked'),
             style: { '--c': a.color },
             title: a.done ? `${a.name}: ${a.hint}` : a.hint,
-            'aria-label': a.done ? `${a.name}, conseguido` : `${a.name}, pendiente: ${a.hint}`,
+            'aria-label': a.done ? `${a.name}, conseguido` : `Logro pendiente: ${a.hint}`,
             'data-nav': '',
           },
-          h('span', { class: 'ach-seal', html: glyph(a.done ? a.glyph : 'lock') }),
+          h('span', { class: 'ach-seal', html: glyph(a.glyph) }),
           h('b', null, a.done ? a.name : '¿?'),
           a.done ? h('small', null, a.at !== null ? `Día ${dayOf(a.at)}` : '') : h('small', null, a.hint),
           !a.done && a.goal > 1 ? h('span', { class: 'ach-prog', title: `${a.have}/${a.goal}` }, h('i', { style: { width: `${Math.round((a.have / a.goal) * 100)}%` } })) : null,
@@ -73,14 +74,27 @@ export function rankCard(env: UiEnv): VNode {
           next.reqs.map((q) =>
             h(
               'span',
-              { key: `${q.kind}-${q.label}`, class: cx('rk-req', q.done && 'done'), title: q.done ? `${q.label}: hecho` : `${q.label}: falta ${q.missing}` },
-              gl(q.done ? 'check' : q.glyph),
+              { key: `${q.kind}-${q.label}`, class: cx('rk-req', q.done && 'done', q.locked && 'locked'), title: q.done ? `${q.label}: hecho` : q.locked ? `${q.label}: hace falta su plano` : `${q.label}: falta ${q.missing}` },
+              gl(q.done ? 'check' : q.locked ? 'lock' : q.glyph),
               q.label,
               q.kind === 'modulo' || q.done ? null : h('em', null, ` ${Math.min(q.have, q.need)}/${q.need}`),
             ),
           ),
         )
       : h('div', { class: 'rk-reqs' }, r.motto),
+    next ? rewardRow(next.reward, next.blueprint, next.decorLabel) : null,
+  );
+}
+
+/** Premio del siguiente rango: iconos con su cantidad, el plano y el adorno del barco. */
+function rewardRow(items: { id: string; qty: number }[], blueprint: boolean, decor: string | null): VNode {
+  return h(
+    'div',
+    { class: 'rk-gift', title: 'Premio del siguiente rango' },
+    gl('star', 'gl rk-gift-star'),
+    blueprint ? h('span', { key: 'plano', class: 'rk-gift-it', title: 'Plano nuevo' }, h('span', { class: 'ico', html: itemIcon('plano_taller') }), h('b', null, '?')) : null,
+    items.map((it) => h('span', { key: it.id, class: 'rk-gift-it', title: itemName(it.id) }, h('span', { class: 'ico', html: itemIcon(it.id) }), h('b', null, `×${it.qty}`))),
+    decor ? h('span', { key: 'decor', class: 'rk-gift-it decor', title: decor }, gl('flag'), h('b', null, decor)) : null,
   );
 }
 

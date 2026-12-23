@@ -736,6 +736,8 @@ export class UI {
     // Un parpadeo del foco de cámara no se come el fundido del sueño (run lo termina antes).
     if (!p.alive || (this.ctx.mode !== 'play' && this.ctx.mode !== 'build') || (this.fx.active && this.fx.current !== 'parpadeo')) return;
     this.fx.run(sl ? 'sueno' : 'amanecer');
+    // Una nana muy bajita mientras se funde a negro al dormirse.
+    if (sl) this.sfx('nana');
   }
 
   private placeCamera(shot: OrbitShot): void {

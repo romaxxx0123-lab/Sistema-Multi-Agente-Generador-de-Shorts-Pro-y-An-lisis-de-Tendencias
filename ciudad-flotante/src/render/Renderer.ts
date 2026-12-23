@@ -298,6 +298,8 @@ export class Renderer {
 
   /** Salpicaduras hechas (pruebas). */
   splashes = 0;
+  /** Pulido visual de la ola 2 activo (contornos, gradación, halos); `pulido(false)` lo quita para medir. */
+  private polish = true;
 
   /** Altura del agua (coordenadas del océano, barco en el origen). Misma función que el shader. */
   waterHeight(x: number, z: number): number {
@@ -417,8 +419,10 @@ export class Renderer {
       this.atm,
     );
     const atm = this.atm;
-    const grade = gradeFor(atm.day, atm.golden, atm.storm, atm.overcast);
-    setColorGrade(grade.lo, grade.hi, grade.sat);
+    if (this.polish) {
+      const grade = gradeFor(atm.day, atm.golden, atm.storm, atm.overcast);
+      setColorGrade(grade.lo, grade.hi, grade.sat);
+    } else setColorGrade([0, 0, 0], [0, 0, 0], 0);
 
     // --- Barco sobre las olas ---
     if (newSim) this.motion.reset();
@@ -625,6 +629,14 @@ export class Renderer {
       return id;
     }) as never);
     registerDebug('mundo', (() => this.debugInfo()) as never);
+    // Mide el coste del pulido visual: pulido(false) quita contornos, gradación y halos del barco.
+    registerDebug('pulido', ((on = true) => {
+      this.polish = !!on;
+      setOutlineQuality(on ? this.quality : 'baja');
+      const halos = this.shipRoot.getObjectByName('halos-barco');
+      if (halos) halos.visible = !!on;
+      return this.polish;
+    }) as never);
     // Salpicadura del corcho (false) o del gancho (true) en (x, z): salpicar(6, 9, true).
     registerDebug('salpicar', ((x = 6, z = 9, big = true) => this.splash(x, z, !!big)) as never);
     // Fuerza un grupo de delfines junto a la proa (pruebas visuales).

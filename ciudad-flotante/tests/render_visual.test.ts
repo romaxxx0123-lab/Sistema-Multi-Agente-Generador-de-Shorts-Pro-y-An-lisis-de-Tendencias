@@ -205,6 +205,7 @@ describe('halos de lámparas y faroles', () => {
     expect(counts.length).toBe(layout.levels + 1);
     expect(counts.reduce((a, c) => a + c.outer, 0), 'apliques y faroles de fuera').toBeGreaterThan(0);
     expect(counts[0]!.inner, 'faroles de la bodega').toBeGreaterThan(0);
+    expect(counts.reduce((a, c) => a + c.windows, 0), 'ventanas encendidas').toBeGreaterThan(0);
     const lit = (name: RegExp): THREE.Points[] => {
       const out: THREE.Points[] = [];
       root.traverse((o) => {
@@ -237,9 +238,18 @@ describe('halos de lámparas y faroles', () => {
     expect(h.group.children).toEqual(first);
     h.setSpots([...spots], [lamps[0]!.clone()], null, 2);
     expect(h.group.children).toEqual(first);
-    h.setSpots([...spots, { x: 3, y: 4, z: 2, level: 1, kind: 'room', moduleId: 1 }], lamps, null, 2);
-    expect(h.counts()[1]).toEqual({ inner: 1, outer: 1 });
-    expect(h.counts()[2]).toEqual({ inner: 0, outer: 1 });
+    h.setSpots([...spots, { x: 3, y: 4, z: 2, level: 1, kind: 'room', moduleId: 1 }, { x: 3, y: 4.5, z: 4.2, level: 1, kind: 'window', moduleId: 1 }], lamps, null, 2);
+    expect(h.counts()[1]).toEqual({ inner: 1, outer: 1, windows: 1 });
+    expect(h.counts()[2]).toEqual({ inner: 0, outer: 1, windows: 0 });
+    // de noche las ventanas brillan por fuera; con la cámara dentro de una habitación, no
+    const winPts = (): THREE.Object3D[] => h.group.children.filter((c) => /ventanas-1$/.test(c.name));
+    expect(winPts().length).toBe(2);
+    h.update(1, 2, false);
+    expect(winPts().every((c) => c.visible)).toBe(true);
+    h.update(1, 2, true);
+    expect(winPts().every((c) => !c.visible)).toBe(true);
+    h.update(0, 2, false);
+    expect(winPts().every((c) => !c.visible)).toBe(true);
     expect(HALO_LOOK.lantern.size).toBeGreaterThan(HALO_LOOK.room.size);
     h.dispose();
   });

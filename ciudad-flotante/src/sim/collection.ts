@@ -91,6 +91,8 @@ export const HOOK_FRESH = 30;
 export const BANK_RARE_FACTOR = 1.6;
 /** Ánimo de la tripulación al pescar por primera vez una especie rara / legendaria. */
 export const RARE_CHEER: Partial<Record<FishRarity, number>> = { rara: 4, legendaria: 8 };
+/** Ánimo de la tripulación al completar la Pecera. */
+export const COMPLETE_CHEER = 10;
 /** Probabilidad de que un cofre abierto por el jugador guarde un tesoro. */
 export const TREASURE_CHANCE = 0.6;
 
@@ -215,6 +217,11 @@ export function recordCatch(sim: Simulation, qty: number): FishCatch {
     total: FISH_SPECIES.length,
   };
   if (isNew) cheer(sim, sp, h.cm);
+  if (isNew && out.caught === out.total) {
+    // ¡Pecera completa! Fiesta a bordo.
+    for (const n of sim.state.npcs) if (n.awayUntil === null && n.needs.health > 0) n.needs.mood = Math.min(100, n.needs.mood + COMPLETE_CHEER);
+    sim.log('¡Pecera completa! Todas las especies del mar, anotadas', 'good', false);
+  }
   return out;
 }
 

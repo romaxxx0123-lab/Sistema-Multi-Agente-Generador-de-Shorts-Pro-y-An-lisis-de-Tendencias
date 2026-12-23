@@ -8,6 +8,8 @@
  *    las lámparas de las habitaciones lucen sobre todo al anochecer.
  *  - Exteriores (apliques junto a las puertas, faroles del aparejo y focos del palo): solo de noche,
  *    con su estela temblorosa reflejada en el mar.
+ *  - Ventanas: un resplandor cálido grande por fuera de cada ventana encendida (y su reflejo); se
+ *    apagan mientras la cámara está dentro de una habitación (no deben brillar hacia dentro).
  *  - Cada nivel tiene sus puntos: la vista en corte de construcción los oculta con su nivel (los
  *    faroles del aparejo van con los techos).
  */
@@ -22,12 +24,15 @@ export const HALO_LOOK = {
   deck: { color: '#ffc46b', size: 1.7, flicker: 0.12 },
   lantern: { color: '#ffbe5c', size: 1.8, flicker: 0.3 },
   flood: { color: '#ffe9c2', size: 2.0, flicker: 0 },
+  window: { color: '#ffcf7e', size: 2.3, flicker: 0.04 },
 } as const;
 
 interface LevelHalos {
   inner: GlowPoints | null;
   outer: GlowPoints | null;
   mirror: GlowPoints | null;
+  win: GlowPoints | null;
+  winMirror: GlowPoints | null;
 }
 
 /** Halos de las luces del barco, por nivel (cuelgan del grupo del barco). */
@@ -43,8 +48,8 @@ export class ShipHalos {
   }
 
   /** Puntos de cada nivel (para pruebas): interiores, exteriores. */
-  counts(): { inner: number; outer: number }[] {
-    return this.levels.map((l) => ({ inner: l.inner?.count ?? 0, outer: l.outer?.count ?? 0 }));
+  counts(): { inner: number; outer: number; windows: number }[] {
+    return this.levels.map((l) => ({ inner: l.inner?.count ?? 0, outer: l.outer?.count ?? 0, windows: l.win?.count ?? 0 }));
   }
 
   /**
@@ -64,29 +69,38 @@ export class ShipHalos {
     for (let l = 0; l <= levels; l++) {
       const inner: GlowSpot[] = [];
       const outer: GlowSpot[] = [];
+      const wins: GlowSpot[] = [];
       for (const s of spots) {
         if (s.level !== l) continue;
         const look = HALO_LOOK[s.kind];
-        (s.kind === 'deck' ? outer : inner).push({ p: [s.x, s.y, s.z], color: look.color, size: look.size, flicker: look.flicker });
+        (s.kind === 'deck' ? outer : s.kind === 'window' ? wins : inner).push({ p: [s.x, s.y, s.z], color: look.color, size: look.size, flicker: look.flicker });
       }
       if (l === levels) for (const p of lamps) outer.push({ p: [p.x, p.y, p.z], color: HALO_LOOK.lantern.color, size: HALO_LOOK.lantern.size, flicker: HALO_LOOK.lantern.flicker });
       if (l === 1 && flood) outer.push({ p: [flood.x, flood.y, flood.z], color: HALO_LOOK.flood.color, size: HALO_LOOK.flood.size, flicker: 0 });
       const mk = (list: GlowSpot[], name: string): GlowPoints | null => {
         if (!list.length) return null;
-        const g = new GlowPoints(this.shared, list, { minPx: 3, maxPx: 150, fogFloor: 0.4 });
+        const g = new GlowPoints(this.shared, list, { minPx: 3, maxPx: 110, fogFloor: 0.4 });
         g.points.name = name;
         this.group.add(g.points);
         return g;
       };
-      const outerPts = mk(outer, `halos-fuera-${l}`);
       // el reflejo comparte la geometría de los exteriores
-      let mirror: GlowPoints | null = null;
-      if (outerPts) {
-        mirror = new GlowPoints(this.shared, outerPts.geometry, { minPx: 3, maxPx: 150, fogFloor: 0.4, mirror: true });
-        mirror.points.name = `reflejos-faroles-${l}`;
-        this.group.add(mirror.points);
-      }
-      this.levels.push({ inner: mk(inner, `halos-dentro-${l}`), outer: outerPts, mirror });
+      const mirrorOf = (src: GlowPoints | null, name: string): GlowPoints | null => {
+        if (!src) return null;
+        const m = new GlowPoints(this.shared, src.geometry, { minPx: 3, maxPx: 110, fogFloor: 0.4, mirror: true });
+        m.points.name = name;
+        this.group.add(m.points);
+        return m;
+      };
+      const outerPts = mk(outer, `halos-fuera-${l}`);
+      const winPts = mk(wins, `halos-ventanas-${l}`);
+      this.levels.push({
+        inner: mk(inner, `halos-dentro-${l}`),
+        outer: outerPts,
+        mirror: mirrorOf(outerPts, `reflejos-faroles-${l}`),
+        win: winPts,
+        winMirror: mirrorOf(winPts, `reflejos-ventanas-${l}`),
+      });
     }
   }
 
@@ -94,11 +108,14 @@ export class ShipHalos {
    * Intensidad según la noche (0 día … 1 noche cerrada) y visibilidad por nivel (`maxLevel`, el
    * nivel visible más alto; los faroles del aparejo, con los techos: nivel `levels`).
    */
-  update(night: number, maxLevel: number): void {
+  update(night: number, maxLevel: number, cameraInRoom = false): void {
     const n = THREE.MathUtils.clamp(night, 0, 1);
     const dusk = THREE.MathUtils.smoothstep(n, 0.3, 0.85);
     this.levels.forEach((h, l) => {
       const shown = l <= maxLevel;
+      const winOn = shown && !cameraInRoom;
+      if (h.win) h.win.intensity = winOn ? 0.5 * dusk : 0;
+      if (h.winMirror) h.winMirror.intensity = winOn ? 0.55 * dusk : 0;
       // bodega: faroles siempre algo encendidos; habitaciones: sobre todo de noche
       if (h.inner) h.inner.intensity = shown ? (l === 0 ? 0.35 + 0.45 * n : 0.15 + 0.55 * dusk) : 0;
       if (h.outer) h.outer.intensity = shown ? 0.95 * dusk : 0;
@@ -108,6 +125,8 @@ export class ShipHalos {
 
   private clear(): void {
     for (const h of this.levels) {
+      h.winMirror?.dispose();
+      h.win?.dispose();
       h.mirror?.dispose();
       h.outer?.dispose();
       h.inner?.dispose();

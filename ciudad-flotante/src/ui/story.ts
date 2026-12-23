@@ -315,42 +315,56 @@ export function listNames(names: readonly string[]): string {
   return `${names.slice(0, -1).join(', ')} y ${names[names.length - 1]}`;
 }
 
-/** Tarjeta de la pantalla de llegada (la monta Menus a pantalla completa). */
-export function arrivalView(sim: Simulation, sum: ArrivalSummary, actions: { onContinue: () => void; onMarket: (eventId: number) => void }): VNode {
+/**
+ * Tablero de la llegada (lo monta Menus a pantalla completa): marco de madera con la placa del
+ * título, la crónica en una hoja cosida (letra de la capitana), las cifras de la travesía en
+ * chapitas y, debajo, las opciones. Menus pasa sus opciones con la zarpa (`options`, con teclado);
+ * sin ellas, botones normales.
+ */
+export function arrivalView(
+  sim: Simulation,
+  sum: ArrivalSummary,
+  actions: { onContinue: () => void; onMarket: (eventId: number) => void },
+  options?: VNode | null,
+): VNode {
   ensureNotebookFont();
   const stats = arrivalStats(sim, sum);
   const newcomers = new Set(sum.newcomers);
   const veterans = sum.crew.filter((n) => !newcomers.has(n));
   const market = sum.marketEventId;
   return h(
-    'div',
-    { class: 'arrival-card' },
-    h('div', { class: 'arr-light', 'aria-hidden': 'true' }),
-    h('div', { class: 'arr-kicker' }, gl('lighthouse'), `Día ${sum.day} · el rumbo de la capitana Duarte`),
-    h('h1', { class: 'arr-title' }, sum.title),
+    'section',
+    { class: 'arrival-card gm-board arr-board', role: 'dialog', 'aria-label': sum.title },
+    h('header', { class: 'gm-board-title arr-plaque' }, gl('lighthouse', 'gl gm-board-ico'), h('h2', { class: 'arr-title' }, sum.title)),
     h(
       'div',
-      { class: 'arr-story' },
-      sum.paragraphs.map((p, i) => h('p', { key: i }, p)),
+      { class: 'gm-sheet arr-sheet' },
+      h('div', { class: 'arr-kicker' }, h('i', { class: 'arr-light', 'aria-hidden': 'true' }), `Día ${sum.day} · rumbo de la capitana Duarte`),
+      h(
+        'div',
+        { class: 'arr-story' },
+        sum.paragraphs.map((p, i) => h('p', { key: i }, p)),
+      ),
+      h(
+        'div',
+        { class: 'arr-stats' },
+        stats.map((s, i) => h('div', { key: s.label, class: 'arr-stat', style: { '--i': String(i) } }, gl(s.glyph), h('b', null, s.value), h('span', null, s.label))),
+      ),
+      h(
+        'div',
+        { class: 'arr-crew' },
+        veterans.length ? h('div', null, gl('people'), h('span', null, h('b', null, 'Llegáis a puerto: '), `tú, ${listNames(veterans)}.`)) : h('div', null, gl('person'), h('span', null, 'Llegas sin más compañía que el barco que has levantado.')),
+        sum.newcomers.length ? h('div', { class: 'good' }, gl('heart'), h('span', null, h('b', null, sum.newcomers.length === 1 ? 'Se une al llegar: ' : 'Se unen al llegar: '), `${listNames(sum.newcomers)}.`)) : null,
+      ),
+      h('p', { class: 'arr-epilogue' }, sum.epilogue),
     ),
-    h(
-      'div',
-      { class: 'arr-stats' },
-      stats.map((s) => h('div', { key: s.label, class: 'arr-stat' }, gl(s.glyph), h('b', null, s.value), h('span', null, s.label))),
-    ),
-    h(
-      'div',
-      { class: 'arr-crew' },
-      veterans.length ? h('div', null, gl('people'), h('span', null, h('b', null, 'Llegáis a puerto: '), `tú, ${listNames(veterans)}.`)) : h('div', null, gl('person'), h('span', null, 'Llegas sin más compañía que el barco que has levantado.')),
-      sum.newcomers.length ? h('div', { class: 'good' }, gl('heart'), h('span', null, h('b', null, sum.newcomers.length === 1 ? 'Se une al llegar: ' : 'Se unen al llegar: '), `${listNames(sum.newcomers)}.`)) : null,
-    ),
-    h('p', { class: 'arr-epilogue' }, sum.epilogue),
-    h(
-      'div',
-      { class: 'arr-actions' },
-      btn('Seguir navegando', () => actions.onContinue(), { primary: true, glyph: 'ship' }),
-      market !== null ? btn('Ir al mercado del muelle', () => actions.onMarket(market), { glyph: 'swap', title: 'El mercado del puerto está abierto unas horas: precios de amigos' }) : null,
-      h('span', { class: 'arr-note faint small' }, gl('anchor'), 'La partida continúa después de la llegada.'),
-    ),
+    options ??
+      h(
+        'div',
+        { class: 'arr-actions' },
+        btn('Seguir navegando', () => actions.onContinue(), { primary: true, glyph: 'ship' }),
+        market !== null ? btn('Ir al mercado del muelle', () => actions.onMarket(market), { glyph: 'swap', title: 'El mercado del puerto está abierto unas horas: precios de amigos' }) : null,
+      ),
+    h('footer', { class: 'gm-board-foot arr-foot' }, h('span', { class: 'arr-note' }, gl('anchor'), 'La partida sigue tras la llegada')),
   );
 }

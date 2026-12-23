@@ -476,6 +476,13 @@ export function dialogKey(env: UiEnv, npcId: string, code: string): boolean {
     }
     return false;
   }
+  // Esc da un paso atrás: con la mochila de «Dar objeto» abierta, solo la cierra.
+  if ((code === 'Escape' || code === 'Backspace') && env.ps.giving) {
+    env.ps.giving = false;
+    uiSfx(env, 'ui_tab', tabPitch(-1));
+    env.refresh();
+    return true;
+  }
   if (env.hover && /^Digit/.test(code)) return false;
   const st = dialogState(env, npc);
   const opts = dialogOptions(env, npc);
@@ -648,7 +655,7 @@ function optionButton(env: UiEnv, st: DialogState, o: DialogOption, i: number): 
       onmouseenter: () => {
         if (st.cursor !== i) {
           st.cursor = i;
-          hoverSfx(env);
+          hoverSfx(env, i);
           env.refresh();
         }
       },
@@ -674,7 +681,7 @@ function fichaView(env: UiEnv, npc: NpcState): VNode {
     onmouseenter: () => {
       if (fst.fsel !== key) {
         fst.fsel = key;
-        hoverSfx(env);
+        hoverSfx(env, Math.max(0, fichaKeys(env, npc).indexOf(key)));
         env.refresh();
       }
     },

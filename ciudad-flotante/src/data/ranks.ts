@@ -141,3 +141,10 @@ export const RANKS: RankDef[] = [
 
 /** Último rango (la meta larga). */
 export const MAX_RANK = RANKS.length - 1;
+
+/**
+ * Adornos del barco que el render sabe dibujar. El render (ShipView) añade aquí los suyos al cargar
+ * (`SHIP_DECOR_DRAWN.add('banderines')`) y dibuja los de `sim.rank().decor`. La interfaz solo
+ * anuncia como recompensa un adorno que se vaya a ver de verdad.
+ */
+export const SHIP_DECOR_DRAWN = new Set<string>();

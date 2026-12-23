@@ -28,7 +28,7 @@ import { listPitch, tabPitch } from './pitch';
 import type { TransitionKind } from './transition';
 import { cx, h, patch, type VInput, type VNode } from './vdom';
 import { arrivalView } from './story';
-import { btn, gl, kbd } from './widgets';
+import { gl, kbd } from './widgets';
 
 type Root = 'title' | 'main' | 'pause' | 'death' | 'arrival';
 type Sub = 'settings' | 'controls' | 'load' | 'save' | 'quit' | 'new';
@@ -701,6 +701,22 @@ export class Menus {
   private arrivalScreen(): VNode {
     const sim = this.ctx.sim;
     const sum = sim.arrivalSummary();
+    const onContinue = (): void => this.resume();
+    const onMarket = (id: number): void => {
+      this.resume();
+      this.onMarket?.(id);
+    };
+    const market = sum?.marketEventId ?? null;
+    // Opciones con la zarpa (teclado: ↑↓ e Intro; Esc sigue navegando).
+    const options = sum
+      ? this.bigList(
+          [
+            { key: 'seguir', label: 'Seguir navegando', glyph: 'ship', tone: 'go', act: onContinue },
+            ...(market !== null ? [{ key: 'mercado', label: 'Ir al mercado del muelle', glyph: 'swap', act: () => onMarket(market) }] : []),
+          ],
+          'gm-arr-list',
+        )
+      : null;
     return h(
       'div',
       { key: 'arrival', class: 'menu-screen menu-arrival interactive' },
@@ -709,14 +725,8 @@ export class Menus {
         'div',
         { class: 'arrival-wrap' },
         sum
-          ? arrivalView(sim, sum, {
-              onContinue: () => this.resume(),
-              onMarket: (id) => {
-                this.resume();
-                this.onMarket?.(id);
-              },
-            })
-          : h('div', { class: 'menu-card' }, h('p', null, 'Aún no habéis llegado a Puerto Esperanza.'), btn('Volver', () => this.resume(), { primary: true })),
+          ? arrivalView(sim, sum, { onContinue, onMarket }, options)
+          : this.board('arrival', 'lighthouse', 'Puerto Esperanza', h('div', { class: 'gm-sheet' }, 'Aún no habéis llegado.'), null, 'gm-ask-board'),
       ),
     );
   }

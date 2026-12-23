@@ -241,6 +241,22 @@ describe('[pecera] captura: nuevo, repetido y récord', () => {
   });
 });
 
+describe('[pecera] colección completa', () => {
+  it('la última especie que falta completa la Pecera: fiesta a bordo y diario', () => {
+    const sim = fishing(61);
+    for (const n of sim.state.npcs) n.needs.mood = 40;
+    sim.state.collection = emptyCollection();
+    for (const sp of FISH_SPECIES.slice(0, -1)) sim.state.collection.fish[sp.id] = { n: 1, best: sp.cm[0], first: 0 };
+    const last = FISH_SPECIES[FISH_SPECIES.length - 1]!;
+    sim.state.collection.hooked = { id: last.id, cm: last.cm[1], at: sim.state.time };
+    const c = recordCatch(sim, 1);
+    expect(c.caught).toBe(c.total);
+    expect(sim.state.log.some((l) => /Pecera completa/.test(l.text))).toBe(true);
+    expect(sim.state.npcs.every((n) => n.needs.mood >= 50)).toBe(true);
+    expect(collectionView(sim).caught).toBe(FISH_SPECIES.length);
+  });
+});
+
 describe('[pecera] la economía de la pesca no cambia', () => {
   it('misma semilla: lo que sale y la secuencia de sim.rng son los de siempre (con o sin pelea)', () => {
     const N = 120;

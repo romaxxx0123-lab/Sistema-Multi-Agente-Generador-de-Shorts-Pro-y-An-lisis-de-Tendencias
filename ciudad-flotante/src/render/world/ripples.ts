@@ -29,7 +29,7 @@ export class Ripples {
 
   constructor() {
     this.group.name = 'ondas-salpicadura';
-    this.geo = new THREE.RingGeometry(0.82, 1, 28, 1);
+    this.geo = new THREE.RingGeometry(0.88, 1, 28, 1);
     this.geo.rotateX(-Math.PI / 2);
     for (let i = 0; i < MAX; i++) {
       const mat = new THREE.MeshBasicMaterial({ color: '#f4fbfb', transparent: true, opacity: 0, depthWrite: false });

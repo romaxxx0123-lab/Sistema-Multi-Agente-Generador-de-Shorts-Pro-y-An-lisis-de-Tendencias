@@ -110,6 +110,8 @@ export const MUSIC_DUCK: Record<string, number> = {
   voz_gato: 0.62,
   voz: 0.78,
   fanfarria: 0.4,
+  logo_fanfarria: 0.35,
+  nana: 0.3,
   aviso_peligro: 0.5,
   aviso_atencion: 0.75,
   muerte: 0.25,
