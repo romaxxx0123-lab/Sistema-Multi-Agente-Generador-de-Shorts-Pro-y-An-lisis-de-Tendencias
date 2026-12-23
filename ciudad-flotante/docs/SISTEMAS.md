@@ -659,3 +659,29 @@ Implementado en la simulación y probado. Las áreas de presentación deben cone
   - Los pececitos de especies por pescar salen solo con 5 especies o más, y solo en las regiones donde pican especies que aquí no.
   - La Pecera da pistas sin abreviaturas («Aquí», nombre de la región, «Todo el mar») y su contador es una placa de latón.
   - Las lengüetas llevan aros de progreso y sellos en vez de fracciones.
+
+## 25. Cuarta ronda: estaciones de juego y construcción limpia
+
+- **Lo fabricado va directo a la mano** (`sim/stations.ts`, `deliverToPlayer`):
+  - Lo que fabrica o cocina el jugador va a la barra rápida (herramientas, ropa, medicinas, comida y bebida) o a la mochila.
+  - A la bandeja (o despensa, almacén o caja) solo va lo que no cabe y lo que encargan los gatitos (`by: 'npc'`).
+  - El aviso termina con el sitio («(a la barra · 3)», «(a la mochila)») y el revelado grande lo dice en corto («Barra · 3», «¡A la mochila!»).
+  - Sin azar ni campos nuevos en el guardado: un trabajo sin `by` cuenta como del jugador.
+  - Cambio de juego: lo que cocina el jugador ya no cae en la despensa común; los gatitos siguen cocinando para sí.
+- **Panel de estación** (`ui/panels/station.ts`, `ui/station-game.css`):
+  - La tira de la bandeja solo aparece si hay algo, con un único «Recoger» (banco, taller, ahumadero, vivero y grúa).
+  - En la cocina la tira es la «Despensa» y se coge de una en una: un clic no se lleva la comida de todos.
+  - Tiempo restante como aro dorado y fuego como barra, sin «mm:ss»; sin leyenda de teclas al pie (la ayuda sigue en «?»).
+- **Construcción** (`build/hud.ts`, `build/build-game.css`):
+  - Como mucho 3 pistas con teclas dibujadas; las que no caben se ocultan enteras.
+  - Sin tooltips del navegador: la tecla va en el cartelito propio del juego («Girar · R»).
+  - Con un cartel de confirmación abierto, las pistas se ocultan.
+  - En pantallas bajas la chapita «?» sigue a la vista.
+- **Gatitos** (`sim/npc.ts`): presentaciones, saludos y charlas más cálidos y cortos (como mucho 2 frases de unas 10 palabras), sin chocar con la hora ni con el tiempo que hace.
+- **Cámara y render:**
+  - El foco del inventario prefiere ver a tu gatito de frente o de perfil, aunque quede más cerca (`game/tools/focus.ts`).
+  - La «cuerda con un cubo» que veía el probador era el cuarterón y el tirador de la puerta del camarote: ahora la hoja se lee como puerta (`render/ship/structure.ts`).
+- **Pendiente:**
+  - En pantallas estrechas el plano del inventario se abre mucho y estira la cabeza del gatito.
+  - El cartel de mejora en construcción sigue largo (`build/confirm.ts`).
+  - Si la barra rápida está llena, la comida recién hecha va a la mochila en vez de desplazar un material.
