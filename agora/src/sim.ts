@@ -74,7 +74,7 @@ const MAX_STRUCT: Partial<Record<SKind, number>> = {
 
 /** Lo que pasó y dónde: la pantalla lo muestra (carteles, avisos, chispas) y suena. No cambia la simulación. */
 export type FxKind = 'nace' | 'muere' | 'pareja' | 'boda' | 'casa' | 'primera' | 'hallazgo' | 'fuego' | 'pelea' | 'incendio'
-  | 'naufrago' | 'descubre' | 'era' | 'lluvia' | 'escampa' | 'rayo' | 'frutos' | 'inspira' | 'despegue' | 'bote';
+  | 'naufrago' | 'descubre' | 'era' | 'lluvia' | 'escampa' | 'rayo' | 'frutos' | 'inspira' | 'despegue' | 'bote' | 'fiesta';
 export interface Fx { id: number; k: FxKind; x: number; z: number; t: number; text: string; who: number; }
 
 /** Muro mínimo (por su nivel) de lo que no puede ser de troncos. */
@@ -120,6 +120,7 @@ export class Sim {
   ctrl = 0;                                   // el alma que vive el jugador (0: nadie): no decide sola, hace lo que se le pide
   camp: Camp | null = null; boat: Boat | null = null;   // el fuego de los primeros días en el claro, y la barca en que llegaron
   fleet: Bote[] = []; boatSeq = 1;               // los botes de la isla (ver boats.ts)
+  fiestas = 0;                                    // cuántas fiestas del desembarco se hicieron
   found = new Set<string>();                     // lo que ya se encontró al reconocer la isla el primer día
   weather = { rain: 0, until: 0, natural: true, was: false };   // la lluvia: cuánto llueve ahora (0..1) y hasta cuándo
   rainedAt = -1e9;                               // la última vez que llovió (la tierra rinde más unos días)
@@ -966,7 +967,7 @@ export class Sim {
    *  y curiosidad. Lo básico tarda años; lo avanzado, más; la escritura, mucho más. Lo que ya sabe alguien no se
    *  descubre: se aprende de él. */
   private discover() {
-    const order = this.orderNeed();
+    const order = this.orderNeed(), barter = this.barterNeed();
     for (const a of this.agents) {
       if (!a.alive || ageYears(a) < 16) continue;
       for (const skill of Object.keys(DISCOVERY) as Skill[]) {
@@ -975,7 +976,7 @@ export class Sim {
         if (!practiced && !field.some(k => a.know.has(k))) continue;          // ni lo practica ni lo conoce
         const cands = field.filter(k => !this.knownAlive.has(k) && KNOW[k].req.every(r => a.know.has(r)));
         const f = practiced ? 1 : 0.5;
-        const k = cands.find(c => this.rng.chance(0.0001 * f * (TIER[c] ?? 1) * (c === 'gobierno' ? order : 1) * (1 + a.traits.curiosidad * 2.4) * (0.2 + a.skills[skill])));
+        const k = cands.find(c => this.rng.chance(0.0001 * f * (TIER[c] ?? 1) * (c === 'gobierno' ? order : c === 'moneda' ? barter : 1) * (1 + a.traits.curiosidad * 2.4) * (0.2 + a.skills[skill])));
         if (!k) continue;
         this.discovered(a, k);
         break;
@@ -989,6 +990,14 @@ export class Sim {
     let n = 0, crimes = 0;
     for (const a of this.agents) if (a.alive) { n++; crimes += a.crimes; }
     return 1 + Math.max(0, n - 30) / 12 + Math.min(2, crimes / 20);
+  }
+  /** Cuánta falta hace la moneda: con pocos el trueque alcanza; cuando decenas cambian cosas todos los días, a alguien
+   *  se le ocurre algo que valga para todo y se pueda guardar. */
+  private barterNeed(): number {
+    if (this.knownAlive.has('moneda')) return 1;
+    let n = 0;
+    for (const a of this.agents) if (a.alive && this.tick - (a.practice.get('comercio') ?? -1e9) <= TICKS_PER_DAY * 10) n++;
+    return 1 + Math.max(0, n - 8) / 8;
   }
   /** Cada día, quien trabajó en la universidad, el laboratorio o la fábrica (o en la fragua, la botica y la cantera,
    *  sabiendo lo que hace falta) suma una jornada al invento más avanzado de los que puede encarar. El que completa lo

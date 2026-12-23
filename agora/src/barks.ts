@@ -55,6 +55,19 @@ export function barkOf(s: Sim, a: Agent, sd: number): Line | null {
   if (sick(a) && sd % 3 === 0) return say(['Cof, cof…', 'Ay, qué fiebre…', 'Cof… cof…'], 'triste');
   const hp = hurtPart(a);
   if (hp && sd % 3 === 1) return L(a.id, `Ay, ${partName(hp.part).replace(/ (izquierd|derech)[oa]$/, '')}…`, 'triste');
+  if (op === 'reunirse') {
+    const g = s.gatherings.find(x => x.id === st!.a1);
+    if (g && g.kind === 'fiesta' && s.tick >= g.start) {
+      const p = g.dance?.get(a.id), o = p ? s.byId(p) : undefined, yrs = g.year ?? 1;
+      if (o) return say(o.id === a.partner ? ['¿Te acordás de cuando nos conocimos?', '¡Qué linda noche!', `Bailás igual que siempre, ${o.name}.`] : ['¡Uy, perdón, te pisé!', '¿Seguimos?', `¡Qué bien bailás, ${o.name}!`, 'No me sueltes.'], 'risa');
+      if (g.dance?.has(a.id)) return say(y < 13 ? ['¡Más rápido!', '¡Uiii!', '¡A la ronda!'] : ['¡Vamos, todos a la ronda!', '¡Más fuerte esa música!', '¡Hey! ¡Hey!'], 'risa');
+      if (a.thought === 'Cuenta cómo fue el desembarco') return say(['Llegamos con lo puesto, ¿saben?', 'Esa primera noche, el fuego fue todo lo que tuvimos.', 'No había ni una casa. Nada.'], 'susurro');
+      if (g.food > 0 && n.hambre > 0.1 && sd % 2 === 0) return say(['¡Qué rico está esto!', '¿Quién trajo este pan?', 'Pasame un poco de eso.'], 'n');
+      return say(a.bio.some(b => b.kind === 'fundador') && yrs >= 2
+        ? [`¡${yrs} años ya!`, '¡Por los que llegamos!', '¿Quién iba a decir que íbamos a ser tantos?']
+        : y < 13 ? ['¡Qué fogón tan grande!', '¡Mirá las chispas!', '¿Me quedo hasta tarde?'] : ['¡Feliz desembarco!', '¡Salud!', '¡Qué noche!', '¡Que viva la isla!'], 'risa');
+    }
+  }
   // el trabajo y los ratos libres
   const w = work(s, a, st?.op ?? '', st?.s1 ?? '', st?.a1 ?? 0, sd);
   if (w) return w;

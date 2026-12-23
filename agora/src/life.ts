@@ -18,7 +18,7 @@ import type { Sim } from './sim';
 import { Agent, Traits, Pastime, feel, nudge, opinion, remember, isAdult, ageYears, eat } from './agent';
 import { BUILD, SKind, Skill, SKILL_LIST, Item } from './economy';
 import { TICKS_PER_DAY, DAYS_PER_YEAR, clamp, dist, hourOf } from './core';
-import { kinOf, noThink, isSick, topDuty } from './events';
+import { kinOf, noThink, isSick, topDuty, gatherGo } from './events';
 import { think, MIND, firstPerson, dreamDo } from './cognition';
 import * as nw from './news';
 
@@ -542,7 +542,7 @@ function doText(s: Sim, a: Agent, goal: string, chosen = false): string {
     if (!t) return 'cumplir con lo mío';
     const w = s.byId(t.d.who)?.name ?? '?';
     switch (t.d.kind) {
-      case 'reunion': { const gg = s.gatherings.find(x => x.id === t.d.ref); return gg ? (gg.kind === 'velorio' ? `ir al velorio de ${gg.names[0]}` : gg.who.includes(a.id) ? 'casarme' : `ir a la boda de ${gg.names[0]}`) : 'ir a la reunión'; }
+      case 'reunion': { const gg = s.gatherings.find(x => x.id === t.d.ref); return gg ? (gg.kind === 'boda' && gg.who.includes(a.id) ? 'casarme' : gatherGo(gg, a)) : 'ir a la reunión'; }
       case 'visita': return `visitar a ${w}`;
       case 'disculpa': return `pedirle perdón a ${w}`;
       case 'agradecer': return `llevarle algo a ${w}`;

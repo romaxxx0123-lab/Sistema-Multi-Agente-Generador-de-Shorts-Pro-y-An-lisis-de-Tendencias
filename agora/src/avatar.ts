@@ -4,7 +4,7 @@
 // trata como lo que es. Y si no sabés qué hacer, te dice lo que haría él.
 import type { Sim } from './sim';
 import type { Renderer } from './render';
-import { Agent, ageYears, isAdult } from './agent';
+import { Agent, Step, ageYears, isAdult, opinion } from './agent';
 import type { Structure } from './structures';
 import type { Design } from './design';
 import { BUILD, ITEMS, Item, askPrice } from './economy';
@@ -12,7 +12,7 @@ import { clamp, dist, hourOf, isNight, lerp } from './core';
 import { layoutOf, roomy, toLocal, toWorld, wallSegs, WT, BASE, FH, SIZE_W, SIZE_D, occupancy, dirtyOcc, spotWorld, Spot, prefer, residents, Seg } from './interior';
 import { mkStep, rankGoals, adopt, order, backToShore, act } from './mind';
 import { BOAT, BOAT_RANK, Bote, alBote, bestKind, elBote, unBote, waterFrom } from './boats';
-import { bedridden, addDuty } from './events';
+import { bedridden, addDuty, bloodOf, danceAsk, acceptDance, declineDance, partyNow, partyHere, joinDance, leaveDance, canToast, partyToast, canTell, partyStory, partyEat, spotAt, gatherGo, gatherBe, type Gathering } from './events';
 import * as cg from './cognition';
 import { Talk, yo, doing, holdFace, TALK_RANGE } from './talk';
 
@@ -98,6 +98,7 @@ export class Avatar {
   private camFree = 0;               // hasta cuándo la cámara es tuya (la giraste con la mano)
   private seenPlan: unknown = null; private seenStep = -1;
   private name = '';
+  private askSeen = -1; private danceWith = -1;       // en la fiesta: la última invitación que viste, con quién bailabas
   constructor(private sim: Sim, private rend: Renderer) {}
 
   /** Giraste la cámara con la mano: un rato no se acomoda sola. */
@@ -160,6 +161,7 @@ export class Avatar {
       this.tell(ageYears(a) < 1.2 ? 'Todavía no sé caminar' : bedridden(a) ? 'No me puedo levantar' : a.escort ? 'Me llevan en brazos' : a.lost ? 'No sé para dónde ir' : 'No tengo fuerzas');
     }
     if (mv > 0.08 && !stuck) {
+      const pg = partyNow(s); if (pg) this.offFloor(a, pg);
       if (a.plan) { a.plan = null; a.opTimer = 0; a.path = null; }
       this.seeking = 0;
       prefer.delete(a.id);
@@ -197,6 +199,18 @@ export class Avatar {
       a.px = a.x; a.pz = a.z; a.py = a.y; a.trail.length = 0;
     } else if (a.plan) this.manual = false;                      // la vida sigue sola: va a dormir, trabaja
     if (!pl) this.detectInside(a);
+    // en la fiesta: te sacan a bailar, o el que bailaba con vos se va a sentar
+    const pg = partyNow(s);
+    if (pg) {
+      const inv = danceAsk(s, pg, a), q = pg.asks?.get(a.id);
+      if (inv && q && q.t !== this.askSeen) { this.askSeen = q.t; this.tell(`${inv.name.split(' ')[0]} te saca a bailar`); }
+      const dn = pg.dance?.get(a.id) ?? -1;
+      if (this.danceWith > 0 && dn !== this.danceWith) {
+        const o = s.byId(this.danceWith);
+        if (o && dn === 0) this.tell(`${o.name.split(' ')[0]} se fue a sentar`);
+      }
+      this.danceWith = dn;
+    } else this.danceWith = -1;
     // fuiste a buscar a alguien: al llegar le hablás; si no se pudo llegar, se avisa
     if (this.seeking) {
       const b = s.byId(this.seeking);
@@ -407,13 +421,21 @@ export class Avatar {
     const s = this.sim, out: Act[] = [];
     const step = a.plan?.steps[a.plan.i];
     const baby = ageYears(a) < 1.2;
-    if (step) out.push({ id: 'dejar', label: step.op === 'dormir' ? (baby ? 'Despertarte' : 'Levantarte') : 'Dejar lo que hacés', run: () => { a.plan = null; a.opTimer = 0; prefer.delete(a.id); } });
+    const g = partyNow(s), atParty = !!g && step?.op === 'reunirse' && step.a1 === g.id;
+    if (step) out.push({ id: 'dejar', label: step.op === 'dormir' ? (baby ? 'Despertarte' : 'Levantarte') : atParty ? 'Irte de la fiesta' : 'Dejar lo que hacés',
+      run: () => { a.plan = null; a.opTimer = 0; prefer.delete(a.id); if (g) leaveDance(g, a); } });
     if (baby && !a.stranded && !a.escort && !a.lost) { this.babyActs(a, step?.op === 'dormir', out); return out; }
     const stuck = a.stranded || !!a.escort || !!a.lost || bedridden(a) || ageYears(a) < 1.2;
     if (stuck) return out;
     const b = this.personHere();
     const talkAct = b ? { id: 'hablar', label: `Hablar con ${b.name}`, run: () => this.startTalk(b) } : null;
     if (a.afloat) { this.boatActs(a, out); if (talkAct) out.push(talkAct); return out; }
+    if (g) {                                                    // la noche de la fiesta: primero la fiesta
+      const fun: Act[] = [];
+      this.partyActs(a, g, step, fun);
+      if (atParty || (g.open && hourOf(s.tick) < 23)) out.unshift(...fun); else out.push(...fun);
+      if (atParty) { if (talkAct) out.splice(fun.length, 0, talkAct); return out; }
+    }
     if (talkAct && b && dist(a.x, a.z, b.rx, b.rz) < 1.5) out.push(talkAct);
     if (!step) {
       const night = isNight(s.tick) || hourOf(s.tick) >= 21;
@@ -466,6 +488,88 @@ export class Avatar {
     const h = w.heightAt(a.x, a.z);
     if (h < 0.05 || h > 1.6 || w.slopeAt(a.x, a.z) > 0.5 || (a.inv.madera ?? 0) < BOAT[kind].wood || !waterFrom(s, a.x, a.z)) return;
     out.push({ id: 'hacerBote', label: `Hacer ${unBote(kind)} acá`, run: () => order(a, 'bote', [mkStep('hacerBote', `hacer ${unBote(kind)}`, 0, 0, kind, a.x, a.z)]) });
+  }
+  /** La fiesta del desembarco: ir (o quedarte), bailar en la ronda o de a dos, picar de la mesa, brindar, contarles a
+   *  los chicos cómo llegaron. Lo que se puede depende de quién sos: tu pareja, si estás solo, si sos de los que llegaron. */
+  private partyActs(a: Agent, g: Gathering, step: Step | undefined, out: Act[]) {
+    const s = this.sim, y = ageYears(a), h = hourOf(s.tick);
+    if (y < 4) return;
+    const there = step?.op === 'reunirse' && step.a1 === g.id;
+    const going = !!a.plan?.steps.some(x => x.op === 'reunirse' && x.a1 === g.id);
+    const near = !this.inside && dist(a.x, a.z, g.x, g.z) < 14;
+    if (!there) {
+      if (going) return;                                          // ya vas para allá
+      if (near) out.push({ id: 'fiesta', label: g.open ? 'Quedarte en la fiesta' : 'Esperar la fiesta', run: () => this.stay(a, g) });
+      else if (g.open || g.start - s.tick <= 8) out.push({ id: 'fiesta', label: 'Ir a la fiesta', run: () => this.toParty(a, g) });
+      return;
+    }
+    if (!g.open) return;
+    const first = (b: Agent) => b.name.split(' ')[0];
+    const inv = danceAsk(s, g, a);                                  // te sacaron a bailar: primero, contestar
+    if (inv) {
+      out.push({ id: 'aceptar', label: `Bailar con ${first(inv)}`, run: () => { acceptDance(s, g, a, inv); this.tell(`Bailás con ${first(inv)}`); } });
+      out.push({ id: 'rechazar', label: `Decirle que no a ${first(inv)}`, run: () => { declineDance(s, g, a, inv); this.tell(`${first(inv)} se va a la ronda`); } });
+    }
+    const dn = g.dance?.get(a.id);
+    const kid = y < 13;
+    // a bailar: de a dos (tu pareja; o, si estás solo, a quien se te anime) o en la ronda, de la mano de todos
+    const here = partyHere(s, g).filter(b => b.id !== a.id);
+    const p = a.partner ? here.find(b => b.id === a.partner) : undefined;
+    if (p && p !== inv && dn !== p.id && y >= 14) out.push({ id: 'bailar', label: `Bailar con ${first(p)}`, run: () => this.ask(a, g, p) });
+    const busy = (b: Agent) => { const d = g.dance?.get(b.id); return !!d && d !== a.id; };   // bailando de a dos con otro
+    const close = (b: Agent) => dn !== b.id && b.id !== a.partner && b !== inv && !busy(b) && dist(a.x, a.z, b.rx, b.rz) < 7 && b.needs.dolor < 0.3;
+    const byDist = (u: Agent, v: Agent) => dist(a.x, a.z, u.rx, u.rz) - dist(a.x, a.z, v.rx, v.rz);
+    let n = p && dn !== p.id && y >= 14 ? 1 : 0;
+    if (!a.partner && y >= 16) {                                   // estás solo: a quien te guste
+      const pool = here.filter(b => close(b) && !b.partner && b.sex !== a.sex && ageYears(b) >= 16 && Math.abs(ageYears(b) - y) <= 12 && !bloodOf(a, b))
+        .sort(byDist).slice(0, 2);
+      for (const b of pool) { out.push({ id: `bailar-${b.id}`, label: `Sacar a bailar a ${first(b)}`, run: () => this.ask(a, g, b) }); n++; }
+    }
+    // los tuyos y tus amigos: un hijo, tu madre, un hermano, alguien que querés mucho
+    const mine = here.filter(b => close(b) && (bloodOf(a, b) || opinion(a, b.id).aff >= 0.45) && !out.some(x => x.id === `bailar-${b.id}`)
+      && ageYears(b) >= 4 && (bloodOf(a, b) || (ageYears(b) >= 13 && !(b.partner && here.some(x => x.id === b.partner)))))   // el amigo con su pareja en la fiesta, baila con ella
+      .sort((u, v) => (bloodOf(a, v) ? 1 : 0) - (bloodOf(a, u) ? 1 : 0) || byDist(u, v));
+    for (const b of mine.slice(0, Math.max(0, 3 - n))) out.push({ id: `bailar-${b.id}`, label: `Bailar con ${first(b)}`, run: () => this.ask(a, g, b) });
+    if (dn === undefined) out.push({ id: 'ronda', label: kid ? 'Correr en la ronda' : 'Sumarte a la ronda', run: () => { joinDance(s, g, a); this.tell(kid ? '¡A correr!' : 'Te suman a la ronda'); } });
+    else out.push({ id: 'nobailar', label: 'Dejar de bailar', run: () => { this.offFloor(a, g); this.tell('Te sentás a mirar'); } });
+    if (g.food > 0 && a.needs.hambre > 0.12) out.push({ id: 'mesa', label: 'Picar algo de la mesa', run: () => { if (partyEat(s, g, a)) this.tell(g.food ? 'Comés de lo que trajo cada casa' : 'Te comés lo último que quedaba'); } });
+    if (canToast(s, g, a)) out.push({ id: 'brindar', label: 'Levantar el vaso', run: () => this.tell(`«${partyToast(s, g, a)}»`) });
+    if (h >= 20 && canTell(g, a) && here.some(b => ageYears(b) >= 4 && ageYears(b) < 18))
+      out.push({ id: 'contar', label: 'Contarles a los chicos cómo llegaron', run: () => { const n = partyStory(s, g, a); this.tell(n === 1 ? 'Te escucha con la boca abierta' : `${n} chicos te escuchan con la boca abierta`); } });
+  }
+  /** Ir a la plaza (al lugar de cada cual alrededor del fogón) y quedarse. */
+  private toParty(a: Agent, g: Gathering) {
+    const p = spotAt(this.sim, g, a);
+    order(a, 'deber', [mkStep('ir', gatherGo(g, a), 0, 0, '', p.x, p.z), mkStep('reunirse', gatherBe(g, a), g.id)]);
+  }
+  /** Quedarte: si estás lejos del fogón, primero te acercás a tu lugar en la ronda de gente. */
+  private stay(a: Agent, g: Gathering) {
+    const p = spotAt(this.sim, g, a);
+    if (dist(a.x, a.z, p.x, p.z) > 2.5) this.toParty(a, g);
+    else order(a, 'deber', [mkStep('reunirse', gatherBe(g, a), g.id)]);
+  }
+  /** Sacar a bailar: dice que sí o que no según lo que siente por vos, si está con alguien, si está cansado. */
+  private ask(a: Agent, g: Gathering, b: Agent) {
+    const s = this.sim, first = (x: Agent) => x.name.split(' ')[0];
+    if (joinDance(s, g, a, b)) { this.tell(b.id === a.partner ? `Bailás con ${first(b)}` : `${first(b)} te da la mano`); return; }
+    const o = opinion(b, a.id).aff, mate = b.partner && b.partner !== a.id ? s.byId(b.partner) : undefined;
+    const tired = b.needs.sueno > 0.75 || b.needs.dolor > 0.3, f = b.sex === 'f';
+    if (bloodOf(a, b)) {                                           // los tuyos dicen que no a su manera
+      this.tell(`${first(b)}: «${a.children.includes(b.id) ? (tired ? `Estoy cansad${f ? 'a' : 'o'}, ${a.sex === 'f' ? 'mamá' : 'papá'}` : `Ahora no, ${a.sex === 'f' ? 'mamá' : 'papá'}`)
+        : b.children.includes(a.id) ? (tired ? 'Ya no tengo piernas para esto' : 'Andá a bailar con los de tu edad') : tired ? 'Estoy muert' + (f ? 'a' : 'o') : 'Ni loc' + (f ? 'a' : 'o') + ', con vos no'}»`);
+      return;
+    }
+    if (b.id === a.partner) { this.tell(`${first(b)}: «${tired ? 'Estoy muert' + (f ? 'a' : 'o') + ', después' : 'Ahora no, mirá'}»`); return; }
+    this.tell(mate ? `${first(b)}: «Gracias, pero bailo con ${first(mate)}»`
+      : o < -0.25 ? `${first(b)}: «${b.sex === 'f' ? 'Ni loca' : 'Ni loco'}»`
+      : b.needs.sueno > 0.6 ? `${first(b)}: «Estoy muerto de cansancio»`.replace('muerto', b.sex === 'f' ? 'muerta' : 'muerto')
+      : o < 0.05 ? `${first(b)}: «No, gracias»` : `${first(b)}: «Más tarde, capaz»`);
+  }
+  /** Salir de la pista: quedás donde estabas bailando (no vuelve de golpe a donde estaba parado). */
+  private offFloor(a: Agent, g: Gathering) {
+    if (!g.dance?.has(a.id)) return;
+    leaveDance(g, a);
+    if (dist(a.x, a.z, a.rx, a.rz) < 8 && this.sim.world.walkable(a.rx, a.rz)) { a.x = a.rx; a.z = a.rz; a.px = a.x; a.pz = a.z; a.trail.length = 0; }
   }
   private rest(a: Agent, st: Structure | null | undefined) { order(a, 'vagar', [mkStep('esperar', 'descansar un rato', st ? st.id : 0, 6)]); }
   private dinner(a: Agent, st: Structure) {
@@ -636,6 +740,10 @@ export class Avatar {
       const b = this.sim.boatById(a.afloat), k = b?.kind ?? 'bote';
       return a.moving > 0.15 ? (k === 'velero' ? 'Navego' : k === 'lancha' ? 'Ando en lancha' : 'Remo') : `En ${elBote(k)}, mar adentro`;
     }
+    if (st?.op === 'reunirse' && !this.talk) {                       // en la fiesta: con quién bailás
+      const g = partyNow(this.sim), dn = g && g.id === st.a1 ? g.dance?.get(a.id) : undefined;
+      if (dn !== undefined) { const p = dn ? this.sim.byId(dn) : undefined; return p ? `Bailando con ${p.name}` : ageYears(a) < 13 ? 'Corriendo en la ronda' : 'Bailando en la ronda'; }
+    }
     return st ? doing(st.label) : this.talk ? `Hablando con ${this.talk.b.name}` : '';
   }
   /** Lo que le pasa por la cabeza: primero el cuerpo, después lo último que pensó. */
@@ -675,6 +783,7 @@ export class Avatar {
     if (!op) return base;
     if (op === 'dormir') return Math.max(base, 20);
     if (op === 'ir' || op === 'irRec' || op === 'irAg' || op === 'hablar' || op === 'cortejar' || op === 'regalar' || op === 'remar' || op === 'zarpar' || op === 'amarrar') return base;
+    if (op === 'reunirse') return base;                             // la fiesta, la boda, el velorio: se viven a su ritmo
     if (op === 'pescarMar') return Math.max(base, 3);
     // sentado (comer, descansar, junto al fuego, estudiar): sin apuro, que se vea; el trabajo largo, más ligero
     if (op === 'esperar' || op === 'comer' || op === 'cenar' || op === 'beber' || op === 'pasatiempo' || op === 'fogon' || op === 'tumba' || op === 'estudiar') return Math.max(base, 1.5);

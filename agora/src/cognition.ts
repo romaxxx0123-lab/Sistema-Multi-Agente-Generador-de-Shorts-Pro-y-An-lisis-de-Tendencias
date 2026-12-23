@@ -15,7 +15,7 @@ import { Agent, AspKind, Aspiration, Belief, EmoKind, EMO_KINDS, isAdult, ageYea
 import { KNOW, Know, BUILD, SKind, SKIND_LIST } from './economy';
 import { WALL } from './design';
 import { TICKS_PER_DAY, DAYS_PER_YEAR, clamp, hourOf, isNight } from './core';
-import { addDuty, dutyText, kinOf } from './events';
+import { addDuty, dutyText, kinOf, gatherGo } from './events';
 import * as nw from './news';
 import * as cs from './conscience';
 import * as life from './life';
@@ -346,7 +346,7 @@ export function planDay(a: Agent, s: Sim) {
     if (d.kind === 'reunion') {
       const g = s.gatherings.find(x => x.id === d.ref);
       if (g && !g.done && g.start >= day0 && g.start < day0 + TICKS_PER_DAY)
-        add(Math.max(6, hourOf(g.start) - 0.75), hourOf(g.end) || 24, 'deber', g.kind === 'velorio' ? `ir al velorio de ${g.names[0]}` : g.who.includes(a.id) ? 'casarse' : `ir a la boda de ${g.names[0]} y ${g.names[1]}`, d.who, g.id);
+        add(Math.max(6, hourOf(g.start) - 0.75), hourOf(g.end) || 24, 'deber', g.kind === 'boda' && g.who.includes(a.id) ? 'casarse' : gatherGo(g, a), d.who, g.id);
     } else if (d.kind === 'visita') add(10, 13, 'deber', `visitar a ${labelOf(s, d.who)}`, d.who);
     else if (d.kind === 'tumba') add(9, 12, 'deber', `llevarle flores a ${s.graves.find(x => x.id === d.ref)?.name ?? '?'}`, d.who);
     else if (d.kind === 'devolver') add(8, 12, 'deber', `devolverle la bolsa a ${labelOf(s, d.who)}`, d.who);
@@ -562,8 +562,11 @@ export function explain(a: Agent, s: Sim, goal: string): string {
   const h = hourOf(s.tick), e = a.emo;
   const base = needPhrase(a, s, goal);
   const item = a.agenda.find(it => !it.done && h >= it.from && h < it.to);
-  if (item && item.goal !== goal && (goal === 'sed' || goal === 'hambre' || goal === 'dolor' || goal === 'sueno' || goal === 'deber'))
-    return cap(`iba a ${item.what}, pero ${base}`);
+  if (item && item.goal !== goal && (goal === 'sed' || goal === 'hambre' || goal === 'dolor' || goal === 'sueno' || goal === 'deber')) {
+    // si ya está ahí (en la fiesta, en la boda), no "iba a ir": está
+    const there = a.plan?.goal === item.goal && !!a.plan.steps[a.plan.i] && a.plan.steps[a.plan.i].op !== 'ir' && /^ir al? /.test(item.what);
+    return cap(there ? `${base}, aunque ${item.what.replace(/^ir al /, 'está en el ').replace(/^ir a /, 'está en ')}` : `iba a ${item.what}, pero ${base}`);
+  }
   if (item && item.goal === goal) return cap(`lo tenía pensado para hoy: ${item.what}`);
   if (e.verguenza > 0.4 && (goal === 'vagar' || goal === 'compania')) return cap(`${goal === 'vagar' ? 'no quiere ver a nadie' : base}: ${e.why.verguenza ?? 'le da vergüenza'}`);
   if (e.envidia > 0.4 && (goal === 'fundar' || goal === 'oficio') && cs.emulation(a) >= 0.5 && e.about.envidia)

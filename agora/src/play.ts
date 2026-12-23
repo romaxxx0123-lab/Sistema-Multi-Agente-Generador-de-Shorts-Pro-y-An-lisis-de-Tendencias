@@ -274,6 +274,7 @@ export class Play {
     if (sig === this.sig.acts) return;
     this.sig.acts = sig; this.shown = acts;
     this.acts.innerHTML = acts.map((x, i) => `<div class="btn${i === 0 ? ' first' : ''}" data-act="${esc(x.label)}">${i === 0 ? '<kbd>E</kbd>' : ''}${esc(x.label)}</div>`).join('');
+    this.say.style.setProperty('--acts-h', `${Math.max(36, this.acts.offsetHeight)}px`);   // dos filas de botones: lo que pensás sube
   }
   private renderIdeas(a: Agent) {
     const first = a.name.split(' ')[0];

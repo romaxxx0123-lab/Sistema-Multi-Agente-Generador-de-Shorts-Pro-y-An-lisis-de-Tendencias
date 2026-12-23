@@ -527,9 +527,8 @@ function planDuty(a: Agent, s: Sim, d: Duty): Step[] | null {
       if (!g || g.done || s.tick >= g.end) return dropD(a, d);
       const p = ev.spotAt(s, g, a);
       const mine = g.who.includes(a.id);
-      const go = g.kind === 'velorio' ? `ir al velorio de ${g.names[0]}` : mine ? 'ir a su boda' : `ir a la boda de ${g.names[0]} y ${g.names[1]}`;
-      const be = g.kind === 'velorio' ? `acompañar a la familia de ${g.names[0]}` : mine ? 'casarse' : `festejar con ${g.names[0]} y ${g.names[1]}`;
-      return [S('ir', go, 0, 0, '', p.x, p.z), S('reunirse', be, g.id)];
+      if (mine && g.kind === 'boda' && dist(a.x, a.z, p.x, p.z) < 1) return [S('reunirse', ev.gatherBe(g, a), g.id)];
+      return [S('ir', ev.gatherGo(g, a), 0, 0, '', p.x, p.z), S('reunirse', ev.gatherBe(g, a), g.id)];
     }
     case 'visita': {
       const b = s.byId(d.who);

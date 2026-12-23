@@ -727,6 +727,7 @@ export function because(s: Sim, b: Agent, you: Agent): string {
           const gg = s.gatherings.find(x => x.id === d.ref);
           if (!gg) return '';
           const said = gg.names.some(n => (b.plan?.steps[b.plan.i]?.label ?? '').includes(n));
+          if (gg.kind === 'fiesta') return s.tick >= gg.start ? '¡Es la fiesta del desembarco!' : 'Esta noche es la fiesta del desembarco.';
           return gg.kind === 'velorio' ? (said ? 'Qué tristeza.' : `Es el velorio de ${gg.names[0]}.`) : said ? '¡Qué fiesta!' : `¡Es la boda de ${gg.names[0]} y ${gg.names[1]}!`;
         }
         default: return '';
@@ -1044,8 +1045,9 @@ function gMundo(t: Ctx): Topic[] {
       if (go) tt.end();
     } });
   }
-  // el velorio, la boda
+  // el velorio, la boda, la fiesta del desembarco
   for (const g of s.gatherings) {
+    if (g.kind === 'fiesta') { partyTopics(t, g, out); continue; }
     if (g.done || s.tick >= g.end || g.start - s.tick > TPD || !g.expect.has(b.id) || g.who.includes(b.id) || g.hosts.includes(b.id) || t.seen(`reunion:${g.id}`)) continue;
     if (!g.expect.has(a.id) && !(g.kind === 'velorio' ? nw.knows(s, a, 'muerte', g.who[0], 3) : nw.knows(s, a, 'pareja', g.who[0], 30))) continue;
     out.push({ key: `reunion:${g.id}`, label: g.kind === 'velorio' ? `¿Vas a ir al velorio de ${g.names[0]}?` : `¿Vas a la boda de ${g.names[0]} y ${g.names[1]}?`, w: 1.1 + (s.tick >= g.start - 8 ? 0.5 : 0), g: 'mundo', run: tt => gatheringTalk(tt, g) });
@@ -1102,6 +1104,49 @@ function lostAlarm(t: Ctx, k: Agent) {
   const go = b.duties.some(d => d.kind === 'buscar' && d.who === k.id);
   if (go) { t.say(kinish(b, k) ? `¡¿${k.name}?! ¡Voy a buscar${lo(k)}!` : `¡Te ayudo a buscar${lo(k)}! Yo voy por el lado del bosque.`); t.end(); }
   else t.say(pick(['Uh… ojalá aparezca. Ahora no puedo salir.', 'No lo vi. Preguntale a otro.'], s.tick, b.id));
+}
+/** La fiesta del desembarco: antes, si va (y si bailan); en la plaza, si bailan ahora; después, qué tal estuvo. */
+function partyTopics(t: Ctx, g: (typeof t.s.gatherings)[number], out: Topic[]) {
+  const { s, a, b } = t;
+  const yb = ageYears(b), ya = ageYears(a);
+  const before = !g.done && s.tick < g.start && g.start - s.tick < TPD, now = !g.done && s.tick >= g.start && s.tick < g.end;
+  const flirt = !a.partner && !b.partner && a.sex !== b.sex && ya >= 16 && yb >= 16 && Math.abs(ya - yb) <= 12
+    && !a.parents.includes(b.id) && !b.parents.includes(a.id) && !a.parents.some(x => b.parents.includes(x));
+  if (before && !t.seen(`reunion:${g.id}`)) out.push({ key: `reunion:${g.id}`, label: '¿Vas a ir a la fiesta esta noche?', w: 1.3, g: 'mundo', run: tt => {
+    const founder = b.bio.some(x => x.kind === 'fundador');
+    tt.say(b.emo.pena > 0.55 ? pick(['No sé si estoy para fiestas…', 'Capaz un rato. No tengo muchas ganas.'], s.day, b.id)
+      : yb < 13 ? pick(['¡Sí! ¡Va a haber un fogón enorme!', '¡Sí! ¡Y hay comida y se baila!'], s.day, b.id)
+      : founder && (g.year ?? 0) >= 2 ? pick([`¡Cómo no voy a ir! ${g.year} años ya… parece mentira.`, `Sí. Cada año me acuerdo del día que llegamos.`], s.day, b.id)
+      : yb > 62 ? 'Un rato. Ya no estoy para trasnochar.'
+      : yb < 32 ? pick(['¡Sí! Voy a bailar toda la noche.', '¡Obvio! Es la mejor noche del año.'], s.day, b.id)
+      : pick(['¡Sí! No me la pierdo.', 'Claro. Llevo algo para la mesa.'], s.day, b.id));
+    if (flirt && !tt.seen(`baile:${g.id}`)) tt.then({ key: `baile:${g.id}`, label: '¿Bailamos esta noche?', w: 1, g: 'amor', run: t2 => {
+      t2.mark(`baile:${g.id}`);
+      const o = opinion(b, a.id).aff;
+      if (o > 0.18 || (o > 0.05 && b.emo.alegria > 0.4)) {
+        t2.say(pick(['¡Bueno, dale! Te espero en la ronda.', '¡Me encantaría!', 'Dale… pero no me pises.'], s.day, b.id));
+        remember(b, s.tick, `Quedé en bailar con ${a.name} en la fiesta`, 0.4, a.id); remember(a, s.tick, `Quedé en bailar con ${b.name} en la fiesta`, 0.4, b.id);
+        nudge(b, a.id, { aff: 0.05 }); feel(b, 'alegria', 0.1, `${a.name} la sacó a bailar`.replace(' la ', b.sex === 'f' ? ' la ' : ' lo '), a.id);
+      } else t2.say(o > -0.1 ? pick(['Vemos… si me sacás bien.', 'Puede ser. Vemos cómo viene la noche.'], s.day, b.id) : 'Mejor no.');
+    } });
+  } });
+  if (now && ageYears(b) >= 4 && !t.seen(`bailar:${g.id}`) && dist(b, g) < 14 && dist(a, g) < 14) out.push({
+    key: `bailar:${g.id}`, label: flirt || a.partner === b.id ? '¿Bailamos?' : yb < 13 ? '¿Vamos a la ronda?' : '¿Vamos a bailar a la ronda?', w: 1.5, g: flirt ? 'amor' : 'mundo', run: tt => {
+      tt.mark(`bailar:${g.id}`);
+      const ok = ev.joinDance(s, g, a, flirt || a.partner === b.id ? b : undefined);
+      if (!ok) { tt.say(pick(['Ahora no, gracias.', 'Más tarde, capaz.', 'Estoy cansad' + o_(b) + '. Otro día.'], s.tick, b.id)); return; }
+      if (!flirt && a.partner !== b.id) ev.joinDance(s, g, b);
+      tt.say(pick(['¡Dale!', '¡Vamos!', '¡Al fin alguien me saca!'], s.tick, b.id)); tt.end();
+    } });
+  if (g.done && s.tick - g.end < TPD * 2 && !t.seen(`qtal:${g.id}`)) out.push({ key: `qtal:${g.id}`, label: '¿Qué tal la fiesta?', w: 0.9, g: 'mundo', run: tt => {
+    if (!g.came.has(b.id)) { tt.say(b.emo.pena > 0.4 ? 'No fui. No tenía ánimo.' : pick(['No fui. Me quedé en casa.', 'No pude ir. ¿Estuvo lindo?'], s.day, b.id)); return; }
+    const m = b.mem.find(x => x.t >= g.start && x.t <= g.end + 2 && x.text.startsWith('Bailé con'));
+    const o = m ? s.byId(m.other) : undefined;
+    const told = b.mem.find(x => x.t >= g.start && x.t <= g.end && /nos contó cómo llegaron/.test(x.text));
+    tt.say(o ? (o.id === b.partner ? `Linda. Bailé con ${o.name} hasta tarde.` : !b.partner ? `¡Bailé con ${o.name}! ${opinion(b, o.id).aff > 0.3 ? 'Baila lindo…' : 'Estuvo divertido.'}` : `Bailé con ${o.name} un rato. Lindo.`)
+      : told ? `${told.text.split(' nos ')[0]} nos contó cómo llegaron. Me encantó.`
+      : g.served ? pick(['Linda. Comí como nunca.', 'Lindo el fogón. Me quedé charlando.'], s.day, b.id) : 'Lindo. Charlé con todo el mundo.');
+  } });
 }
 function gatheringTalk(t: Ctx, g: (typeof t.s.gatherings)[number]) {
   const { s, a, b } = t;

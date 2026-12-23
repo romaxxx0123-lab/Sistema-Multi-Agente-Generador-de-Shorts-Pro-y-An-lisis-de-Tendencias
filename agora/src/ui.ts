@@ -33,7 +33,7 @@ function goalName(s: Sim, a: Agent): string {
   if (!g) return '—';
   const d = a.plan?.duty;
   if (g === 'deber' && d) {
-    if (d.kind === 'reunion') return s.gatherings.find(x => x.id === d.ref)?.kind === 'boda' ? 'Boda' : 'Velorio';
+    if (d.kind === 'reunion') { const k = s.gatherings.find(x => x.id === d.ref)?.kind; return k === 'boda' ? 'Boda' : k === 'fiesta' ? 'Fiesta' : 'Velorio'; }
     return DUTY_NAME[d.kind] ?? 'Compromiso';
   }
   return GOAL_NAME[g] ?? g;

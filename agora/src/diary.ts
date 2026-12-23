@@ -73,6 +73,17 @@ export function noteStep(d: Day, a: Agent, s: Sim) {
   if ((st.op === 'hablar' || st.op === 'cortejar' || st.op === 'jugar' || st.op === 'visitar') && st.a1) { const b = s.byId(st.a1); if (b && b.alive && b !== a) d.talked.add(b.id); }
   if (SKIP.has(st.op) && !(st.op === 'hablar' && SCHEME.test(st.label))) return;
   if (st.op === 'esperar' && !SCHEME.test(st.label)) return;
+  if (st.op === 'reunirse') {
+    const g = s.gatherings.find(x => x.id === st.a1);
+    if (g && g.kind === 'fiesta' && g.came.has(a.id)) {
+      const p = g.dance?.get(a.id), o = p ? s.byId(p) : undefined;
+      const prev = d.did.get(`fiesta:${g.id}`) ?? '';
+      const text = o ? `bailé con ${o.name} en la fiesta del desembarco` : g.dance?.has(a.id) ? 'bailé en la ronda de la fiesta del desembarco' : 'fui a la fiesta del desembarco';
+      const rank = (t: string) => (t.startsWith('bailé con') ? 3 : t.startsWith('bailé') ? 2 : t ? 1 : 0);
+      if (rank(text) > rank(prev)) d.did.set(`fiesta:${g.id}`, text);
+      return;
+    }
+  }
   let text: string | null;
   if (st.op === 'talar') text = 'corté leña';
   else if (st.op === 'pescar' || (st.op === 'pasatiempo' && a.pastime === 'pescar' && !st.a1)) { d.fished = true; text = 'salí a pescar'; }

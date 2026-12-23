@@ -18,12 +18,16 @@ import * as life from './life';
 
 export interface Purse { id: number; x: number; z: number; owner: number; coins: number; t: number; noticeAt: number; noticed: boolean; heldBy: number; gone: boolean; }
 export interface Gathering {
-  id: number; kind: 'velorio' | 'boda'; x: number; z: number; rad: number; place: string;
+  id: number; kind: 'velorio' | 'boda' | 'fiesta'; x: number; z: number; rad: number; place: string;
   who: number[]; names: string[]; sex: 'f' | 'm'; hosts: number[]; mourners: number[];
   start: number; end: number; open: boolean; done: boolean;
   expect: Map<number, number>;     // a quién se espera y cuánto importa que venga (1 = familia)
   came: Map<number, number>;       // quién vino y cuándo llegó
   food: number; gifts: number; served: number;
+  // la fiesta del desembarco: cuántos años se cumplen, quién baila (y con quién de la mano; 0 = en la ronda),
+  // qué fundadores ya contaron cómo llegaron, y si ya se brindó
+  year?: number; dance?: Map<number, number>; told?: number[]; toast?: number;
+  asks?: Map<number, { from: number; t: number }>;    // a quien vivís lo sacan a bailar: espera que digas que sí (o que no)
 }
 export interface Grave { id: number; x: number; z: number; rot: number; name: string; who: number; t: number; mourners: number[]; flowers: number; stone: boolean; }
 export interface Wreck { x: number; z: number; t: number; seed: number; }
@@ -70,6 +74,9 @@ export const noAct = (a: Agent) => !!a.stranded || !!a.escort || bedridden(a);
 export const isSick = (a: Agent) => (worstInjury(a)?.severity ?? 0) >= 0.3 || a.health < 0.5;
 export const kinOf = (a: Agent, b: Agent) => a !== b && (a.partner === b.id || b.partner === a.id || a.parents.includes(b.id) || a.children.includes(b.id)
   || (a.parents.length > 0 && b.parents.some(p => a.parents.includes(p))));
+/** De la misma sangre: padres, hijos, hermanos (no la pareja). */
+export const bloodOf = (a: Agent, b: Agent) => a !== b && (a.parents.includes(b.id) || a.children.includes(b.id)
+  || (a.parents.length > 0 && b.parents.some(p => a.parents.includes(p))));
 const household = (s: Sim, a: Agent) => (a.home ? s.agents.filter(x => x.alive && x.home === a.home) : [a]);
 const foodOf = (a: Agent) => FOOD.reduce((n, i) => n + (a.inv[i] ?? 0), 0);
 const asleep = (a: Agent) => a.plan?.steps[a.plan.i]?.op === 'dormir';
@@ -99,7 +106,8 @@ export function dutyUrg(s: Sim, a: Agent, d: Duty): number {
       const g = s.gatherings.find(x => x.id === d.ref);
       if (!g || g.done || s.tick >= g.end) return 0;
       const lead = s.world.travel(a.x, a.z, g.x, g.z) / Math.max(0.3, speedOf(a)) + 2;          // sale con tiempo
-      return s.tick >= g.start - lead ? d.urg : 0;
+      if (s.tick < g.start - lead) return 0;
+      return g.kind === 'fiesta' ? partyUrg(s, a, g, d.urg) : d.urg;
     }
     case 'atender': {
       const g = s.byId(d.who);
@@ -727,6 +735,25 @@ const atPlace = (s: Sim, st: { x: number; z: number; design: number } | undefine
   const d = st ? s.designById(st.design) : undefined;
   return d ? SIZE_W[d.size] / 2 + 1.8 : 3.5;
 };
+// ------------------------------------------------------------ cómo se nombra cada reunión
+/** «el velorio de Ana», «la boda de Ana y Leo», «la fiesta del desembarco». */
+export function gatherName(g: Gathering): string {
+  return g.kind === 'velorio' ? `el velorio de ${g.names[0]}` : g.kind === 'boda' ? `la boda de ${g.names[0]} y ${g.names[1]}` : 'la fiesta del desembarco';
+}
+/** Para el cartel del deber: «Velorio de Ana», «Boda de Ana y Leo», «Fiesta del desembarco». */
+export function gatherTitle(g: Gathering): string { const t = gatherName(g).replace(/^(el|la) /, ''); return t.charAt(0).toUpperCase() + t.slice(1); }
+/** Ir: «ir al velorio de Ana», «ir a su boda», «ir a la fiesta del desembarco». */
+export function gatherGo(g: Gathering, a: Agent): string {
+  if (g.kind === 'boda' && g.who.includes(a.id)) return 'ir a su boda';
+  return `ir ${gatherName(g).replace(/^el /, 'al ').replace(/^la /, 'a la ')}`;
+}
+/** Estar: «acompañar a la familia de Ana», «casarse», «festejar con Ana y Leo», «festejar el desembarco». */
+export function gatherBe(g: Gathering, a: Agent): string {
+  if (g.kind === 'velorio') return `acompañar a la familia de ${g.names[0]}`;
+  if (g.kind === 'boda') return g.who.includes(a.id) ? 'casarse' : `festejar con ${g.names[0]} y ${g.names[1]}`;
+  return 'festejar el desembarco';
+}
+
 /** A quién se espera: la familia, los amigos (del muerto o de los novios, y también de los deudos), los vecinos. */
 function invite(s: Sim, g: Gathering, focus: Agent[]) {
   const hosts = g.kind === 'velorio' ? g.hosts.map(id => s.byId(id)).filter((h): h is Agent => !!h && h.alive) : [];
@@ -810,6 +837,7 @@ export function onCouple(s: Sim, a: Agent, b: Agent, news?: nw.News) {
 }
 function tickGathering(s: Sim, g: Gathering) {
   if (s.tick === g.start - 6 || s.tick === g.start) for (const id of g.expect.keys()) { const b = s.byId(id); if (b && b.alive && !g.came.has(id)) b.replan = 1; }
+  if (g.kind === 'fiesta') { tickParty(s, g); if (s.tick >= g.end) closeGathering(s, g); return; }
   if (!g.open && s.tick >= g.start) {
     g.open = true;
     // en la boda se convida: de lo que tengan los novios en el zurrón y en la despensa
@@ -833,8 +861,9 @@ export function attend(s: Sim, a: Agent, gid: number): 'run' | 'ok' {
   const host = g.hosts.includes(a.id) || g.who.includes(a.id);
   a.moving = 0;
   a.facing = Math.atan2(g.z - a.z, g.x - a.x);
-  if (s.tick < g.start) { a.thought = g.kind === 'velorio' ? 'Espera el velorio' : 'Espera la boda'; return 'run'; }
+  if (s.tick < g.start) { a.thought = g.kind === 'velorio' ? 'Espera el velorio' : g.kind === 'boda' ? 'Espera la boda' : 'Espera que empiece la fiesta'; return 'run'; }
   if (!g.came.has(a.id)) arrive(s, g, a, host);
+  if (g.kind === 'fiesta') return partyAttend(s, g, a);
   a.needs.social = clamp(a.needs.social - 0.02, 0, 1);
   if ((s.tick + a.id) % 4 === 0) {
     const others = [...g.came.keys()].filter(id => id !== a.id);
@@ -846,6 +875,7 @@ export function attend(s: Sim, a: Agent, gid: number): 'run' | 'ok' {
 }
 function arrive(s: Sim, g: Gathering, a: Agent, host: boolean) {
   g.came.set(a.id, s.tick);
+  if (g.kind === 'fiesta') { partyArrive(s, g, a); return; }
   if (host) return;
   const hosts = g.hosts.map(id => s.byId(id)).filter((h): h is Agent => !!h && h.alive);
   if (g.kind === 'velorio') {
@@ -869,6 +899,7 @@ function arrive(s: Sim, g: Gathering, a: Agent, host: boolean) {
 }
 function closeGathering(s: Sim, g: Gathering) {
   g.done = true;
+  if (g.kind === 'fiesta') { closeParty(s, g); return; }
   const n = [...g.came.keys()].filter(id => !g.hosts.includes(id) && !g.who.includes(id)).length;
   const hosts = g.hosts.map(id => s.byId(id)).filter((h): h is Agent => !!h && h.alive);
   // a quién se esperaba y no vino (sin excusa: ni de viaje, ni en cama, ni perdido)
@@ -919,6 +950,315 @@ function closeGathering(s: Sim, g: Gathering) {
       + (g.served ? `; los novios convidan a ${g.served}` : n ? '; una boda sencilla, sin convite' : ''), 'good');
     s.emit('boda', g.x, g.z, `Boda de ${g.names[0]} y ${g.names[1]}`, g.who[0]);
   }
+}
+
+// ------------------------------------------------------- la fiesta del desembarco
+// Cada año, el día que llegaron, fiesta en la plaza: un fogón grande donde ardió el primero, banderines, la comida
+// que trae cada casa y baile en ronda hasta tarde. Los que llegaron cuentan cómo fue; los chicos lo escuchan como un
+// cuento. Se baila con la pareja, o con quien a uno le gusta, y de ahí salen novios. Nadie está obligado a ir.
+
+const founderOf = (a: Agent) => a.bio.some(b => b.kind === 'fundador');
+/** El día del aniversario, a la medianoche: se arma la fiesta de esa noche. */
+export function scheduleParty(s: Sim) {
+  if (s.gatherings.some(g => g.kind === 'fiesta' && !g.done)) return;
+  const year = Math.round(s.day / DAYS_PER_YEAR);
+  const at = s.camp ?? s.town;                          // donde ardió el primer fuego, en medio de la plaza
+  const day0 = s.tick - (s.tick % TICKS_PER_DAY);
+  const start = day0 + 74, end = day0 + 94;             // de las 18:30 a las 23:30
+  const g: Gathering = {
+    id: EID++, kind: 'fiesta', x: at.x, z: at.z, rad: 3.4, place: 'la plaza', who: [], names: [], sex: 'm', hosts: [], mourners: [],
+    start, end, open: false, done: false, expect: new Map(), came: new Map(), food: 0, gifts: 0, served: 0,
+    year, dance: new Map(), told: [], toast: 0,
+  };
+  for (const b of s.agents) {
+    if (!b.alive || b.stranded || b.lost || b.guestOf || ageYears(b) < 4) continue;
+    if (b.trip && b.trip.stage !== 'prep') continue;                 // de viaje: se la pierde
+    const y = ageYears(b);
+    const e = founderOf(b) ? 0.5 : clamp(0.22 + b.needs.social * 0.2 + (y < 30 ? 0.12 : 0) + b.traits.empatia * 0.1, 0.2, 0.5);
+    g.expect.set(b.id, e);
+    addDuty(s, b, 'reunion', 0, g.id, g.x, g.z, (end - s.tick) / 4, 0.62 + e * 0.6 + (y < 16 ? 0.15 : 0));
+  }
+  s.gatherings.push(g);
+  s.fiestas = (s.fiestas ?? 0) + 1;
+}
+/** Cuánto pesa ir (y quedarse): a la tarde, como un compromiso lindo; de noche se trasnocha, pero el sueño y los años
+ *  pesan, y los chicos se caen dormidos antes que nadie. */
+function partyUrg(s: Sim, a: Agent, g: Gathering, base: number): number {
+  const h = hourOf(s.tick), y = ageYears(a);
+  if (a.emo.pena > 0.6 && !g.came.has(a.id)) return base * 0.4;   // de luto o muy triste, no está para fiestas
+  if (h < 20.5 && h >= 12) return base;
+  // la hora de irse: los chicos a las nueve y pico, los viejos antes de las once, los jóvenes hasta el final
+  // (cada cual con su costumbre, y antes si está muerto de sueño o le duele algo)
+  const own = ((a.id * 7919) % 100) / 100 - 0.5;
+  const bed = y < 9 ? 21.4 + own * 0.6 : y < 14 ? 22.2 + own * 0.8 : y < 45 ? 24.5 : y < 62 ? 23.2 + own : 22.3 + own;
+  const late = h < 12 ? h + 24 : h;
+  if (late >= bed || a.needs.sueno > 0.85 || a.needs.dolor > 0.4) return base * 0.25;
+  const fun = g.dance?.has(a.id) ? 0.25 : 0;
+  return base + 0.9 + fun - a.needs.sueno * 0.4;
+}
+function partyArrive(s: Sim, g: Gathering, a: Agent) {
+  const y = ageYears(a);
+  // cada casa trae algo para la mesa: del zurrón o de la despensa
+  if (isAdult(a)) {
+    const home = s.structById(a.home);
+    const brought = [a.inv, ...(home ? [home.stock] : [])];
+    let n = 0;
+    for (const src of brought) for (const it of FOOD) while (n < 2 && (src[it] ?? 0) > (src === a.inv ? 1 : 2)) { add(src, it, -1); g.food++; n++; }
+    if (n) g.gifts++;
+  }
+  feel(a, 'alegria', y < 16 ? 0.25 : 0.15, 'fue a la fiesta del desembarco');
+  if (founderOf(a) && (g.year ?? 0) >= 2) feel(a, 'orgullo', 0.12, `se cumplen ${g.year} años desde que llegaron`);
+}
+/** Lo que pasa en la plaza: se abre, se brinda, los fundadores cuentan. */
+function tickParty(s: Sim, g: Gathering) {
+  if (!g.open && s.tick >= g.start) {
+    g.open = true;
+    const all = s.agents.filter(b => founderOf(b)).length, left = s.agents.filter(b => b.alive && founderOf(b)).length;
+    const yrs = `${g.year} ${g.year === 1 ? 'año' : 'años'}`;
+    const cum = g.year === 1 ? 'se cumple un año' : `se cumplen ${g.year} años`;
+    const who = !all ? '' : left === all ? `: están los ${all} que llegaron` : left ? `; de los ${all} que llegaron quedan ${left}` : '; ya no queda ninguno de los que llegaron';
+    s.log(`Fiesta del desembarco en la plaza: ${cum}${who}`, 'good');
+    s.emit('fiesta', g.x, g.z, `Fiesta del desembarco · ${yrs}`);
+  }
+  if (!g.open || s.tick >= g.end) return;
+  const here = partyHere(s, g).filter(b => b.id !== s.ctrl);      // a quien vivís no le toca solo: lo decidís vos
+  // a las ocho y media, el que gobierna (o el fundador más viejo) brinda por la isla
+  if (!g.toast && hourOf(s.tick) >= 20.5 && here.length >= 4) {
+    const p = here.find(b => b.id === s.gov.president)
+      ?? here.filter(b => founderOf(b) && isAdult(b)).sort((x, y) => ageYears(y) - ageYears(x))[0];
+    if (p) partyToast(s, g, p);
+  }
+  // de nueve a diez, junto al fuego, un fundador cuenta cómo llegaron; los chicos escuchan
+  const h = hourOf(s.tick);
+  if (h >= 21 && h < 22 && s.tick % 4 === 0) {
+    const teller = here.find(b => canTell(g, b));
+    if (teller) partyStory(s, g, teller);
+  }
+}
+/** Los que están en la plaza festejando (no los que pasan, ni los que ya se fueron a dormir). */
+export function partyHere(s: Sim, g: Gathering): Agent[] {
+  return [...g.came.keys()].map(id => s.byId(id)).filter((b): b is Agent => !!b && b.alive && atParty(s, g, b));
+}
+/** ¿Puede brindar ahora? Una vez por fiesta, desde las siete y media, con gente alrededor. */
+export function canToast(s: Sim, g: Gathering, p: Agent): boolean {
+  return g.open && !g.done && !g.toast && isAdult(p) && hourOf(s.tick) >= 19.5 && partyHere(s, g).length >= 4;
+}
+/** El brindis: cada cual brinda por lo suyo (los que llegaron, los que nacieron) y por lo que pasó en el año. */
+export function partyToast(s: Sim, g: Gathering, p: Agent) {
+  const here = partyHere(s, g);
+  g.toast = p.id;
+  p.fame += 1;
+  for (const b of here) if (b !== p) nudge(b, p.id, { aff: 0.02, trust: 0.01 });
+  const yr = g.year ?? 1, yrs = `${yr} ${yr === 1 ? 'año' : 'años'}`;
+  const since = s.tick - TICKS_PER_DAY * DAYS_PER_YEAR;
+  const gone = s.graves.filter(x => x.t >= since).map(x => x.name.split(' ')[0]);
+  const born = s.agents.filter(b => b.alive && b.parents.length && b.bornTick >= since);
+  const pres = p.id === s.gov.president, founder = founderOf(p);
+  let line = pres ? '¡Por los que llegaron y por los que nacieron acá!'
+    : founder ? (yr === 1 ? '¡Por el primer año! Llegamos sin nada, y mírennos' : `¡Por los que llegamos juntos, hace ${yrs}!`)
+    : s.agents.some(b => !b.alive && founderOf(b)) ? '¡Por los que llegaron, los que están y los que ya no!' : '¡Por los que llegaron! Sin ellos no estaríamos acá';
+  if (gone.length > 3) line += ` ¡Y por los ${gone.length} que este año no están!`;
+  else if (gone.length) line += ` ¡Y por ${gone.length === 1 ? gone[0] : `${gone.slice(0, -1).join(', ')} y ${gone[gone.length - 1]}`}, que este año ${gone.length === 1 ? 'no está' : 'no están'}!`;
+  else if (born.length === 1) line += ` ¡Y por ${born[0].name.split(' ')[0]}, que nació este año!`;
+  else if (born.length > 1) line += ` ¡Y por los ${born.length} que nacieron este año!`;
+  remember(p, s.tick, `Brindé por los ${yrs} de la isla en la fiesta del desembarco`, 0.5);
+  feel(p, 'orgullo', 0.08, 'brindó por la isla en la fiesta');
+  const title = pres ? `, ${p.sex === 'f' ? 'la presidenta' : 'el presidente'},` : founder ? `, de los que llegaron,` : '';
+  s.log(`${p.name}${title} levanta el vaso junto al fogón: «${line}»`, 'good');
+  return line;
+}
+/** ¿Tiene algo que contarles a los chicos? Los que llegaron, una vez por fiesta, si no están bailando. */
+export function canTell(g: Gathering, b: Agent): boolean {
+  return founderOf(b) && isAdult(b) && !g.told!.includes(b.id) && !g.dance!.has(b.id);
+}
+/** Un fundador cuenta cómo llegaron; los chicos de la plaza escuchan (y se lo acuerdan). Devuelve cuántos lo oyeron. */
+export function partyStory(s: Sim, g: Gathering, teller: Agent): number {
+  const kids = partyHere(s, g).filter(b => b !== teller && ageYears(b) >= 4 && ageYears(b) < 18);
+  if (!kids.length) return 0;
+  g.told!.push(teller.id);
+  teller.thought = 'Cuenta cómo fue el desembarco';
+  const yrs = g.year === 1 ? 'hace un año' : `hace ${g.year} años`;
+  for (const k of kids) {
+    remember(k, s.tick, `${teller.name} nos contó cómo llegaron a la isla, ${yrs}`, 0.4, teller.id);
+    nudge(k, teller.id, { aff: 0.04, trust: 0.02 });
+  }
+  remember(teller, s.tick, `Les conté a los chicos cómo llegamos`, 0.35);
+  feel(teller, 'alegria', 0.1, 'les contó a los chicos cómo llegaron');
+  return kids.length;
+}
+/** Picar algo de la mesa que armaron entre todas las casas. */
+export function partyEat(s: Sim, g: Gathering, a: Agent): boolean {
+  if (g.food <= 0) return false;
+  g.food--; g.served++;
+  a.needs.hambre = clamp(a.needs.hambre - 0.35, 0, 1); a.dinnerDay = s.day;
+  return true;
+}
+const atParty = (s: Sim, g: Gathering, b: Agent) => {
+  const st = b.plan?.steps[b.plan.i];
+  return st?.op === 'reunirse' && st.a1 === g.id && dist(b.x, b.z, g.x, g.z) < 14;
+};
+/** Estar en la fiesta: comer de la mesa, charlar, bailar. Se queda mientras tenga ganas (ver partyUrg). */
+function partyAttend(s: Sim, g: Gathering, a: Agent): 'run' | 'ok' {
+  const dance = g.dance ??= new Map();
+  const y = ageYears(a), me = s.ctrl === a.id;      // a quien vivís: come, baila y se va cuando vos digas
+  a.needs.social = clamp(a.needs.social - 0.03, 0, 1);
+  if (!me && a.needs.hambre > 0.2) partyEat(s, g, a);
+  if (a.dinnerDay !== s.day && hourOf(s.tick) >= 20) a.dinnerDay = s.day;   // en la fiesta se cena picando
+  // cada tanto, cada cual decide: a la ronda, o a mirar y charlar
+  if (!me && (s.tick + a.id) % 6 === 0) {
+    const will = 0.28 + (y < 14 ? 0.35 : y < 30 ? 0.22 : y > 62 ? -0.2 : 0) + a.emo.alegria * 0.35 - a.emo.pena * 0.6
+      - a.needs.dolor - Math.max(0, a.needs.sueno - 0.4) * 0.5 + (a.partner && dance.has(a.partner) ? 0.2 : 0);
+    if (dance.has(a.id)) { if (!s.rng.chance(clamp(will + 0.4, 0.15, 0.95))) stopDancing(g, a); }
+    else if (y >= 4 && a.needs.dolor < 0.3 && s.rng.chance(clamp(will, 0, 0.8))) startDancing(s, g, a);
+  }
+  const with_ = dance.get(a.id);
+  if (with_ !== undefined) {
+    const p = with_ ? s.byId(with_) : undefined;
+    if (p && p.alive) {
+      const single = !a.partner && !p.partner;
+      nudge(a, p.id, { aff: single ? 0.018 : 0.008 });
+      a.thought = `Baila con ${p.name}`;
+    } else {
+      if (with_) dance.set(a.id, 0);
+      a.thought = y < 13 ? 'Corre en la ronda' : 'Baila en la ronda';
+      if ((s.tick + a.id) % 4 === 0) {
+        const ring = [...dance.keys()].filter(id => id !== a.id && !dance.get(id));
+        if (ring.length) nudge(a, s.rng.pick(ring), { aff: 0.008 });
+      }
+    }
+  } else {
+    a.thought = g.food > 0 && a.needs.hambre > 0.1 ? 'Come en la fiesta' : y < 13 ? 'Juega en la fiesta' : 'Festeja el desembarco';
+    if ((s.tick + a.id) % 4 === 0) {
+      const others = [...g.came.keys()].filter(id => id !== a.id);
+      if (others.length) { const b = s.byId(s.rng.pick(others)); if (b && b.alive) { nudge(a, b.id, { aff: 0.012, trust: 0.008 }); a.facing = Math.atan2(b.z - a.z, b.x - a.x); } }
+    }
+  }
+  return 'run';
+}
+/** A la ronda: con su pareja si está; si no, con quien le gusta (si quiere); si no, de la mano de todos. */
+function startDancing(s: Sim, g: Gathering, a: Agent) {
+  const dance = g.dance!, y = ageYears(a);
+  const free = (b: Agent) => b.alive && !dance.get(b.id) && atParty(s, g, b) && b.needs.dolor < 0.3;
+  const p = a.partner ? s.byId(a.partner) : undefined;
+  // a quien vivís no se lo lleva nadie de la mano: se lo invita, y decide (ver askDance)
+  const me = (b: Agent) => b.id === s.ctrl;
+  const invite = (b: Agent) => {
+    const asks = g.asks ??= new Map();
+    const prev = asks.get(b.id);
+    if (prev && s.tick - prev.t < 3) return false;                // ya lo sacó otro: que conteste
+    if (a.mem.some(m => m.other === b.id && m.t >= g.start && m.text.endsWith('no quiso bailar conmigo'))) return false;   // ya le dijo que no
+    asks.set(b.id, { from: a.id, t: s.tick });
+    a.thought = `Saca a bailar a ${b.name}`;
+    return true;
+  };
+  if (p && free(p) && !dance.has(p.id)) { if (!me(p)) { pair(s, g, a, p); return; } if (invite(p)) return; }
+  // los padres sacan a bailar a los más chicos (de la mano, dando vueltas)
+  if (y >= 18 && s.rng.chance(0.3)) {
+    const kid = a.children.map(id => s.byId(id)).find((k): k is Agent => !!k && !me(k) && free(k) && !dance.has(k.id) && ageYears(k) >= 4 && ageYears(k) < 11);
+    if (kid) { pair(s, g, a, kid); return; }
+  }
+  if (!a.partner && y >= 16 && y < 50) {
+    let best: Agent | undefined, bs = 0.12;
+    for (const id of g.came.keys()) {
+      const b = s.byId(id);
+      if (!b || b === a || b.partner || b.sex === a.sex || !free(b) || dance.has(b.id) || Math.abs(ageYears(b) - y) > 12 || ageYears(b) < 16) continue;
+      if (a.parents.includes(b.id) || b.parents.includes(a.id) || a.parents.some(x => b.parents.includes(x))) continue;
+      const promised = a.mem.some(m => m.other === b.id && m.text.startsWith('Quedé en bailar') && s.tick - m.t < TICKS_PER_DAY);
+      const o = opinion(a, b.id).aff + s.rng.range(0, 0.15) + (promised ? 0.4 : 0);
+      if (o > bs) { bs = o; best = b; }
+    }
+    if (best && me(best)) { if (invite(best)) return; best = undefined; }
+    if (best) {
+      // ¿acepta? según lo que siente por quien lo saca a bailar (y un poco de ganas de fiesta)
+      const ob = opinion(best, a.id).aff, promised = best.mem.some(m => m.other === a.id && m.text.startsWith('Quedé en bailar') && s.tick - m.t < TICKS_PER_DAY);
+      if (s.rng.chance(clamp(0.25 + ob * 1.2 + best.emo.alegria * 0.2 + (promised ? 0.5 : 0), 0.05, 0.95))) { pair(s, g, a, best); return; }
+      nudge(a, best.id, { aff: -0.02 });
+      remember(a, s.tick, `${best.name} no quiso bailar conmigo`, 0.25, best.id);
+    }
+  }
+  dance.set(a.id, 0);
+}
+function pair(s: Sim, g: Gathering, a: Agent, b: Agent) {
+  g.dance!.set(a.id, b.id); g.dance!.set(b.id, a.id);
+  for (const [x, y] of [[a, b], [b, a]] as const) {
+    if (!x.mem.some(m => m.other === y.id && m.t >= g.start && m.text.startsWith('Bailé con'))) {
+      remember(x, s.tick, `Bailé con ${y.name} en la fiesta del desembarco`, x.partner === y.id ? 0.35 : 0.5, y.id);
+      if (!x.partner) feel(x, 'alegria', 0.12, `bailó con ${y.name}`, y.id);
+    }
+  }
+}
+function stopDancing(g: Gathering, a: Agent) {
+  const dance = g.dance!, p = dance.get(a.id);
+  dance.delete(a.id);
+  if (p && dance.get(p) === a.id) dance.set(p, 0);                // el otro sigue, en la ronda
+}
+/** Para quien vive su vida: sacar a bailar, o sumarse a la ronda. */
+export function joinDance(s: Sim, g: Gathering, a: Agent, with_?: Agent): boolean {
+  if (!g.open || g.done) return false;
+  if (!g.came.has(a.id)) arrive(s, g, a, false);
+  if (with_) {
+    const ob = opinion(with_, a.id).aff, k = bloodOf(a, with_), tired = with_.needs.sueno > 0.75 || with_.needs.dolor > 0.3;
+    const ok = with_.partner === a.id ? !tired || s.rng.chance(0.5)
+      : k ? s.rng.chance(clamp(0.55 + ob * 0.8 + (ageYears(with_) < 13 ? 0.3 : 0) - (tired ? 0.4 : 0), 0.1, 0.97))       // los tuyos casi siempre
+      : !with_.partner ? s.rng.chance(clamp(0.3 + ob * 1.3 + with_.emo.alegria * 0.2 - (tired ? 0.3 : 0), 0.05, 0.95))
+      : s.rng.chance(clamp(0.1 + ob * 0.5, 0, 0.5));
+    if (!ok) { remember(a, s.tick, `${with_.name} no quiso bailar conmigo`, 0.25, with_.id); return false; }
+    stopDancing(g, a); if (g.dance!.has(with_.id)) stopDancing(g, with_);
+    pair(s, g, a, with_);
+    return true;
+  }
+  if (!g.dance!.has(a.id)) g.dance!.set(a.id, 0);
+  return true;
+}
+export function leaveDance(g: Gathering, a: Agent) { if (g.dance?.has(a.id)) stopDancing(g, a); }
+/** Te sacaron a bailar: ¿quién, y sigue en pie? (la invitación dura un rato: si no contestás, se va a la ronda) */
+export function danceAsk(s: Sim, g: Gathering, a: Agent): Agent | undefined {
+  const q = g.asks?.get(a.id); if (!q || s.tick - q.t > 2) return undefined;
+  const o = s.byId(q.from), d = o ? g.dance?.get(o.id) : undefined;
+  return o && o.alive && atParty(s, g, o) && !d ? o : undefined;
+}
+/** Le decís que sí: a bailar de a dos. */
+export function acceptDance(s: Sim, g: Gathering, a: Agent, o: Agent) {
+  g.asks?.delete(a.id);
+  if (g.dance!.has(a.id)) stopDancing(g, a);
+  if (g.dance!.has(o.id)) stopDancing(g, o);
+  pair(s, g, o, a);
+}
+/** Le decís que no: le duele un poco (y se va a la ronda). */
+export function declineDance(s: Sim, g: Gathering, a: Agent, o: Agent) {
+  g.asks?.delete(a.id);
+  nudge(o, a.id, { aff: o.partner === a.id ? -0.01 : -0.03 });
+  remember(o, s.tick, `${a.name} no quiso bailar conmigo`, o.partner === a.id ? 0.15 : 0.3, a.id);
+  if (!g.dance!.has(o.id)) g.dance!.set(o.id, 0);
+}
+/** ¿Hay fiesta ahora (o por empezar)? */
+export function partyNow(s: Sim): Gathering | undefined {
+  return s.gatherings.find(g => g.kind === 'fiesta' && !g.done && s.tick >= g.start - 16 && s.tick < g.end);
+}
+function closeParty(s: Sim, g: Gathering) {
+  const came = [...g.came.keys()].map(id => s.byId(id)).filter((b): b is Agent => !!b && b.alive);
+  const danced = new Set<number>(), pairs: string[] = [];
+  for (const b of came) {
+    const m = b.mem.find(x => x.t >= g.start && x.text.startsWith('Bailé con'));
+    if (m) { danced.add(b.id); const o = s.byId(m.other); if (o && b.id < o.id && !b.partner && !o.partner && !bloodOf(b, o) && ageYears(b) >= 16 && ageYears(o) >= 16) pairs.push(`${b.name} y ${o.name}`); }
+  }
+  for (const b of came) {
+    const yrs = g.year === 1 ? 'el primer año en la isla' : `${g.year} años en la isla`;
+    remember(b, s.tick, (g.year ?? 0) <= 1 ? 'Festejamos el primer año en la isla' : `Fui a la fiesta del desembarco: ${yrs}`, (g.year ?? 0) <= 1 ? 0.6 : 0.25);
+    const m = b.mem.find(x => x.t >= g.start && x.text.startsWith('Bailé con'));
+    const o = m ? s.byId(m.other) : undefined;
+    if (m && o && !b.partner && !bloodOf(b, o) && ageYears(b) >= 16) life.addPlace(s, b, g.x, g.z, `bailé con ${o.name} la noche del desembarco`, 0.45);
+  }
+  // lo que sobró de la mesa, se lo lleva cada casa
+  for (let k = 0; g.food > 0 && came.length && k < 400; k++) {
+    const b = came[k % came.length]; if (!isAdult(b)) continue;
+    const home = s.structById(b.home);
+    add(home ? home.stock : b.inv, s.rng.pick(['pan', 'baya', 'grano'] as Item[]), 1); g.food--;
+  }
+  const n = came.length;
+  s.log(`Termina la fiesta del desembarco: fueron ${n}${g.served ? `, comieron de lo que trajo cada casa` : ''}`
+    + `${pairs.length ? `; ${pairs.slice(0, 2).join(' y ')} ${pairs.length === 1 ? 'bailaron toda la noche' : 'no pararon de bailar'}` : ''}`, 'good');
+  g.dance = new Map();
 }
 
 // ------------------------------------------------------------ el cementerio
@@ -1071,6 +1411,7 @@ export function onDeath(s: Sim, a: Agent) {
 
 // ------------------------------------------------------------------ cada día
 export function dailyEvents(s: Sim) {
+  if (s.day > 0 && s.day % DAYS_PER_YEAR === 0) scheduleParty(s);   // el aniversario del desembarco
   for (const a of s.agents) {
     if (!a.alive) continue;
     // el huésped se levanta: ya puede caminar, y se queda a vivir en la isla
@@ -1356,7 +1697,7 @@ export function dutyText(s: Sim, a: Agent): string {
     case 'devolver': return `Tiene la bolsa de ${w}`;
     case 'bolsa': return 'Busca su bolsa';
     case 'reclamar': return `Le reclama la bolsa a ${w}`;
-    case 'reunion': { const g = s.gatherings.find(x => x.id === d.ref); return g ? (g.kind === 'velorio' ? `Velorio de ${g.names[0]}` : `Boda de ${g.names[0]} y ${g.names[1]}`) : ''; }
+    case 'reunion': { const g = s.gatherings.find(x => x.id === d.ref); return g ? gatherTitle(g) : ''; }
     case 'visita': return `Visitar a ${w}`;
     case 'tumba': return `Flores para ${s.graves.find(x => x.id === d.ref)?.name ?? w}`;
     case 'apagar': return `Apaga el fuego en lo de ${w}`;

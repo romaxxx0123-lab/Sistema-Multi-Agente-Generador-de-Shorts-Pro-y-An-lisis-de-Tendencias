@@ -9,14 +9,14 @@ import { OutputPass } from 'three/examples/jsm/postprocessing/OutputPass.js';
 import { MAP, WORLD, TILE, clamp, lerp, fbm, hourOf, isNight, TICKS_PER_DAY, TICKS_PER_YEAR } from './core';
 import { LANDING } from './landing';
 import { COATS } from './animals';
-import { CEM } from './events';
+import { CEM, type Gathering } from './events';
 import { Sim } from './sim';
 import { ageYears } from './agent';
 import { Structure, deliveredFrac } from './structures';
 import { Design, Wall, Roof } from './design';
 import type { Res, World } from './world';
 import { STONE, WOOD, DOOR, COLUMN, IRON, GOLD, STEEL, WALL_COLOR, ROOF_COLOR, Pat, WALL_PAT, ROOF_PAT, WALL_DEN, MODERN, hash3, tintHue, Kit, box } from './kit';
-import type { Bote } from './boats';
+import { nearBuilding, type Bote } from './boats';
 import { occupancy, spotWorld, buildRoom, roomKey, toLocal, Room, Pose, WOOL, type Place } from './interior';
 import { Walls, destOf } from './walls';
 import type { Agent } from './agent';
@@ -410,6 +410,10 @@ export class Renderer {
   boltLight!: THREE.PointLight;
   private fly: { x0: number; z0: number; x1: number; z1: number; d0: number; d1: number; t: number; dur: number } | null = null;
   private propsTick = -1;
+  /** La fiesta del desembarco: dónde van los postes de las guirnaldas y la mesa (se calcula una vez por fiesta). */
+  private partyAt: { id: number; poles: ([number, number] | null)[]; table: { x: number; z: number; rot: number } | null } | null = null;
+  /** Dónde baila cada uno en la ronda, en este cuadro (la ronda gira; las parejas giran sobre sí mismas). */
+  private partyPose = new Map<number, { x: number; z: number; face: number; pair: boolean; kid: boolean }>();
   trees!: THREE.InstancedMesh; leaves!: THREE.InstancedMesh; crowns!: THREE.InstancedMesh;
   private windU = { time: { value: 0 }, wind: { value: 1 } };
   rocks!: THREE.InstancedMesh; bushes!: THREE.InstancedMesh; herbs!: THREE.InstancedMesh;
@@ -1187,6 +1191,44 @@ export class Renderer {
         this.smoke.setColorAt(ns, this.col); ns++;
       }
     }
+    // el fogón de la fiesta del desembarco: grande, con chispas que suben; de noche alumbra toda la plaza
+    const pg = s.gatherings.find(x => x.kind === 'fiesta' && !x.done && s.tick >= x.start - 2 && s.tick < x.end);
+    if (pg) {
+      const y = s.world.heightAt(pg.x, pg.z), dark = isNight(s.tick) || hourOf(s.tick) > 18.5;
+      if (nl < this.fireLights.length) {
+        const l = this.fireLights[nl++];
+        l.position.set(pg.x, y + 2.3, pg.z);
+        l.intensity = (dark ? 62 : 5) * (0.85 + 0.15 * Math.sin(this.time * 9) * Math.sin(this.time * 5.3));
+      }
+      for (let k = 0; k < 16 && nf < 96; k++) {
+        const ph = this.time * (3.1 + (k % 4) * 0.6) + k * 1.9;
+        const r = 0.1 + (k % 4) * 0.12, an = k * 2.4 + this.time * 0.5, tall = k % 4 === 0;
+        const sz = (0.4 + 0.3 * Math.abs(Math.sin(ph))) * (tall ? 1.2 : 1);
+        d.position.set(pg.x + Math.cos(an) * r, y + 0.6 + Math.abs(Math.sin(ph * 0.8)) * 0.8 + (tall ? 0.55 : 0), pg.z + Math.sin(an) * r);
+        d.rotation.set(0, ph, 0); d.scale.set(sz, sz * 2.1, sz); d.updateMatrix();
+        this.flames.setMatrixAt(nf, d.matrix);
+        this.col.setHex(k % 3 === 0 ? 0xffd04a : k % 3 === 1 ? 0xff8a2a : 0xff5a1a);
+        this.flames.setColorAt(nf, this.col); nf++;
+      }
+      for (let k = 0; k < 14 && nf < 96; k++) {                          // las chispas
+        const t = (this.time * 0.42 + k / 14) % 1;
+        d.position.set(pg.x + Math.sin(k * 2.7 + this.time * 0.8) * (0.25 + t * 1.3), y + 1.5 + t * 6.5, pg.z + Math.cos(k * 1.9 + this.time * 0.6) * (0.25 + t * 1.3));
+        const sz = 0.08 * (1 - t * 0.8);
+        d.rotation.set(t * 5, k, 0); d.scale.set(sz, sz, sz); d.updateMatrix();
+        this.flames.setMatrixAt(nf, d.matrix);
+        this.col.setHex(t < 0.5 ? 0xffe08a : 0xff9a3a);
+        this.flames.setColorAt(nf, this.col); nf++;
+      }
+      for (let k = 0; k < 5 && ns < 240 && !dark; k++) {                // el humo, de día (de noche no se ve: sólo el resplandor)
+        const t = (this.time * 0.18 + k / 5) % 1;
+        d.position.set(pg.x + Math.sin(k * 1.9 + this.time * 0.4) * 0.3 + t * 1.2, y + 3.0 + t * 6, pg.z + Math.cos(k * 1.3) * 0.3 + t * 0.5);
+        const sz = 0.3 + t * 1.2;
+        d.rotation.set(t * 2, k, 0); d.scale.set(sz, sz * 0.8, sz); d.updateMatrix();
+        this.smoke.setMatrixAt(ns, d.matrix);
+        this.col.setHex(0x8a8078).lerp(this.smokeLight, t);
+        this.smoke.setColorAt(ns, this.col); ns++;
+      }
+    }
     // el humo de las fábricas (mientras se trabaja) y el vapor de la torre de enfriamiento
     const hr = hourOf(s.tick), working = hr > 6.5 && hr < 20;
     for (const st of s.structs) {
@@ -1249,6 +1291,72 @@ export class Renderer {
   private smokeLight = new THREE.Color(0x8a8580);
   private homeSet = new Set<number>();
   /** Rehace lo chico del mundo cuando avanza el tiempo: no hace falta en cada cuadro. */
+  private partyLayout(g: Gathering) {
+    if (this.partyAt && this.partyAt.id === g.id) return this.partyAt;
+    const s = this.sim;
+    const free = (x: number, z: number, pad: number) => s.world.walkable(x, z) && !nearBuilding(s, x, z, pad);
+    const poles: ([number, number] | null)[] = [];
+    for (let k = 0; k < 12; k++) {
+      const an = (k / 12) * Math.PI * 2 + g.id * 0.37;
+      let at: [number, number] | null = null;
+      for (const r of [8.4, 7.5, 9.3, 6.8]) {                       // si cae sobre una casa, un poco más adentro o más afuera
+        const x = g.x + Math.cos(an) * r, z = g.z + Math.sin(an) * r;
+        if (free(x, z, 0.5)) { at = [x, z]; break; }
+      }
+      poles.push(at);
+    }
+    let table: { x: number; z: number; rot: number } | null = null;
+    for (let k = 0; k < 10 && !table; k++) {
+      const an = (k / 10) * Math.PI * 2 + 0.9, x = g.x + Math.cos(an) * 6.8, z = g.z + Math.sin(an) * 6.8;
+      const rot = -an + Math.PI / 2;
+      const ex = Math.cos(an + Math.PI / 2) * 1.4, ez = Math.sin(an + Math.PI / 2) * 1.4;
+      if (free(x, z, 0.7) && free(x + ex, z + ez, 0.4) && free(x - ex, z - ez, 0.4)) table = { x, z, rot };
+    }
+    this.partyAt = { id: g.id, poles, table };
+    return this.partyAt;
+  }
+  /** La ronda de la fiesta: los chicos adentro (para un lado), los grandes afuera (para el otro); las parejas, juntas
+   *  en la ronda grande, girando sobre sí mismas. Sólo dice dónde dibujar a cada uno: no mueve a nadie de verdad. */
+  private syncDance() {
+    this.partyPose.clear();
+    const s = this.sim;
+    const g = s.gatherings.find(x => x.kind === 'fiesta' && x.open && !x.done && s.tick < x.end);
+    if (!g || !g.dance || !g.dance.size) return;
+    const here = (id: number) => {
+      const b = s.byId(id), st = b?.plan?.steps[b.plan.i];
+      return b && b.alive && st?.op === 'reunirse' && st.a1 === g.id && Math.hypot(b.x - g.x, b.z - g.z) < 14 ? b : undefined;
+    };
+    const kids: Agent[] = [], big: (Agent | [Agent, Agent])[] = [], done = new Set<number>();
+    for (const id of [...g.dance.keys()].sort((p, q) => p - q)) {
+      if (done.has(id)) continue;
+      const b = here(id); if (!b) continue;
+      done.add(id);
+      const p = g.dance.get(id)!, pb = p ? here(p) : undefined;
+      if (pb && g.dance.get(p) === id && !done.has(p)) { done.add(p); big.push([b, pb]); continue; }
+      (ageYears(b) < 13 ? kids : big).push(b);
+    }
+    const place = (list: (Agent | [Agent, Agent])[], r0: number, r1: number, dir: number, w: number, kid: boolean) => {
+      const slots = list.reduce((n, x) => n + (Array.isArray(x) ? 2 : 1), 0);
+      if (!slots) return;
+      const r = clamp(r0 + slots * 0.12, r0, r1);
+      let k = 0;
+      for (const x of list) {
+        const span = Array.isArray(x) ? 2 : 1;
+        const th = ((k + span / 2) / slots) * Math.PI * 2 + dir * this.time * w;
+        const cx = g.x + Math.cos(th) * r, cz = g.z + Math.sin(th) * r;
+        if (Array.isArray(x)) {
+          const sp = this.time * 2.1 + x[0].id;
+          for (let j = 0; j < 2; j++) {
+            const an = sp + j * Math.PI;
+            this.partyPose.set(x[j].id, { x: cx + Math.cos(an) * 0.3, z: cz + Math.sin(an) * 0.3, face: an + Math.PI, pair: true, kid: false });
+          }
+        } else this.partyPose.set(x.id, { x: cx, z: cz, face: Math.atan2(g.z - cz, g.x - cx), pair: false, kid });
+        k += span;
+      }
+    };
+    place(kids, 2.0, 2.7, -1, 0.55, true);
+    place(big, 3.1, 4.9, 1, 0.32, false);
+  }
   private syncProps(night: boolean) {
     const s = this.sim;
     if (s.tick === this.propsTick) return;
@@ -1405,6 +1513,51 @@ export class Renderer {
           const a = face + (k - 2.5) * 0.22, x = g.x + Math.cos(a) * (g.rad - 0.2), z = g.z + Math.sin(a) * (g.rad - 0.2), y = H(x, z);
           put(x, y + 0.14, z, 0.08, 0.28, 0.08, 0, 0xefe6d2);
           light(x, y + 0.33, z, 0.07, 0xffc35a);
+        }
+      } else if (g.kind === 'fiesta') {
+        const L = this.partyLayout(g), y0 = H(g.x, g.z), lit = night || hourOf(s.tick) >= 18.5;
+        // la leña del fogón grande, parada en pirámide sobre la ronda de piedras del primer fuego
+        for (let k = 0; k < 8; k++) {
+          const an = (k / 8) * Math.PI * 2 + 0.3;
+          put(g.x + Math.cos(an) * 0.42, y0 + 0.62, g.z + Math.sin(an) * 0.42, 0.17, 1.45, 0.17, -an, k % 2 ? 0x5b3a22 : 0x4a2f1c, 0.42);
+        }
+        put(g.x, y0 + 0.05, g.z, 1.6, 0.08, 1.6, 0.2, 0x2b2622);
+        // las guirnaldas: postes, hilo que cuelga y banderines de colores; de noche, un farolito en cada poste
+        const cols = [0xd94f5c, 0xf2d06b, 0x5b8bd9, 0xf4f1ea, 0x6fbf73, 0xe58b3a];
+        const tops: ([number, number, number] | null)[] = L.poles.map(pp => (pp ? [pp[0], H(pp[0], pp[1]) + 2.7, pp[1]] : null));
+        for (const t of tops) if (t) { put(t[0], t[1] - 1.35, t[2], 0.1, 2.7, 0.1, 0, 0x7b5a3a); if (lit) light(t[0], t[1] + 0.12, t[2], 0.2, 0xffd27a); }
+        for (let k = 0; k < tops.length; k++) {
+          const A = tops[k], B = tops[(k + 1) % tops.length];
+          if (!A || !B) continue;
+          const len = Math.hypot(B[0] - A[0], B[2] - A[2]), rot = -Math.atan2(B[2] - A[2], B[0] - A[0]);
+          const at = (t: number): [number, number, number] => [A[0] + (B[0] - A[0]) * t, A[1] + (B[1] - A[1]) * t - Math.sin(Math.PI * t) * 0.55, A[2] + (B[2] - A[2]) * t];
+          for (let j = 0; j < 4; j++) {
+            const p = at(j / 4), q = at((j + 1) / 4);
+            const sl = Math.hypot(q[0] - p[0], q[2] - p[2]);
+            put((p[0] + q[0]) / 2, (p[1] + q[1]) / 2, (p[2] + q[2]) / 2, sl, 0.025, 0.025, rot, 0xe8dcc0, Math.atan2(q[1] - p[1], sl));
+          }
+          const nflags = Math.max(2, Math.floor(len / 0.6));
+          for (let j = 1; j < nflags; j++) {
+            const p = at(j / nflags);
+            put(p[0], p[1] - 0.17, p[2], 0.22, 0.3, 0.02, rot, cols[(j + k * 3) % cols.length]);
+          }
+          if (lit) { const m = at(0.5); light(m[0], m[1] - 0.12, m[2], 0.13, 0xffe2a0); }
+        }
+        // la mesa larga, con lo que trajo cada casa
+        if (L.table) {
+          const T = L.table, ty = H(T.x, T.z);
+          put(T.x, ty + 0.74, T.z, 2.6, 0.08, 0.85, T.rot, 0x8a6a48);
+          for (const [lx, lz] of [[-1.15, -0.32], [1.15, -0.32], [-1.15, 0.32], [1.15, 0.32]]) {
+            const [x, z] = loc(T.x, T.z, T.rot, lx, lz);
+            put(x, ty + 0.36, z, 0.08, 0.72, 0.08, T.rot, 0x6b4f33);
+          }
+          const foods = [0xd9a35b, 0xb8423a, 0xc9c27a, 0x9fb7c9, 0xe0c08a];
+          const nfood = Math.min(14, g.food);
+          for (let k = 0; k < nfood; k++) {
+            const [x, z] = loc(T.x, T.z, T.rot, -1.1 + (k % 7) * 0.36, k < 7 ? -0.18 : 0.18);
+            put(x, ty + 0.83, z, 0.22, 0.1, 0.16, T.rot + k, foods[(k * 3 + g.id) % foods.length]);
+          }
+          if (lit) { const [x, z] = loc(T.x, T.z, T.rot, 0, 0); light(x, ty + 0.98, z, 0.1, 0xffd27a); }
         }
       } else {
         const cols = [0xd94f5c, 0xf2d06b, 0x5b8bd9, 0xf4f1ea];
@@ -1662,6 +1815,7 @@ export class Renderer {
     const d = this.dummy;
     let i = 0, nb = 0;
     this.ng = 0; this.nr = 0;
+    this.syncDance();
     const escorts = new Set<number>();                                     // los que cargan a un náufrago al hombro
     for (const b of s.agents) if (b.alive && b.stranded && b.escort) escorts.add(b.escort);
     for (const a of s.agents) {
@@ -1671,6 +1825,8 @@ export class Renderer {
       else if (a.id === this.ctrl) this.alongTrail(a);                      // a quien manejás lo frenan las paredes de verdad
       else { this.alongTrail(a, this.walk(a, occ.get(a.id))); const fl = this.walls.floorUnder(a.rx, a.rz); if (fl > a.ry) a.ry = fl; }
       if (a.afloat) a.ry = 0;                                               // en el bote: sobre el agua, no sobre el fondo
+      const dp = this.fastForward ? undefined : this.partyPose.get(a.id);  // bailando en la ronda de la fiesta
+      if (dp) { const k = Math.min(1, dt * 5); a.rx = lerp(a.rx, dp.x, k); a.rz = lerp(a.rz, dp.z, k); a.ry = s.world.heightAt(a.rx, a.rz); }
       const y = ageYears(a);
       const sc = (y < 16 ? lerp(0.52, 1, clamp(y / 16, 0, 1)) : 1) * a.height;
       const carrier = a.stranded && a.escort ? s.byId(a.escort) : undefined;
@@ -1706,8 +1862,18 @@ export class Renderer {
         swing = 0; armA = 0.2; armB = -0.2;
       } else {
         const bob = walk > 0.1 ? Math.abs(Math.sin(ph)) * 0.06 : 0;
-        this.fE.set(a.needs.dolor > 0.35 ? 0.12 : 0, -a.facing + Math.PI / 2, 0, 'YXZ');
+        this.fE.set(a.needs.dolor > 0.35 ? 0.12 : 0, -(dp ? dp.face : a.facing) + Math.PI / 2, 0, 'YXZ');
         this.fV.set(a.rx, a.ry + bob, a.rz);
+        if (dp) {                                                          // el paso de baile: saltito, piernas y brazos
+          const beat = this.time * (dp.pair ? 7.4 : 6.2) + a.id * 0.7;
+          swing = Math.sin(beat) * (dp.pair ? 0.42 : 0.32);
+          this.fV.y += Math.abs(Math.sin(beat)) * (dp.kid ? 0.13 : 0.07);
+          if (dp.pair) { armA = -1.35; armB = -0.55 + Math.sin(beat) * 0.2; }
+          else {
+            const hey = Math.sin(this.time * 0.9 + (a.id % 7)) > 0.8;           // cada tanto, «¡hey!»: los brazos arriba
+            armA = armB = hey ? -2.7 : -0.42 + Math.sin(beat) * 0.18;
+          }
+        }
         if (walk < 0.1 && op && WORK_OPS.has(op)) {                       // trabajando: los brazos van y vienen (el hacha, el pico, la pala)
           const w = Math.sin(this.time * 6.5 + a.id);
           armA = -1.1 - w * 0.7; armB = -1.0 - w * 0.7;

@@ -5,7 +5,7 @@
 // electricidad; sintetizadores al final. Cada pieza tiene su motivo, que vuelve variado (A A' B A), como una canción.
 import type { Sound } from './audio';
 
-export type Mood = 'calma' | 'alegria' | 'duelo' | 'tension' | 'triunfo';
+export type Mood = 'calma' | 'alegria' | 'duelo' | 'tension' | 'triunfo' | 'fiesta';
 export interface MusicState { hour: number; era: number; rain: number; mood: Mood; fast: boolean; }
 
 const KEY = 'agora.musica';
@@ -84,7 +84,7 @@ export class Music {
     const t = c.currentTime;
     // lo que pasó cambia el ánimo: si estaba callada, entra enseguida; si sonaba otra cosa, la cierra
     if (st.mood !== this.lastMood) {
-      const strong = st.mood === 'duelo' || st.mood === 'triunfo' || st.mood === 'tension';
+      const strong = st.mood === 'duelo' || st.mood === 'triunfo' || st.mood === 'tension' || st.mood === 'fiesta';
       if (strong) {
         if (!this.piece) this.quietUntil = Math.min(this.quietUntil, t + 1.5 + this.rnd() * 2);
         else if (this.piece.mood !== st.mood) this.piece.bars = Math.min(this.piece.bars, this.piece.bar + 1);
@@ -106,6 +106,7 @@ export class Music {
     const h = st.hour, night = h < 5.5 || h > 20.5, dusk = h >= 18 && h <= 20.5, dawn = h >= 5.5 && h < 8;
     const mood = st.mood;
     const modeName = mood === 'duelo' ? 'eolico' : mood === 'tension' ? 'frigio' : mood === 'triunfo' ? (this.rnd() < 0.3 ? 'lidio' : 'jonico')
+      : mood === 'fiesta' ? (this.rnd() < 0.3 ? 'dorico' : 'jonico')
       : night ? 'dorico' : dusk && this.rnd() < 0.5 ? 'dorico' : 'jonico';
     const mode = MODES[modeName];
     const minor = mode[2] === 3;
@@ -118,11 +119,11 @@ export class Music {
     const prog: number[] = [];
     for (let i = 0; i < bars; i++) prog.push(p4[i % 4]);
     prog[bars - 1] = 0;                                           // termina en casa
-    let bpm = mood === 'duelo' ? 56 : mood === 'tension' ? 92 : mood === 'triunfo' ? 96 : mood === 'alegria' ? 100 : night ? 60 : dawn ? 70 : 80;
+    let bpm = mood === 'fiesta' ? 128 : mood === 'duelo' ? 56 : mood === 'tension' ? 92 : mood === 'triunfo' ? 96 : mood === 'alegria' ? 100 : night ? 60 : dawn ? 70 : 80;
     if (st.rain > 0.5) bpm *= 0.9;
     bpm *= 0.94 + this.rnd() * 0.12;
     const fam = familyOf(st.era);
-    const drums = (mood === 'alegria' || mood === 'triunfo' || mood === 'tension') && !night || (fam === 'sinte' && !night && mood !== 'duelo');
+    const drums = mood === 'fiesta' || (mood === 'alegria' || mood === 'triunfo' || mood === 'tension') && !night || (fam === 'sinte' && !night && mood !== 'duelo');
     const form = bars === 8 ? ['A', 'A2', 'B', 'A'] : bars === 12 ? ['A', 'A2', 'B', 'B2', 'A', 'A2'] : ['A', 'A2', 'B', 'A', 'A', 'A2', 'B2', 'A'];
     return { mood, fam, root, mode, mel, prog, bpm, bars, bar: 0, beat: 0, motif: this.motif(mood), form, night, drums };
   }
@@ -134,13 +135,14 @@ export class Music {
       triunfo: [[1, 0.5, 0.5, 2], [1.5, 0.5, 2], [0.5, 0.5, 1, 2]],
       duelo: [[2, 2], [3, 1], [4], [2, 1, 1]],
       tension: [[0.5, 0.5, 0.5, 0.5, 2], [1, 1, 2], [0.5, 1.5, 2]],
+      fiesta: [[0.5, 0.5, 0.5, 0.5, 1, 1], [1, 0.5, 0.5, 1, 1], [0.5, 0.5, 1, 0.5, 0.5, 1], [0.75, 0.25, 0.5, 0.5, 1, 1]],
     };
     const out: Note[] = [];
     let at = 0, step = 0;
     for (let bar = 0; bar < 2; bar++) {
       const pat = R[mood][Math.floor(this.rnd() * R[mood].length)];
       for (const d of pat) {
-        if (!(bar === 1 && d === pat[pat.length - 1]) && this.rnd() < (mood === 'duelo' ? 0.22 : 0.1)) { at += d; continue; }   // un silencio
+        if (!(bar === 1 && d === pat[pat.length - 1]) && this.rnd() < (mood === 'duelo' ? 0.22 : mood === 'fiesta' ? 0.04 : 0.1)) { at += d; continue; }   // un silencio
         out.push({ at, dur: d, step });
         const r = this.rnd();
         step += r < 0.35 ? 1 : r < 0.7 ? -1 : r < 0.82 ? 2 : r < 0.94 ? -2 : 0;
@@ -173,6 +175,8 @@ export class Music {
     if (beat === 0) {
       this.pad(t, chord.map(s => p.root * Math.pow(2, s / 12)), spb * 4 * (last ? 2 : 1), p, fade);
       this.bass(t, p.root / 2 * Math.pow(2, chord[0] / 12), spb * (p.mood === 'duelo' ? 4 : 2), p, fade);
+    } else if (p.mood === 'fiesta' && !last) {                    // bajo que salta: tónica y quinta en cada tiempo
+      this.bass(t, p.root / 2 * Math.pow(2, chord[beat % 2 ? 2 : 0] / 12 - (beat % 2 && chord[2] > 9 ? 1 : 0)), spb * 0.9, p, fade * 0.75);
     } else if (beat === 2 && (p.mood === 'alegria' || p.mood === 'triunfo') && !last) {
       this.bass(t, p.root / 2 * Math.pow(2, chord[2] / 12 - (chord[2] > 9 ? 1 : 0)), spb * 2, p, fade * 0.8);
     }
@@ -198,7 +202,8 @@ export class Music {
       if (++p.bar >= p.bars) {
         this.piece = null;
         const night = st.hour < 5.5 || st.hour > 20.5;
-        this.quietUntil = this.next + spb * 4 + (night ? 40 : 25) + this.rnd() * (st.fast ? 20 : 45);
+        this.quietUntil = p.mood === 'fiesta' && st.mood === 'fiesta' ? this.next + 1.5 + this.rnd() * 2.5   // en la fiesta no se para de tocar
+          : this.next + spb * 4 + (night ? 40 : 25) + this.rnd() * (st.fast ? 20 : 45);
       }
     }
   }
@@ -308,6 +313,12 @@ export class Music {
       const g = this.node(0, 1, 0.3); this.env(g, at, v, 0.002, 0, dec);
       b.connect(fl); fl.connect(g); b.start(at, Math.random() * 1.5); b.stop(at + dec + 0.05);
     };
+    if (p.mood === 'fiesta') {                                    // bombo, palmas en el dos y el cuatro, y un sonajero
+      drum(t, beat === 0 ? 112 : 140, beat === 0 ? 0.13 : beat === 2 ? 0.09 : 0.05);
+      if (beat % 2 === 1) { hiss(t, 1600, 0.045, 0.09); hiss(t + 0.012, 2200, 0.03, 0.07); }
+      hiss(t + spb / 2, 7000, 0.013, 0.04);
+      return;
+    }
     switch (p.fam) {
       case 'antigua': if (beat === 0) drum(t, 120, 0.11); else if (beat === 2) drum(t, 150, 0.07); if (p.mood !== 'tension') hiss(t + spb / 2, 5000, 0.012, 0.05); break;
       case 'lira': case 'laud': if (beat === 0) drum(t, 110, 0.07); hiss(t, 7000, beat % 2 ? 0.008 : 0.014, 0.07); break;
@@ -330,7 +341,7 @@ export class Music {
 export class MoodWatch {
   private seen = -1;
   private mood: Mood = 'calma'; private until = 0;
-  update(fx: { id: number; k: string }[], now: number, me?: { emo: { pena: number; enojo: number; alegria: number }; needs: { miedo: number } }): Mood {
+  update(fx: { id: number; k: string }[], now: number, me?: { emo: { pena: number; enojo: number; alegria: number }; needs: { miedo: number } }, party = false): Mood {
     if (this.seen < 0) { this.seen = fx.reduce((m, f) => Math.max(m, f.id), 0); }   // lo de antes de abrir la isla ya pasó
     for (const f of fx) {
       if (f.id <= this.seen) continue;
@@ -338,10 +349,11 @@ export class MoodWatch {
       const m: Mood | null = f.k === 'muere' ? 'duelo' : f.k === 'era' || f.k === 'descubre' || f.k === 'despegue' || f.k === 'bote' ? 'triunfo'
         : f.k === 'nace' || f.k === 'boda' ? 'alegria' : f.k === 'incendio' || f.k === 'naufrago' ? 'tension' : null;
       if (!m) continue;
-      const rank: Record<Mood, number> = { calma: 0, alegria: 1, tension: 2, triunfo: 3, duelo: 4 };
+      const rank: Record<Mood, number> = { calma: 0, alegria: 1, tension: 2, triunfo: 3, fiesta: 3.5, duelo: 4 };
       if (now > this.until || rank[m] >= rank[this.mood]) { this.mood = m; this.until = now + (m === 'duelo' ? 150000 : 100000); }
     }
     if (now > this.until) this.mood = 'calma';
+    if (party && this.mood !== 'duelo' && !(me && me.emo.pena > 0.55)) return 'fiesta';   // la noche del desembarco, se baila
     if (me) {                                                     // viviendo una vida: suena lo que le pasa por dentro
       const e = me.emo;
       if (e.pena > 0.55) return 'duelo';
