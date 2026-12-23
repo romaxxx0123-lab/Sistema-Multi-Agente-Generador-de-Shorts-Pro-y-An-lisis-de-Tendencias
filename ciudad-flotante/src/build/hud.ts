@@ -152,7 +152,7 @@ function setHtml(e: HTMLElement, html: string): boolean {
 
 /** Coste "tengo/necesito" (fichas flotantes, diálogos de mejora). */
 function costHtml(c: CostLine): string {
-  return `<span class="bm-cost${c.ok ? '' : ' miss'}" title="${esc(`${c.name}: tienes ${c.have}, necesitas ${c.need}`)}"><i class="bm-item">${itemIcon(c.id)}</i><b>${c.have}</b><span class="bm-need">/${c.need}</span></span>`;
+  return `<span class="bm-cost${c.ok ? '' : ' miss'}" data-tip="${esc(`${c.name}: tienes ${c.have}, necesitas ${c.need}`)}"><i class="bm-item">${itemIcon(c.id)}</i><b>${c.have}</b><span class="bm-need">/${c.need}</span></span>`;
 }
 
 /**
@@ -164,7 +164,7 @@ export function costChipHtml(c: CostLine): string {
 }
 
 function statHtml(s: StatChip): string {
-  return `<span class="bm-stat ${s.tone}" title="${esc(s.title)}">${gl(s.glyph)}${esc(s.text)}</span>`;
+  return `<span class="bm-stat ${s.tone}" data-tip="${esc(s.title)}">${gl(s.glyph)}${esc(s.text)}</span>`;
 }
 
 /**
@@ -191,7 +191,7 @@ function tierPips(tier: number, max: number, working = false): string {
     const cls = t <= tier ? ' on' : working && t === tier + 1 ? ' work' : '';
     html += `<span class="bm-pip${cls}">${tierRoman(t)}</span>`;
   }
-  return `<span class="bm-pips" title="${esc(`Nivel ${tier} de ${max}`)}">${html}</span>`;
+  return `<span class="bm-pips" data-tip="${esc(`Nivel ${tier} de ${max}`)}">${html}</span>`;
 }
 
 /** "+5", "−1,5" o "0" (sin signo si es cero). */
@@ -435,7 +435,7 @@ export function levelsHtml(levels: number, current: number, allowed: (l: number)
     const cls = ['bm-level', 'bm-floor', `f${Math.min(l, 2)}`, on ? 'on' : '', ok === false ? 'na' : ''].filter(Boolean).join(' ');
     const label = ok === false ? `${levelName(l)}: la pieza no va aquí` : levelName(l);
     floors +=
-      `<button type="button" class="${cls}" data-act="level" data-v="${l}" aria-label="${esc(label)}" title="${esc(`${label} (Re Pág / Av Pág)`)}" aria-pressed="${on}">` +
+      `<button type="button" class="${cls}" data-act="level" data-v="${l}" aria-label="${esc(label)}" data-tip="${esc(`${label} (Re Pág / Av Pág)`)}" aria-pressed="${on}">` +
       `<span class="bm-floor-n">${l}</span><span class="bm-floor-name">${esc(LEVEL_SHORT[l] ?? levelName(l))}</span>` +
       (on ? `<span class="bm-floor-here" aria-hidden="true"></span>` : '') +
       `</button>`;
@@ -927,7 +927,7 @@ export class BuildHud {
   renderKeys(mode: BuildHintMode): void {
     setHtml(this.hints, hintsHtml(mode));
     if (this.keysCollapsed) {
-      setHtml(this.keys, `<button type="button" class="bm-keys-toggle" data-act="keys" aria-label="Ayuda (H)" title="Ayuda (H)"><span class="bm-keys-q">?</span></button>`);
+      setHtml(this.keys, `<button type="button" class="bm-keys-toggle" data-act="keys" aria-label="Ayuda (H)" data-tip="Ayuda (H)"><span class="bm-keys-q">?</span></button>`);
       this.keys.classList.remove('open');
       return;
     }
@@ -944,7 +944,7 @@ export class BuildHud {
     }
     rows.push(['Q E · Arrastre der.', 'Girar vista'], ['Rueda', 'Zoom'], ['WASD', 'Mover'], ['F', 'Centrar vista'], ['Re Pág · Av Pág', 'Nivel'], ['B · Esc', 'Salir']);
     const body = rows.map(([k, t]) => `<div class="bm-key"><span class="k">${k.split(' · ').map(kbd).join('')}</span><span class="t">${esc(t)}</span></div>`).join('');
-    setHtml(this.keys, `<div class="bm-keys-title">${gl('keyboard')}Atajos<button type="button" class="bm-keys-hide" data-act="keys" aria-label="Cerrar la ayuda (H)" title="Cerrar (H)">${kbd('H')}</button></div>${body}`);
+    setHtml(this.keys, `<div class="bm-keys-title">${gl('keyboard')}Atajos<button type="button" class="bm-keys-hide" data-act="keys" aria-label="Cerrar la ayuda (H)" data-tip="Cerrar (H)">${kbd('H')}</button></div>${body}`);
   }
 
   toggleKeys(): void {
@@ -1017,7 +1017,7 @@ export class BuildHud {
       // Parada (arde): ni cuenta atrás, ni «se sigue usando», ni el martillo, que ahora no ayuda.
       const how = u.paused
         ? `<div class="bm-info-line bad">${esc(upgradeProgressText(u))}.</div><div class="bm-info-line"><span class="bm-info-hint">${esc(u.hint ?? UPGRADE_STALL_HINT)}</span></div>`
-        : `<div class="bm-info-line" title="${u.inUse ? 'Se sigue usando mientras tanto; el martillo acelera la obra' : 'El martillo acelera la obra'}">${esc(upgradeProgressText(u))}</div>`;
+        : `<div class="bm-info-line" data-tip="${u.inUse ? 'Se sigue usando mientras tanto; el martillo acelera la obra' : 'El martillo acelera la obra'}">${esc(upgradeProgressText(u))}</div>`;
       return (
         `<div class="bm-up-next">${gl(u.paused ? 'fire' : 'hammer')}<span>Mejorando a <b>${esc(u.nextName ?? '')}</b></span></div>` +
         `<div class="bm-bar ${u.paused ? 'bad' : 'work'}"><i style="width:${p}%"></i></div>` +
@@ -1026,10 +1026,10 @@ export class BuildHud {
       );
     }
     let html =
-      `<div class="bm-up-next" title="${esc(u.desc ?? '')}">${gl('arrow')}<span>Nv ${u.toTier ?? ''}: <b>${esc(u.nextName ?? '')}</b></span></div>` +
+      `<div class="bm-up-next" data-tip="${esc(u.desc ?? '')}">${gl('arrow')}<span>Nv ${u.toTier ?? ''}: <b>${esc(u.nextName ?? '')}</b></span></div>` +
       (u.effects.length ? `<div class="bm-card-stats">${u.effects.map(statHtml).join('')}</div>` : '') +
       `<div class="bm-card-cost">${u.cost.map(costHtml).join('')}</div>` +
-      (u.timeText ? `<div class="bm-info-line" title="Se sigue usando mientras dura la obra">${gl('clock')} ${esc(u.timeText)}</div>` : '');
+      (u.timeText ? `<div class="bm-info-line" data-tip="Se sigue usando mientras dura la obra">${gl('clock')} ${esc(u.timeText)}</div>` : '');
     if (u.state === 'ok') html += `<div class="bm-info-foot good">${gl('star')}<span><b>Clic: mejorar</b></span></div>`;
     else if (u.state === 'cost') html += `<div class="bm-info-foot warn">${gl('alert')}<span>${esc(u.reason ?? '')}${hint(u.hint)}</span></div>`;
     else html += `<div class="bm-info-foot bad">${gl('lock')}<span>${esc(u.reason ?? 'No se puede mejorar')}${hint(u.hint)}</span></div>`;

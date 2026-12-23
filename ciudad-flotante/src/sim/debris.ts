@@ -39,7 +39,7 @@ import { moduleTier } from './moduleStats';
 import { cellAtPoint, halfWidthM, levelOfY, levelY, moduleCenter } from './ship';
 import type { ActionResult, Simulation } from './Simulation';
 import { stationDropPoint } from './stations';
-import { markTutorial } from './tutorial';
+import { markTutorial, welcomeStaged } from './tutorial';
 import type { Debris, DebrisKind, ItemId, ItemStack, ModuleInstance, NpcState, Vec2, Vec3 } from './types';
 import { onDebrisCollected, onDebrisLost, onFishCaught, isFishBankActive, rollDriftPage } from './events';
 import { catchPitch, openChestTreasure, recordCatch, releaseFish, type CatchResult } from './collection';
@@ -201,6 +201,8 @@ export interface SpawnDebrisOptions {
   eventId?: number;
   /** Deriva lateral propia (m/min). Por defecto, aleatoria y suave. */
   lateral?: number;
+  /** Rotación visual inicial. Por defecto, aleatoria. */
+  spin?: number;
 }
 
 /** Crea un resto flotante en `pos` (coordenadas del barco). Lo mantiene fuera del casco. */
@@ -213,7 +215,7 @@ export function spawnDebris(sim: Simulation, kind: DebrisKind, pos: Vec2, opts: 
     pos: { x: pos.x, z },
     vel: { x: -driftSpeed(sim), z: opts.lateral ?? sim.rng.range(-0.06, 0.06) },
     loot: opts.loot ?? rollLoot(sim, kind),
-    spin: sim.rng.range(0, Math.PI * 2),
+    spin: opts.spin ?? sim.rng.range(0, Math.PI * 2),
   };
   if (opts.survivors !== undefined && opts.survivors > 0) d.survivors = Math.floor(opts.survivors);
   if (opts.eventId !== undefined) d.eventId = opts.eventId;
@@ -311,6 +313,9 @@ export function tickDebris(sim: Simulation, dt: number): void {
   const rate = perMin * (isAnchored(sim) ? ANCHORED_SPAWN_FACTOR : 1);
   if (rate > 0 && sim.rng.chance(Math.min(1, rate * dt))) spawnAmbientDebris(sim);
 
+  // Primer encargo: los restos de la lección del gancho siguen al barco y al alcance.
+  const kept = tickStarterDebris(sim);
+
   // Deriva.
   const b = hullBounds(sim);
   const drift = driftSpeed(sim);
@@ -319,6 +324,12 @@ export function tickDebris(sim: Simulation, dt: number): void {
   for (const d of st.debris) {
     if (!Number.isFinite(d.pos.x) || !Number.isFinite(d.pos.z)) {
       d.pos.x = b.sternX - DEBRIS_REMOVE_BEHIND - 1; // se eliminará abajo
+      continue;
+    }
+    if (kept?.has(d.id)) {
+      // Al mismo ritmo que el barco (quieto en su marco) mientras siga abierto «Rescata restos».
+      d.vel.x = 0;
+      d.vel.z = 0;
       continue;
     }
     if (anchored && (d.survivors ?? 0) > 0) {
@@ -375,6 +386,134 @@ function paddleTowardsShip(d: Debris, b: { sternX: number; bowX: number; halfW: 
 }
 
 /* ------------------------------------------------------------------ */
+/* Restos del primer encargo (ronda 6)                                 */
+/* ------------------------------------------------------------------ */
+/*
+ * En una partida nueva no flotaba nada: el primer resto aparecía a unos 80 m y el gancho alcanza
+ * 24 m, así que «Rescata restos» tardaba 20-25 s en poder hacerse. Ahora, al empezar la partida
+ * (la interfaz trae a Marina: `beginWelcome`) o al aceptar su bienvenida (te encarga el gancho), el
+ * barco lleva al lado dos restos con buen botín, en sitios fijos a 12-18 m del jugador por su
+ * costado. Mientras el paso «gancho» siga abierto van al ritmo del barco y, si te alejas o alguien
+ * se los lleva, reaparecen cerca. Sin azar: no tocan `sim.rng`. No se guardan aparte (la lista es
+ * transitoria): al cargar se reconocen por ir quietos en el marco del barco, y si no, se echan otros.
+ */
+
+/** Restos del primer encargo: tipo, botín, distancia al jugador (m) y metros fuera de la borda. */
+export const STARTER_DEBRIS: readonly { kind: DebrisKind; loot: readonly ItemStack[]; dist: number; out: number; spin: number }[] = [
+  // Bien separados de la borda (6-8 m): desde la cubierta se ven por encima de la barandilla.
+  { kind: 'tablones', loot: [{ id: 'madera', qty: 3 }, { id: 'cuerda', qty: 2 }], dist: 13.5, out: 6, spin: 0.6 },
+  { kind: 'caja', loot: [{ id: 'madera', qty: 2 }, { id: 'tela', qty: 2 }, { id: 'tornillos', qty: 3 }], dist: 17.5, out: 8, spin: 2.2 },
+];
+
+/** Más allá de esto (m) un resto del primer encargo vuelve a su sitio junto al jugador. */
+const STARTER_LEASH = HOOK_RANGE - 2;
+
+/** Ids de los restos del primer encargo por ranura (transitorio, por partida). */
+const starters = new WeakMap<Simulation, (number | null)[]>();
+/** Ranura cuyo resto se llevó un gatito o la grúa: no reaparece (si no, botín sin fin para ellos). */
+const STARTER_TAKEN = -1;
+
+/** Un resto del primer encargo que rescata la tripulación o la grúa ya no vuelve a echarse. */
+function forgetStarter(sim: Simulation, id: number): void {
+  const slots = starters.get(sim);
+  const i = slots ? slots.indexOf(id) : -1;
+  if (slots && i >= 0) slots[i] = STARTER_TAKEN;
+}
+
+/**
+ * ¿Sigue abierto el primer encargo? Tutorial en marcha, el gancho sin hacer y, o bien ya te lo han
+ * pedido (bienvenida de Marina, «Repetir tutorial»), o bien la partida acaba de empezar desde el menú.
+ */
+export function hookLessonOpen(sim: Simulation): boolean {
+  const st = sim.state;
+  const t = st.tutorial;
+  if (!st.welcome || t.dismissed || t.done.includes('gancho')) return false;
+  return st.welcome.asked.includes('gancho') || welcomeStaged(sim) || starters.has(sim);
+}
+
+/** Sitio fijo de la ranura `i`: por el costado del jugador, hacia proa (o hacia popa si no cabe). */
+export function starterSpot(sim: Simulation, i: number): Vec2 {
+  const p = sim.state.player.pos;
+  const b = hullBounds(sim);
+  const def = STARTER_DEBRIS[i] ?? STARTER_DEBRIS[0]!;
+  const side = p.z < 0 ? -1 : 1;
+  const z = side * (b.halfW + def.out);
+  const dz = Math.abs(z - p.z);
+  const dx = Math.sqrt(Math.max(0, def.dist * def.dist - dz * dz));
+  const dir = p.x + dx <= b.bowX + 12 ? 1 : -1;
+  return { x: p.x + dir * dx, z };
+}
+
+function placeStarter(sim: Simulation, i: number): Debris {
+  const def = STARTER_DEBRIS[i]!;
+  const d = spawnDebris(sim, def.kind, starterSpot(sim, i), { loot: def.loot.map((l) => ({ ...l })), lateral: 0, spin: def.spin });
+  d.vel.x = 0;
+  d.vel.z = 0;
+  return d;
+}
+
+/** ¿Es un resto quieto en el marco del barco (así quedan los del primer encargo al guardar)? */
+function looksLikeStarter(d: Debris): boolean {
+  return d.vel.x === 0 && d.vel.z === 0 && !d.survivors && d.eventId === undefined;
+}
+
+/**
+ * Echa al agua (o recoloca) los restos del primer encargo que falten. Sin azar. Devuelve cuántos
+ * echa nuevos. No hace nada si el encargo ya no está abierto.
+ */
+export function spawnStarterDebris(sim: Simulation): number {
+  if (!hookLessonOpen(sim)) return 0;
+  const st = sim.state;
+  let slots = starters.get(sim);
+  if (!slots) {
+    // Partida cargada a medias: se reconocen los que ya flotaban quietos junto al barco.
+    const p = st.player.pos;
+    const near = st.debris.filter((d) => looksLikeStarter(d) && Math.hypot(d.pos.x - p.x, d.pos.z - p.z) <= HOOK_RANGE);
+    slots = STARTER_DEBRIS.map((_, i) => near[i]?.id ?? null);
+    starters.set(sim, slots);
+  }
+  let n = 0;
+  for (let i = 0; i < STARTER_DEBRIS.length; i++) {
+    const id = slots[i];
+    if (id === STARTER_TAKEN) continue;
+    if (id !== null && id !== undefined && st.debris.some((d) => d.id === id)) continue;
+    if (st.debris.length >= MAX_DEBRIS_TOTAL) break;
+    slots[i] = placeStarter(sim, i).id;
+    n++;
+  }
+  return n;
+}
+
+/**
+ * Cada paso: mientras «Rescata restos» siga abierto, los restos del primer encargo existen, van al
+ * ritmo del barco y no se alejan del jugador (si se aleja más de `STARTER_LEASH`, vuelven a su
+ * sitio). Devuelve sus ids (para que la deriva los deje quietos) o null si el encargo ya cerró.
+ */
+function tickStarterDebris(sim: Simulation): Set<number> | null {
+  if (!hookLessonOpen(sim)) {
+    starters.delete(sim);
+    return null;
+  }
+  const st = sim.state;
+  const p = st.player;
+  if (p.alive && !p.sleeping) spawnStarterDebris(sim);
+  const slots = starters.get(sim);
+  if (!slots) return null;
+  const kept = new Set<number>();
+  slots.forEach((id, i) => {
+    const d = id === null ? undefined : st.debris.find((x) => x.id === id);
+    if (!d) return;
+    kept.add(d.id);
+    if (p.alive && !p.sleeping && Math.hypot(d.pos.x - p.pos.x, d.pos.z - p.pos.z) > STARTER_LEASH) {
+      const spot = starterSpot(sim, i);
+      d.pos.x = spot.x;
+      d.pos.z = spot.z;
+    }
+  });
+  return kept;
+}
+
+/* ------------------------------------------------------------------ */
 /* Recogida                                                            */
 /* ------------------------------------------------------------------ */
 
@@ -396,6 +535,8 @@ export function collectDebrisFor(sim: Simulation, debrisId: number, by: 'player'
   if (idx < 0) return fail('Ese resto ya no está al alcance');
   const d = st.debris[idx]!;
   st.debris.splice(idx, 1);
+  // Si se lo lleva un gatito o la grúa, el del primer encargo no reaparece (botín sin fin, no).
+  if (by !== 'player') forgetStarter(sim, d.id);
 
   const items = d.loot.filter((s) => s.qty > 0).map((s) => ({ ...s }));
   let note = '';

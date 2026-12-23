@@ -1041,7 +1041,7 @@ describe('construcción', () => {
     expect(sim.checkPlace('camarote', 1, 6, 3, 0).ok).toBe(true);
     const r = sim.placeModule('camarote', 1, 6, 3, 0);
     expect(r.ok, r.msg).toBe(true);
-    expect(r.msg).toMatch(/Obra iniciada: Camarote \(40 min/);
+    expect(r.msg).toBe('Camarote en obra');
     expect(countItem(almacen.inventory, 'madera')).toBe(24 - 8);
     expect(countItem(almacen.inventory, 'tela')).toBe(4 - 2);
     expect(sim.state.tutorial.done).toContain('construir');
@@ -1997,7 +1997,7 @@ describe('mejoras de instalaciones', () => {
     sim.bus.on('shipChanged', (e) => revs.push(e.revision));
     const almacen = mod(sim, 'almacen');
     give(sim, { tornillos: 8, placa_metal: 2 });
-    expect(sim.startUpgrade(almacen.id)).toEqual({ ok: true, msg: 'Mejora iniciada: Almacén con altillo (1 h). Mientras dura la obra se puede seguir usando' });
+    expect(sim.startUpgrade(almacen.id)).toEqual({ ok: true, msg: 'Almacén con altillo en obra' });
     // Paga el jugador primero y luego los almacenes.
     expect(countItem(sim.state.player.inventory, 'tornillos')).toBe(0);
     expect(countItem(sim.state.player.inventory, 'placa_metal')).toBe(0);

@@ -118,7 +118,7 @@ export interface EconomyActor {
  * si el guiso ya tuvo su vuelta (`flip`). Campos opcionales: los guardados antiguos no los tienen y
  * se validan al leerlos (`lastHit`, `flipped`), así que un valor raro nunca rompe la cola.
  */
-type Job = CraftJob & { by?: 'npc'; hitAt?: number; flip?: boolean };
+type Job = CraftJob & { by?: 'npc'; hitAt?: number; flip?: boolean; ham?: number };
 
 export interface RecipeAvailability {
   recipe: RecipeDef;
@@ -524,7 +524,13 @@ export function stationStatus(sim: Simulation, moduleId: number): StationStatus 
     else status = rel < 0.99 ? `Trabajando (${Math.round(rel * 100)} %)` : 'Trabajando';
   }
   let eta = 0;
-  const jobs = m.queue.map((j, index) => {
+  // El trabajo que de verdad avanza va primero: con el banco averiado, el kit de reparación aunque
+  // no encabece la cola (la ficha enseña el primero). Cada uno conserva su `index` en la cola.
+  const order = m.queue.map((_, i) => i);
+  const wi = workIndex(m);
+  if (wi > 0) order.unshift(...order.splice(wi, 1));
+  const jobs = order.map((index) => {
+    const j = m.queue[index]!;
     const recipe = RECIPES[j.recipeId]!;
     const left = recipe ? Math.max(0, recipe.time - j.progress) : 0;
     eta += left;
@@ -668,6 +674,11 @@ function tickStation(sim: Simulation, m: ModuleInstance, kind: StationKind, dt: 
 
 /** Golpe bueno de martillo: adelanta el trabajo esta fracción del tiempo de la receta. */
 export const HAMMER_BONUS = 0.08;
+/**
+ * Lo más que el martillo adelanta cada pieza: esta fracción de su tiempo (con 13 golpes buenos
+ * se acababa cualquier receta; ahora el resto va a su ritmo). Se cuenta en `ham` (minutos).
+ */
+export const HAMMER_MAX_SHARE = 0.5;
 /** Espera entre golpes, en minutos de juego (0,45 s a velocidad normal): machacar el clic no sirve. */
 export const HAMMER_COOLDOWN_MIN = 0.45;
 /** La vuelta del guiso se abre un minuto antes de la mitad y dura estos minutos de fuego. */
@@ -679,6 +690,17 @@ export const FLIP_BONUS = 0.15;
 function lastHit(job: Job, now: number): number | null {
   const t = job.hitAt;
   return typeof t === 'number' && Number.isFinite(t) && t <= now ? t : null;
+}
+
+/** Minutos que el martillo ya adelantó a esta pieza (un valor raro o ausente cuenta como 0). */
+function hammered(job: Job): number {
+  const v = job.ham;
+  return typeof v === 'number' && Number.isFinite(v) && v > 0 ? v : 0;
+}
+
+/** Minutos que el martillo aún puede adelantar a esta pieza (tope `HAMMER_MAX_SHARE`). */
+function hammerRoom(job: Job, r: RecipeDef): number {
+  return Math.max(0, HAMMER_MAX_SHARE * r.time - hammered(job));
 }
 
 /** ¿El guiso ya tuvo su vuelta? Solo vale `true` (un guardado con otra cosa cuenta como no). */
@@ -733,6 +755,8 @@ export function stationSkill(sim: Simulation, moduleId: number): StationSkill | 
   if (!job || !r) return null;
   const now = sim.state.time;
   if (kind === 'banco') {
+    // Con el tope del martillo alcanzado, la pieza va sola a su ritmo: sin minijuego.
+    if (hammerRoom(job, r) <= 1e-9) return null;
     const last = lastHit(job, now);
     return { kind: 'martillo', recipeId: r.id, coolLeft: last === null ? 0 : Math.max(0, HAMMER_COOLDOWN_MIN - (now - last)) };
   }
@@ -766,6 +790,8 @@ export function hammerStrike(sim: Simulation, moduleId: number, good: boolean): 
   const job = playerJob(sim, m, 'banco');
   const r = job ? RECIPES[job.recipeId] : undefined;
   if (!job || !r) return fail('No hay nada tuyo en marcha');
+  const room = hammerRoom(job, r);
+  if (room <= 1e-9) return fail('Ya va sola');
   const now = sim.state.time;
   const last = lastHit(job, now);
   if (last !== null && now - last < HAMMER_COOLDOWN_MIN - 1e-9) return fail('Espera');
@@ -774,7 +800,10 @@ export function hammerStrike(sim: Simulation, moduleId: number, good: boolean): 
     sfxAt(sim, 'soltar', m);
     return { ok: true };
   }
-  job.progress = Math.min(r.time, Math.max(0, finite(job.progress)) + HAMMER_BONUS * r.time);
+  // Como mucho la mitad del tiempo de la receta, sumando todos los golpes de esta pieza.
+  const gain = Math.min(HAMMER_BONUS * r.time, room);
+  job.ham = hammered(job) + gain;
+  job.progress = Math.min(r.time, Math.max(0, finite(job.progress)) + gain);
   sfxAt(sim, 'martillo', m);
   if (finishIfDone(sim, m, 'banco', r, job)) {
     const next = m.queue[workIndex(m)] as Job | undefined;

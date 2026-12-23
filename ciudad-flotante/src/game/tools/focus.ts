@@ -71,6 +71,11 @@ export interface FocusShot {
   fallback: boolean;
   /** Momento de recompensa (no un panel). */
   reward?: boolean;
+  /**
+   * Estación o timón con tu gatito delante de la cámara (tapando media pantalla): se oculta mientras
+   * dura el encuadre, que queda para el mueble solo (como la cocina).
+   */
+  hideAvatar?: boolean;
 }
 
 export interface FocusInput {
@@ -273,6 +278,26 @@ function framingFor(inp: FocusInput): Framing | null {
   }
 }
 
+/**
+ * ¿Tapa tu gatito (pies en `feet`) el encuadre de `c` a `p`? Sí si la cámara está casi encima de su
+ * cabezota o si el gatito queda entre la cámara y el mueble, a menos de ~34° de la línea de mira.
+ */
+export function avatarBlocks(c: V3, p: V3, feet: V3): boolean {
+  if (!Number.isFinite(c.x + c.y + c.z + p.x + p.y + p.z + feet.x + feet.y + feet.z)) return false;
+  const hx = feet.x - c.x;
+  const hy = feet.y + 0.7 - c.y;
+  const hz = feet.z - c.z;
+  const dh = Math.hypot(hx, hy, hz);
+  if (Math.hypot(feet.x - c.x, feet.y + 0.85 - c.y, feet.z - c.z) < 1.2) return true;
+  const tx = p.x - c.x;
+  const ty = p.y - c.y;
+  const tz = p.z - c.z;
+  const dt = Math.hypot(tx, ty, tz);
+  if (!(dt > 1e-3) || !(dh > 1e-3) || dh >= dt) return false;
+  const cos = (hx * tx + hy * ty + hz * tz) / (dh * dt);
+  return cos > Math.cos(0.6);
+}
+
 /** Identidad de un encuadre (cambia al pasar de un puesto o de un habitante a otro); '' sin encuadre. */
 export function focusKey(shot: FocusShot | null): string {
   return shot ? `${shot.kind}:${shot.npcId ?? ''}${shot.reward ? ':premio' : ''}` : '';
@@ -300,7 +325,13 @@ export function focusShot(inp: FocusInput): FocusShot | null {
     const pitch = Math.atan2(P.y - c.y, Math.max(1e-3, hd));
     return { x: c.x, y: c.y, z: c.z, yaw: wrap(yaw - screenOffsetYaw(fv, inp.aspect, sx)), pitch, fov: fv };
   };
-  const shot = (pose: CamPose, fallback: boolean): FocusShot => ({ kind: inp.req!.kind, target: { ...P }, pose, avatar: f.avatar, npcId: f.npcId, fallback });
+  const furniture = inp.req!.kind === 'station' || inp.req!.kind === 'helm';
+  const shot = (pose: CamPose, fallback: boolean): FocusShot => {
+    const out: FocusShot = { kind: inp.req!.kind, target: { ...P }, pose, avatar: f.avatar, npcId: f.npcId, fallback };
+    // Estación o timón: si tu gatito tapa el mueble, se oculta durante el encuadre.
+    if (furniture && avatarBlocks(pose, P, inp.state.player.pos)) out.hideAvatar = true;
+    return out;
+  };
   const eyePt: V3 = { x: inp.eye.x, y: inp.eye.y, z: inp.eye.z };
   if (f.fromEye) return shot(lookFrom(eyePt), false);
   const boxes = inp.obstacles && inp.obstacles.length ? [...cameraBoxes(inp.layout), ...inp.obstacles] : cameraBoxes(inp.layout);

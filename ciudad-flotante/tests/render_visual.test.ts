@@ -13,7 +13,8 @@ import { ShipView } from '../src/render/ShipView';
 import { bakeParts, groundShade } from '../src/render/ship/bake';
 import { CharacterRig, blobShadowsOn, lookFromAppearance, setBlobShadows, type CharacterLook, type RigState } from '../src/render/ship/character';
 import { HALO_LOOK, ShipHalos } from '../src/render/ship/halos';
-import { Particles } from '../src/render/ship/particles';
+import { DUST_ALPHA, dustLook, Particles } from '../src/render/ship/particles';
+import { PlayerAvatar } from '../src/render/PlayerAvatar';
 import { GRADE, colorGradeActive, installColorGrade, setColorGrade } from '../src/render/toon';
 import { createGlowShared } from '../src/render/world/glow';
 import { RIPPLE_LIFE, Ripples } from '../src/render/world/ripples';
@@ -480,10 +481,91 @@ describe('partículas de juego', () => {
     expect(p.puffCount).toBeGreaterThanOrEqual(8);
     const wind = new THREE.Vector3(5, 0, 0);
     p.update(0.1, wind, 3);
-    expect(p.puffMesh.count).toBe(p.puffCount);
+    expect(p.puffMesh.count + p.dustMesh.count).toBe(p.puffCount);
     for (let i = 0; i < 12; i++) p.update(0.1, wind, 3);
     expect(p.puffCount).toBe(0);
     p.dispose();
+  });
+
+  it('polvillo al correr: bocanadas suaves (esfera sin luz, beis claro) que crecen y se apagan, no piedras', () => {
+    const p = new Particles(new THREE.Group());
+    // Malla propia: esfera (no el icosaedro facetado del humo), material sin luces y transparente.
+    expect(p.dustMesh.geometry.type).toBe('SphereGeometry');
+    const mat = p.dustMesh.material as THREE.MeshBasicMaterial;
+    expect(mat.type).toBe('MeshBasicMaterial');
+    expect(mat.transparent).toBe(true);
+    expect(mat.depthWrite).toBe(false);
+    expect(p.dustMesh.geometry.getAttribute('aAlpha')).toBeTruthy();
+    p.emitStep(0, 3.2, 0, 1, 1, 0);
+    p.update(1 / 60, new THREE.Vector3(), 3);
+    expect(p.dustMesh.count).toBe(2);
+    expect(p.puffMesh.count).toBe(0);
+    // Beis claro.
+    const c = new THREE.Color();
+    p.dustMesh.getColorAt(0, c);
+    c.convertLinearToSRGB();
+    expect(c.r).toBeGreaterThan(0.85);
+    expect(c.g).toBeGreaterThan(0.8);
+    expect(c.b).toBeGreaterThan(0.65);
+    expect(c.r).toBeGreaterThan(c.b);
+    // Opacidad que se apaga y escala que crece.
+    const a0 = dustLook(0, 0.08, 0.3);
+    const a1 = dustLook(0.5, 0.08, 0.3);
+    const a2 = dustLook(1, 0.08, 0.3);
+    expect(a0.alpha).toBeCloseTo(DUST_ALPHA, 6);
+    expect(a1.alpha).toBeLessThan(a0.alpha);
+    expect(a2.alpha).toBe(0);
+    expect(a1.scale).toBeGreaterThan(a0.scale);
+    expect(a2.scale).toBeCloseTo(0.3, 6);
+    expect(dustLook(Number.NaN, 0.1, 0.2).alpha).toBe(0);
+    // Bocanadas pequeñas (radio de ~0,2 m como mucho por pisada): más grandes, junto a la cámara de
+    // tercera persona salía un disco pálido enorme al pie de la pantalla.
+    const m = new THREE.Matrix4();
+    const pos = new THREE.Vector3();
+    const q = new THREE.Quaternion();
+    const sc = new THREE.Vector3();
+    let maxS = 0;
+    for (let k = 0; k < 20; k++) {
+      p.update(1 / 60, new THREE.Vector3(), 3);
+      for (let i = 0; i < p.dustMesh.count; i++) {
+        p.dustMesh.getMatrixAt(i, m);
+        m.decompose(pos, q, sc);
+        maxS = Math.max(maxS, sc.x);
+      }
+    }
+    expect(maxS).toBeGreaterThan(0.1);
+    expect(maxS).toBeLessThanOrEqual(0.23);
+    p.dispose();
+  });
+
+  it('la caña en la mano: sin apuntar va al hombro inclinada hacia atrás; en la charla se guarda', () => {
+    const av = new PlayerAvatar(new THREE.Group());
+    const pose = { x: 0, y: 3.2, z: 0, yaw: 0, speed: 0, onGround: true, sleeping: false, tool: 'cana' as const, action: 'idle', clothing: null };
+    for (let i = 0; i < 40; i++) av.update({ ...pose, aiming: false }, 1 / 30, true);
+    expect(av.rodRested).toBeGreaterThan(0.95);
+    const rod = av.rig.root.getObjectByName('herramienta')!;
+    expect(rod.visible).toBe(true);
+    // Dirección de la caña (hacia su punta, −z local) en el espacio del gatito (frente −z).
+    const dir = (): THREE.Vector3 => {
+      av.rig.root.updateWorldMatrix(true, true);
+      const q = rod.getWorldQuaternion(new THREE.Quaternion());
+      q.premultiply(av.rig.root.getWorldQuaternion(new THREE.Quaternion()).invert());
+      return new THREE.Vector3(0, 0, -1).applyQuaternion(q);
+    };
+    const rest = dir();
+    expect(rest.y).toBeGreaterThan(0.6);
+    // Hacia atrás (+z), no hacia delante atravesando la mesa.
+    expect(rest.z).toBeGreaterThan(0.3);
+    // Apuntando (asomado a la borda), la caña vuelve hacia delante.
+    for (let i = 0; i < 40; i++) av.update({ ...pose, aiming: true }, 1 / 30, true);
+    expect(av.rodRested).toBeLessThan(0.05);
+    expect(dir().z).toBeLessThan(0);
+    // Cámara de charla: guardada; al acabar, vuelve a la mano.
+    av.update({ ...pose, stowTool: true }, 1 / 30, true);
+    expect(rod.visible).toBe(false);
+    av.update({ ...pose, stowTool: false }, 1 / 30, true);
+    expect(rod.visible).toBe(true);
+    av.dispose();
   });
 
   it('al caer de un salto sale polvo de la cubierta; al andar o bajar escaleras, no', () => {

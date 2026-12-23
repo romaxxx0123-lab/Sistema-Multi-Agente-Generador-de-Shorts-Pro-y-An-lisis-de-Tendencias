@@ -36,7 +36,7 @@ import { instantiateModule } from '../src/sim/ship';
 import { Simulation } from '../src/sim/Simulation';
 import { dayOf } from '../src/sim/time';
 import type { GameState, Rotation } from '../src/sim/types';
-import { countLabel, DAY_CARD_CALM, DAY_TILES, dayTiles, nearGoal, rankBadgeSvg, rewardLabel } from '../src/ui/progress';
+import { countLabel, DAY_CARD_CALM, DAY_TILES, dayCardGlyph, dayCardTime, dayTiles, nearGoal, rankBadgeSvg, rewardLabel } from '../src/ui/progress';
 import { achievementCount, achievementsView, rankCard, rankPostal } from '../src/ui/panels/achievements';
 import type { UiEnv } from '../src/ui/env';
 import type { VNode } from '../src/ui/vdom';
@@ -890,15 +890,15 @@ describe('progresión: cola de celebraciones en pantalla', () => {
     }
   });
 
-  it('despertar por un aviso (sed, tormenta) no pierde la tarjeta: sale en ese despertar en cuanto hay calma', async () => {
+  it('despertar por un aviso de día (sed, tormenta) no pierde la tarjeta: sale en ese despertar en cuanto hay calma', async () => {
     const t = await setup();
     try {
       const st = t.sim.state;
       st.player.stats.fishCaught = 2;
-      st.time = DAY + 4 * 60 + 42; // las 04:42 del día 2
+      st.time = DAY + 6 * 60 + 42; // las 06:42 del día 2
       tickProgress(t.sim);
       t.run(2);
-      t.sim.bus.emit('notify', { text: 'Te despierta la sed: necesitas beber', kind: 'warn' });
+      t.sim.bus.emit('notify', { text: '¡Sed, bebe!', kind: 'warn' });
       t.ui.onWake();
       t.run(1);
       // Aún con el aviso a la vista: espera.
@@ -911,12 +911,48 @@ describe('progresión: cola de celebraciones en pantalla', () => {
     }
   });
 
+  it('la sed que despierta de madrugada no saca la tarjeta: espera al siguiente despertar de día', async () => {
+    const t = await setup();
+    try {
+      const st = t.sim.state;
+      st.player.stats.fishCaught = 2;
+      st.time = DAY + 3 * 60 + 10; // las 03:10 del día 2
+      tickProgress(t.sim);
+      t.run(2, { sleeping: true });
+      t.sim.bus.emit('notify', { text: '¡Sed, bebe!', kind: 'warn' });
+      t.ui.onWake();
+      t.run(DAY_CARD_CALM + 3);
+      expect(t.shown()).not.toContain('pg-day');
+      // Vuelve a dormir y se despierta de día: ahora sí, la del día 1.
+      t.run(2, { sleeping: true });
+      st.time = DAY + 7 * 60;
+      t.ui.onWake();
+      t.run(0.3);
+      expect(t.shown()).toContain('pg-day');
+    } finally {
+      t.restore();
+    }
+  });
+
+  it('la tarjeta del día lleva sol de día y luna de noche (nunca un sol a las 3)', () => {
+    expect(dayCardTime(DAY + 3 * 60 + 15)).toBe(false);
+    expect(dayCardTime(DAY + 6 * 60)).toBe(true);
+    expect(dayCardTime(DAY + 19 * 60 + 59)).toBe(true);
+    expect(dayCardTime(DAY + 22 * 60)).toBe(false);
+    expect(dayCardGlyph('despejado', DAY + 3 * 60 + 15)).toBe('moon');
+    expect(dayCardGlyph(undefined, DAY + 23 * 60)).toBe('moon');
+    expect(dayCardGlyph('despejado', DAY + 8 * 60)).toBe('sun');
+    // Nubes, lluvia o tormenta se quedan como están (no son un sol).
+    expect(dayCardGlyph('tormenta', DAY + 3 * 60)).toBe('storm');
+    expect(dayCardGlyph('nublado', DAY + 9 * 60)).toBe('cloud');
+  });
+
   it('despertar por fuego: la tarjeta del día espera a que se apague y entonces sale', async () => {
     const t = await setup();
     try {
       const st = t.sim.state;
       st.player.stats.fishCaught = 2;
-      st.time = DAY + 3 * 60; // las 3 de la madrugada del día 2
+      st.time = DAY + 6 * 60 + 20; // las 06:20 del día 2 (de día: de madrugada no sale)
       tickProgress(t.sim);
       t.run(2);
       const m = st.ship.modules[0]!;

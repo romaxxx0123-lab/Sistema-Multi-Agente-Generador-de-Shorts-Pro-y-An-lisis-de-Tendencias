@@ -18,6 +18,7 @@ import * as THREE from 'three';
 import { moduleDef } from '../data/modules';
 import { CELL, HOOK_RANGE, LEVEL_H } from '../sim/constants';
 import { cellMin, localToShip } from '../sim/ship';
+import { welcomeGiver } from '../sim/tutorial';
 import type { ModuleInstance } from '../sim/types';
 import { glyph } from '../ui/icons';
 import type { GameContext } from './context';
@@ -45,6 +46,11 @@ const STEP_PROP: Record<string, string> = {
   plantar: 'huerto',
 };
 
+/** Más cerca que esto (m) del objetivo, la flecha del borde sobra (ya estás ahí). */
+export const EDGE_HIDE_NEAR = 2.5;
+/** Altura del aro del suelo sobre la cubierta o el agua (m): por encima de las tablas, siempre visible. */
+const RING_LIFT = 0.14;
+
 /** Veces que se enseña cada ayuda de primera vez. */
 const HELP_TIMES = 2;
 const HELP_KEY = 'cf-ayudas';
@@ -59,7 +65,8 @@ export function guideTarget(ctx: Pick<GameContext, 'sim'>, step: string | null, 
   const p = st.player.pos;
   const width = st.ship.width;
   if (step === 'bienvenida') {
-    const n = st.npcs.find((x) => x.id === 'npc1');
+    // Quien da la bienvenida (Marina o, si no está, el primero a bordo): no un id a fuego.
+    const n = welcomeGiver(ctx.sim);
     return n ? { frame: 'ship', x: n.pos.x, y: n.pos.y, z: n.pos.z, lift: 2.3 } : null;
   }
   if (step === 'gancho') {
@@ -172,8 +179,9 @@ export class WorldGuide {
     const shaft = outlined(new THREE.CylinderGeometry(0.13, 0.13, 0.5, 14), 0xffd166, 1.3);
     shaft.position.y = 0.82;
     this.arrow.add(head, shaft);
-    this.ringMat = new THREE.MeshBasicMaterial({ color: 0xffd166, transparent: true, opacity: 0.8, side: THREE.DoubleSide, depthWrite: false, fog: false, toneMapped: false });
-    this.ring = new THREE.Mesh(new THREE.RingGeometry(0.62, 0.86, 40), this.ringMat);
+    // Aro más grande y grueso, un palmo por encima de la cubierta (antes se hundía entre las tablas).
+    this.ringMat = new THREE.MeshBasicMaterial({ color: 0xffd166, transparent: true, opacity: 0.9, side: THREE.DoubleSide, depthWrite: false, fog: false, toneMapped: false, polygonOffset: true, polygonOffsetFactor: -2, polygonOffsetUnits: -2 });
+    this.ring = new THREE.Mesh(new THREE.RingGeometry(0.85, 1.22, 48), this.ringMat);
     this.ring.rotation.x = -Math.PI / 2;
     this.ring.renderOrder = 999;
     this.marker.add(this.arrow, this.ring);
@@ -238,12 +246,19 @@ export class WorldGuide {
     let y = target.y;
     if (target.frame === 'world') y = r.waterHeight(target.x, target.z);
     const bob = Math.abs(Math.sin(this.t * 3.2)) * 0.35;
-    this.marker.position.set(target.x, y + 0.06, target.z);
-    this.arrow.position.y = target.lift + bob;
+    this.marker.position.set(target.x, y + RING_LIFT, target.z);
+    // En primera persona la flecha crece con la distancia (lejos seguía siendo un punto); de cerca,
+    // su tamaño normal. En tercera, la cámara ya la ve desde atrás y arriba: tamaño fijo.
+    const pl0 = this.ctx.sim.state.player.pos;
+    const near = target.frame === 'ship' ? Math.hypot(target.x - pl0.x, target.z - pl0.z) : this.worldDistToPlayer(target);
+    const first = (this.ctx.player as { perspective?: string } | undefined)?.perspective === 'first';
+    const grow = first ? Math.max(1, Math.min(2.6, near / 7)) : 1;
+    this.arrow.scale.setScalar(grow);
+    this.arrow.position.y = target.lift + bob * grow;
     this.arrow.rotation.y = this.t * 1.6;
     const pulse = (this.t * 0.9) % 1;
-    this.ring.scale.setScalar(0.8 + pulse * 0.7);
-    this.ringMat.opacity = 0.85 * (1 - pulse);
+    this.ring.scale.setScalar(0.85 + pulse * 0.6);
+    this.ringMat.opacity = 0.35 + 0.6 * (1 - pulse);
     this.marker.visible = true;
     this.marker.updateMatrixWorld(true);
 
@@ -263,10 +278,14 @@ export class WorldGuide {
     const H = window.innerHeight;
     const inside = !behind && Math.abs(ndc.x) < 0.94 && Math.abs(ndc.y) < 0.9;
     const label = `${Math.max(1, Math.round(dist))} m`;
-    if (inside) {
+    // Con el gancho en la mano en «Rescata restos», la distancia ya la dice el aviso («Lanzar · 8 m»):
+    // una sola pista, sin la cifra bajo la flecha.
+    const p0 = this.ctx.sim.state.player;
+    const hookInHand = step === 'gancho' && p0.inventory.slots[p0.hotbar]?.id === 'gancho';
+    if (inside || dist < EDGE_HIDE_NEAR) {
       this.edge.classList.remove('on');
       // Lejos, la distancia bajo la flecha; cerca sobra.
-      if (dist > 7) {
+      if (inside && dist > 7 && !hookInHand) {
         this.tag.textContent = label;
         this.tag.style.transform = `translate(${((ndc.x + 1) / 2) * W}px, ${((1 - ndc.y) / 2) * H + 8}px) translate(-50%, 0)`;
         this.tag.classList.add('on');
@@ -294,7 +313,9 @@ export class WorldGuide {
     // La esquina de la tarjeta del tutorial (arriba a la izquierda) queda libre, y la barra rápida
     // (abajo): con el objetivo a la espalda, la flecha queda encima de ella, no sobre las ranuras.
     if (sx < 340 && sy < 230) sy = 230;
+    // Nunca sobre la barra rápida (abajo, en el centro) ni sobre la mira: encima de la barra.
     sy = Math.min(sy, H - 150);
+    if (Math.abs(sx - W / 2) < 300) sy = Math.min(sy, H - 170);
     const ang = Math.atan2(dx, dy);
     this.edge.style.transform = `translate(${sx.toFixed(1)}px, ${sy.toFixed(1)}px)`;
     // Se gira el dibujo, no el círculo: el latido (`ge-pulse`, guide.css) anima el `transform` del
@@ -303,6 +324,14 @@ export class WorldGuide {
     if (svg) svg.style.transform = `rotate(${ang.toFixed(3)}rad)`;
     this.edgeDist.textContent = label;
     this.edge.classList.add('on');
+  }
+
+  /** Distancia en planta (m) del jugador a un objetivo en el marco del mundo (un resto en el agua). */
+  private worldDistToPlayer(t: GuideTarget): number {
+    const pl = this.ctx.sim.state.player.pos;
+    const q = new THREE.Vector3(pl.x, pl.y, pl.z);
+    this.ctx.renderer.shipRoot.localToWorld(q);
+    return Math.hypot(t.x - q.x, t.z - q.z);
   }
 
   /* ---------------- Ayudas de primera vez ---------------- */
@@ -351,6 +380,9 @@ export class WorldGuide {
     if (held === 'gancho' && ts.hook === 'idle') {
       const step = this.step();
       if (step !== null && step !== 'gancho') return null;
+      // Una sola pista: con cualquier aviso a la vista («Clic Lanzar · 8 m» al apuntar a un resto,
+      // «E Hablar con Marina»…) esta calla.
+      if (ctx.interaction.debrisTarget || ctx.interaction.prompt) return null;
       const pos = p.pos;
       const near = ctx.sim.state.debris.some((d) => Math.hypot(d.pos.x - pos.x, d.pos.z - pos.z) <= HOOK_RANGE + 2);
       if (near) return 'aim';

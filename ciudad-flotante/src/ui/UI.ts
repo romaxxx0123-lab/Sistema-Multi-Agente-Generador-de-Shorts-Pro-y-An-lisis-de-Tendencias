@@ -299,6 +299,16 @@ export class UI {
   private legendUses = readLegendUses();
   /** Leyendas de teclas pedidas con «?». */
   private legendsOn = false;
+  /**
+   * Modo de entrada en los paneles: teclado (la última opción se eligió con WASD/flechas, Intro o Q/E)
+   * o ratón. La leyenda de teclas del pie solo sale con el teclado; con el ratón, el marco va limpio.
+   */
+  private kbdNav = false;
+  /** Posición del ratón al pasar a teclado (solo un movimiento de verdad vuelve al modo ratón). */
+  private kbdMouseAt = { x: 0, y: 0 };
+  private mouseAt = { x: 0, y: 0 };
+  /** Esta apertura del panel ya contó como uno de los primeros usos con leyenda. */
+  private legendCounted = false;
 
   constructor(
     container: HTMLElement,
@@ -417,6 +427,12 @@ export class UI {
     this.syncStory();
 
     window.addEventListener('keydown', (e) => this.onKey(e));
+    // Modo ratón o teclado según la última entrada: mover el ratón (de verdad) o pulsar vuelve al ratón.
+    window.addEventListener('mousemove', (e) => {
+      this.mouseAt = { x: e.clientX, y: e.clientY };
+      if (this.kbdNav && Math.abs(e.clientX - this.kbdMouseAt.x) + Math.abs(e.clientY - this.kbdMouseAt.y) > 6) this.setInputMode(false);
+    });
+    window.addEventListener('mousedown', () => this.setInputMode(false));
     // Tras un clic, el botón suelta el foco: así Espacio o Intro no lo repiten al volver al juego.
     // En fase de captura: los botones de los paneles paran la propagación de su clic y, si no,
     // conservaban el foco (y no sonaban).
@@ -546,7 +562,7 @@ export class UI {
     else if (!same && p.kind === 'inventory' && p.tab === 'diario' && recentNewSpecies()) this.ps.diary = 'pecera';
     if (!this.panel) {
       this.sfx('ui_abrir');
-      if (this.legendUses <= LEGEND_FIRST_USES) writeLegendUses(++this.legendUses);
+      this.legendCounted = false;
       // Si el anterior aún sale, se va ya: el nuevo entra limpio.
       this.leaveLayer.textContent = '';
     }
@@ -1207,8 +1223,13 @@ export class UI {
     // Al segundo repintado (≈0,15 s después de montarlo) una clase sin efecto visible obliga a repintar
     // el panel entero: con mucho contenido nuevo, Chromium podía dejar sin pintar parte de su fondo.
     const settled = this.panelPaints++ > 0;
-    // Leyendas de teclas: en los primeros usos o tras pulsar «?»; si no, el marco va limpio.
+    // Leyendas de teclas: con el teclado (en los primeros usos) o tras pulsar «?»; con el ratón, el
+    // marco va limpio.
     const legends = this.showLegends;
+    if (legends && !this.legendsOn && !this.legendCounted) {
+      this.legendCounted = true;
+      writeLegendUses(++this.legendUses);
+    }
     patch(
       this.panelLayer,
       h(
@@ -1231,7 +1252,7 @@ export class UI {
             view.head ?? null,
             h(
               'button',
-              { class: 'pn-close', type: 'button', title: 'Cerrar (Esc)', 'aria-label': 'Cerrar', onclick: () => this.closePanel() },
+              { class: 'pn-close', type: 'button', 'data-tip': 'Cerrar · Esc', 'aria-label': 'Cerrar', onclick: () => this.closePanel() },
               kbd('Esc'),
               gl('close'),
             ),
@@ -1242,9 +1263,9 @@ export class UI {
                 'div',
                 { class: 'pn-tabbar' },
                 // Las teclas de las lengüetas también se pulsan con el ratón.
-                h('span', { class: 'pn-tabkey', title: 'Pestaña anterior (Q)', onclick: () => this.switchTab(-1) }, legends ? kbd('Q') : gl('chevron-left')),
+                h('span', { class: 'pn-tabkey', 'data-tip': 'Anterior · Q', onclick: () => this.switchTab(-1) }, legends ? kbd('Q') : gl('chevron-left')),
                 view.tabs,
-                h('span', { class: 'pn-tabkey', title: 'Pestaña siguiente (E)', onclick: () => this.switchTab(1) }, legends ? kbd('E') : gl('chevron-right')),
+                h('span', { class: 'pn-tabkey', 'data-tip': 'Siguiente · E', onclick: () => this.switchTab(1) }, legends ? kbd('E') : gl('chevron-right')),
               )
             : null,
           h('div', { class: 'pn-body' }, view.body),
@@ -1253,7 +1274,7 @@ export class UI {
           // los primeros usos o con «?»; si no, una «?» pequeña que las enseña).
           legends
             ? h('div', { class: 'pn-prompts', 'aria-hidden': 'true' }, h('span', { class: 'pp' }, kbd('WASD'), 'Elegir'), h('span', { class: 'pp' }, kbd('Intro'), 'Aceptar'), h('span', { class: 'pp' }, kbd('Esc'), 'Salir'))
-            : h('button', { type: 'button', class: 'pn-legend-q', title: 'Teclas (?)', 'aria-label': 'Ver las teclas', onclick: () => this.toggleLegends() }, '?'),
+            : h('button', { type: 'button', class: 'pn-legend-q', 'data-tip': 'Teclas · ?', 'aria-label': 'Ver las teclas', onclick: () => this.toggleLegends() }, '?'),
         ),
       ),
     );
@@ -1305,6 +1326,7 @@ export class UI {
     if (this.panel && !this.menuOpen && this.ctx.mode === 'play' && this.panelKey(e)) {
       e.preventDefault();
       this.ctx.input.consume(e.code);
+      this.setInputMode(true);
       return;
     }
     // Con un panel abierto y el ratón sobre una ranura del jugador, 1-8 la lleva a la barra rápida.
@@ -1324,9 +1346,27 @@ export class UI {
     }
   }
 
-  /** ¿Se ven las leyendas de teclas de los paneles? (primeros usos o pedidas con «?») */
+  /**
+   * ¿Se ven las leyendas de teclas de los paneles? Pedidas con «?», o navegando con el teclado en los
+   * primeros usos. Con el ratón no salen. Si esta apertura ya contó como uno de esos usos, la leyenda
+   * sigue hasta cerrar (si no, en el último uso salía un instante y se iba en el siguiente repintado).
+   */
   get showLegends(): boolean {
-    return this.legendsOn || this.legendUses <= LEGEND_FIRST_USES;
+    return this.legendsOn || (this.kbdNav && (this.legendCounted || this.legendUses <= LEGEND_FIRST_USES));
+  }
+
+  /** Modo de entrada actual de los paneles (pruebas y capturas). */
+  get inputMode(): 'teclado' | 'raton' {
+    return this.kbdNav ? 'teclado' : 'raton';
+  }
+
+  /** Cambia entre modo teclado y modo ratón; con un panel abierto, la leyenda aparece o se va. */
+  setInputMode(kbd: boolean): void {
+    if (this.kbdNav === kbd) return;
+    this.kbdNav = kbd;
+    if (kbd) this.kbdMouseAt = { ...this.mouseAt };
+    this.root.classList.toggle('ui-kbd', kbd);
+    if (this.panel) this.renderPanelNow();
   }
 
   /** «?»: enseña u oculta las leyendas de teclas de los paneles. */

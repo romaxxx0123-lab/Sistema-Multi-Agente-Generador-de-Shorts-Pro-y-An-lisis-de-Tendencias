@@ -85,7 +85,8 @@ export async function dump(page, extra = '') {
   return page.evaluate((extra) => {
     const g = window.__game, st = g.state, p = st.player;
     const j = g.cmd.jugador();
-    const tut = document.querySelector('.hud-tut:not(.hidden)');
+    // La tarjeta del tutorial es `.tut-card` (ronda 5); `.hud-tut` solo queda como hueco oculto.
+    const tut = document.querySelector('.tut-card:not(.under)');
     const pr = document.querySelector('.hud-prompt:not(.hidden)');
     const toasts = [...document.querySelectorAll('.hud-toasts .toast')].map((t) => t.textContent);
     const hot = p.inventory.slots.slice(0, 8).map((s) => (s ? `${s.id}x${s.qty}` : '-'));

@@ -164,7 +164,7 @@ export function placeModule(sim: Simulation, type: string, level: number, x: num
   markTutorial(sim, 'construir');
   const c = moduleCenter(m, sim.state.ship.width);
   sim.bus.emit('sfx', { name: 'obra_iniciada', x: c.x, y: c.y + 1, z: c.z });
-  return { ok: true, moduleId: m.id, msg: `Obra iniciada: ${def.name} (${durationText(def.buildTime)}; ayuda con el martillo para acabar antes)` };
+  return { ok: true, moduleId: m.id, msg: `${def.name} en obra` };
 }
 
 /* ------------------------------------------------------------------ */
@@ -575,7 +575,7 @@ export function expandHull(sim: Simulation): ActionResult {
   markTutorial(sim, 'construir');
   sim.log('Comienza la ampliación del casco por la proa', 'info', false);
   sim.bus.emit('sfx', { name: 'obra_iniciada' });
-  return { ok: true, msg: `Ampliación del casco iniciada (${durationText(HULL_EXPANSION.buildTime)}; ayuda con el martillo en la proa)` };
+  return { ok: true, msg: 'Casco en obra' };
 }
 
 /**
@@ -762,7 +762,7 @@ export function startUpgrade(sim: Simulation, moduleId: number): ActionResult {
   m.upgrade = { toTier: chk.toTier, progress: 0 };
   const c = moduleCenter(m, sim.state.ship.width);
   sim.bus.emit('sfx', { name: 'obra_iniciada', x: c.x, y: c.y + 1, z: c.z });
-  return { ok: true, msg: `Mejora iniciada: ${chk.name} (${durationText(chk.buildTime)}). Mientras dura la obra se puede seguir usando` };
+  return { ok: true, msg: `${chk.name} en obra` };
 }
 
 /** Cancela una mejora en obras y devuelve al jugador el 100 % de lo pagado (una caja a sus pies si no cabe). */

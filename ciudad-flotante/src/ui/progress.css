@@ -482,6 +482,12 @@
     pg-spin 18s linear infinite;
 }
 
+/* De noche, la tarjeta lleva luna: disco azul de noche y luna clara. */
+.ui-root .pg-day-sun.pg-night {
+  background: radial-gradient(circle at 40% 35%, #5f7bb8, #2c3f73 60%, #1d2a52);
+  color: #fff1c4;
+}
+
 .ui-root .pg-day-sun svg {
   width: 100%;
   height: 100%;

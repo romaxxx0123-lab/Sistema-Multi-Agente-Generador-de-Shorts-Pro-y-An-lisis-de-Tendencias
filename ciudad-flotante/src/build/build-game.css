@@ -1829,3 +1829,41 @@
   line-height: 1;
   text-shadow: 0 2px 0 var(--line);
 }
+
+/* ================================================================== */
+/* Ola 6: retoques del cartel de mejora y de la confirmación           */
+/* ================================================================== */
+
+/* Peligro («Intro Desmontar», «Cancelar obra»): al pasar el ratón sigue rojo (más vivo), no amarillo. */
+:is(.ui-root, .bm-root) .btn.danger:hover:not(:disabled),
+:is(.ui-root, .bm-root) .btn.primary.bm-danger:hover:not(:disabled) {
+  background: linear-gradient(180deg, #ff9a86, var(--candy-red-hi) 45%, var(--candy-red-lo));
+  color: #fff;
+  border-color: var(--line);
+  text-shadow: 0 2px 0 rgba(90, 20, 10, 0.6);
+}
+
+/* La tecla va delante del texto («Esc Volver», «Intro Desmontar»): el aire, a su derecha. */
+.bm-root .bm-confirm-actions .kbd {
+  margin-left: 0;
+  margin-right: 7px;
+}
+
+/* Fichas del cartel de mejora (y de la confirmación): más grandes y con su icono a la vista. */
+.bm-root .bm-card-stats {
+  gap: 5px 12px;
+  font-size: 14.5px;
+}
+
+.bm-root .bm-card-stats .bm-stat {
+  gap: 5px;
+  padding: 2px 9px 2px 5px;
+  border: 2px solid rgba(18, 35, 58, 0.55);
+  border-radius: 999px;
+  background: rgba(8, 24, 44, 0.32);
+}
+
+.bm-root .bm-card-stats .bm-stat .gl {
+  width: 19px;
+  height: 19px;
+}

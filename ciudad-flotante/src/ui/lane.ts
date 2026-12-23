@@ -49,6 +49,38 @@ export function toastShape(text: string): string {
   return text.replace(/\d+(?:[.,]\d+)?/g, '#').trim();
 }
 
+/**
+ * Titulares distintos que cuentan el mismo hecho: el clima anuncia «¡Estalla la tormenta!» y el
+ * suceso «¡Tormenta!» empieza a la vez (y, si dormías, «Te despierta el estruendo…»); el fuego salta
+ * como suceso («¡Fuego en la cocina!») y te despierta con «¡Fuego a bordo!». El que llega mientras
+ * otro del mismo hecho sigue a la vista o en cola no sale aparte: se funde con él (sin «×2»).
+ * [patrón, hecho, genérico]: dos concretos distintos (fuego en la cocina y en el almacén) son dos
+ * hechos; uno genérico («¡Fuego a bordo!», cualquier titular de la tormenta) se funde con todos.
+ */
+export const SAME_FACT: readonly (readonly [RegExp, string, boolean])[] = [
+  [/^¡(?:estalla la )?tormenta!$|estruendo de la tormenta/i, 'tormenta', true],
+  [/^¡fuego a bordo!$/i, 'fuego', true],
+  [/^¡fuego en [^!]+!$/i, 'fuego', false],
+];
+
+/** Hecho del que habla un titular (ver `SAME_FACT`), o null. */
+export function factOf(text: string): { key: string; generic: boolean } | null {
+  for (const [re, key, generic] of SAME_FACT) if (re.test(text)) return { key, generic };
+  return null;
+}
+
+/** Clave del hecho de un titular, o null. */
+export function factKey(text: string): string | null {
+  return factOf(text)?.key ?? null;
+}
+
+/** ¿Cuentan los dos titulares el mismo hecho? (uno de los dos genérico, o el mismo texto). */
+export function sameFact(a: string, b: string): boolean {
+  const fa = factOf(a);
+  const fb = factOf(b);
+  return !!fa && !!fb && fa.key === fb.key && (fa.generic || fb.generic);
+}
+
 export interface LaneOpts {
   /** Avisos a la vista como mucho. */
   cap: number;
@@ -81,6 +113,16 @@ export class ToastLane {
       const drop = (x: ToastEntry): boolean => x.key === t.key && x.text !== t.text;
       this.visible = this.visible.filter((x) => !drop(x));
       this.queue = this.queue.filter((x) => !drop(x));
+    }
+    // Otro titular del mismo hecho aún vivo: se funde con él (se queda el primero, sin contador).
+    if (!t.key && factOf(t.text)) {
+      const twin = this.visible.find((x) => now - x.born < x.ttl && sameFact(x.text, t.text)) ?? this.queue.find((x) => sameFact(x.text, t.text));
+      if (twin) {
+        if (LANE_RANK[t.kind] > LANE_RANK[twin.kind]) twin.kind = t.kind;
+        if (t.glyph && !twin.glyph) twin.glyph = t.glyph;
+        if (t.detail && !twin.detail) twin.detail = t.detail;
+        return twin.id;
+      }
     }
     const shape = toastShape(t.text);
     const match = (x: ToastEntry): boolean => x.kind === t.kind && toastShape(x.text) === shape;

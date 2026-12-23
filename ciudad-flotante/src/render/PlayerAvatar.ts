@@ -29,7 +29,21 @@ export interface AvatarPose {
    * `sleeping` es true, se tumba en el suelo en (x, y, z) mirando hacia `yaw`.
    */
   bed?: { x: number; y: number; z: number; yaw: number; blanket?: string } | null;
+  /**
+   * Apunta o usa la herramienta (asomado a la borda, lanzando, recogiendo): la caña va por delante.
+   * Si no (o si falta), la caña va al hombro, inclinada hacia atrás, y no atraviesa las mesas.
+   */
+  aiming?: boolean;
+  /** Cámara de charla: la herramienta se guarda (no se cuela en el primer plano). */
+  stowTool?: boolean;
 }
+
+/**
+ * Caña al hombro: orientación en el espacio del gatito (frente −z), inclinada hacia atrás
+ * ROD_REST_PITCH desde «hacia delante» y algo abierta hacia fuera (ROD_REST_ROLL).
+ */
+export const ROD_REST_PITCH = 2.25;
+export const ROD_REST_ROLL = -0.32;
 
 /** Aspecto fijo del jugador: gatito atigrado naranja, camisa azul y gorro de lana rojo. */
 export const PLAYER_LOOK: CharacterLook = {
@@ -80,6 +94,9 @@ const _qw = new THREE.Quaternion();
 const _qp = new THREE.Quaternion();
 const _qi = new THREE.Quaternion();
 const _up = new THREE.Vector3();
+const _qa = new THREE.Quaternion();
+const _qb = new THREE.Quaternion();
+const _eul = new THREE.Euler();
 
 /**
  * Gira un hueso (en el espacio del mundo) para que apunte de su origen al de `child` en la dirección
@@ -142,6 +159,10 @@ export class PlayerAvatar {
   private cheer = 0;
   private cheerOn = false;
   private cheerT = 0;
+  /** Caña al hombro (0..1, suavizado) y la herramienta guardada por la charla. */
+  private rodRest = 0;
+  private toolObj: THREE.Object3D | null = null;
+  private toolStowed = false;
 
   constructor(readonly root: THREE.Group) {
     this.rig = new CharacterRig({ ...PLAYER_LOOK }, 7);
@@ -198,6 +219,7 @@ export class PlayerAvatar {
     this.object.position.set(x, y, z);
     this.rig.root.rotation.y = yaw;
     if (visible) this.rig.animate({ pose: rp, speed: cheering ? 0 : speed, tool: pose.sleeping || cheering ? null : (pose.tool as RigTool), blanket }, dt);
+    if (visible) this.poseHeldTool(pose, rp, dt);
     this.cheerT += dt;
     if (visible && cheering) this.raiseArms(this.cheer);
     if (this.trophy) {
@@ -212,6 +234,45 @@ export class PlayerAvatar {
       this.trophy.rotation.set(0, yaw + spin, Math.sin(this.cheerT * 3.1) * 0.14);
       if (!this.cheerOn && this.cheer <= 0.02) this.dropTrophy();
     }
+  }
+
+  /**
+   * Herramienta en la mano tras animar: en la charla se guarda; la caña, sin apuntar, va al hombro e
+   * inclinada hacia atrás (de pie o andando), en vez de tiesa hacia delante atravesando las mesas.
+   */
+  private poseHeldTool(pose: AvatarPose, rp: RigPose, dt: number): void {
+    const mesh = this.toolObj ?? (this.toolObj = this.rig.root.getObjectByName('herramienta') ?? null);
+    if (!mesh) return;
+    if (pose.stowTool && pose.tool) {
+      if (mesh.visible) {
+        mesh.visible = false;
+        this.toolStowed = true;
+      }
+      return;
+    }
+    if (this.toolStowed) {
+      this.toolStowed = false;
+      mesh.visible = !!pose.tool && !pose.sleeping;
+    }
+    const rest = pose.tool === 'cana' && !pose.aiming && !pose.sleeping && (rp === 'stand' || rp === 'walk' || rp === 'jump') ? 1 : 0;
+    this.rodRest += (rest - this.rodRest) * Math.min(1, dt * 8);
+    if (pose.tool !== 'cana') this.rodRest = 0;
+    if (this.rodRest < 0.01 || !mesh.parent) return;
+    this.rig.root.updateWorldMatrix(true, true);
+    // Giro del padre (la mano) en el espacio del gatito.
+    mesh.parent.getWorldQuaternion(_qa);
+    this.rig.root.getWorldQuaternion(_qb);
+    _qa.premultiply(_qb.invert());
+    // Al hombro: hacia arriba y atrás (sobre el hombro derecho), algo abierta hacia fuera.
+    _qb.setFromEuler(_eul.set(ROD_REST_PITCH, 0, ROD_REST_ROLL, 'ZYX'));
+    const want = _qa.invert().multiply(_qb);
+    mesh.quaternion.slerp(want, this.rodRest);
+    mesh.updateMatrixWorld(true);
+  }
+
+  /** Caña al hombro (0..1; pruebas). */
+  get rodRested(): number {
+    return this.rodRest;
   }
 
   /**

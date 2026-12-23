@@ -31,7 +31,7 @@ import type { Vec3 } from '../sim/types';
 import type { GameContext } from './context';
 import { boxAt, damp, lookDir, wrapAngle, type V3 } from './tools/aim';
 import { approachVelocity, NPC_RADIUS, NpcCollider, steerAround, stepAssist, type Obstacle } from './tools/locomotion';
-import { ARM_INDOOR, ARM_LENGTH, armPosition, boomFor, computeArm, preferredShoulder, shoulderRoom, THIRD_PITCH_MAX, THIRD_PITCH_MIN, verticalLimits } from './tools/cameraRig';
+import { ARM_INDOOR, ARM_LENGTH, armPosition, boomFor, computeArm, FISH_PITCH_MIN, preferredShoulder, shoulderRoom, thirdPitch, THIRD_PITCH_MAX, THIRD_PITCH_MIN, toolArm, verticalLimits } from './tools/cameraRig';
 import { LEAN_TILT, leanAmount, leanArm, leanOffset } from './tools/lean';
 import { cameraBoxes, canHookFrom, railFacing } from './tools/targets';
 import { FocusDriver, focusKey, focusShot, rewardShot, type CamPose, type FocusShot } from './tools/focus';
@@ -240,6 +240,10 @@ export class PlayerController {
   private shoulderForced: 1 | -1 = 1;
   /** Subida del brazo de cámara por falta de sitio detrás (0..1, suavizada; ver cameraRig.boomFor). */
   private boom = 0;
+  /** Gancho o caña en la mano (0..1, suavizado): hombro más abierto y cámara más alta (cameraRig.toolArm). */
+  aimK = 0;
+  /** Cuánto encuadre de pesca lleva la cámara de tercera persona (0..1: caña asomada a la borda). */
+  fishK = 0;
   /** Momentos de recompensa (tools/reward.ts): cola, reloj y escucha del bus. */
   readonly rewards = new RewardDirector();
   private readonly rewardWatch: RewardWatch;
@@ -976,14 +980,31 @@ export class PlayerController {
       return;
     }
     // Asomado con la caña o el gancho: brazo más corto, pivote más alto y más al hombro (el gatito
-    // y el agua de delante a la vez).
-    const la = leanArm(lean, this.leanRail);
-    const pitch = Math.max(THIRD_PITCH_MIN, Math.min(THIRD_PITCH_MAX, st.pitch + la.pitchBias));
-    const npcBoxes = this.npcCameraBoxes();
+    // y el agua de delante a la vez). Con el gancho o la caña en la mano (apuntar), hombro más
+    // abierto y cámara más alta; pescando, a un lado y por detrás, sin picado cenital.
+    const tool = this.heldTool();
+    // Bajo techo ni el gancho ni la caña se usan: sin hombro abierto (con la pared a la espalda, el
+    // brazo subido y el hombro a 0,85 m dejaban al gatito fuera del plano, abajo a la izquierda).
+    const aiming = (tool === 'cana' || tool === 'gancho') && this.ctx.mode === 'play' && !this.ctx.ui?.panelOpen && !this.isIndoor();
+    this.aimK += ((aiming ? 1 : 0) - this.aimK) * damp(5, dt);
+    if (!aiming && this.aimK < 0.002) this.aimK = 0;
+    this.fishK = tool === 'cana' ? lean : 0;
+    const la = toolArm(leanArm(lean, this.leanRail), this.aimK, this.fishK);
+    // Pescando, la mirada tampoco baja del tope (si no, el ratón tendría un tramo muerto).
+    if (this.fishK > 0.5 && st.pitch + la.pitchBias < FISH_PITCH_MIN) st.pitch = FISH_PITCH_MIN - la.pitchBias;
+    const pitch = Math.max(THIRD_PITCH_MIN, Math.min(THIRD_PITCH_MAX, thirdPitch(st.pitch + la.pitchBias, this.fishK)));
+    // Los gatitos no empujan el brazo (la cámara no se mete de golpe en la cabezota cuando uno pasa
+    // por detrás): los que quedan en medio o pegados a la cámara se ocultan (NpcView).
+    const npcBoxes: AABB[] = [];
     // Pared pegada al hombro derecho: la cámara se pasa al izquierdo (suave), para que el gatito no
-    // quede justo detrás de la mira.
+    // quede justo detrás de la mira. En cuanto la derecha vuelve a estar libre, vuelve al derecho.
     this.shoulderHold = Math.max(0, this.shoulderHold - dt);
-    const side = this.shoulderHold > 0 ? this.shoulderForced : preferredShoulder(shoulderRoom(this.ctx.sim.layout, st.pos, st.yaw, npcBoxes), this.shoulderSide);
+    let side: number = this.shoulderHold > 0 ? this.shoulderForced : preferredShoulder(shoulderRoom(this.ctx.sim.layout, st.pos, st.yaw, npcBoxes), this.shoulderSide);
+    if (side > 0 && this.shoulderSide < 0) {
+      // Solo si el brazo cabe por la derecha (si no, iría y vendría entre hombros).
+      const right = computeArm({ layout: this.ctx.sim.layout, feet: st.pos, yaw: st.yaw, pitch, length: this.armFree * la.length, shoulder: la.shoulder, lift: la.lift, shift: la.shift, obstacles: npcBoxes });
+      if (right.length < Math.min(1.1, this.armFree * la.length * 0.5)) side = -1;
+    }
     this.shoulderSide += (side - this.shoulderSide) * damp(5, dt);
     const armIn = { layout: this.ctx.sim.layout, feet: st.pos, yaw: st.yaw, pitch, length: this.armFree * la.length, shoulder: la.shoulder * this.shoulderSide, lift: la.lift, shift: la.shift, obstacles: npcBoxes };
     // Pared a la espalda (camarote, cocina): el brazo sube por encima de la cabezota, suave, en vez
@@ -1046,8 +1067,15 @@ export class PlayerController {
     if (this.avatarTooClose) {
       if (headD > AVATAR_SHOW_DIST) this.avatarTooClose = false;
     } else if (headD < AVATAR_HIDE_DIST) this.avatarTooClose = true;
-    const shown = ctx.mode === 'build' || focusAvatar || (this.arm > 0.6 && !this.avatarTooClose);
+    // Panel de una estación o del timón con tu gatito delante de la cámara: el mueble solo.
+    const focusHide = this.focus.active && !!this.focus.shot?.hideAvatar && this.focus.t > 0.25;
+    const shown = (ctx.mode === 'build' || focusAvatar || (this.arm > 0.6 && !this.avatarTooClose)) && !focusHide;
     const override = ctx.interaction?.avatarTool;
+    // Gatitos entre la cámara de tercera persona y el tuyo: se ocultan (NpcView).
+    const npcView = ctx.npcView as { setViewTarget?: (p: V3 | null) => void } | undefined;
+    const thirdView = ctx.mode === 'play' && !this.firstPersonView && !this.focus.active && shown;
+    npcView?.setViewTarget?.(thirdView ? { x: st.pos.x, y: st.pos.y + 0.7, z: st.pos.z } : null);
+    const busy = (ctx.interaction as { busyAtRail?: boolean } | undefined)?.busyAtRail === true;
     this.avatar.update(
       {
         x: st.pos.x,
@@ -1062,6 +1090,9 @@ export class PlayerController {
         action: focusAvatar && action === 'idle' && this.focus.age < 1.3 ? 'wave' : action,
         clothing: st.clothing,
         bed: null,
+        // Sin apuntar, la caña al hombro; en la charla, guardada.
+        aiming: this.leanK > 0.15 || busy || action !== 'idle',
+        stowTool: this.focus.active && this.focus.shot?.kind === 'npc',
       },
       dt,
       shown && st.alive,
@@ -1094,6 +1125,7 @@ export class PlayerController {
       }
     }
     // Mirar alrededor tumbado (poco) o girar la cámara en tercera persona.
+    (ctx.npcView as { setViewTarget?: (p: V3 | null) => void } | undefined)?.setViewTarget?.(null);
     this.applyLook(canControl, dt);
     this.updateFov(dt);
     const bed = sl.moduleId !== null ? bedPose(sim.state.ship, sl.moduleId, sl.bed) : null;

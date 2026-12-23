@@ -30,6 +30,8 @@ interface Puff {
   drag: number;
   /** Techo bajo el que se queda el humo (bajo cubierta) o Infinity. */
   ceil: number;
+  /** Polvillo: bocanada suave (esfera sin luz, transparente) en su propia malla. */
+  dust?: boolean;
 }
 
 interface Spark {
@@ -53,8 +55,8 @@ const PUFF_COLORS: Record<PuffKind, THREE.Color> = {
   darkSmoke: new THREE.Color('#3b3f44'),
   steam: new THREE.Color('#f2f4f3'),
   exhaust: new THREE.Color('#6c7378'),
-  /** Polvillo de la cubierta al saltar y caer (madera clara, casi crema). */
-  dust: new THREE.Color('#f1e2c2'),
+  /** Polvillo de la cubierta al saltar, caer y correr (beis claro, casi crema). */
+  dust: new THREE.Color('#faf1e1'),
 };
 const SPARK_COLORS: Record<SparkKind, THREE.Color> = {
   spark: new THREE.Color('#ffe08a'),
@@ -64,6 +66,38 @@ const SPARK_COLORS: Record<SparkKind, THREE.Color> = {
 
 const MAX_PUFFS = 420;
 const MAX_SPARKS = 160;
+/** Bocanadas de polvillo a la vez (malla propia). */
+const MAX_DUST = 160;
+/** Opacidad inicial del polvillo: se apaga hasta 0 al final de su vida. */
+export const DUST_ALPHA = 0.6;
+
+/**
+ * Opacidad y escala de una bocanada de polvillo a la fracción `t` (0..1) de su vida: la escala crece
+ * deprisa al principio (de `s0` a `s1`) y la opacidad se apaga de DUST_ALPHA a 0.
+ */
+export function dustLook(t: number, s0: number, s1: number): { alpha: number; scale: number } {
+  const k = Number.isFinite(t) ? Math.max(0, Math.min(1, t)) : 1;
+  const grow = 1 - (1 - k) * (1 - k);
+  return { alpha: DUST_ALPHA * (1 - k) * (1 - k * 0.35), scale: s0 + (s1 - s0) * grow };
+}
+
+/** Material sin luz y transparente con opacidad por instancia (atributo `aAlpha`). */
+function dustMaterial(): THREE.MeshBasicMaterial {
+  const mat = new THREE.MeshBasicMaterial({ color: '#ffffff', transparent: true, depthWrite: false });
+  mat.onBeforeCompile = (sh) => {
+    sh.vertexShader = sh.vertexShader
+      .replace('#include <common>', '#include <common>\nattribute float aAlpha;\nvarying float vDustAlpha;')
+      .replace('#include <begin_vertex>', '#include <begin_vertex>\nvDustAlpha = aAlpha;')
+      // Pegada a la cámara (primera persona mirando a los pies, la cámara que pasa por encima): se
+      // apaga, en vez de llenar la pantalla con un velo.
+      .replace('#include <project_vertex>', '#include <project_vertex>\nvDustAlpha *= smoothstep(0.35, 1.1, -mvPosition.z);');
+    sh.fragmentShader = sh.fragmentShader
+      .replace('#include <common>', '#include <common>\nvarying float vDustAlpha;')
+      .replace('#include <color_fragment>', '#include <color_fragment>\ndiffuseColor.a *= vDustAlpha;');
+  };
+  mat.customProgramCacheKey = () => 'polvillo-bocanada';
+  return mat;
+}
 
 const _m = new THREE.Matrix4();
 const _q = new THREE.Quaternion();
@@ -74,6 +108,9 @@ const _s = new THREE.Vector3();
 export class Particles {
   readonly puffMesh: THREE.InstancedMesh;
   readonly sparkMesh: THREE.InstancedMesh;
+  /** Polvillo: bocanadas suaves (esfera, sin luz, beis claro) que crecen y se apagan. */
+  readonly dustMesh: THREE.InstancedMesh;
+  private readonly dustAlpha: THREE.InstancedBufferAttribute;
   private puffs: Puff[] = [];
   private sparks: Spark[] = [];
   /** Semilla para variaciones (no se usa Math.random fuera de la simulación por coherencia visual). */
@@ -97,7 +134,18 @@ export class Particles {
     this.sparkMesh.count = 0;
     this.sparkMesh.frustumCulled = false;
     this.sparkMesh.name = 'particulas-chispas';
-    parent.add(this.puffMesh, this.sparkMesh);
+    const dustGeo = new THREE.SphereGeometry(1, 12, 8);
+    this.dustAlpha = new THREE.InstancedBufferAttribute(new Float32Array(MAX_DUST), 1);
+    this.dustAlpha.setUsage(THREE.DynamicDrawUsage);
+    dustGeo.setAttribute('aAlpha', this.dustAlpha);
+    this.dustMesh = new THREE.InstancedMesh(dustGeo, dustMaterial(), MAX_DUST);
+    this.dustMesh.instanceMatrix.setUsage(THREE.DynamicDrawUsage);
+    this.dustMesh.instanceColor = new THREE.InstancedBufferAttribute(new Float32Array(MAX_DUST * 3), 3);
+    this.dustMesh.count = 0;
+    this.dustMesh.frustumCulled = false;
+    this.dustMesh.renderOrder = 2;
+    this.dustMesh.name = 'particulas-polvo';
+    parent.add(this.puffMesh, this.sparkMesh, this.dustMesh);
   }
 
   /** Pseudoaleatorio visual determinista (no afecta a la simulación). */
@@ -130,13 +178,16 @@ export class Particles {
         vz: Math.sin(a) * sp,
         age: 0,
         life: 0.45 + this.rnd() * 0.35,
-        s0: 0.07,
-        s1: (0.2 + this.rnd() * 0.1) * (0.7 + 0.5 * strength),
+        // Radio (m): una bocanada al caer no pasa de ~0,6 m de ancho (antes, de 0,6 a 1 m: cerca de la
+        // cámara de tercera persona salía un disco pálido enorme al pie de la pantalla).
+        s0: 0.08,
+        s1: (0.2 + this.rnd() * 0.08) * (0.7 + 0.5 * strength),
         rot: this.rnd() * 6,
         level,
-        color: PUFF_COLORS.dust.clone().multiplyScalar(0.94 + this.rnd() * 0.1),
+        color: PUFF_COLORS.dust.clone().multiplyScalar(0.96 + this.rnd() * 0.04),
         drag: 0.15,
         ceil: Infinity,
+        dust: true,
       });
     }
   }
@@ -155,13 +206,15 @@ export class Particles {
         vz: -dz * (0.5 + this.rnd() * 0.4) - dx * 0.25 * side,
         age: 0,
         life: 0.35 + this.rnd() * 0.2,
-        s0: 0.05,
-        s1: 0.13 + this.rnd() * 0.05,
+        // Radio (m): de 0,3 a 0,45 m de ancho por pisada (más grande parecía un fantasma junto a la cámara).
+        s0: 0.07,
+        s1: 0.16 + this.rnd() * 0.06,
         rot: this.rnd() * 6,
         level,
-        color: PUFF_COLORS.dust.clone().multiplyScalar(0.94 + this.rnd() * 0.1),
+        color: PUFF_COLORS.dust.clone().multiplyScalar(0.96 + this.rnd() * 0.04),
         drag: 0.15,
         ceil: Infinity,
+        dust: true,
       });
     }
   }
@@ -237,8 +290,9 @@ export class Particles {
 
   /** Avanza y dibuja. `wind` = viento aparente (m/s) en coordenadas del barco. */
   update(dt: number, wind: THREE.Vector3, maxLevel: number): void {
-    // Bocanadas
+    // Bocanadas (y polvillo, en su malla)
     let n = 0;
+    let nd = 0;
     const alive: Puff[] = [];
     for (const p of this.puffs) {
       p.age += dt;
@@ -267,6 +321,18 @@ export class Particles {
       }
       p.rot += dt * 0.6;
       if (p.level > maxLevel) continue;
+      if (p.dust) {
+        if (nd >= MAX_DUST) continue;
+        const look = dustLook(p.age / p.life, p.s0, p.s1);
+        _p.set(p.x, p.y, p.z);
+        _s.set(look.scale, look.scale * 0.8, look.scale);
+        _m.compose(_p, _q.identity(), _s);
+        this.dustMesh.setMatrixAt(nd, _m);
+        this.dustMesh.setColorAt(nd, p.color);
+        this.dustAlpha.setX(nd, look.alpha);
+        nd++;
+        continue;
+      }
       const t = p.age / p.life;
       const grow = p.s0 + (p.s1 - p.s0) * Math.sqrt(t);
       const fade = t > 0.7 ? 1 - (t - 0.7) / 0.3 : 1;
@@ -283,6 +349,10 @@ export class Particles {
     this.puffMesh.count = n;
     this.puffMesh.instanceMatrix.needsUpdate = true;
     if (this.puffMesh.instanceColor) this.puffMesh.instanceColor.needsUpdate = true;
+    this.dustMesh.count = nd;
+    this.dustMesh.instanceMatrix.needsUpdate = true;
+    if (this.dustMesh.instanceColor) this.dustMesh.instanceColor.needsUpdate = true;
+    this.dustAlpha.needsUpdate = true;
 
     // Chispas y gotas
     let m = 0;
@@ -322,6 +392,7 @@ export class Particles {
     this.sparks = [];
     this.puffMesh.count = 0;
     this.sparkMesh.count = 0;
+    this.dustMesh.count = 0;
   }
 
   dispose(): void {
@@ -329,7 +400,10 @@ export class Particles {
     (this.puffMesh.material as THREE.Material).dispose();
     this.sparkMesh.geometry.dispose();
     (this.sparkMesh.material as THREE.Material).dispose();
+    this.dustMesh.geometry.dispose();
+    (this.dustMesh.material as THREE.Material).dispose();
     this.puffMesh.removeFromParent();
     this.sparkMesh.removeFromParent();
+    this.dustMesh.removeFromParent();
   }
 }

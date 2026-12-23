@@ -14,6 +14,7 @@ import { HULL_EXPANSION, moduleDef, type InteractKind } from '../../data/modules
 import { sleepBlocker } from '../../sim/actions';
 import { WATER_PER_DRINK } from '../../sim/constants';
 import { findModule } from '../../sim/helpers';
+import { SLEEP_THIRST_WARN } from '../../sim/needs';
 import { viveroStatus } from '../../sim/stations';
 import { addItem, cloneInventory } from '../../sim/inventory';
 import type { PropInstance } from '../../sim/ship';
@@ -167,7 +168,9 @@ export function propPrompt(sim: Simulation, prop: PropInstance): PromptInfo | nu
       // Solo se dice de quién es la cama si es de otro habitante (la ocuparías tú).
       const owner = m.beds[bed];
       const npc = owner && owner !== 'player' ? st.npcs.find((n) => n.id === owner) : null;
-      return { key: 'E', text: 'Dormir', sub: why ? sleepShort(why) : npc ? `Cama de ${npc.name}` : undefined, disabled: !!why };
+      // Con poca sed la cama avisa (deja dormir igual): si no, la sed despierta de madrugada.
+      const thirsty = !why && st.player.needs.thirst < SLEEP_THIRST_WARN;
+      return { key: 'E', text: 'Dormir', sub: why ? sleepShort(why) : thirsty ? 'Bebe antes' : npc ? `Cama de ${npc.name}` : undefined, disabled: !!why };
     }
     case 'cocina': {
       const ss = sim.stationStatus(m.id);

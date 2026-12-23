@@ -2596,3 +2596,154 @@ describe('gancho: sin aviso repetido al recoger objetos', () => {
     expect(quietPickup(undefined)).toBe(false);
   });
 });
+
+describe('[ola6 cámara] tercera persona pulida: pesca, apuntar, hombro, gatitos que tapan y estaciones', async () => {
+  const lean = await import('../src/game/tools/lean');
+  const rig = await import('../src/game/tools/cameraRig');
+  const focus = await import('../src/game/tools/focus');
+  const { NpcView, npcBlocksView } = await import('../src/render/NpcView');
+
+  it('pescando, el picado tiene tope (~0,6 rad) y la cámara queda a un lado y por detrás, no en la vertical', () => {
+    // Sin caña, el picado de siempre; con la caña asomada, como mucho FISH_PITCH_MIN.
+    expect(rig.thirdPitch(-1.3, 0)).toBe(rig.THIRD_PITCH_MIN);
+    expect(rig.thirdPitch(-1.3, 1)).toBe(rig.FISH_PITCH_MIN);
+    expect(rig.FISH_PITCH_MIN).toBeGreaterThanOrEqual(-0.7);
+    expect(rig.FISH_PITCH_MIN).toBeLessThanOrEqual(-0.55);
+    expect(rig.thirdPitch(-0.3, 1)).toBeCloseTo(-0.3, 9);
+    expect(rig.thirdPitch(Number.NaN, 1)).toBe(0);
+    // Junto a la borda (normal +z), mirando al agua (yaw π) y con la vista muy abajo.
+    const sim = new Simulation(createNewGame(1));
+    const feet = { x: 6, y: LEVEL_H, z: 6.7 };
+    const rail = { edgeDist: 1.3, nx: 0, nz: 1 };
+    const la = rig.toolArm(lean.leanArm(1, rail), 1, 1);
+    const pitch = rig.thirdPitch(-1.3 + la.pitchBias, 1);
+    const res = computeArm({ layout: sim.layout, feet, yaw: Math.PI, pitch, length: ARM_LENGTH * la.length, shoulder: la.shoulder, lift: la.lift, shift: la.shift });
+    const fwd = lookDir(Math.PI, 0);
+    const right = { x: Math.cos(Math.PI), z: -Math.sin(Math.PI) };
+    const back = -((res.pos.x - feet.x) * fwd.x + (res.pos.z - feet.z) * fwd.z);
+    const side = (res.pos.x - feet.x) * right.x + (res.pos.z - feet.z) * right.z;
+    // Por detrás del gatito y a un lado (el gatito y la caña abajo a un lado, el corcho en el centro).
+    expect(back).toBeGreaterThan(0.6);
+    expect(Math.abs(side)).toBeGreaterThan(0.9);
+    // Ángulo desde la cámara a la cabezota: lejos de la vertical (antes ~60°).
+    const head = { x: feet.x, y: feet.y + 0.85, z: feet.z };
+    const drop = Math.atan2(res.pos.y - head.y, Math.hypot(res.pos.x - head.x, res.pos.z - head.z));
+    expect(drop).toBeLessThan(0.95);
+    // El asomado de antes (sin el encuadre de pesca) dejaba la cámara casi encima.
+    const old = lean.leanArm(1, rail);
+    const prev = computeArm({ layout: sim.layout, feet, yaw: Math.PI, pitch: Math.max(rig.THIRD_PITCH_MIN, -1.3 + old.pitchBias), length: ARM_LENGTH, shoulder: old.shoulder, lift: old.lift, shift: old.shift });
+    const prevDrop = Math.atan2(prev.pos.y - head.y, Math.hypot(prev.pos.x - head.x, prev.pos.z - head.z));
+    expect(drop).toBeLessThan(prevDrop - 0.2);
+  });
+
+  it('apuntando con el gancho o la caña: hombro a ~0,85 m y cámara más alta (la mira arriba a la derecha)', () => {
+    const none = { length: 1, lift: 0, shoulder: 1, pitchBias: 0, shift: { x: 0, z: 0 } };
+    const a = rig.toolArm(none, 1, 0);
+    expect(a.shoulder * rig.ARM_SHOULDER).toBeCloseTo(rig.AIM_SHOULDER, 6);
+    expect(rig.AIM_SHOULDER).toBeGreaterThanOrEqual(0.8);
+    expect(rig.AIM_SHOULDER).toBeLessThanOrEqual(0.9);
+    expect(a.lift).toBeCloseTo(rig.AIM_LIFT, 6);
+    expect(rig.toolArm(none, 0, 0)).toEqual(none);
+    const sim = new Simulation(createNewGame(1));
+    const feet = { x: 6, y: LEVEL_H, z: 0 };
+    const plain = computeArm({ layout: sim.layout, feet, yaw: -Math.PI / 2, pitch: -0.15, length: ARM_LENGTH });
+    const aimed = computeArm({ layout: sim.layout, feet, yaw: -Math.PI / 2, pitch: -0.15, length: ARM_LENGTH, shoulder: a.shoulder, lift: a.lift });
+    // Mira hacia +x: la derecha es +z.
+    expect(aimed.pos.z).toBeGreaterThan(0.8);
+    expect(aimed.pos.z).toBeGreaterThan(plain.pos.z + 0.25);
+    expect(aimed.pos.y).toBeGreaterThan(plain.pos.y + 0.2);
+  });
+
+  it('bajo techo, con el gancho en la mano, no abre el hombro (ahí no se usa y sacaba al gatito del plano)', () => {
+    const sim = new Simulation(createNewGame(1));
+    const st = sim.state.player;
+    const slot = st.inventory.slots.findIndex((s) => s?.id === 'gancho');
+    expect(slot).toBeGreaterThanOrEqual(0);
+    st.hotbar = slot;
+    const ctx = { sim, mode: 'play', ui: { panelOpen: false }, settings: { fov: 72, perspective: 'third', sensitivity: 2.2, invertY: false, cameraMotion: 1 }, input: new FakeInput() } as unknown as GameContext;
+    const pc = new PlayerController(ctx, {} as PlayerAvatar);
+    pc.perspective = 'third';
+    const run = (x: number, z: number): number => {
+      st.pos = { x, y: LEVEL_H, z };
+      st.yaw = 0;
+      st.pitch = -0.1;
+      for (let i = 0; i < 90; i++) (pc as unknown as { updateCamera(dt: number): void }).updateCamera(1 / 60);
+      return pc.aimK;
+    };
+    // En cubierta, al aire libre: hombro abierto.
+    expect(run(6, 0)).toBeGreaterThan(0.9);
+    // En la cocina (interior): de vuelta al hombro de siempre.
+    st.pos = { x: -10.25, y: LEVEL_H, z: 6.75 };
+    expect(pc.isIndoor()).toBe(true);
+    expect(run(-10.25, 6.75)).toBeLessThan(0.05);
+  });
+
+  it('el hombro vuelve a la derecha en cuanto la derecha vuelve a estar libre', () => {
+    // En el izquierdo con la derecha libre: vuelve.
+    expect(preferredShoulder({ right: rig.SHOULDER_PROBE, left: rig.SHOULDER_PROBE }, -1)).toBe(1);
+    expect(preferredShoulder({ right: rig.SHOULDER_BACK_ROOM, left: 0.2 }, -1)).toBe(1);
+    // La derecha aún justa: sigue en el izquierdo (sin ir y venir).
+    expect(preferredShoulder({ right: 0.5, left: 0.5 }, -0.4)).toBe(-1);
+    // Con una caja pegada a la derecha pasa al izquierdo; quitada la caja, vuelve.
+    const sim = new Simulation(createNewGame(1));
+    const feet = { x: 6, y: LEVEL_H, z: 0 };
+    const wall = { minX: 5, maxX: 7, minY: LEVEL_H, maxY: LEVEL_H + 2.5, minZ: 0.4, maxZ: 0.6 };
+    let side: number = preferredShoulder(shoulderRoom(sim.layout, feet, -Math.PI / 2, [wall]), 1);
+    expect(side).toBe(-1);
+    side = preferredShoulder(shoulderRoom(sim.layout, feet, -Math.PI / 2, []), side);
+    expect(side).toBe(1);
+  });
+
+  it('un gatito entre la cámara y el tuyo se oculta (sigue siendo sólido) y vuelve a verse al apartarse', () => {
+    const cam = { x: 0, y: LEVEL_H + 1.8, z: 3.3 };
+    const target = { x: 0, y: LEVEL_H + 0.7, z: 0 };
+    expect(npcBlocksView(cam, target, 0, LEVEL_H, 1.6)).toBe(true);
+    expect(npcBlocksView(cam, target, 1.5, LEVEL_H, 1.6)).toBe(false);
+    // Delante de tu gatito (no entre él y la cámara): no.
+    expect(npcBlocksView(cam, target, 0, LEVEL_H, -1.2)).toBe(false);
+    // En otro nivel: no.
+    expect(npcBlocksView(cam, target, 0, LEVEL_H * 2, 1.6)).toBe(false);
+    expect(npcBlocksView(cam, cam, 0, LEVEL_H, 1.6)).toBe(false);
+    // Pegado a la cámara por un lado (a ~1,15 m en planta, fuera de la línea de mira): también se
+    // oculta (si no, asoma enorme por una esquina al correr).
+    expect(npcBlocksView(cam, target, 0.9, LEVEL_H, 2.6)).toBe(true);
+    const st = createNewGame(1);
+    const root = new THREE.Group();
+    const v = new NpcView(root);
+    const n = st.npcs.find((o) => o.awayUntil === null && o.activity !== 'sleeping' && o.activity !== 'away')!;
+    n.pos = { x: 0, y: LEVEL_H, z: 1.6 };
+    n.path = [];
+    n.activity = 'idle';
+    const camera = new THREE.PerspectiveCamera(70, 16 / 9, 0.05, 100);
+    camera.position.set(cam.x, cam.y, cam.z);
+    v.setViewTarget(target);
+    v.sync(st, 1 / 60, null, camera);
+    expect(v.occludes(n.id)).toBe(true);
+    // El contenedor sigue visible: para el choque y la cámara sigue ahí.
+    expect(v.objectOf(n.id)!.visible).toBe(true);
+    expect(v.objectOf(n.id)!.getObjectByName(`habitante-${n.id}`)!.visible).toBe(false);
+    // Se aparta: vuelve a verse.
+    n.pos = { x: 1.6, y: LEVEL_H, z: 1.6 };
+    for (let i = 0; i < 3; i++) v.sync(st, 1 / 60, null, camera);
+    expect(v.occludes(n.id)).toBe(false);
+    expect(v.objectOf(n.id)!.getObjectByName(`habitante-${n.id}`)!.visible).toBe(true);
+    // Sin objetivo (primera persona o foco de un panel), nadie se oculta.
+    n.pos = { x: 0, y: LEVEL_H, z: 1.6 };
+    v.setViewTarget(null);
+    v.sync(st, 1 / 60, null, camera);
+    expect(v.occludes(n.id)).toBe(false);
+  });
+
+  it('con el panel de una estación, si tu gatito tapa el mueble se oculta durante el encuadre', () => {
+    const P = { x: 0, y: LEVEL_H + 0.9, z: 0 };
+    // Cámara detrás del gatito, que está entre ella y el mueble.
+    expect(focus.avatarBlocks({ x: 0, y: LEVEL_H + 1.6, z: 3 }, P, { x: 0, y: LEVEL_H, z: 1.2 })).toBe(true);
+    // Cámara casi encima de la cabezota.
+    expect(focus.avatarBlocks({ x: 0.3, y: LEVEL_H + 1.2, z: 1.2 }, P, { x: 0, y: LEVEL_H, z: 1.0 })).toBe(true);
+    // Gatito a un lado, fuera de la línea de mira: no.
+    expect(focus.avatarBlocks({ x: 0, y: LEVEL_H + 1.6, z: 3 }, P, { x: 2.6, y: LEVEL_H, z: 1.2 })).toBe(false);
+    // Gatito detrás de la cámara: no.
+    expect(focus.avatarBlocks({ x: 0, y: LEVEL_H + 1.6, z: 3 }, P, { x: 0, y: LEVEL_H, z: 4.5 })).toBe(false);
+    expect(focus.avatarBlocks({ x: Number.NaN, y: 0, z: 0 }, P, { x: 0, y: 0, z: 0 })).toBe(false);
+  });
+});

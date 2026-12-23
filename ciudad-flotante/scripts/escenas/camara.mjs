@@ -6,8 +6,11 @@
  * Comprueba y fotografía: asomarse a la borda con la caña, la diana del gancho (primera y tercera
  * persona), la tercera persona pescando sobre el hombro, el momento de recompensa, un gatito que
  * te mira, el timón con la rueda, el despertar mirando a la puerta y el atasco B10 (empujar a un
- * gatito quieto tras hablar con él). Variables: SHOTS=0 (sin capturas), OUT=carpeta (por defecto
- * test-output/escenas/camara/).
+ * gatito quieto tras hablar con él).
+ * Ola 6 (tercera persona pulida): pesca a un lado y por detrás (sin picado cenital), gancho
+ * apuntando con el hombro abierto, un gatito entre la cámara y el tuyo (se oculta), banco y timón
+ * con el panel (sin tu gatito tapando el mueble), charla (la caña guardada) y polvo al correr.
+ * Variables: SHOTS=0 (sin capturas), OUT=carpeta (por defecto test-output/ola6/camara/).
  * Imprime ✓/✗ por paso y termina con código 1 si alguno falla.
  */
 import { install, aim, stepUntil, shot, useProp, closePanel, setOut } from './lib.mjs';
@@ -15,7 +18,7 @@ import { install, aim, stepUntil, shot, useProp, closePanel, setOut } from './li
 const SHOTS = process.env.SHOTS !== '0';
 
 export default async (page, h) => {
-  setOut(process.env.OUT ?? 'test-output/escenas/camara/');
+  setOut(process.env.OUT ?? 'test-output/ola6/camara/');
   const results = [];
   const check = (name, ok, info = '') => {
     results.push({ name, ok: !!ok, info });
@@ -35,16 +38,143 @@ export default async (page, h) => {
   await h.step(20);
   await ev(() => { if (__game.ctx.ui.panelOpen) __game.ctx.ui.closePanel(); __game.cmd.setHour(10); });
 
-  // 0) Consejo de la V (una vez) tras un rato en primera persona.
-  await ev(() => { try { localStorage.removeItem('cf-consejo-v'); } catch {} __game.cmd.teleport(4, 3.2, 3); __game.cmd.look(-Math.PI / 2, -0.05); __game.ctx.player.vTipDone = false; __game.ctx.player.firstPersonTime = 29.6; });
+  // 0) Consejo de la V (una vez) tras V_TIP_AFTER (90 s) jugando en tercera persona (la de serie).
+  await ev(() => { try { localStorage.removeItem('cf-consejo-v3'); } catch {} __game.cmd.teleport(4, 3.2, 3); __game.cmd.look(-Math.PI / 2, -0.05); __game.ctx.player.perspective = 'third'; __game.ctx.player.vTipDone = false; __game.ctx.player.viewTipTime = 89.6; });
   // Puede esperar en la cola del carril de avisos a que salgan los del arranque.
-  const tip = await stepUntil(page, `(g.ctx.ui.hud?.toasts ?? []).some((t) => /Pulsa V/.test(t.text))`, 600);
-  check('consejo «Pulsa V para ver a tu gatito»', tip?.ok, `${tip?.f} frames`);
+  const tip = await stepUntil(page, `(g.ctx.ui.hud?.toasts ?? []).some((t) => /V para mirar con sus ojos/.test(t.text))`, 600);
+  check('consejo «V para mirar con sus ojos»', tip?.ok, `${tip?.f} frames`);
+
+  // ---- Ola 6: tercera persona pulida ----
+  const third = () => ev(() => { __game.ctx.player.perspective = 'third'; });
+  /** Cámara respecto a tu gatito: picado, lado (m a la derecha de la mirada) y si se ve. */
+  const camRel = () => ev(() => {
+    const st = __game.state.player;
+    const cam = __game.ctx.player.camera;
+    const c = cam.position;
+    const rx = Math.cos(st.yaw), rz = -Math.sin(st.yaw);
+    const av = __game.ctx.player?.avatar ?? __game.ctx.avatar;
+    return { pitch: cam.rotation.x, side: (c.x - st.pos.x) * rx + (c.z - st.pos.z) * rz, up: c.y - st.pos.y, avatar: av?.object?.visible ?? null };
+  });
+  await third();
+  await h.step(30);
+
+  // A) Pesca en tercera persona: a un lado y por detrás, picado ≤ 0,7 rad, corcho y mar a la vista.
+  await ev(() => { __game.cmd.herramienta('cana'); __game.cmd.teleport(6, 3.2, 6.7); __game.cmd.look(Math.PI, -0.45); });
+  await h.step(60);
+  await ev(() => __game.cmd.pulsar('Mouse0', 2));
+  await h.step(100);
+  // Aunque el jugador baje mucho la vista, el picado tiene tope.
+  await ev(() => { __game.state.player.pitch = -1.3; });
+  await h.step(30);
+  let r = await camRel();
+  let s = await j();
+  check('pesca 3P: picado como mucho 0,7 rad, cámara a un lado y el gatito a la vista', s.tools?.fishing && s.tools.fishing !== 'idle' && r.pitch >= -0.7 && Math.abs(r.side) > 0.6 && r.avatar === true, JSON.stringify({ ...r, fishing: s.tools?.fishing }));
+  await freeze(true);
+  await sh('pesca.png');
+  await freeze(false);
+  await ev(() => __game.cmd.pulsar('Mouse0', 2));
+  await h.step(30);
+
+  // B) Gancho apuntando: hombro abierto (~0,85 m) y cámara más alta; diana sobre el resto.
+  await ev(() => { __game.cmd.herramienta('gancho'); __game.cmd.teleport(6, 3.2, 5.2); __game.cmd.look(Math.PI, -0.2); });
+  await h.step(40);
+  const idB = await ev(() => __game.cmd.resto('barril', 9, 2));
+  for (let i = 0; i < 4; i++) { await ev((id) => __game.cmd.mirarResto(id), idB); await h.step(8); }
+  await freeze(true);
+  await h.step(2);
+  r = await camRel();
+  s = await j();
+  const markB = await ev(() => __game.ctx.interaction.fx.marker.visible);
+  check('gancho 3P: hombro abierto y diana sobre el resto', markB && r.side > 0.6 && r.avatar === true, JSON.stringify({ ...r, prompt: s.prompt?.text ?? null }));
+  await sh('gancho-apuntando.png');
+  await freeze(false);
+
+  // C) Cocina con un gatito entre la cámara y el tuyo: se oculta en vez de tapar la pantalla.
+  await ev(() => __game.cmd.herramienta('martillo'));
+  const ck = await ev(() => window.__qa.propStand('3:0'));
+  if (ck) {
+    await useProp(page, h, '3:0', { label: 'cocina', press: false });
+    await aim(page, h, ck.prop.x, ck.prop.y + 0.9, ck.prop.z);
+    await h.step(30);
+    // Se congela la simulación para que el gatito no se vaya a su sitio mientras se comprueba.
+    await freeze(true);
+    const nc = await ev(() => {
+      const st = __game.state.player;
+      const c = __game.ctx.player.camera.position;
+      const w = __game.state.npcs.find((n) => n.awayUntil === null && n.activity !== 'sleeping');
+      if (!w) return null;
+      // A medio camino entre tu gatito y la cámara (en planta).
+      w.pos = { x: st.pos.x + (c.x - st.pos.x) * 0.5, y: st.pos.y, z: st.pos.z + (c.z - st.pos.z) * 0.5 };
+      w.path = [];
+      w.task = null;
+      w.activity = 'idle';
+      return w.id;
+    });
+    await h.step(6);
+    const hid = nc ? await ev((id) => __game.ctx.npcView.occludes(id), nc) : false;
+    check('cocina: el gatito entre la cámara y el tuyo se oculta', !!nc && hid, String(nc));
+    await sh('cocina-gatito-detras.png');
+    await freeze(false);
+  } else check('cocina: existe', false);
+
+  // D) Banco y E) timón con su panel: el mueble encuadrado sin tu gatito tapando media pantalla.
+  for (const [key, label, file, kind] of [['6:0', 'banco', 'banco-panel.png', 'station'], ['10:0', 'timon', 'timon-panel.png', 'helm']]) {
+    await useProp(page, h, key, { label });
+    await h.step(45);
+    const pf = await ev(() => ({ kind: __game.ctx.ui.currentPanel?.kind ?? null, hide: !!__game.ctx.player.focus.shot?.hideAvatar, avatar: (__game.ctx.player?.avatar ?? __game.ctx.avatar)?.object?.visible ?? null, cam: { ...__game.ctx.player.camera.position }, pos: { ...__game.state.player.pos } }));
+    const headD = Math.hypot(pf.cam.x - pf.pos.x, pf.cam.y - (pf.pos.y + 0.85), pf.cam.z - pf.pos.z);
+    check(`${label} con panel: tu gatito no tapa el mueble`, pf.kind === kind && (pf.avatar === false || !pf.hide), JSON.stringify({ kind: pf.kind, hide: pf.hide, avatar: pf.avatar, headD: headD.toFixed(2) }));
+    await sh(file);
+    await closePanel(page, h);
+    await h.step(20);
+  }
+
+  // F) Charla (con la caña en la mano: se guarda en el primer plano).
+  await ev(() => __game.cmd.herramienta('cana'));
+  const nf = await ev(() => {
+    const w = __game.state.npcs.find((n) => n.awayUntil === null && n.activity !== 'sleeping');
+    if (!w) return null;
+    w.pos = { x: 2.4, y: 3.2, z: 1.2 };
+    w.path = [];
+    w.activity = 'idle';
+    return { id: w.id, pos: { ...w.pos } };
+  });
+  if (nf) {
+    await ev((n) => { __game.cmd.teleport(n.pos.x + 2.0, n.pos.y, n.pos.z + 0.4); }, nf);
+    await h.step(4);
+    for (let i = 0; i < 4; i++) {
+      const p = await ev((id) => __game.state.npcs.find((x) => x.id === id).pos, nf.id);
+      await aim(page, h, p.x, p.y + 0.75, p.z);
+      await h.step(4);
+    }
+    await ev(() => __game.cmd.pulsar('KeyE', 2));
+    await h.step(50);
+    const tf = await ev(() => ({ kind: __game.ctx.ui.currentPanel?.kind ?? null, rod: (__game.ctx.player?.avatar ?? __game.ctx.avatar)?.rig?.root?.getObjectByName('herramienta')?.visible ?? null }));
+    check('charla: la caña no se cuela en el primer plano', tf.kind === 'npc' && tf.rod !== true, JSON.stringify(tf));
+    await sh('charla.png');
+    await closePanel(page, h);
+    await h.step(30);
+  } else check('charla', false, 'sin gatitos');
+
+  // G) Correr con polvo (bocanadas suaves: esfera sin luz, beis claro) y la caña al hombro.
+  await ev(() => { __game.cmd.herramienta('cana'); __game.cmd.teleport(-2, 3.2, 3.2); __game.cmd.look(-Math.PI / 2, -0.12); });
+  await h.step(20);
+  await ev(() => { __game.cmd.key('ShiftLeft', true); __game.cmd.key('KeyW', true); });
+  await h.step(42);
+  const dust = await ev(() => { let m = null; __game.ctx.shipView.group?.traverse?.((o) => { if (o.name === 'particulas-polvo') m = o; }); return m ? { count: m.count, basic: m.material.type } : null; });
+  check('correr: polvo en bocanadas suaves', !!dust && dust.count > 0 && dust.basic === 'MeshBasicMaterial', JSON.stringify(dust));
+  const rodRest = await ev(() => (__game.ctx.player?.avatar ?? __game.ctx.avatar)?.rodRested ?? null);
+  check('correr con la caña: al hombro, inclinada hacia atrás', rodRest !== null && rodRest > 0.9, String(rodRest));
+  await freeze(true);
+  await sh('correr-polvo.png');
+  await freeze(false);
+  await ev(() => { __game.cmd.key('ShiftLeft', false); __game.cmd.key('KeyW', false); });
+  await h.step(10);
 
   // 1) Asomarse a la borda con la caña (primera persona).
-  await ev(() => { __game.cmd.herramienta('cana'); __game.cmd.teleport(6, 3.2, 6.7); __game.cmd.look(Math.PI, -0.4); });
+  await ev(() => { __game.ctx.player.perspective = 'first'; __game.cmd.herramienta('cana'); __game.cmd.teleport(6, 3.2, 6.7); __game.cmd.look(Math.PI, -0.4); });
   await h.step(60);
-  let s = await j();
+  s = await j();
   check('con la caña junto a la borda, la cámara se asoma', s.lean > 0.8 && s.camera.y > 3.2 + 1.6 + 0.25, `lean ${s.lean?.toFixed(2)} · cámara y ${s.camera.y.toFixed(2)}`);
   await ev(() => __game.cmd.pulsar('Mouse0', 2));
   await h.step(90);

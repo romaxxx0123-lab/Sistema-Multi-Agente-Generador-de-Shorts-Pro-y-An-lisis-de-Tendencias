@@ -2325,3 +2325,150 @@
   grid-column: auto;
   height: 10px;
 }
+
+/* ================================================================== */
+/* Ola 6: la mochila con una sola fila de lengüetas grandes y el       */
+/* Diario con marcadores de libro (no una segunda fila de pestañas)    */
+/* ================================================================== */
+
+:is(.ui-panels, .ui-panels-out) .pn-inventory .pn-tabs .tab {
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+  padding: 9px 20px 13px 14px;
+  font-size: 17.5px;
+}
+
+:is(.ui-panels, .ui-panels-out) .pn-inventory .pn-tabs .tab .gl {
+  width: 27px;
+  height: 27px;
+  filter: drop-shadow(0 1.5px 0 rgba(255, 255, 255, 0.55));
+}
+
+/* El libro a la izquierda y, asomando por su canto derecho, las cintas de cada sección. */
+:is(.ui-panels, .ui-panels-out) .diary.diary-with-marks {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) auto;
+  gap: 0;
+  height: 100%;
+}
+
+:is(.ui-panels, .ui-panels-out) .diary-with-marks > .diary-pagewrap {
+  position: relative;
+  z-index: 1;
+  display: flex;
+  flex-direction: column;
+  min-width: 0;
+  min-height: 0;
+  height: 100%;
+}
+
+:is(.ui-panels, .ui-panels-out) .diary-pagewrap > :is(.log-layout, .notebook, .pecera, .ach-page) {
+  flex: 1;
+  min-height: 0;
+  height: auto;
+}
+
+:is(.ui-panels, .ui-panels-out) .diary-with-marks > .diary-marks {
+  position: relative;
+  z-index: 0;
+  display: flex;
+  flex-direction: column;
+  align-items: flex-start;
+  gap: 10px;
+  margin-left: -8px;
+  padding-top: 18px;
+}
+
+:is(.ui-panels, .ui-panels-out) .diary-marks .seg-btn.dmark {
+  --mk: #d9573f;
+  position: relative;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 3px;
+  width: 80px;
+  min-height: 0;
+  padding: 9px 5px 9px 13px;
+  border: 3px solid var(--line);
+  border-radius: 0 16px 16px 0;
+  background:
+    linear-gradient(180deg, rgba(255, 255, 255, 0.28) 0 4px, rgba(255, 255, 255, 0) 4px),
+    linear-gradient(90deg, color-mix(in srgb, var(--mk) 62%, #2a1206) 0 10px, var(--mk) 10px);
+  color: #fff8e6;
+  font-family: var(--font-game);
+  font-size: 13px;
+  font-weight: 700;
+  line-height: 1.1;
+  white-space: nowrap;
+  text-shadow: 0 1.5px 0 rgba(20, 10, 4, 0.45);
+  box-shadow: inset 0 -5px 0 rgba(0, 0, 0, 0.18), 0 3px 0 rgba(4, 20, 10, 0.45);
+  transform: translateX(-6px);
+  filter: brightness(0.86) saturate(0.85);
+  transition: transform 0.24s cubic-bezier(0.3, 1.6, 0.5, 1), filter 0.15s;
+}
+
+:is(.ui-panels, .ui-panels-out) .diary-marks .seg-btn.dmark-cuaderno {
+  --mk: #4c88c9;
+}
+
+:is(.ui-panels, .ui-panels-out) .diary-marks .seg-btn.dmark-pecera {
+  --mk: #2b9d92;
+}
+
+:is(.ui-panels, .ui-panels-out) .diary-marks .seg-btn.dmark-logros {
+  --mk: #d99a1f;
+}
+
+:is(.ui-panels, .ui-panels-out) .diary-marks .seg-btn.dmark:hover:not(:disabled) {
+  background:
+    linear-gradient(180deg, rgba(255, 255, 255, 0.28) 0 4px, rgba(255, 255, 255, 0) 4px),
+    linear-gradient(90deg, color-mix(in srgb, var(--mk) 62%, #2a1206) 0 10px, var(--mk) 10px);
+  color: #fff8e6;
+  filter: brightness(1.02);
+  transform: translateX(-2px) rotate(-1.5deg);
+}
+
+:is(.ui-panels, .ui-panels-out) .diary-marks .seg-btn.dmark.active {
+  filter: none;
+  transform: translateX(3px);
+  box-shadow: inset 0 3px 0 rgba(255, 255, 255, 0.45), 0 3px 0 rgba(4, 20, 10, 0.45), 0 0 0 3px rgba(255, 226, 140, 0.35);
+  animation: dmark-out 0.42s cubic-bezier(0.3, 1.7, 0.5, 1);
+}
+
+@keyframes dmark-out {
+  0% {
+    transform: translateX(-6px);
+  }
+  60% {
+    transform: translateX(7px) scale(1.05);
+  }
+  100% {
+    transform: translateX(3px);
+  }
+}
+
+:is(.ui-panels, .ui-panels-out) .diary-marks .dmark-ico {
+  display: grid;
+  place-items: center;
+  width: 38px;
+  height: 38px;
+  border: 2.5px solid var(--line);
+  border-radius: 50%;
+  background: radial-gradient(circle at 40% 32%, #fffbe9, #f1dca8 70%, #d8b671);
+  box-shadow: 0 2px 0 rgba(4, 20, 10, 0.35);
+}
+
+:is(.ui-panels, .ui-panels-out) .diary-marks .dmark-ico .gl {
+  width: 23px;
+  height: 23px;
+  color: color-mix(in srgb, var(--mk) 70%, #1b0d04);
+}
+
+:is(.ui-panels, .ui-panels-out) .diary-marks .dmark .seg-ring,
+:is(.ui-panels, .ui-panels-out) .diary-marks .dmark .seg-dot {
+  position: absolute;
+  top: -7px;
+  right: -7px;
+  margin: 0;
+}

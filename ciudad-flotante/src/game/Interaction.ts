@@ -63,6 +63,7 @@ import {
   type RepairTarget,
 } from './tools/targets';
 import { ViewModel } from './tools/viewmodel';
+import { shakeCrosshair } from '../ui/hud';
 
 /** Acción con duración (reparar, llenar o volcar el cubo, comer…). */
 interface TimedAction {
@@ -456,8 +457,9 @@ export class Interaction implements ToolEnv {
         const tz = cp.z + cd.z * reach - eye.z;
         const l = Math.hypot(tx, ty, tz) || 1;
         dir = { x: tx / l, y: ty / l, z: tz / l };
-        // Por si la cámara estuviera lejos (transición): la mira, solo a menos de 0,9 m de los ojos.
-        if (Math.hypot(start.x - eye.x, start.y - eye.y, start.z - eye.z) <= 0.9) {
+        // Por si la cámara estuviera lejos (transición): la mira, solo a menos de 1,25 m de los ojos
+        // (con el gancho o la caña el hombro va más abierto: ~0,85 m apuntando, ~1,15 m pescando).
+        if (Math.hypot(start.x - eye.x, start.y - eye.y, start.z - eye.z) <= 1.25) {
           this.aimNear = { sim: this.ctx.sim, pos: this.ctx.sim.state.player.pos, eye, dir };
           return { sim: this.ctx.sim, pos: this.ctx.sim.state.player.pos, eye: start, dir: cd };
         }
@@ -789,7 +791,8 @@ export class Interaction implements ToolEnv {
         }
         const t = this.debrisTarget;
         if (t && t.dist > HOOK_RANGE) {
-          this.toast(`Demasiado lejos (${Math.round(t.dist)} m)`, 'warn');
+          // «Demasiado lejos»: no se lanza ni sale texto en el carril; la mira tiembla en rojo (hud.ts).
+          shakeCrosshair();
           return;
         }
         if (t) {

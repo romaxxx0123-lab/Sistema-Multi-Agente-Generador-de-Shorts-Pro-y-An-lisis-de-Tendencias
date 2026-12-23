@@ -175,8 +175,8 @@ export function createNewGame(seed = 12345): GameState {
     tutorial: { done: [], dismissed: false },
     welcome: newWelcome(),
     log: [
-      { at: time, text: 'Día 1. Zarpamos de puerto con lo justo. El barco será nuestro hogar.', kind: 'info' },
-      { at: time, text: 'Entre las cartas náuticas del puente había una hoja doblada: «Cuaderno del Albatros, pág. 1». Habrá que leerla.', kind: 'info' },
+      { at: time, text: 'Día 1: zarpamos con lo justo', kind: 'info' },
+      { at: time, text: 'Hoja doblada en el puente', kind: 'info' },
     ],
     story: { pages: [], revealed: false, arrived: false },
     nextId,

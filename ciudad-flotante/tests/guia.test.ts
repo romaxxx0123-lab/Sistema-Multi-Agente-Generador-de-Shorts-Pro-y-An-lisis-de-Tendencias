@@ -11,7 +11,7 @@ import { guideSlot, TUT_CARD } from '../src/ui/hud';
 
 const newSim = (seed = 3): Simulation => new Simulation(createNewGame(seed));
 
-describe('«Comer y beber» solo cuando hace falta', () => {
+describe('«Comer» y «Beber» solo cuando hace falta', () => {
   it('con hambre 73 y sed 64 (el caso del probador) no sale tras el gancho; con hambre de verdad, sí', () => {
     const sim = newSim();
     sim.state.tutorial.done = ['mover', 'gancho', 'cuaderno', 'almacen', 'fabricar'];
@@ -19,28 +19,41 @@ describe('«Comer y beber» solo cuando hace falta', () => {
     sim.state.player.needs.hunger = 73;
     sim.state.player.needs.thirst = 64;
     expect(currentTutorial(sim)?.id).not.toBe('comer');
+    expect(currentTutorial(sim)?.id).not.toBe('beber');
     sim.state.player.needs.hunger = 35;
     expect(currentTutorial(sim)?.id).toBe('comer');
+    // Con sed (y sin hambre), toca beber, no «Come algo».
     sim.state.player.needs.hunger = 90;
     sim.state.player.needs.thirst = 30;
-    expect(currentTutorial(sim)?.id).toBe('comer');
+    expect(currentTutorial(sim)?.id).toBe('beber');
   });
 
-  it('tras cocinar, con el pescado asado encima, toca comerlo (cocinar → comer)', () => {
+  it('«Come algo» solo con hambre; «Bebe agua» con sed por debajo de 60 o tras cocinar', () => {
     const sim = newSim();
-    sim.state.tutorial.done = ['mover', 'gancho', 'cuaderno', 'almacen', 'fabricar', 'pescar', 'cocinar'];
+    sim.state.tutorial.done = ['mover', 'gancho', 'fabricar', 'pescar'];
     sim.state.time += 30;
     sim.state.player.needs.hunger = 80;
+    sim.state.player.needs.thirst = 75;
+    // A media mañana, sin sed, el agua no es un paso suelto.
+    expect(currentTutorial(sim)?.id).not.toBe('beber');
+    // Con sed de verdad, sí (y pasa por delante).
+    sim.state.player.needs.thirst = 30;
+    expect(currentTutorial(sim)?.id).toBe('beber');
     sim.state.player.needs.thirst = 80;
-    expect(currentTutorial(sim)?.id).not.toBe('comer');
+    markTutorial(sim, 'cocinar');
+    sim.state.time += 30;
     addItem(sim.state.player.inventory, 'pescado_asado', 1);
+    // Tras cocinar, sin hambre: nada de «Come algo»; el agua sí puede ir después de cocinar.
+    expect(currentTutorial(sim)?.id).not.toBe('comer');
+    expect(currentTutorial(sim)?.id).toBe('beber');
+    sim.state.player.needs.hunger = 50;
     expect(currentTutorial(sim)?.id).toBe('comer');
   });
 });
 
 describe('recorrido principal y tarjeta', () => {
   it('8 pasos en el orden del primer día; cada paso tiene verbo corto y teclas dibujadas', () => {
-    expect(TUTORIAL_CORE).toEqual(['mover', 'gancho', 'fabricar', 'pescar', 'cocinar', 'comer', 'construir', 'dormir']);
+    expect(TUTORIAL_CORE).toEqual(['mover', 'gancho', 'fabricar', 'pescar', 'cocinar', 'comer', 'dormir', 'construir']);
     expect(tutorialChapter('gancho')).toEqual({ n: 2, total: 8 });
     expect(tutorialChapter('almacen')).toBeNull();
     for (const s of TUTORIAL_STEPS) {

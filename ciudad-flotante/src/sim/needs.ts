@@ -69,6 +69,18 @@ export const WAKE_HOUR_FROM = 6;
 export const WAKE_HOUR_TO = 20;
 /** Hambre/sed por debajo de la que el jugador se despierta (y no puede dormirse). */
 export const CRITICAL_NEED = 8;
+/**
+ * Sed por debajo de la que la cama avisa «Bebe antes» (deja dormir igual): con menos, la sed suele
+ * despertar al jugador de madrugada (baja unos 4 puntos por hora durmiendo).
+ */
+export const SLEEP_THIRST_WARN = 40;
+/**
+ * Avisos cortos de los despertares por sed y por hambre (el juego habla poco). Entre los mismos
+ * signos: el titular del HUD corta en el primer «!» y así se ve entero.
+ */
+export const WAKE_THIRST_TEXT = '¡Sed, bebe!';
+export const WAKE_HUNGER_TEXT = '¡Hambre, come!';
+export const WAKE_BOTH_TEXT = '¡Sed y hambre, bebe y come!';
 /** Salud por debajo de la que el jugador se despierta si la está perdiendo. */
 export const CRITICAL_HEALTH = 25;
 /** Calor por debajo del cual el frío hace daño. */
@@ -447,16 +459,18 @@ function wakeNeedsNote(sim: Simulation, reason: string): string | null {
   const thirsty = n.thirst < 25 && !memo.flags.has('sed25');
   if (hungry) memo.flags.add('hambre25');
   if (thirsty) memo.flags.add('sed25');
-  if (/hambre/.test(reason)) {
+  const saysHunger = /hambre/i.test(reason);
+  const saysThirst = /sed\b/i.test(reason);
+  if (saysHunger) {
     memo.flags.add('hambre25');
     if (n.hunger < 10) memo.flags.add('hambre10');
   }
-  if (/sed\b/.test(reason)) {
+  if (saysThirst) {
     memo.flags.add('sed25');
     if (n.thirst < 10) memo.flags.add('sed10');
   }
-  const h = hungry && !/hambre/.test(reason);
-  const t = thirsty && !/sed\b/.test(reason);
+  const h = hungry && !saysHunger;
+  const t = thirsty && !saysThirst;
   if (h && t) return 'Tienes hambre y sed: come y bebe algo';
   if (h) return 'Tienes hambre: come algo pronto';
   if (t) return 'Tienes sed: bebe agua potable';
@@ -749,12 +763,13 @@ function checkWake(sim: Simulation, losingHealth: boolean, stormStarted: boolean
     wakePlayer(sim, `Te despiertan: ${ev.title.replace(/^¡(.*)!$/, '$1')}`, 'warn');
     return;
   }
+  // Avisos cortos: «¡Sed, bebe!» (o los dos juntos si también aprieta lo otro).
   if (n.thirst < CRITICAL_NEED) {
-    wakePlayer(sim, 'Te despierta la sed: necesitas beber', 'warn');
+    wakePlayer(sim, n.hunger < 25 ? WAKE_BOTH_TEXT : WAKE_THIRST_TEXT, 'warn');
     return;
   }
   if (n.hunger < CRITICAL_NEED) {
-    wakePlayer(sim, 'Te despierta el hambre: necesitas comer', 'warn');
+    wakePlayer(sim, n.thirst < 25 ? WAKE_BOTH_TEXT : WAKE_HUNGER_TEXT, 'warn');
     return;
   }
   if (n.health < CRITICAL_HEALTH && losingHealth) {

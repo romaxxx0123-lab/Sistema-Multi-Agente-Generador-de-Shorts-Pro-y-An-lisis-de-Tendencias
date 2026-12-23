@@ -429,3 +429,33 @@
   width: 18px;
   height: 18px;
 }
+
+/* ---------------- Paso nuevo = momento (ronda 6) ----------------
+ * La tarjeta de un paso nuevo entra como cartel GRANDE en el centro-arriba (unos 2,5 s), con su
+ * icono, verbo y teclas que laten, y luego se encoge y vuela a su sitio de la esquina. La tarjeta vive
+ * en la columna del reloj (left: 16px): el desplazamiento la centra en la pantalla (el -50 % es de su
+ * propio ancho, aplicado antes de escalar con el origen en la esquina). */
+.hud .tut-card.hero {
+  z-index: 40;
+  /* `tc-in` sigue en la lista (debajo, tapada por `tc-hero`): al quitar `.hero` la tarjeta conserva
+   * su `tc-in` ya terminada y no vuelve a entrar de cero en la esquina (parpadeo y segundo «pop»). */
+  animation:
+    tc-in 0.5s cubic-bezier(0.2, 1.6, 0.4, 1) both,
+    tc-hero 3.2s cubic-bezier(0.3, 0, 0.2, 1) both;
+}
+.hud .tut-card.hero .tut-x {
+  opacity: 0;
+}
+@keyframes tc-hero {
+  0% { opacity: 0; transform: translate(calc(50vw / var(--tc-zoom, 1) - 16px), -1vh) scale(0.6) translateX(-50%) rotate(-4deg); }
+  9% { opacity: 1; transform: translate(calc(50vw / var(--tc-zoom, 1) - 16px), -1vh) scale(1.62) translateX(-50%) rotate(2deg); }
+  14% { transform: translate(calc(50vw / var(--tc-zoom, 1) - 16px), -1vh) scale(1.45) translateX(-50%) rotate(-1deg); }
+  19% { transform: translate(calc(50vw / var(--tc-zoom, 1) - 16px), -1vh) scale(1.52) translateX(-50%) rotate(0deg); }
+  76% { opacity: 1; transform: translate(calc(50vw / var(--tc-zoom, 1) - 16px), -1vh) scale(1.52) translateX(-50%) rotate(0deg); }
+  100% { opacity: 1; transform: none; }
+}
+@media (prefers-reduced-motion: reduce) {
+  .hud .tut-card.hero {
+    animation: tc-in 0.5s both;
+  }
+}

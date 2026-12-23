@@ -81,8 +81,13 @@ interface StepDef {
   detail?: (sim: Simulation) => string | null;
 }
 
-/** Minutos de juego mínimos entre completar un paso y mostrar el siguiente. */
+/** Minutos de juego mínimos entre completar un paso y mostrar el siguiente (consejos de después). */
 export const TUTORIAL_GAP_MIN = 20;
+/**
+ * Hueco corto (≈ 3 s reales) antes de un paso del recorrido principal (la cinta «N/8»): el primer
+ * día va seguido, sin silencios de 20 s entre «Rescata restos», «Fabrica una caña» y «Pesca».
+ */
+export const TUTORIAL_GAP_CORE_MIN = 3;
 /** Metros que hay que recorrer para completar el paso 'mover'. */
 export const MOVE_STEP_METERS = 5;
 /** Un salto mayor que esto entre dos pasos de simulación es un teletransporte (reaparición, carga), no un paseo. */
@@ -92,6 +97,10 @@ const IMPLIES_MOVING = new Set(['almacen', 'fabricar', 'pescar', 'cocinar', 'beb
 
 /** Necesidad (hambre o sed) por debajo de la que comer o beber es oportuno. */
 const NEED_LOW = 40;
+/** Hambre por debajo de la que «Come algo» tiene sentido (si no, no se pide). */
+const HUNGRY = 60;
+/** Sed por debajo de la que «Bebe agua» tiene sentido (o tras cocinar). */
+const THIRSTY = 60;
 /** Necesidad por debajo de la que el consejo sale en tono de aviso (peligro de verdad, no un recordatorio). */
 export const NEED_CRITICAL = 20;
 /** Minutos de juego (≈ segundos reales) que la guía calla al despertar. */
@@ -142,22 +151,6 @@ function sleepIsTimely(sim: Simulation): boolean {
 /** Hay pescado crudo a mano (encima o en los almacenes). */
 function hasRawFish(sim: Simulation): boolean {
   return countItem(sim.state.player.inventory, 'pescado_crudo') > 0 || shipCount(sim, 'pescado_crudo') > 0;
-}
-
-/** Hambre o sed por debajo de `NEED_LOW`: comer o beber es oportuno. */
-function needLow(sim: Simulation): boolean {
-  const n = sim.state.player.needs;
-  return n.hunger < NEED_LOW || n.thirst < NEED_LOW;
-}
-
-/** Lo que sale del fogón (no la lata del principio): tras cocinar, toca probarlo. */
-const COOKED = new Set(['pescado_asado', 'pescado_ahumado', 'sopa', 'guiso']);
-
-/** Comida recién cocinada encima, tras cocinar y con sitio en la tripa. */
-function hasCookedFood(sim: Simulation): boolean {
-  const st = sim.state;
-  if (!st.tutorial.done.includes('cocinar') || st.player.needs.hunger > 95) return false;
-  return st.player.inventory.slots.some((s) => !!s && COOKED.has(s.id));
 }
 
 /** Hay semillas a mano o un huerto ya construido. */
@@ -217,6 +210,8 @@ function payableUpgradesText(sim: Simulation): string | null {
 }
 
 const STEPS: readonly StepDef[] = [
+  // Ronda 6: el orden del primer día pone lo divertido antes (gancho → caña → pescar → cocinar), y
+  // lo de inventario (cuaderno, almacén) va después de construir.
   { id: 'mover', title: 'Moverse', text: 'WASD moverte · Mayús correr · Espacio saltar.' },
   {
     id: 'gancho',
@@ -226,13 +221,6 @@ const STEPS: readonly StepDef[] = [
     // no salta a otro consejo solo porque en ese instante no flote nada.
     when: (sim) => sim.state.debris.length > 0 || !!sim.state.welcome?.asked.includes('gancho'),
   },
-  {
-    id: 'cuaderno',
-    title: 'El cuaderno',
-    text: 'Tab mochila · clic derecho en la hoja.',
-    when: hasUnreadPage,
-  },
-  { id: 'almacen', title: 'Almacén', text: 'E en las estanterías: guarda tus cosas.' },
   { id: 'fabricar', title: 'Fabricar', text: 'E en el banco: fabrica una caña.' },
   {
     id: 'pescar',
@@ -248,17 +236,18 @@ const STEPS: readonly StepDef[] = [
   },
   {
     id: 'comer',
-    title: 'Comer y beber',
-    text: 'Comida o agua en la barra · F.',
-    // Solo con hambre o sed de verdad (`NEED_LOW`) o con comida recién cocinada encima: antes no
-    // tenía `when` y salía como un paso más tras el gancho aunque no hiciera falta (hambre 73, sed 64).
-    when: (sim) => needLow(sim) || hasCookedFood(sim),
-    now: needLow,
+    title: 'Comer',
+    text: 'Comida en la barra · F.',
+    // Solo con hambre (`HUNGRY`): nunca como un paso más tras el gancho (hambre 73, sed 64).
+    when: (sim) => sim.state.player.needs.hunger < HUNGRY,
+    now: (sim) => sim.state.player.needs.hunger < NEED_LOW,
   },
   {
     id: 'beber',
     title: 'Agua potable',
     text: 'E en el depósito (bodega) · R botella.',
+    // Solo con sed o después de cocinar: nunca como un paso suelto a media mañana.
+    when: (sim) => sim.state.player.needs.thirst < THIRSTY || sim.state.tutorial.done.includes('cocinar'),
     now: (sim) => sim.state.player.needs.thirst < NEED_LOW,
   },
   {
@@ -270,6 +259,13 @@ const STEPS: readonly StepDef[] = [
     defer: true,
   },
   { id: 'construir', title: 'Construir', text: 'B construir · clic colocar · R girar.' },
+  {
+    id: 'cuaderno',
+    title: 'El cuaderno',
+    text: 'Tab mochila · clic derecho en la hoja.',
+    when: hasUnreadPage,
+  },
+  { id: 'almacen', title: 'Almacén', text: 'E en las estanterías: guarda tus cosas.' },
   {
     id: 'mejorar',
     title: 'Mejorar',
@@ -427,7 +423,22 @@ function pickStep(sim: Simulation): TutorialStep | null {
   const t = st.tutorial;
   if (t.dismissed || !st.player.alive || st.player.sleeping) return null;
   const memo = memoOf(sim);
-  if (st.time - memo.lastDoneAt < TUTORIAL_GAP_MIN) return null;
+  // Pausa tras completar un paso: corta antes de un paso de la cinta, larga antes de un consejo de
+  // después (`stepGap`). El paso que toca se elige sin mirar la pausa: así no cambia al cumplirse.
+  const since = st.time - memo.lastDoneAt;
+  if (since < TUTORIAL_GAP_CORE_MIN) return null;
+  const view = pickCandidate(sim);
+  return view && since < stepGap(view.id) ? null : view;
+}
+
+/** Minutos de pausa antes de mostrar el paso: cortos en el recorrido principal, 20 en el resto. */
+function stepGap(id: string): number {
+  return TUTORIAL_CORE.includes(id) ? TUTORIAL_GAP_CORE_MIN : TUTORIAL_GAP_MIN;
+}
+
+function pickCandidate(sim: Simulation): TutorialStep | null {
+  const st = sim.state;
+  const t = st.tutorial;
   // En plena tormenta o con fuego a bordo la guía calla lo que no corre prisa (solo lo oportuno).
   const busy = st.weather.kind === 'tormenta' || st.ship.modules.some((m) => m.fire > 0);
   let first = -1;
@@ -470,16 +481,29 @@ export function dismissTutorial(sim: Simulation): void {
 
 /**
  * Pasos del recorrido principal, en el orden del primer día (la cinta «Tutorial 2/8»): moverse,
- * rescatar restos, la caña del banco, pescar, cocinar, comer, construir y dormir. El resto de pasos
- * (almacén, cuaderno, agua, mejorar, cultivar, timón, reparar) son consejos sueltos sin número.
+ * rescatar restos, la caña del banco, pescar, cocinar, comer, dormir y construir. El resto de pasos
+ * (cuaderno, almacén, agua, mejorar, cultivar, timón, reparar) son consejos sueltos sin número.
  */
-export const TUTORIAL_CORE: readonly string[] = ['mover', 'gancho', 'fabricar', 'pescar', 'cocinar', 'comer', 'construir', 'dormir'];
+export const TUTORIAL_CORE: readonly string[] = ['mover', 'gancho', 'fabricar', 'pescar', 'cocinar', 'comer', 'dormir', 'construir'];
 
 /** Número del paso en el recorrido principal (1..total) o null si es un consejo suelto. */
 export function tutorialChapter(stepId: string): { n: number; total: number } | null {
   const i = TUTORIAL_CORE.indexOf(stepId);
   if (i < 0) return null;
   return { n: i + 1, total: TUTORIAL_CORE.length };
+}
+
+/**
+ * Número que enseña la cinta para un paso del recorrido principal: los pasos de la cinta ya hechos
+ * (sin contar este) + 1. Así la cinta NUNCA cuenta hacia atrás aunque los pasos lleguen fuera de
+ * orden («Duerme» de noche antes que «Come algo», un paso hecho por adelantado): cada paso nuevo
+ * sale con un número mayor o igual que el anterior. null si es un consejo suelto.
+ */
+export function tutorialChapterFor(sim: Simulation, stepId: string): { n: number; total: number } | null {
+  if (!TUTORIAL_CORE.includes(stepId)) return null;
+  const done = sim.state.tutorial.done;
+  const before = TUTORIAL_CORE.filter((id) => id !== stepId && done.includes(id)).length;
+  return { n: Math.min(TUTORIAL_CORE.length, before + 1), total: TUTORIAL_CORE.length };
 }
 
 /**
@@ -809,6 +833,14 @@ export function deliverThanks(sim: Simulation): string | null {
 
 /** Partidas en las que Marina ya espera junto al jugador (lo pide la interfaz al empezar). */
 const staged = new WeakSet<Simulation>();
+
+/**
+ * ¿Ha empezado esta partida desde el menú con la bienvenida de Marina (`beginWelcome`)? Entonces ya
+ * flotan junto al barco los restos del primer encargo (debris.ts, `hookLessonOpen`).
+ */
+export function welcomeStaged(sim: Simulation): boolean {
+  return staged.has(sim);
+}
 
 /**
  * «¡A la orden!» al cerrar la bienvenida: quien te recibió te despide con una frase corta en su

@@ -749,7 +749,8 @@ describe('[pecera] página del Diario', () => {
     expect(env.ps.diary as string).toBe('pecera');
     all = nodes(renderInventory(env).body);
     expect(all.filter((n) => /(^|\s)pz-cell(\s|$)/.test(String(n.props['class'] ?? ''))).length).toBe(FISH_SPECIES.length);
-    expect(all.some((n) => String(n.props['class'] ?? '').includes('seg-btn active') && txt(n).includes('Pecera'))).toBe(true);
+    // La pestaña elegida (marcador de libro) lleva la clase «active».
+    expect(all.some((n) => /(^|\s)seg-btn(\s|$)/.test(String(n.props['class'] ?? '')) && /(^|\s)active(\s|$)/.test(String(n.props['class'] ?? '')) && txt(n).includes('Pecera'))).toBe(true);
   });
 });
 

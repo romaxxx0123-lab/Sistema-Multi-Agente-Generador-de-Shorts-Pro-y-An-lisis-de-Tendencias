@@ -26,6 +26,72 @@ export const CAMERA_RADIUS = 0.22;
 export const THIRD_PITCH_MIN = -1.05;
 export const THIRD_PITCH_MAX = 1.2;
 
+/**
+ * APUNTAR con el gancho o la caña en la mano (tercera persona): hombro más abierto y pivote más
+ * alto, para que la mira quede a la derecha y por encima del gatito y él no tape lo que apuntas.
+ */
+export const AIM_SHOULDER = 0.85;
+export const AIM_LIFT = 0.3;
+/**
+ * PESCAR en tercera persona (caña asomada a la borda): picado como mucho FISH_PITCH_MIN, cámara a un
+ * lado (FISH_SHOULDER m) y por detrás (brazo FISH_LENGTH del normal, pivote apenas adelantado hacia
+ * la borda), con el gatito y la caña abajo y el corcho y el mar a la vista.
+ */
+export const FISH_PITCH_MIN = -0.62;
+export const FISH_SHOULDER = 1.15;
+export const FISH_LIFT = 0.42;
+export const FISH_LENGTH = 0.9;
+export const FISH_PITCH_BIAS = -0.1;
+/** Parte del adelanto del pivote hacia la borda (lean.ts) que se conserva al pescar. */
+export const FISH_SHIFT_K = 0.55;
+
+/** Ajustes del brazo (los de `leanArm` en lean.ts: largo relativo, subida, hombro, sesgo y adelanto). */
+export interface ArmTweak {
+  length: number;
+  lift: number;
+  shoulder: number;
+  pitchBias: number;
+  shift: { x: number; z: number };
+}
+
+const clamp01 = (v: number): number => (Number.isFinite(v) ? Math.max(0, Math.min(1, v)) : 0);
+
+/**
+ * Brazo con herramienta: `aim` (0..1) = gancho o caña en la mano (apuntar); `fish` (0..1) = la caña
+ * asomada a la borda (pescar). Parte de `la` (asomarse, lean.ts) y lo abre al hombro y lo sube al
+ * apuntar; al pescar, lo lleva a un lado y por detrás (sin subirse a la vertical del gatito).
+ */
+export function toolArm(la: ArmTweak, aim: number, fish: number): ArmTweak {
+  const a = clamp01(aim);
+  const f = clamp01(fish);
+  let shoulder = Math.max(la.shoulder, 1 + (AIM_SHOULDER / ARM_SHOULDER - 1) * a);
+  let lift = Math.max(la.lift, AIM_LIFT * a);
+  let length = la.length;
+  let pitchBias = la.pitchBias;
+  let sx = la.shift.x;
+  let sz = la.shift.z;
+  if (f > 0) {
+    shoulder += (FISH_SHOULDER / ARM_SHOULDER - shoulder) * f;
+    lift += (FISH_LIFT - lift) * f;
+    length += (FISH_LENGTH - length) * f;
+    pitchBias += (FISH_PITCH_BIAS - pitchBias) * f;
+    const keep = 1 - f * (1 - FISH_SHIFT_K);
+    sx *= keep;
+    sz *= keep;
+  }
+  return { length, lift, shoulder, pitchBias, shift: { x: sx, z: sz } };
+}
+
+/**
+ * Cabeceo de la cámara en tercera persona: entre THIRD_PITCH_MIN y THIRD_PITCH_MAX; pescando
+ * (`fish` → 1) el picado se limita a FISH_PITCH_MIN (nada de cenital sobre la boina).
+ */
+export function thirdPitch(pitch: number, fish = 0): number {
+  const f = clamp01(fish);
+  const min = THIRD_PITCH_MIN + (FISH_PITCH_MIN - THIRD_PITCH_MIN) * f;
+  return Math.max(min, Math.min(THIRD_PITCH_MAX, Number.isFinite(pitch) ? pitch : 0));
+}
+
 export interface ArmInput {
   layout: ShipLayout;
   /** Pies del jugador. */
@@ -125,6 +191,11 @@ export function verticalLimits(layout: ShipLayout, feet: V3): { floor: number; c
   return { floor: floor + 0.25, ceil };
 }
 
+/** Lo que se sondea hacia cada hombro en `shoulderRoom` (m). */
+export const SHOULDER_PROBE = ARM_SHOULDER + 0.35;
+/** Sitio a la derecha (m) a partir del que la cámara vuelve al hombro derecho (el de serie). */
+export const SHOULDER_BACK_ROOM = SHOULDER_PROBE * 0.85;
+
 /**
  * Sitio libre (m) hacia cada hombro desde la cabeza del gatito: con una pared pegada a la derecha
  * la cámara pasa al hombro izquierdo (y así el gatito no tapa la mira). Mismo pivote que
@@ -136,7 +207,7 @@ export function shoulderRoom(layout: ShipLayout, feet: V3, yaw: number, obstacle
   const boxes = obstacles && obstacles.length ? [...cameraBoxes(layout), ...obstacles] : cameraBoxes(layout);
   const rx = Math.cos(yaw);
   const rz = -Math.sin(yaw);
-  const probe = ARM_SHOULDER + 0.35;
+  const probe = SHOULDER_PROBE;
   const side = (k: number): number => {
     const to: V3 = { x: pivot.x + rx * probe * k, y: pivot.y + 0.12, z: pivot.z + rz * probe * k };
     return sweep(pivot, to, boxes, CAMERA_RADIUS) * probe;
@@ -146,11 +217,16 @@ export function shoulderRoom(layout: ShipLayout, feet: V3, yaw: number, obstacle
 
 /**
  * Hombro preferido (1 derecho, −1 izquierdo) según el sitio libre: el derecho salvo que esté
- * casi pegado a algo y el izquierdo tenga claramente más sitio. `current` da histéresis.
+ * casi pegado a algo y el izquierdo tenga claramente más sitio. `current` da histéresis: en el
+ * izquierdo se queda mientras la derecha siga justa, pero en cuanto la derecha vuelve a estar
+ * libre (SHOULDER_BACK_ROOM) vuelve al derecho.
  */
 export function preferredShoulder(room: { right: number; left: number }, current = 1): 1 | -1 {
   const tight = ARM_SHOULDER * 0.6;
-  if (current < 0) return room.left < tight && room.right > room.left + 0.2 ? 1 : -1;
+  if (current < 0) {
+    if (room.right >= SHOULDER_BACK_ROOM) return 1;
+    return room.left < tight && room.right > room.left + 0.2 ? 1 : -1;
+  }
   return room.right < tight && room.left > room.right + 0.2 ? -1 : 1;
 }
 

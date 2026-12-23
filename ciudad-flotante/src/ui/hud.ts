@@ -27,7 +27,7 @@ import { RANKS } from '../data/ranks';
 import { rankBadge } from './progress';
 import { currentRegion, isAnchored, milesToRegionEnd } from '../sim/voyage';
 import { barometer, weatherName } from '../sim/weather';
-import { currentTutorial, tutorialChapter, type TutorialStep } from '../sim/tutorial';
+import { currentTutorial, tutorialChapterFor, type TutorialStep } from '../sim/tutorial';
 import { blueprintShort, duration, itemName, num } from './fmt';
 import { EVENT_GLYPH, WEATHER_GLYPH } from './icons';
 import { eventTone, sortedEvents } from './model';
@@ -326,6 +326,22 @@ function shortLeft(min: number): string {
   const mm = left % 60;
   return mm ? `${hh}h${String(mm).padStart(2, '0')}` : `${hh}h`;
 }
+
+/** Veces que se ha pedido el temblor de la mira («Demasiado lejos», ver `shakeCrosshair`). */
+let crossNoCount = 0;
+
+/**
+ * «Demasiado lejos» (Interaction, gancho): en vez de un aviso de texto en el carril, la mira tiembla
+ * y se pone roja un momento.
+ */
+export function shakeCrosshair(): void {
+  crossNoCount++;
+}
+
+/** Cuánto dura el temblor rojo de la mira (s). */
+const CROSS_NO_S = 0.5;
+/** Cuánto dura el cartel GRANDE de un paso nuevo antes de volar a la esquina (s; guide.css `tc-hero`). */
+const TUT_HERO_S = 3.2;
 
 export class Hud {
   readonly el: HTMLElement;
@@ -840,9 +856,27 @@ export class Hud {
     return h('div', { key: 'needs', class: cx('hud-needs', away && 'away') }, list.length && !away ? h('div', { class: 'conds' }, list) : null, h('div', { class: 'need-list' }, rows));
   }
 
+  private crossNoSeen = 0;
+  private crossNoAt = -Infinity;
+
+  /**
+   * Mira. En tercera persona: con una herramienta en la mano, un aro de 17 px con borde oscuro; sin
+   * herramienta, un punto discreto. En primera, el punto de siempre (aro al enfocar). «Demasiado
+   * lejos» la hace temblar en rojo un momento (`shakeCrosshair`).
+   */
   private crosshair(): VNode {
     const has = !!this.prompt && !this.prompt.disabled;
-    return h('div', { key: 'xh', class: cx('hud-cross', has && 'focus') }, h('i'));
+    if (crossNoCount !== this.crossNoSeen) {
+      this.crossNoSeen = crossNoCount;
+      this.crossNoAt = this.time;
+    }
+    const no = this.time - this.crossNoAt < CROSS_NO_S;
+    const third = (this.ctx.player as { perspective?: string } | undefined)?.perspective === 'third';
+    const p = this.ctx.sim.state.player;
+    const sel = p.inventory.slots[p.hotbar];
+    const tool = !!sel && !!ITEMS[sel.id]?.tool;
+    // Con clave por temblor: cada «Demasiado lejos» vuelve a montar la mira y la animación empieza de cero.
+    return h('div', { key: no ? `xh-no${this.crossNoSeen}` : 'xh', class: cx('hud-cross', has && 'focus', third && 'third', third && tool && 'tool', no && 'no') }, h('i'));
   }
 
   /**
@@ -905,10 +939,14 @@ export class Hud {
     const age = this.time - this.hotbarFlash.born;
     // La ranura que pide el paso del tutorial late con su tecla (guide.css).
     const guide = guideSlot(p.inventory.slots, this.guideId);
+    // Una sola pista con la herramienta en la mano: el rótulo («Gancho de rescate») calla si ya hay
+    // un aviso de acción («Clic Lanzar · 8 m») o si es lo que pide la tarjeta del tutorial.
+    // Mientras entra el cartel grande de un paso nuevo, tampoco: lo que se lee es el paso.
+    const quietName = !!this.prompt || (p.hotbar === guide && guide >= 0) || this.time - this.heroAt < TUT_HERO_S;
     return h(
       'div',
       { key: 'hb', class: 'hud-hotbar' },
-      h('div', { class: cx('hb-name', age < 2.2 && sel && 'show') }, sel ? itemName(sel.id) : ''),
+      h('div', { class: cx('hb-name', age < 2.2 && sel && !quietName && 'show') }, sel ? itemName(sel.id) : ''),
       h(
         'div',
         { class: 'hb-row' },
@@ -1076,16 +1114,35 @@ export class Hud {
       // La tarjeta a la vista es la de Marina, no «Muévete»: andar 5 m no sella una tarjeta que no se vio.
       this.tutShown = null;
       this.guideId = 'bienvenida';
-      return this.tutCard('bienvenida', null, panelOpen, '');
+      return this.tutCard('bienvenida', null, panelOpen, this.heroState('bienvenida', panelOpen));
     }
     if (!step) return h('div', { key: 'tut', class: 'hud-tut hidden' });
     this.guideId = step.id;
-    return this.tutCard(step.id, step, panelOpen, '');
+    return this.tutCard(step.id, step, panelOpen, this.heroState(step.id, panelOpen));
+  }
+
+  private heroId: string | null = null;
+  private heroAt = -Infinity;
+
+  /**
+   * PASO NUEVO = MOMENTO: la primera vez que sale un paso, la tarjeta entra unos 2,5 s como cartel
+   * GRANDE en el centro-arriba y luego se encoge y vuela a su sitio de la esquina (guide.css,
+   * `tc-hero`). Un paso que vuelve tras una pausa (pescando, un suceso) ya no repite el cartel.
+   */
+  private heroState(id: string, panelOpen: boolean): string {
+    // Con un panel abierto la tarjeta está oculta: el cartel espera a que se cierre.
+    if (panelOpen) return '';
+    if (id !== this.heroId) {
+      this.heroId = id;
+      this.heroAt = this.time;
+    }
+    return this.time - this.heroAt < TUT_HERO_S ? 'hero' : '';
   }
 
   private tutCard(id: string, step: TutorialStep | null, panelOpen: boolean, state: string): VNode {
     const c = TUT_CARD[id] ?? { verb: step?.title ?? '', glyph: 'star', keys: [] };
-    const chapter = tutorialChapter(id === 'bienvenida' ? 'mover' : id);
+    // La cinta nunca cuenta hacia atrás: pasos de la cinta ya hechos + 1 (tutorial.ts).
+    const chapter = tutorialChapterFor(this.ctx.sim, id === 'bienvenida' ? 'mover' : id);
     // Las teclas laten al aparecer; pasado medio minuto se calman (la tarjeta sigue a la vista).
     const calm = !done_(state) && this.time - this.tutShownAt > 30;
     const done = done_(state);
@@ -1096,6 +1153,9 @@ export class Hud {
         class: cx('tut-card', panelOpen && 'under', step?.warn && 'warn', calm && 'calm', state),
         title: step ? `${step.text}\n(F1 oculta los consejos)` : 'Marina viene a recibirte',
         'data-step': id,
+        // El cartel grande se centra con `50vw`, que el zoom de la capa (UI.ts: 0,77 a 800×600, 1,31 a
+        // 1920×1080) también escala: guide.css lo divide por este factor para que quede en el centro.
+        style: { '--tc-zoom': String(parseFloat(this.el.parentElement?.style.getPropertyValue('zoom') ?? '') || 1) },
       },
       h('div', { class: 'tc-ribbon' }, h('span', null, 'Tutorial'), chapter ? h('b', null, `${chapter.n}/${chapter.total}`) : null),
       h(

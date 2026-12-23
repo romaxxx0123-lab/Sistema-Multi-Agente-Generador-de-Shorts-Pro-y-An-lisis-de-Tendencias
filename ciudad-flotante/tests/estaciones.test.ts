@@ -11,7 +11,7 @@ import { renderStation } from '../src/ui/panels/station';
 import { RECIPES } from '../src/data/recipes';
 import { addItem } from '../src/sim/inventory';
 import { deserialize, serialize } from '../src/sim/save';
-import { FLIP_BONUS, flippable, flipWindow, HAMMER_BONUS, HAMMER_COOLDOWN_MIN } from '../src/sim/stations';
+import { craftableWhileBroken, FLIP_BONUS, flippable, flipWindow, HAMMER_BONUS, HAMMER_COOLDOWN_MIN, HAMMER_MAX_SHARE } from '../src/sim/stations';
 import type { ModuleInstance } from '../src/sim/types';
 
 function fakeEnv(sim: Simulation): UiEnv {
@@ -199,6 +199,76 @@ describe('cocina: «¡Dale la vuelta!» (ronda 5)', () => {
     expect(flippable(RECIPES['destilar'])).toBe(false);
     expect(flippable(RECIPES['guiso'])).toBe(true);
     expect(flippable(RECIPES['cana'])).toBe(false);
+  });
+});
+
+describe('tope del martillo (ola 6)', () => {
+  /** Un kit de reparación tuyo en marcha en el banco (15 min de receta). */
+  function kitSim(): { sim: Simulation; banco: ModuleInstance; job: () => SkillJob } {
+    const sim = new Simulation(createNewGame(1));
+    const banco = sim.state.ship.modules.find((m) => m.type === 'banco_trabajo')!;
+    addItem(sim.state.player.inventory, 'madera', 6);
+    addItem(sim.state.player.inventory, 'tornillos', 4);
+    addItem(sim.state.player.inventory, 'cuerda', 2);
+    banco.queue.length = 0;
+    expect(sim.queueCraft(banco.id, 'kit_reparacion', 1).ok).toBe(true);
+    return { sim, banco, job: () => banco.queue[0] as SkillJob };
+  }
+
+  it('el martillo adelanta como mucho la mitad del tiempo de la receta; luego la pieza va sola', () => {
+    const a = kitSim();
+    const b = kitSim(); // la misma partida sin martillar
+    const time = RECIPES['kit_reparacion']!.time;
+    let hits = 0;
+    for (let i = 0; i < 9; i++) {
+      if (a.sim.hammerStrike(a.banco.id, true).ok) hits++;
+      a.sim.tick(HAMMER_COOLDOWN_MIN + 0.001);
+      b.sim.tick(HAMMER_COOLDOWN_MIN + 0.001);
+    }
+    // El martillo no pasa de la mitad del tiempo de la receta (antes, 13 golpes la acababan).
+    expect(a.banco.queue.some((j) => j.recipeId === 'kit_reparacion')).toBe(true);
+    expect(a.job().progress - b.job().progress).toBeCloseTo(HAMMER_MAX_SHARE * time, 6);
+    expect(hits).toBe(Math.ceil(HAMMER_MAX_SHARE / HAMMER_BONUS));
+    expect(a.sim.stationSkill(a.banco.id)).toBeNull();
+    expect(a.sim.hammerStrike(a.banco.id, true).ok).toBe(false);
+    // El resto llega a su ritmo: termina antes que sin martillo, pero no al instante.
+    let ta = 0;
+    while (a.banco.queue.some((j) => j.recipeId === 'kit_reparacion') && ta < 60) (a.sim.tick(0.25), (ta += 0.25));
+    expect(ta).toBeGreaterThan(1);
+    expect(a.sim.state.player.inventory.slots.some((s) => s?.id === 'kit_reparacion')).toBe(true);
+  });
+
+  it('el tope se guarda con la pieza (un valor raro cuenta como 0)', () => {
+    const a = benchSim();
+    for (let i = 0; i < 8; i++) {
+      a.sim.hammerStrike(a.banco.id, true);
+      a.sim.tick(HAMMER_COOLDOWN_MIN + 0.01);
+    }
+    expect(a.sim.stationSkill(a.banco.id)).toBeNull();
+    const s1 = new Simulation(deserialize(serialize(a.sim.state)));
+    const b1 = s1.state.ship.modules.find((m) => m.id === a.banco.id)!;
+    expect(s1.stationSkill(b1.id)).toBeNull();
+    expect(s1.hammerStrike(b1.id, true).ok).toBe(false);
+    const raw = JSON.parse(serialize(a.sim.state));
+    raw.ship.modules.find((m: { id: number }) => m.id === a.banco.id).queue[0].ham = 'mucho';
+    const s2 = new Simulation(deserialize(JSON.stringify(raw)));
+    expect(s2.stationSkill(a.banco.id)).toMatchObject({ kind: 'martillo' });
+  });
+
+  it('banco averiado con el kit de reparación en cola: la ficha enseña el kit, que es lo que avanza', () => {
+    const { sim, banco } = benchSim();
+    banco.status = 'broken';
+    banco.queue.push({ recipeId: 'kit_reparacion', progress: 0 });
+    expect(craftableWhileBroken(banco, RECIPES['kit_reparacion'])).toBe(true);
+    const ss = sim.stationStatus(banco.id)!;
+    expect(ss.jobs[0]!.recipe.id).toBe('kit_reparacion');
+    expect(ss.jobs[0]!.index).toBe(1);
+    expect(ss.jobs.map((j) => j.index).sort()).toEqual([0, 1]);
+    const sk = sim.stationSkill(banco.id);
+    if (sk) expect(sk.recipeId).toBe('kit_reparacion');
+    // Con el banco sano, el orden de la cola de siempre.
+    banco.status = 'active';
+    expect(sim.stationStatus(banco.id)!.jobs[0]!.recipe.id).toBe('cana');
   });
 });
 

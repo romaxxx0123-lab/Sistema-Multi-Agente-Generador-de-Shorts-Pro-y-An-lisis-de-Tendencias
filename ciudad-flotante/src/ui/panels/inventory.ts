@@ -487,42 +487,58 @@ function diaryTab(env: UiEnv): VNode {
     /* partida sin hilo narrativo */
   }
   const ach = typeof env.ctx.sim.achievements === 'function' ? achievementCount(env.ctx.sim) : null;
+  // Marcadores de libro (no una segunda fila de pestañas): cintas de colores con su icono que asoman
+  // por el canto derecho de la página; la elegida sale más y se une al papel.
   const tab = (id: 'log' | 'cuaderno' | 'pecera' | 'logros', glyphName: string, label: string, extra?: VInput): VNode =>
     h(
       'button',
       {
         key: id,
         type: 'button',
-        class: cx('seg-btn', view === id && 'active'),
+        class: cx('seg-btn', 'dmark', `dmark-${id}`, view === id && 'active'),
+        'aria-label': label,
         onclick: () => {
           (env.ps as { diary?: string }).diary = id;
           env.refresh();
         },
       },
-      gl(glyphName),
-      label,
+      h('span', { class: 'dmark-ico' }, gl(glyphName)),
+      h('span', { class: 'dmark-t' }, label),
       extra ?? null,
     );
   const seg = h(
     'div',
-    { class: 'diary-bar' },
-    h(
-      'div',
-      { class: 'seg' },
-      tab('log', 'book', 'Diario de a bordo'),
-      // Lengüetas sin fracciones: un sello si hay una hoja a bordo sin leer, si no un aro de progreso.
-      tab(
-        'cuaderno',
-        'quill',
-        'Cuaderno del Albatros',
-        story.aboard ? h('span', { class: 'seg-dot', title: 'Hay una hoja a bordo sin leer', 'aria-label': 'Hoja sin leer' }) : progressRing(story.read, story.total, `Hojas leídas: ${story.read} de ${story.total}`),
-      ),
-      fish && tab('pecera', 'fish', 'Pecera', progressRing(fish.caught, fish.total, `Especies pescadas: ${fish.caught} de ${fish.total}`)),
-      ach && tab('logros', 'star', 'Logros', progressRing(ach.got, ach.total, `Logros conseguidos: ${ach.got} de ${ach.total}`)),
+    { class: 'diary-bar diary-marks', role: 'tablist' },
+    tab('log', 'book', 'Diario'),
+    // Sin fracciones: un sello si hay una hoja a bordo sin leer, si no un aro de progreso.
+    tab(
+      'cuaderno',
+      'quill',
+      'Cuaderno',
+      story.aboard ? h('span', { class: 'seg-dot', 'data-tip': 'Hoja sin leer', 'aria-label': 'Hoja sin leer' }) : progressRing(story.read, story.total, `Hojas leídas: ${story.read} de ${story.total}`),
     ),
+    fish && tab('pecera', 'fish', 'Pecera', progressRing(fish.caught, fish.total, `Especies pescadas: ${fish.caught} de ${fish.total}`)),
+    ach && tab('logros', 'star', 'Logros', progressRing(ach.got, ach.total, `Logros conseguidos: ${ach.got} de ${ach.total}`)),
   );
   const page = view === 'cuaderno' ? notebookView(env) : view === 'pecera' && fish ? collectionPage(env) : view === 'logros' && ach ? achievementsView(env) : logTab(env);
-  return h('div', { class: 'diary' }, seg, page);
+  return h('div', { class: cx('diary', 'diary-with-marks', `diary-on-${view}`) }, h('div', { class: 'diary-pagewrap' }, page), seg);
+}
+
+/**
+ * Entrada del diario en pocas palabras («Caña de pescar lista», «Camarote en obra»): sin el detalle
+ * entre paréntesis ni dónde quedó. El texto completo sale en el cartelito al pasar el ratón.
+ */
+export function diaryShort(text: string): string {
+  let t = text.trim();
+  // Partidas guardadas antes del cambio: «Obra iniciada: Camarote (…)» y «Mejora iniciada: …».
+  const obra = /^(?:Obra|Mejora) iniciada: ([^(.]+?)\s*(?:\(.*)?$/.exec(t);
+  if (obra) return `${obra[1]} en obra`;
+  // «Caña de pescar lista en el banco de trabajo (a la barra · 6)» → «Caña de pescar lista».
+  const listo = /^(.+? list[oa]s?) en (?:el|la|los|las) [^(]+?(?:\s*\(.*\))?$/.exec(t);
+  if (listo) return listo[1]!;
+  // Detalle final entre paréntesis fuera.
+  t = t.replace(/\s*\([^()]*\)\s*$/, '');
+  return t;
 }
 
 /**
@@ -591,7 +607,15 @@ function logTab(env: UiEnv): VNode {
                 h(
                   'ol',
                   { class: 'log-list hand' },
-                  g.items.map((e) => h('li', { key: `${e.at}-${e.i}-${e.text.length}`, class: `log-${e.kind}`, title: dayClock(e.at) }, h('span', { class: 'log-at' }, clockText(e.at)), h('span', { class: 'log-text' }, e.text))),
+                  g.items.map((e) => {
+                    const short = diaryShort(e.text);
+                    return h(
+                      'li',
+                      { key: `${e.at}-${e.i}-${e.text.length}`, class: `log-${e.kind}`, 'data-tip': short !== e.text ? e.text : dayClock(e.at) },
+                      h('span', { class: 'log-at' }, clockText(e.at)),
+                      h('span', { class: 'log-text' }, short),
+                    );
+                  }),
                 ),
               ),
             )

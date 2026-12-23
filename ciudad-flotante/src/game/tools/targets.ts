@@ -22,6 +22,7 @@ import { hash01 } from '../../render/ship/geo';
 import type { Simulation } from '../../sim/Simulation';
 import type { Debris, LooseCrate, ModuleInstance, NpcState } from '../../sim/types';
 import { moduleDef } from '../../data/modules';
+import { CALLOUT } from '../../sim/tutorial';
 import { angleTo, boxAt, centerOf, closestOnAabb, distXZToAabb, inflate, insideAabb, rayAabb, segmentBlocked, type V3 } from './aim';
 
 /** Semiángulo del cono de visión para objetivos que no están justo en la mira (rad). */
@@ -38,6 +39,12 @@ export const REPAIR_RANGE = 2.2;
  * detrás, manda el mueble. Para hablarle, se le mira a la cabeza (por encima del mueble).
  */
 export const NPC_SHIELD = 1.6;
+/**
+ * Un gatito con «!» (te pide algo) gana al mueble apuntado si su cuerpo queda a menos de esta
+ * distancia (m) del rayo de la mira y a distancia de charla: detrás de un banco o de un fogón, si
+ * no, no habría forma de hablarle (salía «E Fabricar»).
+ */
+export const CALLER_RAY_DIST = 1.5;
 
 export interface Aim {
   sim: Simulation;
@@ -391,7 +398,46 @@ export function scanFocus(aim: Aim): Focus | null {
       consider({ kind: 'expansion', key: 'expansion', score: t !== null ? 0.05 + t * 0.02 : 0.3, dist: Math.max(0, bowX - pos.x), point, direct: t !== null });
     }
   }
+
+  // Quien te pide algo («!») gana al mueble si está cerca del rayo y a distancia de charla (solo a un
+  // mueble: sin objetivo, la mira sigue libre para el gancho o la caña).
+  const cur = best as Focus | null;
+  if (cur?.kind === 'prop') {
+    const caller = callerNearRay(aim, npcWalls);
+    if (caller) best = caller;
+  }
   return best;
+}
+
+/**
+ * El gatito con «!» más cerca del rayo de la mira (a menos de `CALLER_RAY_DIST`), delante, en el
+ * mismo nivel, a distancia de charla y sin una pared en medio; null si no hay ninguno.
+ */
+export function callerNearRay(aim: Aim, walls: readonly AABB[] = npcLosBoxes(aim.sim.layout)): Focus | null {
+  const st = aim.sim.state;
+  const len = Math.hypot(aim.dir.x, aim.dir.y, aim.dir.z);
+  if (!(len > 1e-6)) return null;
+  const dir = { x: aim.dir.x / len, y: aim.dir.y / len, z: aim.dir.z / len };
+  let out: Focus | null = null;
+  let bestOff = Infinity;
+  for (const n of st.npcs) {
+    if (n.say?.text !== CALLOUT || n.say.until <= st.time) continue;
+    if (n.awayUntil !== null || n.activity === 'away' || n.activity === 'sleeping' || !sameLevel(aim, n.pos.y)) continue;
+    const d = Math.max(0, Math.hypot(n.pos.x - aim.pos.x, n.pos.z - aim.pos.z) - 0.32);
+    if (d > INTERACT_RANGE) continue;
+    const box = npcBox(n);
+    const c = centerOf(box);
+    const t = (c.x - aim.eye.x) * dir.x + (c.y - aim.eye.y) * dir.y + (c.z - aim.eye.z) * dir.z;
+    if (!(t > 0)) continue;
+    const onRay = { x: aim.eye.x + dir.x * t, y: aim.eye.y + dir.y * t, z: aim.eye.z + dir.z * t };
+    const point = closestOnAabb(onRay, box);
+    const off = Math.hypot(point.x - onRay.x, point.y - onRay.y, point.z - onRay.z);
+    if (off >= CALLER_RAY_DIST || off >= bestOff) continue;
+    if (occluded(aim.eye, point, box, walls)) continue;
+    bestOff = off;
+    out = { kind: 'npc', key: `npc:${n.id}`, score: 0, dist: d, point, direct: false, npc: n };
+  }
+  return out;
 }
 
 /** Distancia (m) a la que un gatito al que se mira se para y te mira. */

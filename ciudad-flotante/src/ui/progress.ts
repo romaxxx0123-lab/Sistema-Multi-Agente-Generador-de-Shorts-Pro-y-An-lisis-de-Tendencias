@@ -20,9 +20,9 @@ import { RANKS, SHIP_DECOR_DRAWN } from '../data/ranks';
 import { ITEMS } from '../data/items';
 import { registerDebug } from '../game/debug';
 import type { GameContext } from '../game/context';
-import { fireAboard } from '../sim/needs';
+import { fireAboard, WAKE_HOUR_FROM, WAKE_HOUR_TO } from '../sim/needs';
 import { onProgressEvent, type DaySummary, type ProgressEvent, type RankView } from '../sim/progress';
-import { dayOf } from '../sim/time';
+import { dayOf, hourOf } from '../sim/time';
 import { catchCardShowing } from './collection';
 import { itemName } from './fmt';
 import { glyph, itemIcon, WEATHER_GLYPH } from './icons';
@@ -112,6 +112,21 @@ export const PROGRESS_TIMING = { rank: 6, stamp: 3.2, stampFast: 2.2, day: 14 };
  * de un despertar: sale en cuanto no hay peligro a la vista, no en el siguiente despertar.
  */
 export const DAY_CARD_CALM = 4;
+
+/**
+ * ¿Es de día para la tarjeta del día? (de las 6:00 a las 20:00, como el despertar descansado). Un
+ * despertar de madrugada (la sed, una tormenta…) no la saca: espera al siguiente despertar de día.
+ */
+export function dayCardTime(time: number): boolean {
+  const h = hourOf(time);
+  return h >= WAKE_HOUR_FROM && h < WAKE_HOUR_TO;
+}
+
+/** Dibujo de la tarjeta: el tiempo que hace; de noche, luna en vez de sol. */
+export function dayCardGlyph(kind: string | undefined, time: number): string {
+  const g = WEATHER_GLYPH[kind ?? 'despejado'] ?? 'sun';
+  return g === 'sun' && !dayCardTime(time) ? 'moon' : g;
+}
 
 /** Contadores de la tarjeta del día (orden, glifo y nombre en plural y en singular). */
 export const DAY_TILES: { key: keyof Pick<DaySummary, 'miles' | 'fish' | 'debris' | 'crafted' | 'quests' | 'built' | 'repairs' | 'fires'>; glyph: string; label: string; one: string }[] = [
@@ -342,8 +357,10 @@ export class ProgressUi {
     if (this.woke && this.calm()) {
       this.woke = false;
       const sum = this.ctx.sim.daySummary();
-      // Solo el día que acaba de terminar (una siesta días después no saca una tarjeta vieja).
-      if (sum && sum.day > this.seenDay && sum.day >= dayOf(this.ctx.sim.state.time) - 1) {
+      // Solo el día que acaba de terminar (una siesta días después no saca una tarjeta vieja), y
+      // solo de día: si la sed le despierta de madrugada, la tarjeta espera al siguiente despertar.
+      const now = this.ctx.sim.state.time;
+      if (sum && dayCardTime(now) && sum.day > this.seenDay && sum.day >= dayOf(now) - 1) {
         this.seenDay = sum.day;
         const inCard = new Set(sum.achievements);
         this.queue = this.queue.filter((q) => !(q.kind === 'logro' && inCard.has(q.id)));
@@ -459,7 +476,8 @@ export class ProgressUi {
         'div',
         { class: 'pg-day-card' },
         // El dibujo de la tarjeta va con el tiempo que hace al despertar (sol, nubes, tormenta…).
-        h('div', { class: 'pg-day-sun', html: glyph(WEATHER_GLYPH[this.ctx.sim.state.weather?.kind ?? 'despejado'] ?? 'sun') }),
+        // De noche (solo por depuración o un caso raro), luna y no sol.
+        h('div', { class: `pg-day-sun${dayCardTime(this.ctx.sim.state.time) ? '' : ' pg-night'}`, html: glyph(dayCardGlyph(this.ctx.sim.state.weather?.kind, this.ctx.sim.state.time)) }),
         h('div', { class: 'pg-day-head' }, h('b', null, `Día ${s.day}`), h('span', null, 'completado')),
         h(
           'div',

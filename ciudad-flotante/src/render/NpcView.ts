@@ -45,6 +45,8 @@ interface NpcEntry {
   head: THREE.Object3D | null | undefined;
   /** Saltito de «¡oh!» al notar que le miras (s desde que empezó; −1 = ninguno). */
   notice: number;
+  /** Tapa a tu gatito (entre él y la cámara de tercera persona): oculto, aunque sigue siendo sólido. */
+  occluded?: boolean;
 }
 
 /** Duración del saltito de «¡oh!» de un gatito al notar que le miras (s). */
@@ -95,6 +97,56 @@ export function cameraInsideNpc(cam: { x: number; y: number; z: number }, x: num
 }
 const _p = new THREE.Vector3();
 const _tip = new THREE.Vector3();
+
+/** Radio (m × talla) del gatito que, cruzado por la línea cámara → tu gatito, se oculta. */
+export const NPC_OCCLUDE_R = 0.42;
+/** Radio (m × talla) a partir del que vuelve a verse (histéresis: no parpadea en el límite). */
+export const NPC_OCCLUDE_SHOW_R = 0.58;
+/**
+ * Pegado a la cámara (a menos de esto en planta, m × talla) y entre ella y tu gatito: aunque no cruce
+ * la línea de mira llenaría un cuarto de pantalla; también se oculta. Con 1,05 m, uno que la cámara
+ * dejaba atrás al correr aún asomaba enorme por una esquina (a ~1,1 m).
+ */
+export const NPC_OCCLUDE_NEAR = 1.3;
+
+/**
+ * ¿Tapa el gatito (pies en x, y, z; talla `height`) la línea de la cámara `cam` a `target` (el pecho de
+ * tu gatito, coordenadas del barco)? Cuenta la parte de la línea a la altura de su cuerpo (de los pies
+ * a la coronilla), sin el último tramo, junto a tu gatito. `radius` en m × talla.
+ */
+export function npcBlocksView(
+  cam: { x: number; y: number; z: number },
+  target: { x: number; y: number; z: number },
+  x: number,
+  y: number,
+  z: number,
+  height = 1,
+  radius = NPC_OCCLUDE_R,
+): boolean {
+  const hgt = Number.isFinite(height) && height > 0 ? height : 1;
+  const dx = target.x - cam.x;
+  const dy = target.y - cam.y;
+  const dz = target.z - cam.z;
+  const len = Math.hypot(dx, dy, dz);
+  if (!(len > 0.6) || !Number.isFinite(x + y + z)) return false;
+  const end = Math.max(0, 1 - 0.4 / len);
+  const r = radius * hgt;
+  // Pegado a la cámara, por delante de ella y antes que tu gatito.
+  const horiz = Math.hypot(dx, dz);
+  if (horiz > 1e-3 && cam.y > y - 0.3 && cam.y < y + 2.4 * hgt) {
+    const along = ((x - cam.x) * dx + (z - cam.z) * dz) / horiz;
+    const near = NPC_OCCLUDE_NEAR * hgt * (radius / NPC_OCCLUDE_R);
+    if (along > -0.15 && along < horiz - 0.45 && Math.hypot(x - cam.x, z - cam.z) < near) return true;
+  }
+  const steps = 16;
+  for (let i = 0; i <= steps; i++) {
+    const t = (i / steps) * end;
+    const py = cam.y + dy * t;
+    if (py < y - 0.1 || py > y + 1.35 * hgt) continue;
+    if (Math.hypot(cam.x + dx * t - x, cam.z + dz * t - z) < r) return true;
+  }
+  return false;
+}
 const LINE_MAT = new THREE.LineBasicMaterial({ color: '#e8e3c9', transparent: true, opacity: 0.8 });
 const BOBBER_GEO = new THREE.SphereGeometry(0.07, 6, 4);
 const BOBBER_MAT = new THREE.MeshLambertMaterial({ color: '#e63946' });
@@ -292,6 +344,20 @@ export class NpcView {
    */
   /** Bocadillos callados (momento de recompensa: que ningún «¡Buenos días!» tape a tu gatito). */
   private quiet = false;
+  /**
+   * Lo que la cámara de tercera persona tiene que ver (el pecho de tu gatito, coordenadas del barco):
+   * los gatitos que quedan en medio se ocultan. null (primera persona, foco de un panel) = nadie.
+   */
+  private viewTarget: { x: number; y: number; z: number } | null = null;
+
+  setViewTarget(p: { x: number; y: number; z: number } | null): void {
+    this.viewTarget = p && Number.isFinite(p.x + p.y + p.z) ? { x: p.x, y: p.y, z: p.z } : null;
+  }
+
+  /** ¿Está oculto este gatito por tapar a tu gatito? (pruebas y escenas) */
+  occludes(id: string): boolean {
+    return !!this.entries.get(id)?.occluded;
+  }
 
   setQuiet(on: boolean): void {
     this.quiet = !!on;
@@ -398,6 +464,10 @@ export class NpcView {
       const near = cameraInsideNpc(_cam, info.x, info.y, info.z, n.appearance.height);
       const visible = n.activity !== 'away' && (hideAboveLevel === null || level <= hideAboveLevel) && !near;
       e.container.visible = visible;
+      // Entre la cámara y tu gatito: se oculta (el contenedor sigue visible: sigue siendo sólido).
+      const occluded = visible && !talking && this.viewTarget !== null && npcBlocksView(_cam, this.viewTarget, info.x, info.y, info.z, n.appearance.height, e.occluded ? NPC_OCCLUDE_SHOW_R : NPC_OCCLUDE_R);
+      e.occluded = occluded;
+      e.rig.root.visible = !occluded;
       e.container.position.set(info.x, info.y, info.z);
       if (info.snap) e.yaw = info.yaw;
       else e.yaw += wrapAngle(info.yaw - e.yaw) * Math.min(1, dt * 8);
@@ -417,7 +487,7 @@ export class NpcView {
       }
       // Hecho el saltito, no se repite mientras le sigas mirando.
       if (e.notice >= NPC_NOTICE_TIME && !looks) e.notice = -1;
-      this.updateFishingLine(e, info, state, visible);
+      this.updateFishingLine(e, info, state, visible && !occluded);
       // bocadillo
       const saying = n.say && state.time < n.say.until && !near ? n.say.text : null;
       e.bubble.setFov(fov);
@@ -426,7 +496,7 @@ export class NpcView {
       // algo más, de rodillas o en el suelo algo menos y tumbado a ras de la cama
       const headY = info.pose === 'lie' ? 0.7 : (BUBBLE_HEAD_Y[info.pose] ?? 1.45) * n.appearance.height;
       _p.set(info.x, info.y + headY, info.z);
-      e.bubble.update(_p, _cam, visible, dt);
+      e.bubble.update(_p, _cam, visible && !occluded, dt);
     }
     for (const [id, e] of this.entries) {
       if (!alive.has(id)) {

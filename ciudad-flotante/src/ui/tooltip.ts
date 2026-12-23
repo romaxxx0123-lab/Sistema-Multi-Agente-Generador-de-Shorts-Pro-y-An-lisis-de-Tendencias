@@ -1,8 +1,25 @@
 /**
  * Descripción emergente que sigue a un elemento (ranuras, recetas, botones con información).
  * Vive en la capa escalada de la interfaz: las coordenadas se convierten con `scale`.
+ *
+ * Sin tooltips del navegador: dentro de la interfaz del juego (`.ui-root`, que incluye el modo
+ * construcción), un `data-tip="…"` (o un `title` que se quedara) sale en este cartelito al pasar el
+ * ratón. El `title` se retira del elemento al entrar, así el navegador nunca pinta su recuadro gris.
  */
-import { patch, type VInput } from './vdom';
+import { h, patch, type VInput } from './vdom';
+
+/** Elementos con cartelito corto. */
+const HINT_SEL = '[data-tip], [title]';
+
+/** Pasa el `title` de un elemento a `data-tip` (el navegador ya no lo enseña) y devuelve el texto. */
+export function takeHint(el: Element): string {
+  const t = el.getAttribute('title');
+  if (t !== null) {
+    if (t) el.setAttribute('data-tip', t);
+    el.removeAttribute('title');
+  }
+  return el.getAttribute('data-tip') ?? '';
+}
 
 export class Tooltip {
   readonly el: HTMLElement;
@@ -11,25 +28,55 @@ export class Tooltip {
   /** Factor de escala de la interfaz (zoom CSS). */
   scale = 1;
   private acc = 0;
+  /** Elemento cuyo cartelito corto (`data-tip`) se ve ahora (null si no es uno de esos). */
+  private hintAnchor: Element | null = null;
 
   constructor(layer: HTMLElement) {
     this.el = document.createElement('div');
     this.el.className = 'ui-tip';
     this.el.setAttribute('role', 'tooltip');
     layer.appendChild(this.el);
+    const doc = layer.ownerDocument as Document | null | undefined;
+    doc?.addEventListener?.('mouseover', (e: Event) => this.onHintOver(e as MouseEvent));
+    doc?.addEventListener?.('mouseout', (e: Event) => this.onHintOut(e as MouseEvent));
   }
 
   /** Muestra la descripción junto a `anchor`. `content` se vuelve a evaluar en cada `update`. */
   show(anchor: Element, content: () => VInput): void {
     this.anchor = anchor;
     this.content = content;
+    this.hintAnchor = null;
     this.acc = 0;
     this.render();
   }
 
   hide(): void {
     this.anchor = null;
+    this.hintAnchor = null;
     this.el.classList.remove('show');
+  }
+
+  /** Ratón sobre algo con `data-tip` (o `title`) dentro de la interfaz del juego: cartelito corto. */
+  private onHintOver(e: MouseEvent): void {
+    const t = e.target as Element | null;
+    const el = t?.closest?.(HINT_SEL) ?? null;
+    if (!el || !el.closest('.ui-root')) return;
+    const text = takeHint(el);
+    if (!text || el === this.hintAnchor) return;
+    // Una descripción rica (ranura, receta) que contiene este elemento tiene prioridad.
+    if (this.anchor && !this.hintAnchor && this.anchor !== el && this.anchor.contains(el)) return;
+    this.show(el, () => h('div', { class: 'tip-hint' }, takeHint(el)));
+    this.hintAnchor = el;
+    this.render();
+  }
+
+  private onHintOut(e: MouseEvent): void {
+    const a = this.hintAnchor;
+    if (!a || this.anchor !== a) return;
+    const to = e.relatedTarget as Node | null;
+    if (to && a.contains(to)) return;
+    // Al pasar a otro elemento con cartelito, `mouseover` ya lo cambia.
+    this.hide();
   }
 
   get visible(): boolean {
@@ -67,6 +114,12 @@ export class Tooltip {
     if (x + tw > vw - 8) x = r.left - 10 - tw;
     if (x < 8) x = Math.min(vw - tw - 8, Math.max(8, r.left));
     let y = r.top;
+    // Cartelito corto: encima del elemento y centrado (no tapa a sus vecinos de fila); si no cabe, debajo.
+    if (this.hintAnchor === a) {
+      x = Math.min(vw - tw - 8, Math.max(8, r.left + r.width / 2 - tw / 2));
+      y = r.top - th - 8;
+      if (y < 8) y = r.bottom + 8;
+    }
     if (y + th > vh - 8) y = vh - th - 8;
     if (y < 8) y = 8;
     this.el.style.left = `${x / s}px`;

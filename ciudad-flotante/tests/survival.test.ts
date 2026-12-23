@@ -627,8 +627,8 @@ describe('sueño', () => {
 
   it('se despierta antes si no está a gusto: sed, hambre, fuego, tormenta o un evento', () => {
     const cases: [string, (sim: Simulation) => void, RegExp][] = [
-      ['sed', (sim) => setNeeds(sim, { thirst: 7.9 }), /sed/],
-      ['hambre', (sim) => setNeeds(sim, { hunger: 7.9 }), /hambre/],
+      ['sed', (sim) => setNeeds(sim, { thirst: 7.9 }), /^¡Sed, bebe!$/],
+      ['hambre', (sim) => setNeeds(sim, { hunger: 7.9 }), /^¡Hambre, come!$/],
       ['fuego', (sim) => (mod(sim, 'almacen').fire = 10), /Fuego a bordo/],
       ['tormenta', (sim) => (sim.state.weather.kind = 'tormenta'), /tormenta/],
       [
@@ -1589,21 +1589,27 @@ describe('tutorial', () => {
     expect(sim.state.tutorial.done).toContain('mover');
   });
 
-  it('deja al menos 20 min entre pasos y salta los que no aplican', () => {
+  it('deja una pausa corta antes de un paso de la cinta (20 min antes de un consejo de después) y salta los que no aplican', () => {
     const { sim } = setup();
     tutorial.markTutorial(sim, 'mover');
     expect(tutorial.currentTutorial(sim)).toBeNull();
-    sim.state.time += 19;
+    sim.state.time += tutorial.TUTORIAL_GAP_CORE_MIN - 1;
     expect(tutorial.currentTutorial(sim)).toBeNull();
     sim.state.time += 1;
-    // Sin restos flotando, el gancho espera; comer, sin hambre ni sed de verdad, también (antes salía
-    // «Comer y beber» con hambre 73 y sed 64): toca la hoja del cuaderno.
-    expect(tutorial.currentTutorial(sim)?.id).toBe('cuaderno');
+    // Sin restos flotando ni encargo, el gancho espera; comer, sin hambre, también: toca la caña.
+    expect(tutorial.currentTutorial(sim)?.id).toBe('fabricar');
     sim.state.debris.push({ id: 77, kind: 'tablones', pos: { x: 30, z: 10 }, vel: { x: -1, z: 0 }, loot: [], spin: 0 });
     const step = tutorial.currentTutorial(sim)!;
     expect(step.id).toBe('gancho');
     expect(step.index).toBe(2);
     expect(step.total).toBe(tutorial.TUTORIAL_STEPS.length);
+    // Un consejo de después (la hoja del cuaderno) espera los 20 min de siempre.
+    for (const id of ['gancho', 'fabricar', 'pescar', 'cocinar', 'comer', 'beber', 'dormir', 'construir']) tutorial.markTutorial(sim, id);
+    sim.state.time += tutorial.TUTORIAL_GAP_CORE_MIN;
+    setNeeds(sim, { hunger: 90, thirst: 90, energy: 95 });
+    expect(tutorial.currentTutorial(sim)).toBeNull();
+    sim.state.time += tutorial.TUTORIAL_GAP_MIN - tutorial.TUTORIAL_GAP_CORE_MIN;
+    expect(tutorial.currentTutorial(sim)?.id).toBe('cuaderno');
   });
 
   it('los pasos hechos fuera de orden se saltan y "dormir" espera a la noche', () => {
@@ -2486,9 +2492,9 @@ describe('guardado: campos de la ronda de contenido 2', () => {
 });
 
 describe('tutorial: cuaderno y mejoras', () => {
-  it('«cuaderno» llega tras comer si llevas una hoja sin leer, y leerla lo completa', () => {
+  it('«cuaderno» llega tras el recorrido principal si llevas una hoja sin leer, y leerla lo completa', () => {
     const { sim } = setup();
-    for (const id of ['mover', 'gancho', 'comer']) tutorial.markTutorial(sim, id);
+    for (const id of ['mover', 'gancho', 'fabricar', 'pescar', 'cocinar', 'comer', 'beber', 'dormir', 'construir']) tutorial.markTutorial(sim, id);
     sim.state.time += 30;
     const step = tutorial.currentTutorial(sim)!;
     expect(step.id).toBe('cuaderno');

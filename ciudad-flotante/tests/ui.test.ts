@@ -36,7 +36,7 @@ import { h, patch, type VNode } from '../src/ui/vdom';
 import { richKeys } from '../src/ui/widgets';
 import type { UiEnv } from '../src/ui/env';
 import { EVENT_HEADLINE, firstClause, Hud, MAX_TOASTS, pushToast, toastHeadline, toastShape, type ToastEntry } from '../src/ui/hud';
-import { progressRing, wieldFromSlot } from '../src/ui/panels/inventory';
+import { diaryShort, progressRing, wieldFromSlot } from '../src/ui/panels/inventory';
 import { addFuel, demolishLossNote, FUEL_BATCH, stationTutorial } from '../src/ui/panels/station';
 import { clickMode, containerGrid, modeQty, playerSlotFor, quickMove, storeAll, takeAllFrom } from '../src/ui/panels/transfer';
 import { CELL, HOTBAR_SLOTS, LEVEL_H, SHIP_ORIGIN_X } from '../src/sim/constants';
@@ -1105,7 +1105,8 @@ describe('c2-ui: relaciones, cuaderno y llegada', () => {
     env.ps.tab = 'diario';
     env.ps.diary = 'cuaderno';
     let t = vtext(renderInventory(env));
-    expect(t).toContain('Cuaderno del Albatros');
+    // La sección va en un marcador de libro con su nombre corto.
+    expect(t).toContain('Cuaderno');
     expect(t).toContain(storyStatus(sim).summary);
     expect(t).toContain('Pág. 1');
     expect(t).toContain('¿?');
@@ -2481,5 +2482,24 @@ describe('interfaz de juego, ola 2: diario, lo terminado, intro y portada', () =
     }
     unstageCats(staged);
     expect(JSON.stringify(sim.state.npcs)).toBe(before);
+  });
+});
+
+describe('ola6: diario corto', () => {
+  it('diaryShort deja las entradas en pocas palabras (también las de partidas viejas)', () => {
+    expect(diaryShort('Obra iniciada: Camarote (40 min; ayuda con el martillo para acabar antes)')).toBe('Camarote en obra');
+    expect(diaryShort('Mejora iniciada: Almacén con altillo (1 h). Mientras dura la obra se puede seguir usando')).toBe('Almacén con altillo en obra');
+    expect(diaryShort('Caña de pescar lista en el banco de trabajo (a la barra · 6)')).toBe('Caña de pescar lista');
+    expect(diaryShort('Ampliación del casco iniciada (2 h; ayuda con el martillo en la proa)')).toBe('Ampliación del casco iniciada');
+    expect(diaryShort('Camarote en obra')).toBe('Camarote en obra');
+  });
+
+  it('el diario de una partida nueva arranca con entradas cortas (3 a 6 palabras)', () => {
+    const st = createNewGame(1);
+    for (const e of st.log) {
+      const words = diaryShort(e.text).split(/\s+/).filter(Boolean).length;
+      expect(words, e.text).toBeGreaterThanOrEqual(3);
+      expect(words, e.text).toBeLessThanOrEqual(6);
+    }
   });
 });
