@@ -832,6 +832,25 @@
   text-shadow: var(--stroke-2);
 }
 
+/* El día nuevo, sin la mancha oscura de antes: letras contorneadas y la región en un banderín
+ * de papel (como los avisos). */
+.hud .hud-banner.day {
+  background: none;
+}
+
+.hud .hud-banner.day .bn-name {
+  display: inline-block;
+  margin-top: 4px;
+  padding: 2px 16px 3px;
+  border: 3px solid var(--line);
+  border-radius: 999px;
+  background: linear-gradient(180deg, #fffaf0, var(--th-paper-lo, #f3e2bb));
+  color: var(--th-paper-ink, #3b2a18);
+  text-shadow: none;
+  box-shadow: 0 4px 0 var(--line-soft);
+  animation: th-pop-in 0.5s var(--bounce) 0.15s backwards;
+}
+
 .hud-banner .bn-title {
   font-family: var(--font-game);
   font-weight: 600;

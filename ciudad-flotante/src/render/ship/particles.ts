@@ -141,6 +141,31 @@ export class Particles {
     }
   }
 
+  /** Pisada a la carrera: dos soplos de polvillo pequeños que salen hacia atrás (dx, dz: dirección de la carrera). */
+  emitStep(x: number, y: number, z: number, level: number, dx: number, dz: number): void {
+    for (let i = 0; i < 2; i++) {
+      if (this.puffs.length >= MAX_PUFFS) this.puffs.shift();
+      const side = i ? 1 : -1;
+      this.puffs.push({
+        x: x - dx * 0.15 + dz * 0.08 * side,
+        y: y + 0.04,
+        z: z - dz * 0.15 - dx * 0.08 * side,
+        vx: -dx * (0.5 + this.rnd() * 0.4) + dz * 0.25 * side,
+        vy: 0.3 + this.rnd() * 0.25,
+        vz: -dz * (0.5 + this.rnd() * 0.4) - dx * 0.25 * side,
+        age: 0,
+        life: 0.35 + this.rnd() * 0.2,
+        s0: 0.05,
+        s1: 0.13 + this.rnd() * 0.05,
+        rot: this.rnd() * 6,
+        level,
+        color: PUFF_COLORS.dust.clone().multiplyScalar(0.94 + this.rnd() * 0.1),
+        drag: 0.15,
+        ceil: Infinity,
+      });
+    }
+  }
+
   /** Emite una bocanada. `sheltered` = bajo techo: no la arrastra el viento y se disipa antes. */
   emitPuff(kind: PuffKind, x: number, y: number, z: number, level: number, size = 1, vy = 0.8, sheltered = false): void {
     if (this.puffs.length >= MAX_PUFFS) this.puffs.shift();

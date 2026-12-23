@@ -260,8 +260,10 @@ export class ShipView {
   private tintKey = '';
   /** Halos de lámparas y faroles (y su reflejo en el agua), de noche. */
   readonly halos: ShipHalos;
+  /** Distribución con la que se colocan los charcos de luz de los halos. */
+  private haloLayout: ShipLayout | null = null;
   /** Seguimiento del salto del jugador (polvillo al caer). */
-  private jump: { y: number | null; vy: number; air: number } = { y: null, vy: 0, air: 0 };
+  private jump: { y: number | null; vy: number; air: number; x: number; z: number; step: number } = { y: null, vy: 0, air: 0, x: 0, z: 0, step: 0 };
   /** Contornos de tinta de los muebles visibles (cambia con la calidad). */
   private outlineOn = outlinesOn();
   private siteKey = '';
@@ -297,7 +299,7 @@ export class ShipView {
    * `stagedFrames` = frames dedicados a adelantar trabajo; `lastBakedVertices` = vértices
    * fusionados para el último cambio.
    */
-  readonly stats = { dustPuffs: 0, rebuilds: 0, levelRebuilds: 0, lastRebuildLevels: 0, structRebuilds: 0, solidBakes: 0, furnitureBakes: 0, prebakes: 0, siteBuilds: 0, stagedFrames: 0, lastBakedVertices: 0, lastStructMs: 0, tintPasses: 0, hullRebuilds: 0, lastRebuildMs: 0, staticMeshes: 0, triangles: 0 };
+  readonly stats = { dustPuffs: 0, stepPuffs: 0, rebuilds: 0, levelRebuilds: 0, lastRebuildLevels: 0, structRebuilds: 0, solidBakes: 0, furnitureBakes: 0, prebakes: 0, siteBuilds: 0, stagedFrames: 0, lastBakedVertices: 0, lastStructMs: 0, tintPasses: 0, hullRebuilds: 0, lastRebuildMs: 0, staticMeshes: 0, triangles: 0 };
 
   constructor(readonly root: THREE.Group) {
     this.group.name = 'barco';
@@ -309,6 +311,14 @@ export class ShipView {
     this.group.add(this.outfit.group);
     this.halos = new ShipHalos(sceneGlow());
     this.group.add(this.halos.group);
+    // charcos de luz solo sobre cubierta o techo que se pisa
+    this.halos.floorAt = (lv, x, z) => {
+      const L = this.haloLayout;
+      if (!L) return false;
+      const c = pointToCell(x, z, L.width);
+      const k = getCell(L, lv, c.x, c.z)?.kind;
+      return k === 'deck' || k === 'roof';
+    };
     const cg = new GeoBuilder();
     crateModel(cg, 0, 0, 0, 0.62, 0.5, 0.62, '#c8995f');
     cg.box(-0.33, 0.18, -0.06, 0.33, 0.22, 0.06, '#d6b97b');
@@ -495,6 +505,7 @@ export class ShipView {
     // contornos de grupos de muebles más allá de donde se desvanece la línea: ni se dibujan
     if (olOn) this.cullOutlines(_v);
     // halos de lámparas y faroles (los del aparejo van con los techos)
+    this.haloLayout = layout;
     this.halos.setSpots(this.lightSpots, this.outfit.lamps, this.hull ? this.hull.anchors.floodlight : null, layout.levels);
     // dentro de una habitación, las ventanas no brillan hacia dentro
     const camAt = pointToCell(_v.x, _v.z, layout.width);
@@ -1313,16 +1324,33 @@ export class ShipView {
   private trackJump(state: GameState, dt: number): void {
     const p = state.player.pos;
     const j = this.jump;
-    if (!(dt > 0) || j.y === null || Math.abs(p.y - j.y) > 1.5) {
+    if (!(dt > 0) || j.y === null || Math.abs(p.y - j.y) > 1.5 || Math.hypot(p.x - j.x, p.z - j.z) > 1.5) {
       // primer frame, pausa o teletransporte
       j.y = p.y;
       j.vy = 0;
       j.air = 0;
+      j.x = p.x;
+      j.z = p.z;
       return;
     }
     const vy = (p.y - j.y) / dt;
+    const hx = (p.x - j.x) / dt;
+    const hz = (p.z - j.z) / dt;
     j.y = p.y;
-    if (j.air === 0 && (vy > 2.6 || vy < -4.5)) {
+    j.x = p.x;
+    j.z = p.z;
+    // a la carrera por el suelo: polvillo en las pisadas
+    const hs = Math.hypot(hx, hz);
+    if (j.air === 0 && Math.abs(vy) < 0.5 && hs > 4.2 && state.player.alive) {
+      j.step -= dt;
+      if (j.step <= 0) {
+        j.step = 0.27;
+        this.particles.emitStep(p.x, p.y, p.z, levelOfY(p.y), hx / hs, hz / hs);
+        this.stats.stepPuffs++;
+      }
+    } else j.step = 0.1;
+    // impulso del salto (JUMP_SPEED 5,4 m/s; subir escaleras corriendo no pasa de ~4,2) o caída libre
+    if (j.air === 0 && (vy > 4.6 || vy < -4.5)) {
       j.air = 1e-3;
       // despegue: un soplo pequeño
       if (vy > 0 && state.player.alive) this.particles.emitDust(p.x, p.y - vy * dt, p.z, levelOfY(p.y), 0.35);

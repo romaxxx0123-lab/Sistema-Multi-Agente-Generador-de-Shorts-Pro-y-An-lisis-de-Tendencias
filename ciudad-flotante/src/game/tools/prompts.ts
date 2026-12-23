@@ -11,7 +11,7 @@
  * abre el panel con el resto de opciones (`propQuick`, `crateQuick`).
  */
 import { HULL_EXPANSION, moduleDef, type InteractKind } from '../../data/modules';
-import { sleepBlocker } from '../../sim/actions';
+import { SLEEP_NIGHT_FROM, sleepBlocker } from '../../sim/actions';
 import { WATER_PER_DRINK } from '../../sim/constants';
 import { findModule } from '../../sim/helpers';
 import { viveroStatus } from '../../sim/stations';
@@ -167,7 +167,7 @@ export function propPrompt(sim: Simulation, prop: PropInstance): PromptInfo | nu
       // Solo se dice de quién es la cama si es de otro habitante (la ocuparías tú).
       const owner = m.beds[bed];
       const npc = owner && owner !== 'player' ? st.npcs.find((n) => n.id === owner) : null;
-      return { key: 'E', text: 'Dormir', sub: why ?? (npc ? `Cama de ${npc.name}` : undefined), disabled: !!why };
+      return { key: 'E', text: 'Dormir', sub: why ? sleepShort(why) : npc ? `Cama de ${npc.name}` : undefined, disabled: !!why };
     }
     case 'cocina': {
       const ss = sim.stationStatus(m.id);
@@ -273,4 +273,14 @@ export function sitePrompt(sim: Simulation, moduleId: number, hasHammer: boolean
   const helpers = cs.builders > 0 ? `🔨 ×${cs.builders}` : undefined;
   const sub = hasHammer ? (working ? `Martilleando… ${helpers ?? ''}`.trim() : helpers) : 'Falta martillo';
   return { key: 'Mantén E', text: `${what}: ${name} ${pct} %`, sub, progress: cs.progress, disabled: !hasHammer };
+}
+
+/**
+ * Motivo para no dormir, en corto para el aviso del HUD (el juego habla poco): «Sin sueño · desde
+ * las 21:00» en vez del párrafo de la simulación; los demás, hasta el primer paréntesis o punto.
+ */
+export function sleepShort(why: string): string {
+  if (/^No tienes sueño/.test(why)) return `Sin sueño · desde las ${SLEEP_NIGHT_FROM}:00`;
+  const cut = why.search(/ \(|\. /);
+  return cut > 0 ? why.slice(0, cut) : why;
 }

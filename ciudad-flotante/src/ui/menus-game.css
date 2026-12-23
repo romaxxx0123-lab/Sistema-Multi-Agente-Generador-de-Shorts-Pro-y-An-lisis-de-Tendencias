@@ -37,7 +37,8 @@
 
 .ui-root .gm-front,
 .ui-root .gm-pause,
-.ui-root .gm-death {
+.ui-root .gm-death,
+.ui-root .menu-arrival {
   --gm-ink: #4a2f17;
   --gm-ink-soft: #7a5532;
   --gm-paper-hi: #fff6dc;

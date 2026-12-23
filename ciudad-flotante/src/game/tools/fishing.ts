@@ -20,7 +20,7 @@ import type { ToolEnv } from './env';
 import type { RailInfo } from './targets';
 import { fightLabel, fishLabel, fishVivo, ReelGame, ReelView } from './minigame';
 import type { CatchResult, HookedView } from '../../sim/collection';
-import { showCatchCard, watchCollection } from '../../ui/collection';
+import { fishSvg, showCatchCard, watchCollection } from '../../ui/collection';
 
 /**
  * `fight`: tras el clic en la picada, pelea con el pez (ver `ReelGame`): mantener el clic tira,
@@ -168,7 +168,7 @@ export class FishingTool {
     this.reelSfx = 0;
     this.holding = true;
     const motion = (this.env.ctx as { settings?: { cameraMotion?: number } }).settings?.cameraMotion;
-    this.view.show(hooked ? fightLabel(hooked.temper, hooked.rarity, size) : fishLabel(size), motion === 0, hooked?.rarity ?? null);
+    this.view.show(hooked ? fightLabel(hooked.temper, hooked.rarity, size) : fishLabel(size), motion === 0, hooked?.rarity ?? null, hooked ? fishSvg(hooked.id, 'reel') : null);
     this.jerksSeen = 0;
     // Un pez raro o legendario se anuncia con destellos en el corcho.
     if (hooked && (hooked.rarity === 'rara' || hooked.rarity === 'legendaria')) {

@@ -96,6 +96,19 @@ Props: el frente del modelo mira a -z local con `rot = 0`; el eje largo va en x 
 | audio | `src/audio/**` |
 | núcleo (integración) | `src/core/**`, `src/data/**`, `src/sim/{types,constants,ship,physics,nav,inventory,helpers,time,newGame,Simulation}.ts`, `src/game/{Game,context,types,Input,debug}.ts`, `src/main.ts`, `src/ui/base.css` |
 
+### Módulos de presentación de la interfaz de videojuego (olas 1 y 2)
+
+| Módulo | Qué hace |
+|---|---|
+| `src/ui/transition.ts` | Transiciones de pantalla completa: iris de gatito, fundido, sueño, amanecer y parpadeo (~0,2 s, cortes de cámara sin balanceo). Avanzan con `update(dt)`; `mid` corre con la pantalla tapada. |
+| `src/ui/intro.ts` | Intro de partida nueva: planos de cámara con rótulos letra a letra y logotipo final. Se salta con Esc, Espacio, Intro o clic. |
+| `src/ui/pitch.ts` | Tono de los sonidos de interfaz (lista y lengüetas). |
+| `src/audio/music.ts` | Banda sonora adaptativa: estados, temas y cortinillas a partir del leitmotiv. |
+| `src/audio/musicSynth.ts` | Instrumentos sintetizados y notas prerenderizadas. |
+| `src/audio/musicPlayer.ts` | Reproducción con lookahead, fundidos y ducking. |
+| `src/build/thumbs.ts` | Miniaturas 3D de los módulos para la barra del modo construcción. |
+| `src/game/tools/focus.ts` | Foco de cámara de los paneles (cálculo puro y `FocusDriver`). |
+
 ## 7. Pruebas
 
 - `npm test` — tests de simulación (Vitest).

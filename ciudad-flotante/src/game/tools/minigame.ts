@@ -341,6 +341,12 @@ const CSS = `
 .mg-reel.jerk .mg-bar{animation:mg-shake .07s linear infinite}
 .mg-reel.calm.jerk .mg-bar{animation:none}
 .mg-col{position:relative}
+.mg-progwrap{position:relative}
+.mg-progwrap .mg-fish{z-index:1;filter:drop-shadow(0 2px 0 rgba(18,35,58,.5))}
+.mg-fish.mg-sil{width:40px;height:27px;margin:0 0 -13px -20px}
+.mg-fish.mg-sil svg{width:40px;height:27px;filter:brightness(0) invert(1) drop-shadow(0 0 1.5px #12233a)}
+.mg-reel.r-rara .mg-fish.mg-sil svg{filter:brightness(0) invert(1) drop-shadow(0 0 3px #c39bff) drop-shadow(0 0 1px #7a4fd0)}
+.mg-reel.r-legendaria .mg-fish.mg-sil svg{filter:brightness(0) invert(1) drop-shadow(0 0 4px #ffe070) drop-shadow(0 0 1px #f5a524)}
 .mg-end{font-size:22px}
 .mg-end.good{color:#c9ff9c}
 .mg-end.bad{color:#ffb39f}
@@ -373,7 +379,7 @@ export class ReelView {
     const r = document.createElement('div');
     r.className = 'mg-reel';
     r.setAttribute('aria-hidden', 'true');
-    r.innerHTML = `<div class="mg-col"><div class="mg-title"></div><div class="mg-bar"><div class="mg-zone"></div><div class="mg-knob"></div></div><div class="mg-sub"><b>Clic</b>Mantén</div><div class="mg-jerk">¡Tirón!</div></div><div class="mg-prog"><div class="mg-fill"></div><div class="mg-fish">${FISH_SVG}</div></div>`;
+    r.innerHTML = `<div class="mg-col"><div class="mg-title"></div><div class="mg-bar"><div class="mg-zone"></div><div class="mg-knob"></div></div><div class="mg-sub"><b>Clic</b>Mantén</div><div class="mg-jerk">¡Tirón!</div></div><div class="mg-progwrap"><div class="mg-prog"><div class="mg-fill"></div></div><div class="mg-fish">${FISH_SVG}</div></div>`;
     document.body.appendChild(r);
     this.root = r;
     this.zone = r.querySelector('.mg-zone');
@@ -385,10 +391,18 @@ export class ReelView {
     return true;
   }
 
-  /** `calm`: sin temblores (ajuste «movimiento de cámara» a 0). `rarity`: tiñe el pez de la barra (rara, legendaria). */
-  show(label: string, calm = false, rarity: FishRarity | null = null): void {
+  /**
+   * `calm`: sin temblores (ajuste «movimiento de cámara» a 0). `rarity`: tiñe el pez de la barra (rara,
+   * legendaria). `silhouette`: dibujo SVG de la especie enganchada, que sube por la barra como sombra
+   * clara (se adivina la forma; la especie se ve al sacarlo).
+   */
+  show(label: string, calm = false, rarity: FishRarity | null = null, silhouette: string | null = null): void {
     if (!this.ensure() || !this.root) return;
     this.visible = true;
+    if (this.fish) {
+      this.fish.innerHTML = silhouette ?? FISH_SVG;
+      this.fish.classList.toggle('mg-sil', !!silhouette);
+    }
     this.root.classList.toggle('calm', calm);
     this.root.classList.toggle('r-rara', rarity === 'rara');
     this.root.classList.toggle('r-legendaria', rarity === 'legendaria');

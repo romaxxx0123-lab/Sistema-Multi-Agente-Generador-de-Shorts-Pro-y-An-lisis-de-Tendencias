@@ -148,6 +148,8 @@ export function metricValue(st: GameState, m: AchievementMetric): number {
       return st.quests?.done ?? 0;
     case 'amistades':
       return friendshipCount(st);
+    case 'favores':
+      return Math.max(0, ...Object.values(st.quests?.favors ?? {}));
     case 'habitantes':
       return st.npcs.length;
     case 'millas':

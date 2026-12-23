@@ -255,10 +255,35 @@ function toonGradient(): THREE.DataTexture {
   return toonRamp;
 }
 
+/** Fuerza del brillo de borde del pelaje (aclara el contorno por dentro de la línea de tinta). */
+export const FUR_RIM = 0.55;
+
+/**
+ * Brillo de borde del pelaje: las caras que se ven de canto reciben un poco más de la luz que ya
+ * tienen (pelo esponjoso a contraluz, como en los juegos de Nintendo; de noche no brilla solo). Va
+ * dentro de la línea de tinta del contorno: juntos dan el aspecto de dibujo. Unas operaciones por píxel.
+ */
+function withFurRim(m: THREE.MeshToonMaterial): THREE.MeshToonMaterial {
+  m.onBeforeCompile = (shader) => {
+    shader.fragmentShader = shader.fragmentShader.replace(
+      '#include <lights_fragment_end>',
+      `#include <lights_fragment_end>
+	{
+		// proporcional a la luz que ya recibe: de noche no brilla solo
+		float furRim = 1.0 + pow( 1.0 - saturate( dot( geometryNormal, geometryViewDir ) ), 2.5 ) * ${FUR_RIM.toFixed(3)};
+		reflectedLight.directDiffuse *= furRim;
+		reflectedLight.indirectDiffuse *= furRim;
+	}`,
+    );
+  };
+  m.customProgramCacheKey = () => 'ciudad-flotante-pelaje-v1';
+  return m;
+}
+
 /** Materiales compartidos por todos los personajes (normal y resaltado). */
 function materials(): [THREE.MeshToonMaterial, THREE.MeshToonMaterial] {
-  sharedMaterial ??= new THREE.MeshToonMaterial({ vertexColors: true, gradientMap: toonGradient() });
-  highlightMaterial ??= new THREE.MeshToonMaterial({ vertexColors: true, gradientMap: toonGradient(), emissive: new THREE.Color('#5a4520') });
+  sharedMaterial ??= withFurRim(new THREE.MeshToonMaterial({ vertexColors: true, gradientMap: toonGradient() }));
+  highlightMaterial ??= withFurRim(new THREE.MeshToonMaterial({ vertexColors: true, gradientMap: toonGradient(), emissive: new THREE.Color('#5a4520') }));
   sharedMaterial.name = 'personaje';
   highlightMaterial.name = 'personaje-resaltado';
   return [sharedMaterial, highlightMaterial];

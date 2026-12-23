@@ -186,6 +186,16 @@ export function toastHeadline(text: string): { title: string; glyph: string | nu
   return { title: firstClause(text), glyph: null };
 }
 
+/**
+ * Con un menú a pantalla completa delante (portada, pausa, muerte, intro, llegada), los avisos que
+ * no son de peligro y el rótulo en curso esperan: su reloj no corre (salen al volver al juego).
+ */
+export function holdForMenu(toasts: readonly ToastEntry[], banner: { born: number } | undefined, dt: number): void {
+  if (!(dt > 0)) return;
+  for (const t of toasts) if (t.kind !== 'danger') t.born += dt;
+  if (banner) banner.born += dt;
+}
+
 /** Aviso en pantalla (estado puro de la cola; el HUD lo pinta). */
 export interface ToastEntry {
   id: number;
@@ -481,10 +491,7 @@ export class Hud {
     const now = this.time;
     // Con un menú delante, los avisos que no son de peligro y los rótulos esperan (no caducan).
     this.menuHold = !!(opts.menuOpen || opts.quiet);
-    if (this.menuHold && dt > 0) {
-      for (const t of this.toasts) if (t.kind !== 'danger') t.born += dt;
-      if (this.banners[0]) this.banners[0].born += dt;
-    }
+    if (this.menuHold) holdForMenu(this.toasts, this.banners[0], dt);
     this.toasts = this.toasts.filter((t) => now - t.born < t.ttl);
     this.feed = this.feed.filter((f) => now - f.born < 3.4);
     while (this.banners.length && now - this.banners[0]!.born > this.banners[0]!.ttl) {

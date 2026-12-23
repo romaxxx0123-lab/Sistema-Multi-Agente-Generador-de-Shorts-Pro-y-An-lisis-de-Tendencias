@@ -342,6 +342,33 @@ clic derecho o F usa el consumible seleccionado. Modelo en mano en primera perso
 HUD discreto, barra rápida, avisos, paneles de inventario/fabricación/diario/estado del barco,
 estaciones, almacenes, cajas, habitantes, timón (rumbo y avistamientos), comercio, menús principal,
 de pausa y de muerte, ajustes, tutorial no intrusivo, iconos SVG propios.
+Interfaz de videojuego (olas 1 y 2): materiales físicos (madera, latón, papel, lona, corcho),
+letra Fredoka, contornos azul tinta, entradas con muelle y cursor de zarpa (`theme.css`, `*-game.css`).
+- **Paneles acoplados** a la derecha (≥ 1000 px; centrados si la ventana es más estrecha):
+  - Teclado: flechas/WASD mueven un aro de latón entre ranuras, recetas y botones; Intro/Espacio aceptan; Q/E cambian de lengüeta; Esc cierra.
+  - Con el panel abierto, los rótulos («Día N», «¡Encargo cumplido!»), los avisos y lo recogido pasan a una columna bajo el reloj, en el 40 % izquierdo (`.hud-side`). Las fichas de sucesos y encargos se esconden hasta cerrarlo.
+  - Con un panel, un solo aviso: el peligro más reciente, si lo hay.
+  - Con un menú, la pausa, la portada o la intro delante, los avisos que no son de peligro esperan sin caducar. «Partida guardada» desde el menú no se repite al volver.
+- **Foco de cámara** (`src/game/tools/focus.ts`): al abrir un panel ligado al mundo, la cámara deja el objeto en el 40 % izquierdo.
+  - Estaciones: se encuadra el mueble al que se mira (fogón o despensa), desde su frente y girando como mucho 40° hacia el jugador.
+  - Habitantes: primer plano en tres cuartos. Inventario: de frente a tu gatito.
+  - Nunca atraviesa paredes ni techos.
+  - Con `cameraMotion` = 0 no hay deslizamiento: el corte se hace tras un parpadeo de ~0,2 s (transición 'parpadeo').
+- **E sobre un mueble con un gatito delante** (en su sitio de uso): manda el mueble si la mira lo alcanza a menos de `NPC_SHIELD` = 1,6 m por detrás del gatito. Para hablarle, se le mira a la cabeza.
+- **Diálogo de RPG y ficha** (`panels/npc.ts`):
+  - Texto letra a letra con voz de gatito (`voz_gato` con pitch).
+  - Opciones numeradas 1–9 y cursor; «Dar objeto» abre la mochila.
+  - Ficha de tripulante con puesto y relaciones.
+  - Esc da un paso atrás: cierra «Dar objeto» o la ficha antes que la charla.
+- **Carta náutica** (`panels/helm.ts`): pergamino con regiones, ruta e instrumentos de latón; flechas + Intro eligen rumbo.
+- **Portada, menús, intro y transiciones** (`menus.ts`, `intro.ts`, `transition.ts`):
+  - Tableros de madera con hoja cosida y opciones con zarpa.
+  - Iris de gatito, fundido, sueño (con nana), amanecer y parpadeo.
+  - La intro acaba con el logotipo y una fanfarria corta (`logo_fanfarria`).
+  - La llegada a Puerto Esperanza y el lector de hojas usan el mismo tablero y la misma hoja cosida.
+- **Comida a mano:** lo que se coge de una bandeja va a la barra rápida si es comida o bebida. Si la barra está llena, cede un material a la mochila.
+- **F o clic derecho durante un trago** se guardan y se toman al acabar.
+- **Sonidos con tono:** `ui_hover` sube 1 + 0,03·puesto al recorrer una lista (`src/ui/pitch.ts`). `ui_tab` va a 1,06 hacia delante y a 1 hacia atrás.
 
 ### Construcción — build-mode
 - **Vista:** exterior orbital, que se reencuadra al redimensionar la ventana o ampliar el casco conservando el zoom elegido. Selector de nivel con corte.
@@ -351,6 +378,10 @@ de pausa y de muerte, ajustes, tutorial no intrusivo, iconos SVG propios.
 - **Herramienta Mejorar (U):** lista de módulos mejorables y ficha con efectos, coste y tiempo. Pide confirmación y muestra el progreso. Cancelar devuelve todo lo pagado.
 - **Demolición con confirmación:** reembolso, contenido y pérdidas de agua o carga.
 - **Ampliación del casco** con su coste escalado.
+- **Barra con miniaturas 3D** (`src/build/thumbs.ts`): cada módulo se pinta una vez como un diorama, poco a poco y con su propio contexto WebGL. Sin WebGL, el icono de siempre.
+- **Ficha flotante** sobre la pieza elegida con el detalle; la barra solo lleva nombre corto, coste, candado y plano que falta.
+- **Corte de niveles:** los superiores al elegido se ocultan en la vista.
+- **Partículas `Burst`** (ghost.ts): serrín y polvo al colocar; tablas y polvo al desmontar.
 
 ### Audio — audio
 Ambiente de mar, viento, lluvia, truenos, crujidos, efectos de herramientas y UI; procedural.

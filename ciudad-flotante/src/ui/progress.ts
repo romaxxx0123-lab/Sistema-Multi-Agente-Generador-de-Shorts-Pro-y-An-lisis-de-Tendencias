@@ -19,6 +19,7 @@ import { ITEMS } from '../data/items';
 import { registerDebug } from '../game/debug';
 import type { GameContext } from '../game/context';
 import { onProgressEvent, type DaySummary, type ProgressEvent, type RankView } from '../sim/progress';
+import { dayOf } from '../sim/time';
 import { itemName } from './fmt';
 import { glyph, itemIcon } from './icons';
 import { h, patch, type VNode } from './vdom';
@@ -413,7 +414,7 @@ export class ProgressUi {
             )
           : null,
         goal ? h('div', { class: 'pg-day-goal' }, gl(goal.glyph), h('span', null, h('small', null, rank.next ? 'Siguiente rango' : 'Meta'), h('b', null, goal.title)), h('em', null, goal.text)) : null,
-        h('div', { class: 'pg-hint' }, kbd('E'), `¡A por el día ${s.day + 1}!`),
+        h('div', { class: 'pg-hint' }, kbd('E'), `¡A por el día ${Math.max(s.day + 1, dayOf(this.ctx.sim.state.time))}!`),
       ),
     );
   }

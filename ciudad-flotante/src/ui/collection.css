@@ -364,10 +364,17 @@
 .pecera {
   display: flex;
   flex-direction: column;
-  gap: 8px;
+  gap: 6px;
   min-height: 0;
   height: 100%;
   font-family: var(--font-game, 'Fredoka', sans-serif);
+}
+
+/* Dentro del Diario: ocupa lo que queda bajo la barra de vistas (como el cuaderno). */
+.diary > .pecera {
+  flex: 1;
+  min-height: 0;
+  height: auto;
 }
 
 .pz-head {
@@ -467,7 +474,7 @@
   position: relative;
   min-height: 0;
   overflow: auto;
-  padding: 10px 10px 12px;
+  padding: 8px 8px 10px;
   border: 4px solid var(--line, #12233a);
   border-radius: 18px;
   background:
@@ -484,14 +491,15 @@
 .pz-grid {
   display: grid;
   grid-template-columns: repeat(5, minmax(0, 1fr));
-  gap: 4px 4px;
+  gap: 2px 4px;
 }
 
 .pz-side {
   display: flex;
   flex-direction: column;
-  gap: 10px;
+  gap: 8px;
   min-height: 0;
+  overflow: auto;
 }
 
 .pz-cell {
@@ -499,9 +507,9 @@
   display: flex;
   flex-direction: column;
   align-items: center;
-  gap: 1px;
+  gap: 0;
   min-width: 0;
-  padding: 3px 2px 4px;
+  padding: 2px 2px 3px;
   border: 3px solid transparent;
   border-radius: 14px;
   background: rgba(255, 255, 255, 0.08);
@@ -527,12 +535,13 @@
 
 /* Ojo de buey de latón con el pez dentro. */
 .pz-port {
+  box-sizing: border-box;
   display: grid;
   place-items: center;
-  width: 60px;
-  height: 60px;
+  width: 58px;
+  height: 58px;
   overflow: hidden;
-  border: 5px solid #f4c242;
+  border: 4px solid #f4c242;
   border-radius: 50%;
   background:
     radial-gradient(circle at 32% 28%, rgba(255, 255, 255, 0.75) 0 7%, rgba(255, 255, 255, 0) 8%),
@@ -544,8 +553,8 @@
 }
 
 .pz-port svg {
-  width: 56px;
-  height: 37px;
+  width: 50px;
+  height: 33px;
   overflow: visible;
 }
 
@@ -600,7 +609,7 @@
 
 .pz-q {
   position: absolute;
-  top: 15px;
+  top: 13px;
   left: 50%;
   transform: translateX(-50%);
   color: #fff6e2;
@@ -612,8 +621,8 @@
 }
 
 .pz-q.small {
-  top: 8px;
-  font-size: 22px;
+  top: 5px;
+  font-size: 20px;
   text-shadow: var(--stroke-2);
 }
 
@@ -651,6 +660,7 @@
 
 .pz-name {
   max-width: 100%;
+  margin-top: 1px;
   overflow: hidden;
   font-size: 12.5px;
   font-weight: 700;
@@ -674,12 +684,13 @@
 
 .pz-hint {
   display: flex;
-  flex-wrap: wrap;
+  flex-wrap: nowrap;
   justify-content: center;
   align-items: center;
-  gap: 2px 4px;
+  gap: 2px 3px;
   max-width: 100%;
-  font-size: 10.5px;
+  overflow: hidden;
+  font-size: 10px;
   font-weight: 700;
   color: #d6f0ff;
   text-shadow: 0 1.5px 0 var(--line, #12233a);
@@ -689,14 +700,25 @@
 .pz-tag {
   display: inline-flex;
   align-items: center;
-  gap: 2px;
+  gap: 1px;
   white-space: nowrap;
+}
+
+.pz-cell .pz-where {
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.pz-cell .pz-tag {
+  flex: none;
 }
 
 .pz-hint .gl,
 .pz-hint svg {
-  width: 13px;
-  height: 13px;
+  width: 12px;
+  height: 12px;
+  flex: none;
 }
 
 /* Vitrina de tesoros: estante de madera junto a la ficha. */
@@ -704,8 +726,8 @@
   display: flex;
   flex-direction: column;
   align-items: center;
-  gap: 6px;
-  padding: 6px 8px 8px;
+  gap: 4px;
+  padding: 4px 8px 8px;
   border: 3px solid var(--line, #12233a);
   border-radius: 14px;
   background: linear-gradient(180deg, #e2a564, #c27a3c 70%, #9a5a28);
@@ -731,16 +753,17 @@
 
 .pz-tr-row {
   display: grid;
-  grid-template-columns: repeat(3, 44px);
-  gap: 6px 10px;
+  grid-template-columns: repeat(3, 38px);
+  gap: 5px 10px;
 }
 
 .pz-tr {
   position: relative;
   display: grid;
   place-items: center;
-  width: 44px;
-  height: 44px;
+  box-sizing: border-box;
+  width: 38px;
+  height: 38px;
   border: 3px solid var(--line, #12233a);
   border-radius: 12px;
   background: rgba(60, 30, 10, 0.35);
@@ -752,8 +775,8 @@
 }
 
 .pz-tr-pic svg {
-  width: 36px;
-  height: 36px;
+  width: 30px;
+  height: 30px;
 }
 
 /* Ficha de la especie elegida: tarjeta de papel. */
@@ -762,8 +785,8 @@
   display: flex;
   flex-direction: column;
   align-items: center;
-  gap: 4px;
-  padding: 10px 10px 12px;
+  gap: 3px;
+  padding: 8px 8px 10px;
   border: 4px solid var(--line, #12233a);
   border-radius: 18px;
   background: linear-gradient(180deg, #fff8e6, #f3dcae);
@@ -790,8 +813,8 @@
 .pz-det-pic {
   display: grid;
   place-items: center;
-  width: 168px;
-  height: 100px;
+  width: 160px;
+  height: 88px;
   overflow: hidden;
   border: 3px solid var(--line, #12233a);
   border-radius: 14px;
@@ -799,8 +822,8 @@
 }
 
 .pz-det-pic svg {
-  width: 150px;
-  height: 100px;
+  width: 132px;
+  height: 88px;
   overflow: visible;
 }
 
@@ -810,7 +833,7 @@
 
 .pz-det-q {
   position: absolute;
-  top: 56px;
+  top: 50px;
   left: 50%;
   transform: translateX(-50%);
   color: #fff6e2;

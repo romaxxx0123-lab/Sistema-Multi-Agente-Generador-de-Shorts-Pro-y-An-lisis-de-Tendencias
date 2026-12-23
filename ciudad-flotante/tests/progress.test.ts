@@ -122,6 +122,9 @@ function reach(sim: Simulation, metric: AchievementMetric, goal: number): void {
       b!.relations = { ...(b!.relations ?? {}), [a!.id]: 45 };
       break;
     }
+    case 'favores':
+      st.quests = { active: [], seq: 1, lastDay: 0, today: 0, nextAt: null, done: goal, failed: 0, favors: { [st.npcs[0]!.id]: goal, [st.npcs[1]!.id]: 1 } };
+      break;
     case 'habitantes':
       addNpcs(st, goal - st.npcs.length);
       break;
@@ -511,6 +514,30 @@ describe('progresión: calibración', () => {
     expect(computeRank(profileState(day30))).toBe(MAX_RANK);
     expect(computeRank(profileState({ ...day30, day: 19 }))).toBe(4);
   });
+
+  it('simulación real (bot que rescata restos y acepta rescates): los perfiles cuadran a 7 días', () => {
+    const sim = Simulation.newGame(2);
+    const st = sim.state;
+    while (dayOf(st.time) <= 7) {
+      for (const k of ['hunger', 'thirst', 'energy', 'health', 'warmth'] as const) st.player.needs[k] = Math.max(st.player.needs[k], 75);
+      if (st.player.sleeping) sim.wake();
+      for (const ev of st.events.active) {
+        const c = ev.choices.find((x) => x.enabled && ['rescatar', 'expedicion', 'fondear'].includes(x.id));
+        if (c) sim.eventChoice(ev.id, c.id);
+      }
+      const near = st.debris.filter((d) => Math.abs(d.pos.z) < 26 && d.pos.x < 50 && d.pos.x > -20).slice(0, 2);
+      for (const d of near) collectDebrisFor(sim, d.id, 'player', { ...st.player.pos });
+      sim.tick(60);
+    }
+    // Tripulación y millas como en los perfiles (día 5: 4 habitantes, 550 millas; día 8: 5 y 900).
+    expect(st.npcs.length).toBeGreaterThanOrEqual(3);
+    expect(st.voyage.distance).toBeGreaterThan(500);
+    expect(st.voyage.distance).toBeLessThan(1200);
+    expect(averageMood(st)).toBeGreaterThan(45);
+    // Sin construir nada no se pasa de la balsa (el huerto es lo primero que pide el rango).
+    expect(st.progress!.rank).toBe(0);
+    expect(st.progress!.achieved['trotamares']).toBeDefined();
+  }, 60000);
 
   it('simulación real: con huerto y rescatando restos, Barco refugio el día 1 y nada de golpe', () => {
     const sim = Simulation.newGame(1);

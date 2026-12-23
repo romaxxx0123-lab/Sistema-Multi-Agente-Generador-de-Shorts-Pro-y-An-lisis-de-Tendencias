@@ -316,14 +316,39 @@ describe('partículas de juego', () => {
     pos.y = y0;
     view.sync(state, layout, OPTS, 0, camera);
     expect(view.stats.dustPuffs).toBe(0);
-    // salto: sube con 5 m/s, cae con gravedad y vuelve a pisar
-    let vy = 5;
+    // subir una escalera corriendo (≈ 4 m/s hacia arriba) tampoco es un salto
+    for (let i = 0; i < 30; i++) {
+      pos.y += 4 * dt;
+      view.sync(state, layout, OPTS, dt, camera);
+    }
+    for (let i = 0; i < 30; i++) {
+      pos.y -= 4 * dt;
+      view.sync(state, layout, OPTS, dt, camera);
+    }
+    pos.y = y0;
+    view.sync(state, layout, OPTS, 0, camera);
+    expect(view.stats.dustPuffs).toBe(0);
+    // salto (physics.ts: JUMP_SPEED 5,4 m/s y gravedad 20): sube, cae y vuelve a pisar
+    let vy = 5.4;
     for (let i = 0; i < 120; i++) {
-      vy -= 14 * dt;
+      vy -= 20 * dt;
       pos.y = Math.max(y0, pos.y + vy * dt);
       view.sync(state, layout, OPTS, dt, camera);
     }
     expect(view.stats.dustPuffs).toBe(1);
+    // a la carrera (5,6 m/s) por la cubierta: polvillo en las pisadas; andando (3,4 m/s), no
+    const steps0 = view.stats.stepPuffs;
+    for (let i = 0; i < 60; i++) {
+      pos.x += 3.4 * dt;
+      view.sync(state, layout, OPTS, dt, camera);
+    }
+    expect(view.stats.stepPuffs).toBe(steps0);
+    for (let i = 0; i < 60; i++) {
+      pos.x += 5.6 * dt;
+      view.sync(state, layout, OPTS, dt, camera);
+    }
+    expect(view.stats.stepPuffs - steps0).toBeGreaterThanOrEqual(3);
+    expect(view.stats.stepPuffs - steps0).toBeLessThanOrEqual(5);
     view.dispose();
   });
 

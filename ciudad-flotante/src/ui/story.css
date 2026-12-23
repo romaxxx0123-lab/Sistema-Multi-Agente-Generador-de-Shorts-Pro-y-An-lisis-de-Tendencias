@@ -628,8 +628,9 @@
 
 /* Chapitas de papel con el icono en un medallón. */
 .ui-root .arr-stat {
+  min-width: 0;
   display: grid;
-  grid-template-columns: auto 1fr;
+  grid-template-columns: auto minmax(0, 1fr);
   align-items: center;
   gap: 0 7px;
   padding: 5px 8px 5px 5px;
@@ -661,6 +662,8 @@
 }
 
 .ui-root .arr-stat span:not(.gl) {
+  min-width: 0;
+  overflow-wrap: anywhere;
   font-family: var(--font-game);
   font-size: 12px;
   font-weight: 600;

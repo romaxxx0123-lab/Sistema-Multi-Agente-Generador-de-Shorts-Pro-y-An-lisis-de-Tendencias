@@ -24,6 +24,7 @@ export type AchievementMetric =
   | 'llegada'
   | 'encargos'
   | 'amistades'
+  | 'favores'
   | 'habitantes'
   | 'millas'
   | 'dias';
@@ -70,6 +71,7 @@ export const ACHIEVEMENTS: AchievementDef[] = [
   { id: 'primer_encargo', name: 'Primer encargo', glyph: 'check', metric: 'encargos', goal: 1, hint: 'Cumple un encargo', color: GOLD },
   { id: 'de_confianza', name: 'Gatito de confianza', glyph: 'star', metric: 'encargos', goal: 5, hint: 'Cumple 5 encargos', color: GOLD },
   { id: 'gran_amistad', name: 'Gran amistad', glyph: 'heart', metric: 'amistades', goal: 1, hint: 'Dos gatitos, amigos', color: PINK },
+  { id: 'mejor_amigo', name: 'Mejor amigo', glyph: 'smile', metric: 'favores', goal: 3, hint: '3 encargos a un gatito', color: PINK },
   { id: 'tripulacion', name: 'Tripulación', glyph: 'people', metric: 'habitantes', goal: 5, hint: '5 habitantes', color: TEAL },
   { id: 'ciudad_viva', name: 'Ciudad viva', glyph: 'people', metric: 'habitantes', goal: 10, hint: '10 habitantes', color: PURPLE },
   { id: 'trotamares', name: 'Trotamares', glyph: 'waves', metric: 'millas', goal: 500, hint: 'Navega 500 millas', color: BLUE },
