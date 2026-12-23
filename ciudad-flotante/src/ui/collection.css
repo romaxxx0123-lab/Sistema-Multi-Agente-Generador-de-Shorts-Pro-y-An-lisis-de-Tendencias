@@ -317,6 +317,40 @@
   color: #ffe28a;
 }
 
+/* La última especie: cinta dorada «¡Pecera completa!». */
+.cf-done {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  margin-top: 8px;
+  padding: 3px 12px;
+  border: 3px solid var(--line, #12233a);
+  border-radius: 999px;
+  background: linear-gradient(180deg, #ffe98a, #f5b52a);
+  color: #3d2a1a;
+  font-size: 15px;
+  font-weight: 700;
+  box-shadow: 0 3px 0 var(--line, #12233a);
+  animation: cf-done-in 0.45s 0.5s cubic-bezier(0.3, 1.6, 0.6, 1) both;
+}
+
+@keyframes cf-done-in {
+  from {
+    opacity: 0;
+    transform: scale(0.3);
+  }
+  to {
+    opacity: 1;
+    transform: scale(1);
+  }
+}
+
+.cf-done svg {
+  width: 16px;
+  height: 16px;
+  color: #b86a00;
+}
+
 .cf-stamp {
   position: absolute;
   right: -18px;
@@ -387,6 +421,7 @@
   .cf-rays,
   .cf-fish svg,
   .cf-qty,
+  .cf-done,
   .cf-stamp {
     animation-duration: 0.01s !important;
     animation-iteration-count: 1 !important;

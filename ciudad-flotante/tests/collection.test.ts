@@ -488,6 +488,9 @@ describe('[pecera] dibujos, tarjeta y página', () => {
     expect(catchCardHtml({ ...base, isNew: true, isRecord: false, caught: 2 })).toContain('Diario › Pecera');
     expect(catchCardHtml({ ...base, isNew: true, isRecord: false, caught: 9 })).not.toContain('Diario › Pecera');
     expect(catchCardHtml(base, true)).toContain('cf-bonus');
+    expect(catchCardHtml({ ...base, isNew: true, isRecord: false, caught: 20, total: 20 })).toContain('¡Pecera completa!');
+    expect(catchCardHtml({ ...base, isNew: false, caught: 20, total: 20 })).not.toContain('¡Pecera completa!');
+    expect(cardDuration({ isNew: true, rarity: 'comun', caught: 20, total: 20 })).toBe(cardDuration({ isNew: true, rarity: 'legendaria' }));
   });
 
   it('página Pecera: todas las especies, las pescadas con récord y capturas, las otras en silueta con pista', () => {

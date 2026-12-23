@@ -4867,7 +4867,12 @@ export function stageNpcAt(sim: Simulation, npc: NpcState, from: Vec3, to?: Vec3
   const dest = to ? snapReachable(sim, to, 1.5) : null;
   // Se acerca andando y espera (sin decidir otra cosa durante el paseo).
   memoOf(sim, npc).nextDecideAt = sim.state.time + 8;
-  if (dest) startPlan(sim, npc, { kind: 'ocio', prio: PRIO.ocio, target: dest, data: { job: 'quieto', faceYaw: yawTo(dest, player) }, duration: 6 });
+  const walking = dest ? startPlan(sim, npc, { kind: 'ocio', prio: PRIO.ocio, target: dest, data: { job: 'quieto', faceYaw: yawTo(dest, player) }, duration: 6 }) : false;
+  if (dest && !walking) {
+    // Sin ruta: aparece ya a tu lado.
+    npc.pos = { ...dest };
+    npc.yaw = yawTo(dest, player);
+  }
   return true;
 }
 
@@ -4989,8 +4994,13 @@ export function npcTopics(sim: Simulation, npcId: string): NpcTopic[] {
   return [
     { id: 'tema:necesitas', label: '¿Qué necesitas?', glyph: 'star' },
     { id: 'tema:mundo', label: WORLD_LABEL[worldStage(sim)], glyph: 'compass' },
-    { id: 'tema:oficio', label: ROLE_TOPIC[npc.role] ?? '¿Qué tal el día?', glyph: 'smile' },
+    { id: 'tema:oficio', label: troubled(npc) ? '¿Estás bien?' : (ROLE_TOPIC[npc.role] ?? '¿Qué tal el día?'), glyph: 'smile' },
   ];
+}
+
+/** Enfermo, herido o de bajón: el tercer tema pasa de su oficio a cómo está. */
+function troubled(npc: NpcState): boolean {
+  return !!npc.sick || !!npc.injured || npc.needs.mood < 35;
 }
 
 /** «¿Qué necesitas?»: su encargo, lo que te pide el tutorial, una petición o nada (según carácter). */
@@ -5024,6 +5034,8 @@ function worldLines(sim: Simulation, npc: NpcState): string[] {
 
 /** Su oficio (con buen ánimo) o cómo se siente (si va regular o mal). */
 function tradeLines(npc: NpcState): string[] {
+  if (npc.injured) return ['Me duele la pata. ¿Me vendas?', 'Ay… cojeo, pero aquí sigo.'];
+  if (npc.sick) return ['*Atchís* Ando algo malito…', 'Una sopita y a la camilla, creo.'];
   const m = npc.needs.mood;
   if (m >= 60) return [...(LINES.work[npc.role] ?? LINES.leisure), ...(LINES.trait[npc.trait] ?? [])];
   if (m >= 35) return MOOD_MEH;

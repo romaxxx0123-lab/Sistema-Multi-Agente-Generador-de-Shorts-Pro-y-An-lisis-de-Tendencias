@@ -766,7 +766,9 @@ export class Menus {
     const latest = latestPlayableSave(this.list);
     const board = this.subBoard();
     const s = p.stats;
-    const stat = (glyphName: string, v: string | number, label: string): VNode => h('div', { class: 'ds-stat' }, gl(glyphName, 'gl'), h('b', null, String(v)), h('span', null, label));
+    // Solo lo conseguido (sin «0 días» ni «0 peces»): las millas y la tripulación, siempre.
+    const stat = (glyphName: string, v: string | number, label: string): VNode | null =>
+      v === 0 ? null : h('div', { class: 'ds-stat' }, gl(glyphName, 'gl'), h('b', null, String(v)), h('span', null, label));
     return h(
       'div',
       { key: 'death', class: cx('menu-screen gm-death interactive', board && 'has-board') },

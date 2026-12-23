@@ -588,7 +588,8 @@ export function welcomeCall(sim: Simulation): string | null {
   const w = st.welcome;
   if (!w || w.stage !== 'pendiente' || !st.player.alive || st.player.sleeping || !welcomeWindowOpen(sim)) return null;
   const g = welcomeGiver(sim);
-  if (!g || g.activity === 'sleeping' || playerDist(sim, g) > WELCOME_RANGE) return null;
+  // Ya llegó a tu lado (no mientras se acerca andando).
+  if (!g || g.activity === 'sleeping' || g.activity === 'walking' || playerDist(sim, g) > WELCOME_RANGE) return null;
   return g.id;
 }
 

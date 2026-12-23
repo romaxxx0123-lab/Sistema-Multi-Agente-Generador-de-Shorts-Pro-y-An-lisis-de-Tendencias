@@ -895,15 +895,15 @@ describe('[19] los habitantes son sólidos', () => {
     }
     expect(body.pos.x).toBeGreaterThan(npc.x + 1);
     expect(minD).toBeGreaterThanOrEqual(NPC_RADIUS + PLAYER_RADIUS - 0.02);
-    // Sin la espera de emergencia: lo ha rodeado mucho antes.
-    expect(t).toBeLessThan(NPC_SQUEEZE_TIME);
+    // Sin la espera de emergencia: lo ha rodeado enseguida, sin atravesarlo.
+    expect(t).toBeLessThan(2);
     expect(nc.ghost).toBe(false);
     // Alejándose o sin tocarlo, la velocidad no cambia.
     expect(steerAround({ x: 3, y: LEVEL_H, z: 0 }, 3.4, 0, [npc])).toEqual({ x: 3.4, z: 0 });
     expect(steerAround({ x: 5.4, y: LEVEL_H, z: 0 }, -3.4, 0, [npc])).toEqual({ x: -3.4, z: 0 });
   });
 
-  it('un habitante quieto no deja encerrado al jugador: tras empujar 2,5 s sin avanzar, se pasa', () => {
+  it('un habitante quieto no deja encerrado al jugador: tras empujar un segundo sin avanzar, se pasa (B10)', () => {
     const npc: Obstacle = { x: 6, y: LEVEL_H, z: 0, r: NPC_RADIUS, h: 1.8 };
     const body: Body = { pos: { x: 4, y: LEVEL_H, z: 0 }, vy: 0, onGround: true };
     const nc = new NpcCollider();

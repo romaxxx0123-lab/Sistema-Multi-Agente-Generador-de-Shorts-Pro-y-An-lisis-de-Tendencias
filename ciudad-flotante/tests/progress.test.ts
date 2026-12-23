@@ -854,6 +854,29 @@ describe('progresión: cola de celebraciones en pantalla', () => {
     }
   });
 
+  it('despertar de golpe (fuego, tormenta) no saca la tarjeta: espera al siguiente despertar', async () => {
+    const t = await setup();
+    try {
+      const st = t.sim.state;
+      st.player.stats.fishCaught = 2;
+      st.time = DAY + 3 * 60; // las 3 de la madrugada del día 2
+      tickProgress(t.sim);
+      t.run(2);
+      t.sim.bus.emit('notify', { text: '¡Fuego a bordo! Te despiertas sobresaltado', kind: 'danger' });
+      t.ui.onWake();
+      t.run(1);
+      expect(t.shown()).not.toContain('pg-day');
+      // Vuelve a la cama y despierta por la mañana: ahora sí.
+      st.time = DAY + 7 * 60;
+      t.run(3);
+      t.ui.onWake();
+      t.run(0.3);
+      expect(t.shown()).toContain('pg-day');
+    } finally {
+      t.restore();
+    }
+  });
+
   it('una siesta días después no saca la tarjeta de un día viejo', async () => {
     const t = await setup();
     try {

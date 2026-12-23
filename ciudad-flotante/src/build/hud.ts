@@ -459,10 +459,44 @@ export function summaryHtml(s: ShipSummary): string {
 /* ------------------------------------------------------------------ */
 
 /** Lo que enseña la ficha flotante (lo último pintado de cada pieza). */
-type FichaData = { kind: 'mod'; card: CardInfo } | { kind: 'x'; x: ExpansionInfo } | { kind: 'u'; u: UpgradePreview };
+export type FichaData = { kind: 'mod'; card: CardInfo } | { kind: 'x'; x: ExpansionInfo } | { kind: 'u'; u: UpgradePreview };
 
 /** La fila de piezas se completa con huecos vacíos hasta este número. */
 const EMPTY_SLOTS_TO = 8;
+
+/**
+ * Las piezas de la bandeja (y los datos de su ficha flotante). Vacía, un solo cartel a lo ancho de
+ * la fila, sin huecos al lado que lo estrujen (B8).
+ */
+export function paletteTilesHtml(m: PaletteModel): { html: string; fichas: Map<string, FichaData> } {
+  // Piezas (y los datos de su ficha flotante).
+  const fichas = new Map<string, FichaData>();
+  let html = '';
+  if (m.upgrade && m.upgrades) {
+    m.upgrades.forEach((u, i) => {
+      html += upgradeTileHtml(u, i);
+      fichas.set(`u:${u.id}`, { kind: 'u', u });
+    });
+    if (!m.upgrades.length) html = `<div class="bm-empty">${gl('star', 'bm-gl bm-empty-gl')}<span>Nada que mejorar aún</span></div>`;
+  } else {
+    m.cards.forEach((c, i) => {
+      html += moduleTileHtml(c, i, m.selected === c.def.id && !m.demolish);
+      fichas.set(`m:${c.def.id}`, { kind: 'mod', card: c });
+    });
+    if (m.expansion) {
+      html += expansionTileHtml(m.expansion, m.cards.length);
+      fichas.set('x', { kind: 'x', x: m.expansion });
+    }
+    // Bandeja vacía: un cartel a lo ancho de la fila (sin huecos al lado que lo estrujen).
+    if (!html) html = `<div class="bm-empty">${gl('box', 'bm-gl bm-empty-gl')}<span>No hay piezas aquí</span></div>`;
+    else {
+      // Huecos vacíos hasta 8, como la barra de un juego (la fila no queda coja).
+      const n = m.cards.length + (m.expansion ? 1 : 0);
+      for (let i = n; i < EMPTY_SLOTS_TO; i++) html += `<div class="bm-slot-empty" aria-hidden="true" style="--i:${i}"></div>`;
+    }
+  }
+  return { html, fichas };
+}
 
 /** Milisegundos mínimos entre dos sonidos de «pasar por encima». */
 const HOVER_SFX_GAP = 70;
@@ -760,32 +794,7 @@ export class BuildHud {
     setHtml(this.tabs, tabsHtml(m.category, tool));
     setHtml(this.tools, toolsHtml(tool, rotateEnabled));
 
-    // Piezas (y los datos de su ficha flotante).
-    const fichas = new Map<string, FichaData>();
-    let html = '';
-    if (m.upgrade && m.upgrades) {
-      m.upgrades.forEach((u, i) => {
-        html += upgradeTileHtml(u, i);
-        fichas.set(`u:${u.id}`, { kind: 'u', u });
-      });
-      if (!m.upgrades.length) html = `<div class="bm-empty">${gl('star', 'bm-gl bm-empty-gl')}<span>Nada que mejorar aún</span></div>`;
-    } else {
-      m.cards.forEach((c, i) => {
-        html += moduleTileHtml(c, i, m.selected === c.def.id && !m.demolish);
-        fichas.set(`m:${c.def.id}`, { kind: 'mod', card: c });
-      });
-      if (m.expansion) {
-        html += expansionTileHtml(m.expansion, m.cards.length);
-        fichas.set('x', { kind: 'x', x: m.expansion });
-      }
-      // Bandeja vacía: un cartel a lo ancho de la fila (sin huecos al lado que lo estrujen).
-      if (!html) html = `<div class="bm-empty">${gl('box', 'bm-gl bm-empty-gl')}<span>No hay piezas aquí</span></div>`;
-      else {
-        // Huecos vacíos hasta 8, como la barra de un juego (la fila no queda coja).
-        const n = m.cards.length + (m.expansion ? 1 : 0);
-        for (let i = n; i < EMPTY_SLOTS_TO; i++) html += `<div class="bm-slot-empty" aria-hidden="true" style="--i:${i}"></div>`;
-      }
-    }
+    const { html, fichas } = paletteTilesHtml(m);
     this.fichas = fichas;
     // Lista nueva (otra categoría o herramienta): las piezas entran escalonadas, con rebote.
     const listKey = `${tool}|${tool === 'build' ? m.category : ''}`;

@@ -449,8 +449,8 @@ function stars(n: number): string {
 }
 
 /** Duración de la tarjeta (s): más larga si es nueva, récord o legendaria. */
-export function cardDuration(c: { isNew: boolean; isRecord?: boolean; rarity?: string }): number {
-  if (c.rarity === 'legendaria' && c.isNew) return 4.4;
+export function cardDuration(c: { isNew: boolean; isRecord?: boolean; rarity?: string; caught?: number; total?: number }): number {
+  if (c.isNew && (c.rarity === 'legendaria' || (c.total !== undefined && c.total > 0 && (c.caught ?? 0) >= c.total))) return 4.4;
   return c.isNew || c.isRecord ? 3.4 : 2.4;
 }
 
@@ -489,14 +489,15 @@ function cardHtml(d: CardData): { html: string; cls: string; label: string; dur:
       `<div class="cf-foot"><span class="cf-size">${glyph('ruler')}<b>${c.cm}</b> cm</span>` +
       `<span class="cf-count">${glyph('fish')}<b>${c.caught}/${c.total}</b></span></div>` +
       (c.isRecord && c.prevBest > 0 ? `<div class="cf-prev">Antes: ${c.prevBest} cm</div>` : '') +
-      // Las primeras especies enseñan dónde se ve la colección.
+      // Las primeras especies enseñan dónde se ve la colección; la última la celebra.
       (c.isNew && c.caught <= 3 ? `<div class="cf-hint"><span class="kbd">J</span>${glyph('book')}<span>Diario › Pecera</span></div>` : '') +
+      (c.isNew && c.total > 0 && c.caught >= c.total ? `<div class="cf-done">${glyph('star')}<span>¡Pecera completa!</span>${glyph('star')}</div>` : '') +
       `</div>` +
       (stamp ? `<div class="cf-stamp ${c.isNew ? 'new' : 'rec'}">${stamp}</div>` : ''),
     cls: cx('cf-catch', `r-${c.rarity}`, c.isNew && 'is-new', c.isRecord && 'is-record'),
     label: `${c.qty > 1 ? `Doble captura: ${c.name}` : c.name}, ${c.cm} cm${c.isNew ? ', especie nueva' : c.isRecord ? ', récord' : ''}`,
     dur: cardDuration(c),
-    sfx: c.isNew && (c.rarity === 'rara' || c.rarity === 'legendaria') ? 'fanfarria' : c.isNew || c.isRecord ? 'ui_ok' : 'ui_pop',
+    sfx: c.isNew && (c.rarity === 'rara' || c.rarity === 'legendaria' || c.caught >= c.total) ? 'fanfarria' : c.isNew || c.isRecord ? 'ui_ok' : 'ui_pop',
   };
 }
 

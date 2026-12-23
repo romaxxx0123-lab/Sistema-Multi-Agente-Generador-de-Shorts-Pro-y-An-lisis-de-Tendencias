@@ -62,7 +62,7 @@ import { diaryStamps, renderInventory } from '../src/ui/panels/inventory';
 import { craftReady } from '../src/ui/hud';
 import { applyWeatherLook, groupSpot, introWeather, mixLook, OVERCAST_LOOK, stageCats, STORM_LOOK, unstageCats, weatherLook } from '../src/ui/stage';
 import { relationTone, renderNpc } from '../src/ui/panels/npc';
-import { gruaObjective, renderStation, upgradeLine } from '../src/ui/panels/station';
+import { gruaObjective, quietQueued, renderStation, upgradeLine } from '../src/ui/panels/station';
 import { DEBRIS_NAMES } from '../src/sim/debris';
 import { renderTrade } from '../src/ui/panels/trade';
 import { arrivalStats, arrivalView, defaultPage, listNames, newPages, PageReader, pageDestination, paragraphs, readingSeconds } from '../src/ui/story';
@@ -2398,6 +2398,12 @@ describe('interfaz de juego, ola 2: diario, lo terminado, intro y portada', () =
     expect(findByClass(renderInventory(env), 'stamp')).toHaveLength(2);
     // Las entradas van por día con la hora del barco.
     expect(findByClass(renderInventory(env), 'diary-date').length).toBeGreaterThan(0);
+  });
+
+  it('con el panel delante, «En cola en…» no se anuncia (salvo si hay matiz o falla)', () => {
+    expect(quietQueued({ ok: true, msg: 'En cola en el banco de trabajo: Martillo' })).toEqual({ ok: true });
+    expect(quietQueued({ ok: true, msg: 'En cola en la cocina: Pescado asado ×3 (solo alcanzaba para 3)' }).msg).toMatch(/solo alcanzaba/);
+    expect(quietQueued({ ok: false, msg: 'Faltan: 2 Madera' })).toEqual({ ok: false, msg: 'Faltan: 2 Madera' });
   });
 
   it('lo terminado en una estación se reconoce para saltar a la vista en grande', () => {

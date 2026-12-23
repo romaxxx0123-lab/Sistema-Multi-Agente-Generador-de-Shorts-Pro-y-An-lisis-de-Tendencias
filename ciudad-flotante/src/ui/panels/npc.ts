@@ -3,8 +3,11 @@
  * corazones de aprecio, caja de diálogo con el texto letra a letra (clic/Espacio lo completa) y
  * blips de voz con el tono de cada gatito, encargo como nota clavada y opciones como botones
  * grandes numerados (1–9, flechas/WASD e Intro): cuidados (mediar, curar, vendar), Charlar, Dar
- * objeto, Entregar y Ficha. La Ficha es un carné de tripulante con polaroid y sellos: necesidades,
- * por qué se siente así, relaciones y puesto de trabajo (Esc vuelve a la charla).
+ * objeto, Entregar y «Sobre <nombre>». «Sobre…» es un carné de tripulante con polaroid y sellos:
+ * necesidades, por qué se siente así, relaciones y puesto de trabajo (Esc vuelve a la charla).
+ * «Charlar» abre 2–3 temas según el momento (¿Qué necesitas?, algo del mundo, su oficio o su ánimo).
+ * La primera vez que hablas con un gatito se presenta (cinta «¡Nuevo amigo!»), y al empezar partida
+ * Marina sale a tu encuentro y te recibe con la cinta «¡A bordo!» (`welcomeTick`).
  */
 import { ITEMS } from '../../data/items';
 import { ROLES, TRAITS } from '../../data/names';

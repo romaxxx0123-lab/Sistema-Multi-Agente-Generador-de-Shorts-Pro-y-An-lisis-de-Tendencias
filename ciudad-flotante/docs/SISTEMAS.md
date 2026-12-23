@@ -349,6 +349,19 @@ letra Fredoka, contornos azul tinta, entradas con muelle y cursor de zarpa (`the
   - Con el panel abierto, los rótulos («Día N», «¡Encargo cumplido!»), los avisos y lo recogido pasan a una columna bajo el reloj, en el 40 % izquierdo (`.hud-side`). Las fichas de sucesos y encargos se esconden hasta cerrarlo.
   - Con un panel, un solo aviso: el peligro más reciente, si lo hay.
   - Con un menú, la pausa, la portada o la intro delante, los avisos que no son de peligro esperan sin caducar. «Partida guardada» desde el menú no se repite al volver.
+- **Carril único de avisos** (`src/ui/lane.ts`, ola 2): prioridad peligro > aviso > logro/encargo > información.
+  - Dos a la vista como mucho (uno con un panel). Lo que no cabe espera en cola: la información, 6 s; los logros, 12 s; el peligro, siempre.
+  - Uno más importante desplaza al menos importante (vuelve a la cola si apenas se había visto). Los repetidos se agrupan con «×N», también en la cola.
+  - `ui.holdToasts(segundos)` congela el carril durante un «momento» (cámara, tarjeta de un pez): solo pasa el peligro y nada caduca; `holdToasts(0)` lo suelta.
+  - Lo recogido se agrupa: el mismo objeto suma; objetos distintos seguidos (< 1,2 s) comparten fila (hasta 3 iconos).
+  - Un trabajo terminado en el banco, el taller, la cocina o el ahumadero salta a la vista en grande (`.hud-reveal`: icono con rayos, «¡Martillo!» y dónde está), no como aviso.
+- **HUD sin cuadro de mandos** (`hud-game.css`): las necesidades se esconden llenas y aparecen por debajo del 60 % o 3,5 s tras un cambio brusco; sin números (están en el título); el icono tiembla si está baja. Con un panel abierto se apartan.
+- **Aviso de acción:** con la caña, el gancho o el cubo apuntando (o pescando) va abajo, por encima de la barra, y deja libre el retículo y el corcho (`.hud-prompt.aim`).
+- **Tutorial:** sin contador; calla con el carril congelado, con un peligro a la vista o durante un suceso de peligro o aviso.
+- **Leyendas de teclas** (paneles y modo construcción): solo las 6 primeras veces que se abre un panel (4 en construcción). Después, un botón «?» (o la tecla ?) en el panel y H en construcción las enseñan. Se guarda en `localStorage`.
+- **Mantener pulsado** una ranura mueve de una en una (sustituye a Ctrl+clic; Ctrl y Mayús siguen funcionando sin anunciarse). Arrastrar lleva una pila a otra ranura.
+- **Estaciones en vista rápida** (`panels/station.ts`, `station-game.css`): panel estrecho (≤ 580 px), carrusel de recetas, la elegida con lo que pide y un único botón grande. Lo que está en marcha y lo terminado van en tiras de una línea; cola, nivel, eficiencia y el fogón completo, en el pliegue «Más». Sin madera en la mochila: «Tu mochila no tiene madera».
+- **Diario manuscrito** (`panels/inventory.ts`): entradas por día con la hora del barco («Día 1» · 07:00), sucesos como notas adhesivas y sellos de tinta solo de lo conseguido (`diaryStamps`).
 - **Foco de cámara** (`src/game/tools/focus.ts`): al abrir un panel ligado al mundo, la cámara deja el objeto en el 40 % izquierdo.
   - Estaciones: se encuadra el mueble al que se mira (fogón o despensa), desde su frente y girando como mucho 40° hacia el jugador.
   - Habitantes: primer plano en tres cuartos. Inventario: de frente a tu gatito.
@@ -365,6 +378,8 @@ letra Fredoka, contornos azul tinta, entradas con muelle y cursor de zarpa (`the
   - Tableros de madera con hoja cosida y opciones con zarpa.
   - Iris de gatito, fundido, sueño (con nana), amanecer y parpadeo.
   - La intro acaba con el logotipo y una fanfarria corta (`logo_fanfarria`).
+  - Ola 2 (`src/ui/stage.ts`): la intro fuerza el tiempo (tormenta que amaina, nublado y vuelta al real) y lo restaura al acabar o saltarla. En «unos gatitos sin hogar» la tripulación posa en corro de cara a la cámara y vuelve luego a lo suyo. Cierra con el cuaderno en las zarpas.
+  - La portada encuadra a la tripulación en cubierta (posan mientras se ve la portada). «Continuar» va primero si hay partida.
   - La llegada a Puerto Esperanza y el lector de hojas usan el mismo tablero y la misma hoja cosida.
 - **Comida a mano:** lo que se coge de una bandeja va a la barra rápida si es comida o bebida. Si la barra está llena, cede un material a la mochila.
 - **F o clic derecho durante un trago** se guardan y se toman al acabar.
@@ -373,7 +388,7 @@ letra Fredoka, contornos azul tinta, entradas con muelle y cursor de zarpa (`the
 ### Construcción — build-mode
 - **Vista:** exterior orbital, que se reencuadra al redimensionar la ventana o ampliar el casco conservando el zoom elegido. Selector de nivel con corte.
 - **Paleta:** costes, estadísticas, bloqueos y nivel máximo de mejora.
-- **Fantasma:** validación con su motivo y una pista. En la grúa, las celdas del borde salen en verde y se dibuja el arco de su alcance sobre el agua.
+- **Fantasma:** validación con su motivo y una pista, en un cartelito de madera junto a la pieza (ola 2). En la grúa, las celdas del borde salen en verde y se dibuja el arco de su alcance sobre el agua.
 - **Rotación (R).**
 - **Herramienta Mejorar (U):** lista de módulos mejorables y ficha con efectos, coste y tiempo. Pide confirmación y muestra el progreso. Cancelar devuelve todo lo pagado.
 - **Demolición con confirmación:** reembolso, contenido y pérdidas de agua o carga.

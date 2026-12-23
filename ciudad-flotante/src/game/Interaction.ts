@@ -38,7 +38,7 @@ import type { DebrisKind, ItemId } from '../sim/types';
 import type { GameContext } from './context';
 import { registerDebug } from './debug';
 import type { HighlightTarget, PromptInfo } from './types';
-import { lookDir, yawPitchTo } from './tools/aim';
+import { lookDir, wrapAngle, yawPitchTo } from './tools/aim';
 import { ToolEffects } from './tools/effects';
 import type { ToolEnv } from './tools/env';
 import { FishingTool } from './tools/fishing';
@@ -1355,14 +1355,15 @@ export class Interaction implements ToolEnv {
       const d = ctx.sim.state.debris.find((x) => x.id === id);
       if (!d) return null;
       const st = ctx.sim.state.player;
-      // Desde la cámara (en primera persona puede ir asomada a la borda, por delante de los ojos).
-      const e = ctx.player.firstPersonView ? this.cameraRay().o : ctx.player.eye();
+      // Desde la cámara (asomada a la borda va por delante de los ojos; en tercera persona, detrás)
+      // y descontando su inclinación respecto a la mirada, para que la mira quede encima del resto.
+      const e = this.cameraRay().o;
       const yp = yawPitchTo({ x: e.x, y: e.y, z: e.z }, { x: d.pos.x, y: this.waterHeight(d.pos.x, d.pos.z) + 0.3, z: d.pos.z });
-      // Asomada, la cámara se inclina un poco hacia el agua: se descuenta para centrar la mira.
       const cam = ctx.player.camera;
-      const tilt = ctx.player.firstPersonView && Number.isFinite(cam.rotation.x) ? cam.rotation.x - st.pitch : 0;
-      st.yaw = yp.yaw;
-      st.pitch = yp.pitch - (Math.abs(tilt) < 0.3 ? tilt : 0);
+      const tilt = Number.isFinite(cam.rotation.x) ? cam.rotation.x - st.pitch : 0;
+      const turn = Number.isFinite(cam.rotation.y) ? wrapAngle(cam.rotation.y - st.yaw) : 0;
+      st.yaw = yp.yaw - (Math.abs(turn) < 0.5 ? turn : 0);
+      st.pitch = yp.pitch - (Math.abs(tilt) < 0.5 ? tilt : 0);
       return yp;
     }) as never);
     // Pulsa y suelta una tecla avanzando frames (simula una pulsación real).

@@ -108,6 +108,9 @@ Props: el frente del modelo mira a -z local con `rot = 0`; el eje largo va en x 
 | `src/audio/musicPlayer.ts` | Reproducción con lookahead, fundidos y ducking. |
 | `src/build/thumbs.ts` | Miniaturas 3D de los módulos para la barra del modo construcción. |
 | `src/game/tools/focus.ts` | Foco de cámara de los paneles (cálculo puro y `FocusDriver`). |
+| `src/ui/lane.ts` | Carril único de avisos con prioridad, cola, agrupado y congelado (`ui.holdToasts`). Puro, con tests. |
+| `src/ui/stage.ts` | Puesta en escena de la intro y la portada: corro de gatitos (guarda y restaura su estado) y tiempo forzado de la intro. |
+| `src/ui/hud-game.css`, `src/ui/station-game.css` | HUD sin cuadro de mandos (medidores ocultos, aviso abajo, revelado de lo terminado) y vista rápida de las estaciones. |
 
 ## 7. Pruebas
 

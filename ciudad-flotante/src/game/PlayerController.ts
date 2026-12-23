@@ -212,6 +212,8 @@ export class PlayerController {
   /** El foco actual (o su vuelta) es de un momento de recompensa: desliza con REWARD_SWOOP. */
   private rewardFocus = false;
   /** Última fanfarria oída (s de este reloj): no se repite en el mismo momento. */
+  /** Cuándo empezó el momento de recompensa en curso (s de juego). */
+  private rewardAt = -1e9;
   private lastFanfare = -Infinity;
   /** Dormía el frame anterior (para notar el despertar) y cuándo se despertó (s de este reloj). */
   private wasSleeping = false;
@@ -309,7 +311,11 @@ export class PlayerController {
     }
     const ev = this.rewards.update(dt, free);
     if (ev === 'start') this.startReward();
-    else if (ev === 'end') this.avatar.celebrate(false);
+    else if (ev === 'end') {
+      this.avatar.celebrate(false);
+      // Si se ha saltado antes de tiempo, los avisos retenidos salen ya.
+      if (this.time - this.rewardAt < REWARD_TIME - 0.15) (ctx.ui as { holdToasts?: (s: number) => void } | undefined)?.holdToasts?.(0);
+    }
   }
 
   private startReward(): void {
@@ -323,6 +329,7 @@ export class PlayerController {
       obj = null;
     }
     this.avatar.celebrate(true, obj);
+    this.rewardAt = this.time;
     this.vel.x = 0;
     this.vel.z = 0;
     // Fanfarria corta (si no ha sonado ya otra en este mismo momento: tarjeta de pez rara, rango…).

@@ -27,7 +27,7 @@ import {
 } from '../src/build/catalog';
 import { cancelUpgradeConfirmModel, demolishConfirmModel, expandConfirmModel, refreshConfirm, upgradeConfirmModel } from '../src/build/confirm';
 import { buildGhostGeometry, dashedRibbon, GridView, reachArcPoints } from '../src/build/ghost';
-import { costChipHtml, HUD_GLYPHS, levelsHtml, moduleFichaHtml, moduleTileHtml, summaryHtml, tabsHtml, toolsHtml, tooltipPos, upgradeProgressText, upgradeTileHtml } from '../src/build/hud';
+import { BUILD_LEGEND_USES, costChipHtml, HUD_GLYPHS, levelsHtml, moduleFichaHtml, moduleTileHtml, paletteTilesHtml, summaryHtml, tabsHtml, toolsHtml, tooltipPos, upgradeProgressText, upgradeTileHtml } from '../src/build/hud';
 import { buildDiorama, createThumbRenderer, frameDiorama, ThumbCache, type ThumbRenderer } from '../src/build/thumbs';
 import { Burst, GhostView } from '../src/build/ghost';
 import { hasGlyph, MODULE_GLYPH } from '../src/ui/icons';
@@ -1236,6 +1236,20 @@ describe('construcción: barra por categorías', () => {
     const ficha = moduleFichaHtml(camarote);
     expect(ficha).toContain('bm-stat');
     expect(ficha).toContain(camarote.sizeText);
+    // B8: la bandeja vacía es un solo cartel a lo ancho de la fila, sin huecos que lo estrujen.
+    const base = { category: 'vivienda' as const, selected: null, demolish: false, upgrade: false, expansion: null, upgrades: null };
+    const empty = paletteTilesHtml({ ...base, cards: [] });
+    expect(empty.html).toContain('bm-empty');
+    expect(empty.html).not.toContain('bm-slot-empty');
+    expect(empty.fichas.size).toBe(0);
+    const one = paletteTilesHtml({ ...base, cards: [camarote], selected: 'camarote' });
+    expect(one.html).not.toContain('bm-empty');
+    expect(one.html.match(/bm-slot-empty/g)).toHaveLength(7);
+    expect(one.fichas.has('m:camarote')).toBe(true);
+    const noUpgrades = paletteTilesHtml({ ...base, cards: [], upgrade: true, upgrades: [] });
+    expect(noUpgrades.html).toContain('Nada que mejorar');
+    // Las letras de las teclas en los botones solo en las primeras veces (luego, con H).
+    expect(BUILD_LEGEND_USES).toBeGreaterThan(0);
   });
 
   it('coste en rojo solo lo que no alcanza; bloqueada, con candado y el plano que falta', () => {

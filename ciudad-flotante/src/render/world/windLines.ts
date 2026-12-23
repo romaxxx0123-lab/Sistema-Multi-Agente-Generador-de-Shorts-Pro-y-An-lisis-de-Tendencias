@@ -11,17 +11,18 @@ import { outlineUniforms } from '../outline';
 /** Líneas a la vez (en calidad baja, la mitad). */
 export const WIND_LINES_MAX = 6;
 /** Segmentos de cada cinta. */
-const SEG = 48;
+const SEG = 80;
 /** Largo de la línea (m). */
-export const WIND_LINE_LEN = 9;
+export const WIND_LINE_LEN = 11;
 /** Vida de una línea (s). */
 export const WIND_LINE_LIFE = 2.3;
-/** Fracción de la línea que se ve a la vez (la cola que sigue a la cabeza). */
-const TAIL = 0.5;
+/** Fracción de la vida en que la cabeza llega al final y en que la cola empieza a borrarla. */
+const HEAD_END = 0.55;
+const TAIL_START = 0.38;
 
 /** Ángulo de la tangente a lo largo de la línea: ondula suave y acaba en un rizo de casi una vuelta. */
 function tangentAngle(u: number): number {
-  return 0.3 * Math.sin(u * Math.PI * 2.2) + THREE.MathUtils.smoothstep(u, 0.7, 1) * 5.4;
+  return 0.22 * Math.sin(u * Math.PI * 2.4) + THREE.MathUtils.smoothstep(u, 0.76, 1) * 5.4;
 }
 
 /** Cinta de la línea en su marco local: avanza por +x y se riza en el plano vertical XY. */
@@ -95,6 +96,7 @@ void main() {
 
 const FRAG = /* glsl */ `
 uniform float uHead;
+uniform float uTail;
 uniform float uAlpha;
 uniform vec3 uColor;
 varying float vU;
@@ -102,7 +104,7 @@ varying float vNear;
 #include <fog_pars_fragment>
 void main() {
   // de la cola (difusa) a la cabeza (nítida)
-  float a = smoothstep(uHead - ${TAIL.toFixed(2)}, uHead - ${(TAIL * 0.45).toFixed(3)}, vU) * (1.0 - smoothstep(uHead - 0.025, uHead, vU));
+  float a = smoothstep(uTail, uTail + 0.14, vU) * (1.0 - smoothstep(uHead - 0.025, uHead, vU));
   a *= uAlpha * vNear;
   if (a < 0.01) discard;
   gl_FragColor = vec4(uColor, a);
@@ -112,7 +114,7 @@ void main() {
 
 interface Line {
   mesh: THREE.Mesh;
-  u: { uHead: { value: number }; uAlpha: { value: number }; uColor: { value: THREE.Color } };
+  u: { uHead: { value: number }; uTail: { value: number }; uAlpha: { value: number }; uColor: { value: THREE.Color } };
   age: number;
   /** Velocidad del aire (m/s) con la que viaja. */
   vx: number;
@@ -135,7 +137,7 @@ export class WindLines {
   constructor() {
     this.group.name = 'lineas-viento';
     for (let i = 0; i < WIND_LINES_MAX; i++) {
-      const u = { uHead: { value: 0 }, uAlpha: { value: 0 }, uColor: { value: new THREE.Color('#ffffff') }, uWidth: { value: 0.2 }, uViewH: outlineUniforms.uViewH };
+      const u = { uHead: { value: 0 }, uTail: { value: 0 }, uAlpha: { value: 0 }, uColor: { value: new THREE.Color('#ffffff') }, uWidth: { value: 0.2 }, uViewH: outlineUniforms.uViewH };
       const mat = new THREE.ShaderMaterial({
         vertexShader: VERT,
         fragmentShader: FRAG,
@@ -248,7 +250,8 @@ export class WindLines {
       this.wait -= dt;
       if (this.wait <= 0) {
         this.spawn(cam, viewAz, windDir, windSpeed, waterY, overShip, ds / dt);
-        this.wait = (0.45 + this.rnd() * 1.1) / (0.45 + vis);
+        // una cada segundo y pico: que sorprendan, no que llenen el cielo
+        this.wait = (0.9 + this.rnd() * 1.8) / (0.45 + vis);
       }
     }
     for (const l of this.lines) {
@@ -258,9 +261,11 @@ export class WindLines {
       }
       l.age += dt;
       const t = Math.min(1, l.age / WIND_LINE_LIFE);
-      // la cabeza recorre la línea con un empujón al principio; la cola la sigue hasta borrarla
-      const e = 1 - (1 - t) * (1 - t);
-      l.u.uHead.value = e * (1 + TAIL + 0.05);
+      // la cabeza dibuja la línea (hasta el rizo) y luego la cola la borra por el mismo camino
+      const h = Math.min(1, t / HEAD_END);
+      const tl = Math.max(0, (t - TAIL_START) / (1 - TAIL_START));
+      l.u.uHead.value = (1 - (1 - h) * (1 - h)) * 1.03;
+      l.u.uTail.value = tl * tl * (3 - 2 * tl) * 1.02 - 0.15;
       l.u.uAlpha.value = 0.95 * vis * Math.min(1, t * 6) * Math.min(1, (1 - t) * 4);
       l.u.uColor.value.copy(color);
       l.mesh.position.x += l.vx * dt - ds;

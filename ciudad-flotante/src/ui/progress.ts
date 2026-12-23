@@ -150,6 +150,10 @@ export class ProgressUi {
   private popped = 0;
   /** Segundos de la salida en curso (null si aún no sale). */
   private leave: number | null = null;
+  /** Reloj propio (s) y último aviso serio (fuego, tormenta…): un despertar de golpe no saca la tarjeta. */
+  private clock = 0;
+  private alarmAt = -99;
+  private wokeAlarmed = false;
 
   constructor(
     parent: HTMLElement,
@@ -164,6 +168,9 @@ export class ProgressUi {
     this.fxEl.setAttribute('aria-hidden', 'true');
     parent.appendChild(this.fxEl);
     onProgressEvent(ctx.bus, (e) => this.onEvent(e));
+    ctx.bus.on('notify', (e) => {
+      if (e.kind === 'warn' || e.kind === 'danger') this.alarmAt = this.clock;
+    });
     this.el.addEventListener('click', (e) => {
       if ((e.target as Element | null)?.closest?.('.pg-rank, .pg-day-card, .pg-stamp')) this.dismiss();
     });
@@ -202,9 +209,13 @@ export class ProgressUi {
     this.fxEl.textContent = '';
   }
 
-  /** El jugador se ha despertado (el resumen del día, si lo hay, sale tras el amanecer). */
+  /**
+   * El jugador se ha despertado (el resumen del día, si lo hay, sale tras el amanecer). Si le ha
+   * despertado un aviso (fuego, tormenta, sed…), la tarjeta espera a que vuelva a dormir y despierte.
+   */
   onWake(): void {
     this.woke = true;
+    this.wokeAlarmed = this.clock - this.alarmAt < 1.5;
   }
 
   /** Hay algo en pantalla (tarjeta, insignia o sello). */
@@ -244,6 +255,7 @@ export class ProgressUi {
    */
   update(dt: number, o: { blocked: boolean; sleeping: boolean; panelOpen: boolean }): void {
     const step = Number.isFinite(dt) ? Math.max(0, Math.min(0.25, dt)) : 0;
+    this.clock += step;
     // Con un panel abierto (a la derecha) los sellos salen a la izquierda.
     if (this.el.classList.contains('pg-left') !== o.panelOpen) this.el.classList.toggle('pg-left', o.panelOpen);
     if (this.cur) {
@@ -287,7 +299,7 @@ export class ProgressUi {
       this.woke = false;
       const sum = this.ctx.sim.daySummary();
       // Solo el día que acaba de terminar (una siesta días después no saca una tarjeta vieja).
-      if (sum && sum.day > this.seenDay && sum.day >= dayOf(this.ctx.sim.state.time) - 1) {
+      if (!this.wokeAlarmed && sum && sum.day > this.seenDay && sum.day >= dayOf(this.ctx.sim.state.time) - 1) {
         this.seenDay = sum.day;
         const inCard = new Set(sum.achievements);
         this.queue = this.queue.filter((q) => !(q.kind === 'logro' && inCard.has(q.id)));

@@ -298,6 +298,17 @@ describe('gatitos con personalidad', () => {
     expect(sim.npcTopics('npc2')[1]!.label).toBe('¿Y el faro?');
     sim.state.story!.arrived = true;
     expect(sim.npcTopics('npc2')[1]!.label).toBe('¿Y ahora qué?');
+    // Herido, enfermo o de bajón: el tercer tema pregunta cómo está, y responde a eso.
+    const tomas = sim.state.npcs.find((n) => n.id === 'npc2')!;
+    tomas.injured = true;
+    expect(sim.npcTopics('npc2')[2]!.label).toBe('¿Estás bien?');
+    expect(sim.npcOption('npc2', 'tema:oficio').ok).toBe(true);
+    expect(tomas.say?.text).toMatch(/pata|cojeo/);
+    tomas.injured = false;
+    tomas.needs.mood = 20;
+    expect(sim.npcTopics('npc2')[2]!.label).toBe('¿Estás bien?');
+    tomas.needs.mood = 80;
+    expect(sim.npcTopics('npc2')[2]!.label).toBe('¿Cómo va el barco?');
     // Dormido no charla.
     npc(sim, 'npc2').activity = 'sleeping';
     expect(sim.npcTopics('npc2')).toEqual([]);
