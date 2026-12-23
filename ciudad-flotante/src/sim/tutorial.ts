@@ -6,7 +6,12 @@
  * adelantado, con otro consejo en pantalla, no lo esconde ni abre esa pausa). Cada paso se completa cuando
  * el sistema correspondiente llama a `markTutorial(sim, id)`; el paso 'mover' lo detecta
  * `tickTutorial` (el jugador recorre 5 m) y se da por hecho en cuanto el jugador completa un paso
- * que exige caminar hasta un mueble (almacén, banco, cocina, depósito, cama, timón...).
+ * que exige caminar hasta un mueble (almacén, banco, cocina, depósito, cama, timón...) o recibe la
+ * bienvenida de Marina (que le encarga el gancho: la guía pasa directa a «Rescatar restos»).
+ *
+ * Tono: los pasos llevan la estrella neutra; `urgent` (oportuno) solo los adelanta. El tono de aviso
+ * (`warn`) queda para una necesidad de verdad baja (`NEED_CRITICAL`). Al despertar, la guía calla
+ * `WAKE_QUIET_MIN` minutos de juego.
  *
  * No es estrictamente secuencial:
  *  - Cada paso puede declarar cuándo tiene sentido (`when`: 'pescar' solo con una caña, 'dormir'
@@ -52,6 +57,11 @@ export interface TutorialStep {
   total?: number;
   /** El paso se muestra antes de tiempo porque es oportuno ahora (noche, decisión pendiente...). */
   urgent?: boolean;
+  /**
+   * Tono de aviso: una necesidad del paso está de verdad baja (por debajo de `NEED_CRITICAL`). Solo
+   * entonces la píldora sale en naranja con «!»; el resto de pasos, oportunos o no, llevan la estrella.
+   */
+  warn?: boolean;
 }
 
 interface StepDef {
@@ -82,6 +92,19 @@ const IMPLIES_MOVING = new Set(['almacen', 'fabricar', 'pescar', 'cocinar', 'beb
 
 /** Necesidad (hambre o sed) por debajo de la que comer o beber es oportuno. */
 const NEED_LOW = 40;
+/** Necesidad por debajo de la que el consejo sale en tono de aviso (peligro de verdad, no un recordatorio). */
+export const NEED_CRITICAL = 20;
+/** Minutos de juego (≈ segundos reales) que la guía calla al despertar. */
+export const WAKE_QUIET_MIN = 6;
+
+/** ¿Está de verdad baja la necesidad que atiende el paso? (comer: hambre o sed; beber: sed; dormir: energía). */
+function needCritical(sim: Simulation, id: string): boolean {
+  const n = sim.state.player.needs;
+  if (id === 'comer') return n.hunger < NEED_CRITICAL || n.thirst < NEED_CRITICAL;
+  if (id === 'beber') return n.thirst < NEED_CRITICAL;
+  if (id === 'dormir') return n.energy < NEED_CRITICAL;
+  return false;
+}
 
 /** ¿Hay que decidir algo en el timón (un avistamiento, un mercante o el rumbo)? */
 function helmDecisionPending(sim: Simulation): boolean {
@@ -183,7 +206,9 @@ const STEPS: readonly StepDef[] = [
     id: 'gancho',
     title: 'Rescatar restos',
     text: 'Clic en los restos con el gancho (1).',
-    when: (sim) => sim.state.debris.length > 0,
+    // Con restos a la vista, o si ya te lo han pedido (la bienvenida de Marina lo encarga): la guía
+    // no salta a otro consejo solo porque en ese instante no flote nada.
+    when: (sim) => sim.state.debris.length > 0 || !!sim.state.welcome?.asked.includes('gancho'),
   },
   {
     id: 'comer',
@@ -273,13 +298,17 @@ interface TutorialMemo {
   lastDoneAt: number;
   /** Paso que devolvió `currentTutorial` la última vez (el consejo a la vista), o null. */
   shownId: string | null;
+  /** El jugador dormía en el paso anterior (para saber cuándo despierta). */
+  asleep: boolean;
+  /** Minuto de juego en que despertó por última vez (la guía calla `WAKE_QUIET_MIN`). */
+  wokeAt: number;
 }
 
 const memos = new WeakMap<Simulation, TutorialMemo>();
 
 function memoOf(sim: Simulation): TutorialMemo {
   let m = memos.get(sim);
-  if (!m) memos.set(sim, (m = { origin: null, last: null, walked: 0, lastDoneAt: -Infinity, shownId: null }));
+  if (!m) memos.set(sim, (m = { origin: null, last: null, walked: 0, lastDoneAt: -Infinity, shownId: null, asleep: false, wokeAt: -Infinity }));
   return m;
 }
 
@@ -298,11 +327,16 @@ export function tickTutorial(sim: Simulation, _dt: number): void {
   const memo = memoOf(sim);
   // Si el reloj retrocede (depuración), no bloqueamos los consejos.
   if (st.time < memo.lastDoneAt) memo.lastDoneAt = st.time - TUTORIAL_GAP_MIN;
+  if (st.time < memo.wokeAt) memo.wokeAt = -Infinity;
   // Bienvenida de Marina y «!» de quien te pide algo.
   tickWelcome(sim);
   // Pasos que demuestra el propio estado: hojas ya leídas, una mejora encargada o terminada.
   if (!t.done.includes('cuaderno') && (st.story?.pages.length ?? 0) > 0) markTutorial(sim, 'cuaderno');
   if (!t.done.includes('mejorar') && st.ship.modules.some((m) => !!m.upgrade || moduleTier(m) > 1)) markTutorial(sim, 'mejorar');
+  // Al despertar, la guía calla unos instantes (`currentTutorial`): primero se despierta uno.
+  const asleep = !!st.player.sleeping;
+  if (memo.asleep && !asleep) memo.wokeAt = st.time;
+  memo.asleep = asleep;
   if (t.dismissed || t.done.includes('mover')) return;
   const p = st.player;
   if (!p.alive || p.sleeping) return;
@@ -343,8 +377,11 @@ export function markTutorial(sim: Simulation, id: string): void {
  * devuelto: es el consejo a la vista (ver `markTutorial`).
  */
 export function currentTutorial(sim: Simulation): TutorialStep | null {
-  const step = pickStep(sim);
-  memoOf(sim).shownId = step?.id ?? null;
+  const memo = memoOf(sim);
+  // Recién despierto, la guía calla unos instantes (salvo una necesidad de verdad baja).
+  let step = pickStep(sim);
+  if (step && !step.warn && sim.state.time - memo.wokeAt < WAKE_QUIET_MIN) step = null;
+  memo.shownId = step?.id ?? null;
   return step;
 }
 
@@ -353,7 +390,17 @@ function stepView(sim: Simulation, i: number, urgent: boolean): TutorialStep {
   const extra = s.detail?.(sim);
   const out: TutorialStep = { id: s.id, title: s.title, text: extra ? `${s.text} ${extra}` : s.text, index: i + 1, total: STEPS.length };
   if (urgent) out.urgent = true;
+  if (needCritical(sim, s.id)) out.warn = true;
   return out;
+}
+
+/**
+ * Da por hecho el paso 'mover' sin celebrarlo ni abrir la pausa entre consejos: quien acaba de
+ * recibir la bienvenida pasa directamente a lo que le han pedido (rescatar restos con el gancho).
+ */
+function skipMoveStep(sim: Simulation): void {
+  const t = sim.state.tutorial;
+  if (!t.done.includes('mover')) t.done.push('mover');
 }
 
 function pickStep(sim: Simulation): TutorialStep | null {
@@ -630,6 +677,8 @@ export function startTalk(sim: Simulation, npcId: string): TalkOpening {
   if (w.stage === 'pendiente' && welcomeGiver(sim)?.id === npc.id && st.time < START_HOUR * 60 + WELCOME_DAY_MIN) {
     lines.push(...welcomeLines(sim, npc));
     w.stage = 'hecha';
+    // Marina te acaba de encargar el gancho: la guía pasa a «Rescatar restos», no a «Moverse».
+    skipMoveStep(sim);
     if (!w.met.includes(npc.id)) w.met.push(npc.id);
     if (!w.asked.includes('gancho')) w.asked.push('gancho');
     welcome = true;

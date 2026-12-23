@@ -2796,6 +2796,28 @@ body.ui-dragging * {
   gap: 10px;
 }
 
+/*
+ * Subpestañas del Diario: la flechita del cursor de panel (`.pn-cursor .pc-paw`) se dibuja a la
+ * izquierda de la pestaña activa. Con el hueco de 4 px pisaba el contador de la anterior
+ * («Cuaderno del Albatros 0/…», «Pecera 0/2…»): cada pestaña deja sitio para la flecha y el
+ * contador va dentro de su píldora, sin encogerse ni cortarse.
+ */
+:is(.ui-root, .ui-panels, .ui-panels-out) .diary-bar .seg {
+  column-gap: 24px;
+  padding-left: 6px;
+  padding-right: 6px;
+}
+
+:is(.ui-root, .ui-panels, .ui-panels-out) .diary-bar .seg-btn {
+  flex: none;
+  white-space: nowrap;
+}
+
+:is(.ui-root, .ui-panels, .ui-panels-out) .diary-bar .seg-n {
+  flex: none;
+  margin-left: 2px;
+}
+
 .diary > .log-layout,
 .diary > .notebook {
   flex: 1;
@@ -2877,4 +2899,54 @@ body.ui-dragging * {
 .baro-note > span:not(.gl):not(.chip) {
   flex: 1;
   min-width: 0;
+}
+
+/*
+ * Símbolos de texto pasados a glifos SVG (crítica 2, §3): no dependen de la fuente del sistema.
+ * Diario de sucesos: ✓ / ✗ → check / close con su color.
+ */
+.ml-val .gl.ml-ok {
+  color: var(--good);
+}
+
+.ml-val .gl.ml-ko {
+  color: var(--danger);
+}
+
+/* Confort de un módulo: estrellas dibujadas (antes «★» de la fuente). */
+.comfort-stars {
+  display: inline-flex;
+  gap: 1px;
+  vertical-align: -0.16em;
+  color: var(--brass, #e0a458);
+}
+
+.comfort-stars .gl svg path {
+  fill: currentColor;
+}
+
+/* Diálogo: el cursor de opción (antes «▶») y el «sigue» (antes «▼») con el contorno de la tinta. */
+.dlg-paw .gl,
+.dlg-next .gl {
+  filter: drop-shadow(0 2px 0 var(--line, #1b2a3a)) drop-shadow(0 -1px 0 var(--line, #1b2a3a));
+}
+
+/* Teclas de flechas dibujadas (pistas de los menús). */
+.kbd.kbd-gl {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+}
+
+/* Objetivo de suceso cumplido: la marca es un glifo (antes «✓»), centrado en su casilla. */
+.ev-objs .ev-check {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+}
+
+.ev-objs .ev-check .gl {
+  width: 10px;
+  height: 10px;
+  vertical-align: 0;
 }

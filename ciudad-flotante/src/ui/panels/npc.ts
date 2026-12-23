@@ -748,7 +748,7 @@ function optionButton(env: UiEnv, st: DialogState, o: DialogOption, i: number): 
         choose(env, o);
       },
     },
-    sel ? h('span', { key: 'paw', class: 'dlg-paw', 'aria-hidden': 'true' }, '▶') : null,
+    sel ? h('span', { key: 'paw', class: 'dlg-paw', 'aria-hidden': 'true' }, gl('play')) : null,
     h('span', { class: 'dlg-num' }, String(i + 1)),
     gl(o.glyph, 'gl dlg-ico'),
     h('span', { class: 'dlg-lbl' }, o.label),
@@ -932,7 +932,7 @@ export function renderNpc(env: UiEnv, npcId: string): PanelView | null {
       ? h('div', { class: 'dlg-status', title: 'Ahora mismo' }, gl('anchor'), h('span', null, 'Te recibe a bordo'))
       : h('div', { class: 'dlg-status', title: 'Ahora mismo' }, gl('eye'), h('span', null, sim.npcStatus(npc.id) || '—')),
     typedText(st),
-    done && more ? h('span', { key: 'next', class: 'dlg-next', 'aria-hidden': 'true' }, '▼') : null,
+    done && more ? h('span', { key: 'next', class: 'dlg-next', 'aria-hidden': 'true' }, gl('chevron-down')) : null,
     h('i', { class: 'dlg-tail' }),
   );
   const giving =

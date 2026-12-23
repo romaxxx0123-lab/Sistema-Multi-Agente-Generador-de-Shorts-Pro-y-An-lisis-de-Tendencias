@@ -12,9 +12,12 @@ import {
   THANKS_RANGE,
   WELCOME_RANGE,
   askLine,
+  NEED_CRITICAL,
+  WAKE_QUIET_MIN,
   currentTutorial,
   legacyWelcome,
   markTutorial,
+  tickTutorial,
   sanitizeWelcome,
   stepGiver,
   thanksLine,
@@ -455,5 +458,88 @@ describe('la guía calla en plena tormenta o con fuego (salvo lo oportuno)', () 
     expect(currentTutorial(sim)).toBeNull();
     sim.state.ship.modules[0]!.fire = 0;
     expect(currentTutorial(sim)?.id).toBe('gancho');
+  });
+});
+
+describe('la guía deja objetivo y no regaña (crítica 2, puntos 4 y 5)', () => {
+  const debris = (sim: Simulation): void => {
+    sim.state.debris.push({ id: 98, kind: 'tablones', pos: { x: 30, z: 8 }, vel: { x: 0, z: 0 }, loot: [], spin: 0 } as never);
+  };
+
+  it('tras la bienvenida de Marina la guía pasa directa a «Rescatar restos», sin «Moverse» ni pausa', () => {
+    const sim = newSim();
+    debris(sim);
+    expect(currentTutorial(sim)?.id).toBe('mover');
+    const open = sim.startTalk('npc1');
+    expect(open.welcome).toBe(true);
+    // 'mover' se da por hecho en silencio: sin «¡Hecho!» ni la pausa entre consejos.
+    expect(sim.state.tutorial.done).toContain('mover');
+    expect(currentTutorial(sim)?.id).toBe('gancho');
+    sim.welcomeSendOff('npc1');
+    expect(currentTutorial(sim)?.id).toBe('gancho');
+    // Marina ya lo pidió en la bienvenida: no vuelve a ponerse el «!» por el gancho.
+    expect(sim.tutorialCallout()).toBeNull();
+    // Aunque en ese instante no flote nada, la guía sigue con lo que pidió Marina.
+    sim.state.debris.length = 0;
+    expect(currentTutorial(sim)?.id).toBe('gancho');
+  });
+
+  it('la bienvenida no cambia la vida a bordo: misma secuencia de sim.rng', () => {
+    const a = newSim(5);
+    const b = newSim(5);
+    a.startTalk('npc1');
+    b.startTalk('npc1');
+    b.state.tutorial.done = b.state.tutorial.done.filter((id) => id !== 'mover');
+    for (let i = 0; i < 120; i++) {
+      a.tick(1);
+      b.tick(1);
+    }
+    expect(a.rng.state).toBe(b.rng.state);
+  });
+
+  it('los pasos oportunos llevan la estrella: el tono de aviso solo con una necesidad por debajo del 20 %', () => {
+    const sim = newSim();
+    sim.state.tutorial.done = ['mover', 'gancho'];
+    sim.state.player.needs.hunger = 35;
+    let step = currentTutorial(sim)!;
+    expect(step.id).toBe('comer');
+    expect(step.urgent).toBe(true);
+    expect(step.warn).toBeUndefined();
+    sim.state.player.needs.hunger = NEED_CRITICAL - 1;
+    step = currentTutorial(sim)!;
+    expect(step.id).toBe('comer');
+    expect(step.warn).toBe(true);
+    // El timón con una decisión pendiente es oportuno, no un peligro.
+    sim.state.player.needs.hunger = 90;
+    sim.state.tutorial.done = ['mover', 'gancho', 'comer', 'cuaderno', 'almacen', 'fabricar', 'pescar', 'cocinar', 'beber', 'dormir', 'construir', 'mejorar', 'plantar'];
+    sim.state.events.active.push({ id: 941, type: 'naufragio', title: 'Naufragio a la vista', description: '', startedAt: sim.state.time, endsAt: null, stage: 0, objectives: [], choices: [{ id: 'rescatar', label: 'Rescatar', enabled: true }], data: {} } as never);
+    step = currentTutorial(sim)!;
+    expect(step.id).toBe('timon');
+    expect(step.warn).toBeUndefined();
+  });
+
+  it('al despertar la guía calla unos instantes (salvo una necesidad de verdad baja)', () => {
+    const sim = newSim();
+    sim.state.tutorial.done = ['mover', 'gancho'];
+    sim.state.player.needs.hunger = 35;
+    expect(currentTutorial(sim)?.id).toBe('comer');
+    sim.state.player.sleeping = { moduleId: null, bed: 0, until: null };
+    tickTutorial(sim, 0.5);
+    expect(currentTutorial(sim)).toBeNull();
+    sim.state.time += 60;
+    sim.state.player.sleeping = null;
+    tickTutorial(sim, 0.5);
+    expect(currentTutorial(sim)).toBeNull();
+    sim.state.time += WAKE_QUIET_MIN - 1;
+    expect(currentTutorial(sim)).toBeNull();
+    sim.state.time += 1;
+    expect(currentTutorial(sim)?.id).toBe('comer');
+    // Recién despierto pero con hambre de verdad: eso sí se avisa.
+    sim.state.player.sleeping = { moduleId: null, bed: 0, until: null };
+    tickTutorial(sim, 0.5);
+    sim.state.player.sleeping = null;
+    tickTutorial(sim, 0.5);
+    sim.state.player.needs.hunger = 10;
+    expect(currentTutorial(sim)?.warn).toBe(true);
   });
 });

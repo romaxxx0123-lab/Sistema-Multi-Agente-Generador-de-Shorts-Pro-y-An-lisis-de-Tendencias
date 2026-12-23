@@ -496,7 +496,7 @@ export class Menus {
 
   /** Pista de teclas al pie de un tablero. */
   private hints(...pairs: [string, string][]): VNode {
-    return h('div', { class: 'gm-hints' }, pairs.map(([k, t], i) => h('span', { key: `h${i}`, class: 'gm-hint' }, kbd(k), t)));
+    return h('div', { class: 'gm-hints' }, pairs.map(([k, t], i) => h('span', { key: `h${i}`, class: 'gm-hint' }, keyCap(k), t)));
   }
 
   /** Fila de tablero (ajustes, partidas): uniforme para que la zarpa salte entre filas. */
@@ -1250,6 +1250,13 @@ export class Menus {
 }
 
 /** Letras sueltas (caen con rebote, escalonadas). */
+/** Tecla de una pista: las flechas se dibujan (glifo SVG) y no dependen de la fuente del sistema. */
+function keyCap(k: string): VNode {
+  if (k === '↑↓') return h('span', { class: 'kbd kbd-gl', title: 'Flechas arriba y abajo' }, gl('arrows-v'));
+  if (k === '←→') return h('span', { class: 'kbd kbd-gl', title: 'Flechas izquierda y derecha' }, gl('arrows-h'));
+  return kbd(k);
+}
+
 function letters(text: string, base = 0): VNode[] {
   return Array.from(text).map((ch, i) => (ch === ' ' ? h('span', { key: `s${i}`, class: 'lg-sp' }, ' ') : h('span', { key: `c${i}`, class: 'lg-ch', style: { '--i': String(i + base) } }, ch)));
 }

@@ -617,6 +617,14 @@ const GLYPHS: Record<string, string> = {
   chevrons: `<path ${G} d="M6 12.5l6-6 6 6M6 19l6-6 6 6"/>`,
   'chevron-left': `<path ${G} d="M14.5 5.5 8 12l6.5 6.5"/>`,
   'chevron-right': `<path ${G} d="M9.5 5.5 16 12l-6.5 6.5"/>`,
+  'chevron-down': `<path ${G} d="M5.5 9.5 12 16l6.5-6.5"/>`,
+  /* Teclas dibujadas (pistas de teclado): flechas arriba/abajo, izquierda/derecha y Mayús. */
+  'arrows-v': `<path ${G} d="M12 3.5v17M8 7.5l4-4 4 4M8 16.5l4 4 4-4"/>`,
+  'arrows-h': `<path ${G} d="M3.5 12h17M7.5 8l-4 4 4 4M16.5 8l4 4-4 4"/>`,
+  shift: `<path ${G} d="M12 3.5 3.5 12.5H8V20h8v-7.5h4.5z"/>`,
+  /* Tendencia (sube / baja), rellenos como `play`. */
+  'tri-up': `<path ${F} d="M12 5.5 20 18.5H4z"/>`,
+  'tri-down': `<path ${F} d="M12 18.5 4 5.5h16z"/>`,
   page: `<path ${G} d="M6 3h9l4 4v14H6z"/><path ${G} d="M15 3v4h4M9 11h7M9 14.5h7M9 18h4"/>`,
   quill: `<path ${G} d="M20.5 3.5C12 4.5 7 10 5.5 17.5L4 21"/><path ${G} d="M20.5 3.5c-1 6.5-5.5 11-12.5 13M10 11.5l3.5.5"/>`,
   heart: `<path ${G} d="M12 20s-7.5-4.6-7.5-10A4.2 4.2 0 0 1 12 7.6a4.2 4.2 0 0 1 7.5 2.4c0 5.4-7.5 10-7.5 10z"/>`,

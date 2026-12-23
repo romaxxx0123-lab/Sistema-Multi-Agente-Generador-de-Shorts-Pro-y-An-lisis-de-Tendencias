@@ -262,7 +262,8 @@ export function tabsHtml(category: ModuleCategory, tool: PaletteTool): string {
     const on = c.id === category && tool === 'build';
     return `<button type="button" class="bm-tab${on ? ' on' : ''}" data-act="cat" data-v="${c.id}" aria-label="${esc(c.label)}" aria-pressed="${on}" data-label="${esc(c.label)}">${gl(c.glyph, 'bm-gl bm-tab-gl')}<span class="bm-tab-lbl">${esc(c.label)}</span></button>`;
   }).join('');
-  return `<span class="bm-bumper l" aria-hidden="true">${kbd('⇧Tab')}</span>${tabs}<span class="bm-bumper r" aria-hidden="true">${kbd('Tab')}</span>`;
+  // Mayús dibujada (glifo SVG), no el símbolo «⇧» de la fuente del sistema.
+  return `<span class="bm-bumper l" aria-hidden="true"><span class="kbd" title="Mayús + Tab">${gl('shift')}Tab</span></span>${tabs}<span class="bm-bumper r" aria-hidden="true">${kbd('Tab')}</span>`;
 }
 
 const TOOLS: { act: string; glyph: string; label: string; key: string }[] = [
@@ -440,7 +441,7 @@ export function summaryHtml(s: ShipSummary): string {
   html += meter(
     `water${waterLow ? ' bad' : ''}`,
     'drop',
-    `<b>${fmtNum(s.waterL, 0)}</b><small>/${fmtNum(s.waterCapL, 0)}</small>${Math.abs(net) >= 0.05 ? `<em class="${net >= 0 ? 'good' : 'bad'}">${net >= 0 ? '▲' : '▼'}</em>` : ''}`,
+    `<b>${fmtNum(s.waterL, 0)}</b><small>/${fmtNum(s.waterCapL, 0)}</small>${Math.abs(net) >= 0.05 ? `<em class="${net >= 0 ? 'good' : 'bad'}">${gl(net >= 0 ? 'tri-up' : 'tri-down')}</em>` : ''}`,
     s.waterCapL > 0 ? s.waterL / s.waterCapL : 0,
     `Agua: ${fmtNum(s.waterL, 0)} de ${fmtNum(s.waterCapL, 0)} L${Math.abs(net) >= 0.05 ? ` (${net >= 0 ? '+' : '−'}${fmtNum(Math.abs(net))} L/h)` : ''}`,
   );
@@ -923,7 +924,7 @@ export class BuildHud {
     } else if (mode === 'upgrade') {
       rows.push(['Clic · 1–9', 'Mejorar'], ['Clic der. · Esc · U', 'Dejar de mejorar']);
     } else {
-      rows.push(['1–9', 'Elegir pieza'], ['Tab · ⇧Tab', 'Categoría'], ['U', 'Mejorar'], ['X', 'Demoler']);
+      rows.push(['1–9', 'Elegir pieza'], ['Tab · Mayús+Tab', 'Categoría'], ['U', 'Mejorar'], ['X', 'Demoler']);
     }
     rows.push(['Q E · Arrastre der.', 'Girar vista'], ['Rueda', 'Zoom'], ['WASD', 'Mover'], ['Re Pág · Av Pág', 'Nivel'], ['B · Esc', 'Salir']);
     const body = rows.map(([k, t]) => `<div class="bm-key"><span class="k">${k.split(' · ').map(kbd).join('')}</span><span class="t">${esc(t)}</span></div>`).join('');

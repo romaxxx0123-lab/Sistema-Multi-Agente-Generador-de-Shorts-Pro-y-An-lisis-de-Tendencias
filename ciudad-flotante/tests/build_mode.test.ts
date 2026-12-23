@@ -1208,7 +1208,9 @@ describe('construcción: barra por categorías', () => {
     for (const c of CATEGORIES) expect(html).toContain(`data-v="${c.id}"`);
     expect(html.match(/class="bm-tab on"/g)?.length).toBe(1);
     expect(html).toMatch(/class="bm-tab on" data-act="cat" data-v="agua"/);
-    expect(html).toContain('⇧Tab');
+    // Mayús + Tab con la tecla Mayús dibujada (glifo SVG), no el símbolo «⇧» de la fuente.
+    expect(html).toContain('title="Mayús + Tab"');
+    expect(html).not.toContain('⇧');
     expect(tabsHtml('agua', 'demolish')).not.toContain('bm-tab on');
     expect(tabsHtml('agua', 'upgrade')).not.toContain('bm-tab on');
   });

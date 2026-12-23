@@ -1008,8 +1008,8 @@ export class Hud {
       return h('div', { key: 'tut', class: cx('hud-tut', 'done', panelOpen && 'under') }, gl('check'), h('b', null, s.title), h('span', { class: 'tut-n' }, '¡Hecho!'));
     }
     // Durante un suceso o un peligro, el consejo calla (no se insiste con «Rescatar restos» en plena
-    // tormenta): vuelve cuando pasa.
-    if (step && this.tutorialQuiet()) {
+    // tormenta): vuelve cuando pasa. Una necesidad de verdad baja (`warn`) sí se avisa.
+    if (step && !step.warn && this.tutorialQuiet()) {
       this.tutShown = null;
       return h('div', { key: 'tut', class: 'hud-tut hidden' });
     }
@@ -1017,13 +1017,15 @@ export class Hud {
     this.tutShown = step;
     if (!step) return h('div', { key: 'tut', class: 'hud-tut hidden' });
     // Pasados unos segundos, se encoge a icono y nombre (las teclas vuelven al pasar el ratón).
-    const mini = !step.urgent && this.time - this.tutShownAt > 25;
+    const mini = !step.urgent && !step.warn && this.time - this.tutShownAt > 25;
     const line = TUT_SHORT[step.id] ?? firstClause(step.text, 7);
     // Una línea: icono, nombre del paso y teclas; sin contador de pasos (no es una lista de tareas).
     return h(
       'div',
-      { key: 'tut', class: cx('hud-tut', panelOpen && 'under', step.urgent && 'urgent', mini && 'mini'), title: `${step.text}\n(F1 oculta los consejos)` },
-      gl(step.urgent ? 'alert' : 'star'),
+      // La guía no regaña: siempre la estrella neutra; el tono de aviso, solo con una necesidad por
+      // debajo del 20 % (`step.warn`), no por ser un paso oportuno (`urgent`, que solo ordena).
+      { key: 'tut', class: cx('hud-tut', panelOpen && 'under', step.warn && 'urgent', mini && 'mini'), title: `${step.text}\n(F1 oculta los consejos)` },
+      gl(step.warn ? 'alert' : 'star'),
       h('b', null, step.title),
       h('span', { class: 'tut-text' }, richKeys(line)),
       h(
@@ -1043,16 +1045,20 @@ export class Hud {
   }
 
   /**
-   * ¿Debe callar el consejo? Con un suceso de peligro o de aviso en marcha (tormenta, fuego, fuga,
-   * avería…), con un peligro en el carril o con un «momento» de cámara.
+   * ¿Debe callar el consejo? Con cualquier suceso en marcha (tormenta, fuego, avistamiento,
+   * mercante…), con un peligro en el carril o con un «momento» de cámara. Al despertar calla la
+   * propia guía (`currentTutorial`, unos instantes).
    */
   tutorialQuiet(): boolean {
     if (this.time < this.holdUntil) return true;
     if (this.lane.visible.some((t) => t.kind === 'danger')) return true;
-    const evs = this.ctx.sim.state.events?.active ?? [];
-    return evs.some((e) => {
+    // Con un suceso de peligro o aviso en marcha, la guía calla hasta que termina. Con uno amable
+    // (mercante, banco de peces…) solo calla su primera media hora: tiene su aviso y su chapita,
+    // pero no debe dejar sin guía a quien empieza si dura horas.
+    const st = this.ctx.sim.state;
+    return (st.events?.active ?? []).some((e) => {
       const tone = eventTone(e.type);
-      return tone === 'danger' || tone === 'warn';
+      return tone === 'danger' || tone === 'warn' || st.time - e.startedAt < 30;
     });
   }
 

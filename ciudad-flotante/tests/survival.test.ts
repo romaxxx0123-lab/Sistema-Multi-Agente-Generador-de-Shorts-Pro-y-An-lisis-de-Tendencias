@@ -1622,6 +1622,8 @@ describe('tutorial', () => {
     const step = tutorial.currentTutorial(sim)!;
     expect(step.id).toBe('dormir');
     expect(step.urgent).toBe(true);
+    // Oportuno no es peligro: sin tono de aviso (la energía está alta).
+    expect(step.warn).toBeUndefined();
   });
 
   it('lo oportuno pasa delante: dormir de noche aunque falte cocinar, el timón con una decisión pendiente, reparar con daños', () => {

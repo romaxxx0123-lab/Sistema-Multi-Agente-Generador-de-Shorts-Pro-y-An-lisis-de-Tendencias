@@ -526,7 +526,7 @@ function logTab(env: UiEnv): VNode {
                   ? h(
                       'ul',
                       { class: 'ev-objs' },
-                      ev.objectives.map((o, i) => h('li', { key: i, class: o.done ? 'done' : '' }, h('span', { class: 'ev-check' }, o.done ? '✓' : ''), o.text)),
+                      ev.objectives.map((o, i) => h('li', { key: i, class: o.done ? 'done' : '' }, h('span', { class: 'ev-check' }, o.done ? gl('check') : null), o.text)),
                     )
                   : null,
                 ev.choices.length ? h('div', { class: 'ev-hint' }, gl('helm'), 'Decide en el timón') : null,
@@ -588,7 +588,13 @@ function logTab(env: UiEnv): VNode {
                   { key: `${ev.at}-${i}`, title: dayClock(ev.at) },
                   gl(EVENT_GLYPH[ev.type] ?? 'info', cx('gl', ev.success === true ? 'good' : ev.success === false ? 'danger' : '')),
                   h('span', { class: 'ml-name' }, ev.title),
-                  h('span', { class: 'ml-val faint' }, ev.success === true ? '✓ ' : ev.success === false ? '✗ ' : '', `Día ${dayOf(ev.at)}`),
+                  h(
+                    'span',
+                    { class: 'ml-val faint' },
+                    // Acierto o fallo con glifo SVG (antes «✓»/«✗», que dependían de la fuente).
+                    ev.success === true ? [gl('check', 'gl ml-ok'), ' '] : ev.success === false ? [gl('close', 'gl ml-ko'), ' '] : null,
+                    `Día ${dayOf(ev.at)}`,
+                  ),
                 ),
               ),
           )

@@ -33,7 +33,7 @@ import { conditionFactor, fuelMinutes, hasGrowLamps, hasPowerSwitch, moduleHasSk
 import { barometer } from '../../sim/weather';
 import type { UiEnv } from '../env';
 import { agoText, duration, itemName, num, pct, qtyName } from '../fmt';
-import { MODULE_GLYPH, SIGHTING_GLYPH } from '../icons';
+import { glyph, MODULE_GLYPH, SIGHTING_GLYPH } from '../icons';
 import { moduleSubtitle, radioMessages, upgradeEffectsText } from '../model';
 import { cx, h, type VInput, type VNode } from '../vdom';
 import { bar, btn, chip, empty, gl, icon, kbd, meter, richKeys, section, slot } from '../widgets';
@@ -963,7 +963,15 @@ function genericBody(env: UiEnv, m: ModuleInstance, _def: ModuleDef): VNode {
     'div',
     { class: 'generic' },
     beds.length ? section('Camas', h('ul', { class: 'mini-list' }, beds)) : null,
-    comfort ? h('div', { class: 'faint small', title: comfortTitle }, `Confort: ${'★'.repeat(Math.min(6, Math.round(comfort)))} (${num(comfort, 0)})`) : null,
+    comfort
+      ? h(
+          'div',
+          { class: 'faint small comfort-line', title: comfortTitle },
+          'Confort: ',
+          h('span', { class: 'comfort-stars' }, Array.from({ length: Math.min(6, Math.round(comfort)) }, (_, i) => h('span', { key: `s${i}`, class: 'gl', html: glyph('star') }))),
+          ` (${num(comfort, 0)})`,
+        )
+      : null,
     heal > 1.001 ? h('div', { class: 'faint small', title: `Se cura ×${num(heal, 1)} más rápido en sus camillas` }, gl('medical'), ` ×${num(heal, 1)}`) : null,
     powerSwitch(env, m),
   );
