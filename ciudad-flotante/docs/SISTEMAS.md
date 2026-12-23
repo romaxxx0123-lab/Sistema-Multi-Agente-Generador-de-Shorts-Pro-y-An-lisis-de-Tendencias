@@ -568,3 +568,37 @@ Implementado en la simulación y probado. Las áreas de presentación deben cone
 - **Técnica:** RNG propio derivado de la semilla, el día y el contador (no altera `sim.rng`); campo opcional `state.quests` validado en save.ts. API: `sim.quests()`, `sim.deliverQuest(id)`, `sim.offerQuest(npcId?)`.
 - El director de eventos tira cada 130–260 min (`DIRECTOR_INTERVAL`) para reducir el tiempo ocioso.
 
+
+## 19. Progresión de la ciudad: rangos, logros y resumen del día (`progress.ts`, `data/ranks.ts`, `data/achievements.ts`)
+
+- **Rangos (6):** Balsa a la deriva → Barco refugio → Aldea flotante → Pueblo flotante → Villa flotante → Ciudad flotante. Cada uno pide habitantes, instalaciones (módulos terminados salvo escalera y puente; la partida empieza con 7), algún módulo concreto, ánimo medio, millas, mejoras o días (tabla en `data/ranks.ts`, calibrada con partidas simuladas de los días 1 a 30). Se sube de uno en uno por tick y nunca se baja.
+- **Premio al subir:** objetos útiles (`giveToPlayer`), el siguiente plano en los rangos 3–5, ánimo +6 y bocadillo «¡Hurra!» en la tripulación, línea en el diario y un adorno del barco (banderines, farolillos, gallardete, escudo en la proa, corona en el mástil). Un adorno solo se anuncia si el render lo dibuja (`SHIP_DECOR_DRAWN`).
+- **Logros (30):** metas cortas con icono, nombre, pista y color: pesca, restos, fabricación, obras, mejoras, casco, arreglos, fuegos, tormentas, náufragos, hojas del cuaderno, rumbo, llegada, encargos, amistades, habitantes, millas, días y la Pecera (5, 10 y 20 especies, primer pez raro, los 6 tesoros). Cada métrica sale del estado (`metricValue`).
+- **Resumen del día:** al cambiar de día se cierra el anterior con lo hecho (peces, restos, fabricado, encargos, millas, obras, arreglos, fuegos, gatitos y especies nuevas, logros y rango). La interfaz lo enseña como la tarjeta «Día N completado» al despertar.
+- **Interfaz (`ui/progress.ts`, `ui/panels/achievements.ts`):** celebración de rango (insignia que cae, confeti, fanfarria y cortinilla musical, premio), sello de logro, tarjeta del día, página «Logros» del Diario, ficha de rango en la pestaña Barco y en la postal de pausa. Cola que espera a menús, transiciones, sueño y construcción. Apagada en sesiones automáticas salvo `cmd.progresoCelebrar(true)`.
+- **Técnica:** campo opcional `state.progress` validado (`sanitizeProgress`; si está corrupto se recrea en silencio). Las partidas antiguas calculan rango y logros en silencio, sin celebraciones ni premios. No usa `sim.rng`. API: `sim.rank()`, `sim.achievements()`, `sim.daySummary()`; evento `PROGRESS_EVENT` ('rango' | 'logro' | 'dia') con `onProgressEvent(bus, fn)`.
+
+## 20. Pecera: colección de peces y tesoros (`collection.ts`, `data/fish.ts`)
+
+- **20 especies** con rareza (común, poco común, rara, legendaria), regiones, franja horaria (amanecer 5–8 h, día 8–20 h, noche), tiempo, talla en cm y carácter de pelea (nervioso, rápido, tirones, tranquilo…). `bitingNow(sim)` da las que pican aquí y ahora; con banco de peces las no comunes pican más (×1,6).
+- **Al picar** (`sim.hookFish()`), se decide la especie y la talla (casi siempre mediana, a veces un ejemplar enorme). La especie cambia cómo pelea el pez en el minijuego y cómo se mueve el corcho; su silueta sube por la barra y sale del agua con su color y tamaño.
+- **Al sacarlo** (`catchFish`), se anota la especie (si el enganche sigue fresco, 30 min) con capturas, récord de talla y primera captura. La tarjeta de captura marca «¡Nuevo!» o «¡Récord!». Las especies raras y legendarias suben el ánimo de la tripulación la primera vez, y completar la Pecera también.
+- **Tesoros (6):** un cofre abierto por el jugador guarda un tesoro de colección con probabilidad 0,6; los que faltan pesan el triple.
+- **Página «Pecera» del Diario:** acuario con ojos de buey, siluetas con pista (dónde y cuándo pican), ficha de cada especie y vitrina de tesoros.
+- **Técnica:** RNG propio (semilla ^ contador): no toca `sim.rng`, y la economía de la pesca no cambia (lo comprueba un test de 120 capturas). Campo opcional `state.collection` validado en save.ts. `newSpeciesIn(sim, regionId)` da las especies que faltan en una región.
+
+## 21. Pulido visual de dibujos animados (render, ola 2)
+
+- **Contorno de tinta** (`render/outline.ts`): casco invertido con normales suavizadas en gatitos, muebles y restos. El grosor baja con la distancia y se desvanece entre 52 y 78 m. Es dorado en el objetivo apuntado y no hay contorno en calidad baja.
+- **Gradación por hora** inyectada en el tonemapping (`toon.ts`, `gradeFor` en `Renderer.ts`): cálida al atardecer, azulada de noche, apagada con tormenta. Sin pase extra.
+- **Luz de noche** (`ship/halos.ts`): halos aditivos en lámparas, faroles, foco del palo y ventanas encendidas, con reflejo en el agua y charcos de luz en cubierta.
+- **Agua:**
+  - El mar se dibuja a la línea de flotación (`WATERLINE_Y`, igual que `Renderer.waterHeight`).
+  - Chapoteos del corcho y del gancho con aros de espuma (`world/ripples.ts`), solo en el mar.
+  - Faldón de espuma en los restos flotantes (`world/foamSkirts.ts`).
+- **Ambiente:**
+  - Líneas de viento a favor del viento (`world/windLines.ts`).
+  - Polvo al aterrizar y al correr (`ship/particles.ts`).
+  - Muebles y paredes algo más oscuros al pie (`groundShade` en `ship/bake.ts`).
+  - Brillo de borde en el pelaje y sombra redonda bajo los gatitos en calidad baja.
+- **Depuración:** `cmd.salpicar(x, z, gancho)`, `cmd.viento(n)`, `cmd.pulido(false)` (quita el pulido para medir su coste: unas 8–20 llamadas de dibujo y un 8 % más de triángulos).

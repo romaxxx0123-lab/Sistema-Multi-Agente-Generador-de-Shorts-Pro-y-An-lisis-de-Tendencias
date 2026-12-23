@@ -110,6 +110,11 @@ Props: el frente del modelo mira a -z local con `rot = 0`; el eje largo va en x 
 | `src/game/tools/focus.ts` | Foco de cámara de los paneles (cálculo puro y `FocusDriver`). |
 | `src/ui/lane.ts` | Carril único de avisos con prioridad, cola, agrupado y congelado (`ui.holdToasts`). Puro, con tests. |
 | `src/ui/stage.ts` | Puesta en escena de la intro y la portada: corro de gatitos (guarda y restaura su estado) y tiempo forzado de la intro. |
+| `src/sim/progress.ts`, `src/data/ranks.ts`, `src/data/achievements.ts` | Rango de la ciudad, logros y resumen del día (determinista, sin `sim.rng`). |
+| `src/ui/progress.ts`, `src/ui/panels/achievements.ts` | Celebración de rango, sello de logro, tarjeta del día, página «Logros» y ficha de rango. |
+| `src/sim/collection.ts`, `src/data/fish.ts` | Pecera: 20 especies y 6 tesoros con RNG propio (no cambia la economía de la pesca). |
+| `src/ui/collection.ts` | Tarjeta de captura («¡Nuevo!», «¡Récord!») y página «Pecera» del Diario. |
+| `src/render/outline.ts`, `src/render/ship/halos.ts`, `src/render/world/ripples.ts`, `src/render/world/foamSkirts.ts`, `src/render/world/windLines.ts` | Pulido de dibujos animados: contorno de tinta, halos y charcos de luz, chapoteos, espuma de restos y líneas de viento. |
 | `src/ui/hud-game.css`, `src/ui/station-game.css` | HUD sin cuadro de mandos (medidores ocultos, aviso abajo, revelado de lo terminado) y vista rápida de las estaciones. |
 
 ## 7. Pruebas
