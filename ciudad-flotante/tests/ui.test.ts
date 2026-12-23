@@ -2403,6 +2403,9 @@ describe('interfaz de juego, ola 2: diario, lo terminado, intro y portada', () =
     expect(findByClass(renderInventory(env), 'stamp')).toHaveLength(2);
     // Las entradas van por día con la hora del barco.
     expect(findByClass(renderInventory(env), 'diary-date').length).toBeGreaterThan(0);
+    // Sin líneas de servicio: el guardado no es parte de la travesía.
+    sim.state.log.push({ at: sim.state.log.at(-1)?.at ?? 0, text: 'Partida guardada automáticamente', kind: 'info' });
+    expect(vtext(renderInventory(env))).not.toMatch(/Partida guardada/);
   });
 
   it('con el panel delante, «En cola en…» no se anuncia (salvo si hay matiz o falla)', () => {

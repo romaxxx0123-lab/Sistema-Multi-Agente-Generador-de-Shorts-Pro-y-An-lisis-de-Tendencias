@@ -2353,3 +2353,16 @@ describe('[ola2 cámara] logros y rangos en el momento de recompensa', async () 
     expect(reward.trophyModel({ kind: 'logro', item: null, key: 'x' })).toBeNull();
   });
 });
+
+describe('[ola2 cámara] el gatito que nota que le miras da un saltito', async () => {
+  const { noticeHop, NPC_NOTICE_TIME } = await import('../src/render/NpcView');
+  it('estira y sube un poco a mitad y vuelve exactamente a su tamaño al acabar', () => {
+    expect(noticeHop(-1)).toEqual([1, 1, 0]);
+    const mid = noticeHop(NPC_NOTICE_TIME / 2);
+    expect(mid[0]).toBeGreaterThan(1.05);
+    expect(mid[1]).toBeLessThan(1);
+    expect(mid[2]).toBeGreaterThan(0.03);
+    expect(noticeHop(NPC_NOTICE_TIME)).toEqual([1, 1, 0]);
+    expect(noticeHop(Number.NaN)).toEqual([1, 1, 0]);
+  });
+});

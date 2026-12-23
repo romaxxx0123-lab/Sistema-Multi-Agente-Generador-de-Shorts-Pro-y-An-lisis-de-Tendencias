@@ -16,6 +16,7 @@
  * Determinista: no tira dados (no toca `sim.rng`). Los textos del diario son pocos y cortos.
  */
 import { ACHIEVEMENTS, type AchievementDef, type AchievementMetric } from '../data/achievements';
+import { FISH, TREASURE } from '../data/fish';
 import { moduleDef } from '../data/modules';
 import { MAX_RANK, RANKS, SHIP_DECOR_DRAWN, type RankDef, type RankReq } from '../data/ranks';
 import { nextBlueprint } from './events';
@@ -61,6 +62,8 @@ export interface DaySummary {
   achievements: string[];
   /** Rango alcanzado ese día (el más alto) o null. */
   rank: number | null;
+  /** Especies nuevas en la Pecera ese día (primera captura dentro del día). */
+  species?: number;
 }
 
 export interface ProgressState {
@@ -156,6 +159,15 @@ export function metricValue(st: GameState, m: AchievementMetric): number {
       return Math.floor(st.voyage.distance);
     case 'dias':
       return dayOf(st.time);
+    case 'especies':
+      return Object.keys(st.collection?.fish ?? {}).filter((id) => FISH[id] && (st.collection!.fish[id]?.n ?? 0) > 0).length;
+    case 'raros':
+      return Object.keys(st.collection?.fish ?? {}).filter((id) => {
+        const r = FISH[id]?.rarity;
+        return (r === 'rara' || r === 'legendaria') && (st.collection!.fish[id]?.n ?? 0) > 0;
+      }).length;
+    case 'tesoros':
+      return Object.keys(st.collection?.treasures ?? {}).filter((id) => TREASURE[id] && (st.collection!.treasures![id] ?? 0) > 0).length;
   }
 }
 
@@ -378,6 +390,12 @@ function rankUp(sim: Simulation, p: ProgressState): void {
   emitProgress(sim, { kind: 'rango', rank, reward: reward.map((r) => ({ ...r })), decor: def.reward.decor ?? null });
 }
 
+/** Especies cuya primera captura cae dentro del día `day`. */
+function newSpeciesOnDay(st: GameState, day: number): number {
+  const fish = st.collection?.fish ?? {};
+  return Object.keys(fish).filter((id) => FISH[id] && (fish[id]?.n ?? 0) > 0 && dayOf(fish[id]!.first) === day).length;
+}
+
 /** Cierra el día en curso (lo hecho desde que empezó) y empieza `day`. */
 function closeDay(sim: Simulation, p: ProgressState, day: number): void {
   const st = sim.state;
@@ -399,6 +417,8 @@ function closeDay(sim: Simulation, p: ProgressState, day: number): void {
     achievements: [...p.todayAch],
     rank: p.todayRank,
   };
+  const species = newSpeciesOnDay(st, done);
+  if (species > 0) p.last.species = species;
   p.dayN = day;
   p.dayBase = now;
   p.dayCrew = st.npcs.map((n) => n.id);
@@ -546,6 +566,8 @@ function sanitizeSummary(raw: unknown): DaySummary | null {
   if (Array.isArray(raw['achievements'])) out.achievements = (raw['achievements'] as unknown[]).filter((x): x is string => typeof x === 'string' && KNOWN.has(x));
   const rk = raw['rank'];
   if (isNum(rk) && Number.isInteger(rk) && rk >= 1 && rk <= MAX_RANK) out.rank = rk;
+  const sp = raw['species'];
+  if (isNum(sp) && sp > 0) out.species = Math.floor(sp);
   return out;
 }
 

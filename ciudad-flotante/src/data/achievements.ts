@@ -27,7 +27,10 @@ export type AchievementMetric =
   | 'favores'
   | 'habitantes'
   | 'millas'
-  | 'dias';
+  | 'dias'
+  | 'especies'
+  | 'raros'
+  | 'tesoros';
 
 export interface AchievementDef {
   id: string;
@@ -76,6 +79,12 @@ export const ACHIEVEMENTS: AchievementDef[] = [
   { id: 'ciudad_viva', name: 'Ciudad viva', glyph: 'people', metric: 'habitantes', goal: 10, hint: '10 habitantes', color: PURPLE },
   { id: 'trotamares', name: 'Trotamares', glyph: 'waves', metric: 'millas', goal: 500, hint: 'Navega 500 millas', color: BLUE },
   { id: 'una_semana', name: 'Una semana a flote', glyph: 'sun', metric: 'dias', goal: 8, hint: 'Llega al día 8', color: GOLD },
+  // Pecera (src/sim/collection.ts): especies distintas, peces raros o legendarios y tesoros.
+  { id: 'acuario', name: 'Acuario', glyph: 'fish', metric: 'especies', goal: 5, hint: '5 especies en la Pecera', color: TEAL },
+  { id: 'naturalista', name: 'Naturalista', glyph: 'book', metric: 'especies', goal: 10, hint: '10 especies en la Pecera', color: BLUE },
+  { id: 'pecera_llena', name: 'Pecera llena', glyph: 'fish', metric: 'especies', goal: 20, hint: 'Las 20 especies', color: PURPLE },
+  { id: 'pieza_rara', name: '¡Pieza rara!', glyph: 'star', metric: 'raros', goal: 1, hint: 'Pesca un pez raro', color: GOLD },
+  { id: 'cazatesoros', name: 'Cazatesoros', glyph: 'chest', metric: 'tesoros', goal: 6, hint: 'Los 6 tesoros', color: GOLD },
 ];
 
 export const ACHIEVEMENT_BY_ID: Record<string, AchievementDef> = Object.fromEntries(ACHIEVEMENTS.map((a) => [a.id, a]));

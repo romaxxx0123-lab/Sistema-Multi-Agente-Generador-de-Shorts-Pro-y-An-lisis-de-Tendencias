@@ -119,6 +119,8 @@ export const DAY_TILES: { key: keyof Pick<DaySummary, 'miles' | 'fish' | 'debris
 export function dayTiles(s: DaySummary): { key: string; glyph: string; label: string; value: number }[] {
   const out = DAY_TILES.filter((t) => t.key === 'miles' || s[t.key] > 0).map((t) => ({ key: t.key as string, glyph: t.glyph, label: t.label, value: s[t.key] }));
   if (s.newcomers.length) out.splice(1, 0, { key: 'crew', glyph: 'people', label: s.newcomers.length === 1 ? 'Gatito nuevo' : 'Gatitos nuevos', value: s.newcomers.length });
+  const sp = s.species ?? 0;
+  if (sp > 0) out.splice(s.newcomers.length ? 2 : 1, 0, { key: 'species', glyph: 'fish', label: sp === 1 ? 'Especie nueva' : 'Especies nuevas', value: sp });
   return out.slice(0, 6);
 }
 

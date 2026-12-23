@@ -43,6 +43,18 @@ interface NpcEntry {
   /** Giro de cabeza hacia la cámara (0..1, suavizado) y hueso de la cabeza (modelo de Blender). */
   headW: number;
   head: THREE.Object3D | null | undefined;
+  /** Saltito de «¡oh!» al notar que le miras (s desde que empezó; −1 = ninguno). */
+  notice: number;
+}
+
+/** Duración del saltito de «¡oh!» de un gatito al notar que le miras (s). */
+export const NPC_NOTICE_TIME = 0.32;
+
+/** Estiramiento del saltito de «¡oh!» a los `t` s: [escala vertical, escala lateral, subida (m)]. */
+export function noticeHop(t: number): [number, number, number] {
+  if (!(t >= 0) || t >= NPC_NOTICE_TIME) return [1, 1, 0];
+  const k = Math.sin((Math.PI * t) / NPC_NOTICE_TIME);
+  return [1 + 0.07 * k, 1 - 0.03 * k, 0.05 * k];
 }
 
 /** Resultado de decidir la pose de un habitante. */
@@ -349,7 +361,7 @@ export class NpcView {
         container.add(rig.root);
         const bubble = new SpeechBubble();
         this.root.add(container, bubble.sprite);
-        e = { container, rig, bubble, last: null, speed: 0, yaw: n.yaw, lookKey, line: null, bobber: null, headW: 0, head: undefined };
+        e = { container, rig, bubble, last: null, speed: 0, yaw: n.yaw, lookKey, line: null, bobber: null, headW: 0, head: undefined, notice: -1 };
         this.entries.set(n.id, e);
         if (this.highlightId === n.id) rig.setHighlight(true);
       } else if (e.lookKey !== lookKey) {
@@ -379,8 +391,18 @@ export class NpcView {
       if (visible) e.rig.animate({ pose: info.pose, speed: e.speed, limp: info.limp, tool: info.tool, carry: info.carry, blanket: info.blanket }, dt);
       // Te mira: al mirarle de cerca o durante la charla, la cabeza se gira hacia la cámara.
       const looks = (talking || this.attention?.id === n.id) && info.pose !== 'lie';
+      // Al notar que le miras (no en la charla ni sentado), un saltito de «¡oh!».
+      if (looks && !talking && e.headW < 0.05 && e.notice < 0 && (info.pose === 'stand' || info.pose === 'walk')) e.notice = 0;
       e.headW += ((looks ? 1 : 0) - e.headW) * Math.min(1, dt * (looks ? 7 : 4));
       if (visible && e.headW > 0.01) this.lookAtCamera(e);
+      if (e.notice >= 0 && e.notice < NPC_NOTICE_TIME) {
+        e.notice += dt;
+        const [sy, sx, up] = noticeHop(e.notice);
+        e.container.scale.set(sx, sy, sx);
+        e.container.position.y += up;
+      }
+      // Hecho el saltito, no se repite mientras le sigas mirando.
+      if (e.notice >= NPC_NOTICE_TIME && !looks) e.notice = -1;
       this.updateFishingLine(e, info, state, visible);
       // bocadillo
       const saying = n.say && state.time < n.say.until && !near ? n.say.text : null;

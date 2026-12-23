@@ -10,6 +10,7 @@ import { ACHIEVEMENTS, ACHIEVEMENT_BY_ID, type AchievementMetric } from '../src/
 import { MAX_RANK, RANKS, SHIP_DECOR_DRAWN } from '../src/data/ranks';
 import { BLUEPRINT_ORDER } from '../src/data/loot';
 import { ITEMS } from '../src/data/items';
+import { FISH, TREASURES } from '../src/data/fish';
 import { collectDebrisFor } from '../src/sim/debris';
 import { countItem } from '../src/sim/inventory';
 import { makeNpc } from '../src/sim/newGame';
@@ -134,6 +135,20 @@ function reach(sim: Simulation, metric: AchievementMetric, goal: number): void {
     case 'dias':
       st.time = (goal - 1) * DAY + 8 * 60;
       break;
+    case 'especies': {
+      const ids = Object.keys(FISH).filter((id) => FISH[id]!.rarity === 'comun' || FISH[id]!.rarity === 'poco_comun');
+      const all = [...ids, ...Object.keys(FISH).filter((id) => !ids.includes(id))];
+      st.collection = { fish: Object.fromEntries(all.slice(0, goal).map((id) => [id, { n: 1, best: 20, first: st.time }])), seq: 0 };
+      break;
+    }
+    case 'raros': {
+      const ids = Object.keys(FISH).filter((id) => FISH[id]!.rarity === 'rara').slice(0, goal);
+      st.collection = { fish: Object.fromEntries(ids.map((id) => [id, { n: 1, best: 30, first: st.time }])), seq: 0 };
+      break;
+    }
+    case 'tesoros':
+      st.collection = { fish: {}, seq: 0, treasures: Object.fromEntries(TREASURES.slice(0, goal).map((t) => [t.id, 1])) };
+      break;
   }
 }
 
@@ -164,7 +179,7 @@ function profileState(p: Profile): GameState {
 /* ================================================================== */
 
 describe('progresión: datos', () => {
-  it('6 rangos con nombre, color, requisitos crecientes y recompensa; 18–25 logros únicos con icono y pista', () => {
+  it('6 rangos con nombre, color, requisitos crecientes y recompensa; 18–30 logros únicos con icono y pista', () => {
     expect(RANKS.length).toBe(6);
     expect(RANKS[0]!.name).toBe('Balsa a la deriva');
     expect(RANKS[MAX_RANK]!.name).toBe('Ciudad flotante');
@@ -185,7 +200,7 @@ describe('progresión: datos', () => {
       }
     }
     expect(ACHIEVEMENTS.length).toBeGreaterThanOrEqual(18);
-    expect(ACHIEVEMENTS.length).toBeLessThanOrEqual(25);
+    expect(ACHIEVEMENTS.length).toBeLessThanOrEqual(30);
     expect(new Set(ACHIEVEMENTS.map((a) => a.id)).size).toBe(ACHIEVEMENTS.length);
     for (const a of ACHIEVEMENTS) {
       expect(a.name.length).toBeLessThanOrEqual(24);
@@ -925,5 +940,29 @@ describe('progresión: cola de celebraciones en pantalla', () => {
     } finally {
       t.restore();
     }
+  });
+});
+
+describe('progresión: Pecera en el resumen del día', () => {
+  it('cuenta las especies cuya primera captura cae en el día y las enseña como ficha', () => {
+    const sim = Simulation.newGame(11);
+    const st = sim.state;
+    tickProgress(sim);
+    const ids = Object.keys(FISH);
+    const d1 = st.time + 30;
+    st.collection = {
+      fish: { [ids[0]!]: { n: 2, best: 20, first: d1 }, [ids[1]!]: { n: 1, best: 30, first: d1 + 10 }, [ids[2]!]: { n: 1, best: 30, first: d1 + DAY } },
+      seq: 0,
+    };
+    st.time = DAY + 7 * 60;
+    tickProgress(sim);
+    const s = sim.daySummary();
+    expect(s?.day).toBe(1);
+    expect(s?.species).toBe(2);
+    const tiles = dayTiles(s!);
+    expect(tiles.find((t) => t.key === 'species')).toMatchObject({ value: 2, label: 'Especies nuevas' });
+    // Se guarda y se valida.
+    const back = deserialize(serialize(st));
+    expect(back.progress?.last?.species).toBe(2);
   });
 });

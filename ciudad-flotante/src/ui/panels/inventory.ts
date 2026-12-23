@@ -491,7 +491,11 @@ function logTab(env: UiEnv): VNode {
   const sim = env.ctx.sim;
   const st = sim.state;
   const evs = sortedEvents(st.events.active);
-  const log = [...st.log].reverse().slice(0, 60);
+  // El diario cuenta la travesía: sin las líneas de servicio («Partida guardada…»).
+  const log = [...st.log]
+    .reverse()
+    .filter((e) => !/^Partida guardada/.test(e.text))
+    .slice(0, 60);
   const region = currentRegion(sim);
   const route = st.voyage.route;
   // Entradas por día (del más reciente al más antiguo).
