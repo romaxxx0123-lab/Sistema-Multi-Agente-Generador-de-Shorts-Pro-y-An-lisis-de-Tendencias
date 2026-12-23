@@ -8,7 +8,7 @@
  * Variables: SHOTS=0 (sin capturas), OUT=carpeta (por defecto test-output/ola2/pulido/jornada/).
  * Imprime cada paso OK/FALLO y termina con código 1 si alguno falla.
  */
-import { install, log, goTo, aim, stepUntil, press, click, shot, clickText, useProp, closePanel, invOf, slotClick, setOut } from './lib.mjs';
+import { install, log, goTo, aim, stepUntil, press, click, shot, clickText, useProp, closePanel, invOf, slotClick, setOut, encargar, echarLena, voltear } from './lib.mjs';
 
 const SHOTS = process.env.SHOTS !== '0';
 
@@ -89,10 +89,15 @@ export default async (page, h) => {
   // 4. Cocinar el pescado (E en el fogón: foco de cámara en el mueble).
   let u = await useProp(page, h, '3:0', { label: 'fogon' });
   check('abrir la cocina', u?.panel);
-  await clickText(page, h, '.ui-panels .rc-row', 'Pescado asado');
-  await clickText(page, h, '.ui-panels button', 'Cocinar ×1');
-  if (await page.locator('.ui-panels button', { hasText: 'Echar madera' }).count()) await clickText(page, h, '.ui-panels button', 'Echar madera');
-  await stepUntil(page, `(g.state.ship.modules.find(m=>m.id===3).queue.length === 0)`, 1200, 0.1);
+  const t0 = await ev(() => __game.state.time);
+  await encargar(page, h, 'pescado_asado', 'Pescado asado', 'cocinar');
+  await echarLena(page, h);
+  // Ronda 8: el plato no se termina sin su vuelta. Aquí se le da tarde (al final de su ventana), así
+  // sale en sus 8 min de siempre: lo que viene (la charla con Marina) depende de dónde ande cada
+  // gatito a esa hora. La vuelta a tiempo la prueba primer-dia.mjs.
+  const flip = await voltear(page, h, { tarde: true });
+  console.log(`vuelta: ${JSON.stringify(flip)} · ${((await ev(() => __game.state.time)) - t0).toFixed(1)} min`);
+  await stepUntil(page, `!g.state.ship.modules.find(m=>m.id===3).queue.some((j) => j.by !== 'npc')`, 1200, 0.1);
   await sh('06-cocina.png');
   const ktray = await invOf(page, { kind: 'module', id: 3, slot: 'inventory' });
   const asado = ktray?.find((e) => e.includes(':pescado_asado'));

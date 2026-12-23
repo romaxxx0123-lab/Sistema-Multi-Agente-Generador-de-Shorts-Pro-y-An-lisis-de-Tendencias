@@ -4,18 +4,22 @@
  *
  * Comprueba que el modelo trae un clip por pose y que sus ciclos encajan, que tiene las medidas del
  * rig procedimental (sillas, camas y puestos encajan igual), que cada personaje es una sola llamada
- * de dibujo con materiales compartidos, los fundidos entre clips, el paso sincronizado con la
- * velocidad (el pie apoyado no patina), la herramienta en la mano derecha, la manta, las piezas
- * (mechones, gorros, abrigo, párpados), el parpadeo, la cola y las orejas vivas, los pelajes y que
- * sin el modelo todo sigue funcionando con el procedimental.
+ * de dibujo con materiales compartidos, los fundidos entre clips, el paso (cadencia con techo a la
+ * velocidad del jugador, habitantes sin patinar ni a cámara lenta, patinaje acotado, saltito al
+ * correr, aplastar y estirar, sin saltos al arrancar, al cambiar de marcha ni al parar), la
+ * herramienta en la mano derecha, la manta, las piezas (mechones, gorros, abrigo, párpados), el
+ * parpadeo, la cola y las orejas vivas, los pelajes y que sin el modelo todo sigue funcionando con
+ * el procedimental.
  */
 import * as THREE from 'three';
 import { afterEach, beforeAll, describe, expect, it, vi } from 'vitest';
 import manifestJson from '../src/assets/models/manifest.json';
+import { RUN_SPEED, WALK_SPEED } from '../src/game/PlayerController';
 import { modelObject, preloadModels } from '../src/render/assets';
 import { CharacterRig, characterModelsActive, lookFromAppearance, setCharacterModels, type CharacterLook, type RigPose, type RigState } from '../src/render/ship/character';
-import { CHARACTER_MODEL, CLIP_FADE, FURS, POSE_CLIP, REQUIRED_CLIPS, STRIDE, characterTemplate, furFor, piecesFor } from '../src/render/ship/characterModel';
+import { CHARACTER_MODEL, CLIP_FADE, FURS, POSE_CLIP, REQUIRED_CLIPS, RUN_BLEND, STRIDE, cadence, characterTemplate, furFor, piecesFor } from '../src/render/ship/characterModel';
 import { PALETTE } from '../src/render/palette';
+import { NPC_WALK_SPEED } from '../src/sim/npc';
 
 const manifest = manifestJson as unknown as Record<string, { models: Record<string, { tris: number; min: number[]; max: number[] }>; animations?: boolean }>;
 
@@ -249,20 +253,44 @@ describe('CharacterRig con el modelo', () => {
     rig.dispose();
   });
 
-  it('el paso va sincronizado con la velocidad real y mezcla andar y correr', () => {
+  it('cadencia con techo: andar ~2 ciclos/s y correr ~2,8 a la velocidad del jugador; los habitantes, sin cámara lenta', () => {
     const rig = new CharacterRig(look(), 7);
-    run(rig, { pose: 'walk', speed: 1.0 }, 0.3);
-    const p0 = rig.model!.stepPhase;
-    run(rig, { pose: 'walk', speed: 1.0 }, 0.5);
-    // fase = distancia / zancada (metros por ciclo de andar, medida al hornear el clip)
-    expect((rig.model!.stepPhase - p0 + 1) % 1).toBeCloseTo((0.5 * 1.0) / STRIDE['andar']!, 2);
-    run(rig, { pose: 'walk', speed: 3.2 }, 0.6);
+    /** Ciclos de paso en un segundo (tras 0,6 s para que acaben los fundidos). */
+    const rate = (st: RigState): number => {
+      run(rig, st, 0.6, 1 / 60);
+      let acc = 0;
+      let prev = rig.model!.stepPhase;
+      for (let i = 0; i < 60; i++) {
+        rig.animate(st, 1 / 60);
+        const ph = rig.model!.stepPhase;
+        acc += (ph - prev + 1) % 1;
+        prev = ph;
+      }
+      return acc;
+    };
+    // despacio, distancia / zancada (metros por ciclo, medida al hornear el clip): no patina
+    expect(rate({ pose: 'walk', speed: 1.0 })).toBeCloseTo(1.0 / STRIDE['andar']!, 1);
+    // habitantes (NPC_WALK_SPEED): paseo tranquilo, ni correteo ni cámara lenta (v14: 2,37)
+    const npc = rate({ pose: 'walk', speed: NPC_WALK_SPEED });
+    expect(npc).toBeGreaterThan(1.4);
+    expect(npc).toBeLessThan(1.9);
+    // jugador andando: solo el clip de andar (en la v14 era 60 % correr) y unos 2 ciclos por
+    // segundo, 4 pasos (v14: 4,7 ciclos, más de 9 pasos)
+    const walk = rate({ pose: 'walk', speed: WALK_SPEED });
+    expect(rig.model!.weights()).toEqual({ andar: 1 });
+    expect(walk).toBeGreaterThan(1.8);
+    expect(walk).toBeLessThan(2.3);
+    // entre andar y correr se mezclan (misma fase)
+    run(rig, { pose: 'walk', speed: (RUN_BLEND[0] + RUN_BLEND[1]) / 2 }, 0.6);
     const w = rig.model!.weights();
     expect(w['andar']).toBeGreaterThan(0);
     expect(w['correr']).toBeGreaterThan(0);
     expect(w['andar']! + w['correr']!).toBeCloseTo(1, 5);
-    run(rig, { pose: 'walk', speed: 5.6 }, 0.6);
+    // corriendo: 2,6–3 ciclos por segundo (v14: 6,8)
+    const runRate = rate({ pose: 'walk', speed: RUN_SPEED });
     expect(rig.model!.weights()).toEqual({ correr: 1 });
+    expect(runRate).toBeGreaterThan(2.6);
+    expect(runRate).toBeLessThan(3.0);
     // cojo y cargando
     run(rig, { pose: 'walk', speed: 1.0, limp: true }, 0.6);
     expect(rig.model!.clip).toBe('cojear');
@@ -368,32 +396,128 @@ describe('CharacterRig con el modelo', () => {
     rig.dispose();
   });
 
-  it('al andar y correr el pie apoyado no patina (fase sincronizada con la distancia)', () => {
-    // Con la fase avanzando distancia / STRIDE, el pie apoyado (el más bajo) retrocede respecto al
-    // cuerpo lo mismo que el cuerpo avanza: la mediana de lo que retrocede por ciclo es la zancada.
-    const cases: [string, number, Partial<RigState>][] = [['andar', 1.2, {}], ['correr', 4.6, {}], ['andar_carga', 1.2, { carry: true }], ['cojear', 1.0, { limp: true }]];
+  it('patinaje acotado: el pie apoyado retrocede zancada × cadencia (habitantes sin patinar, jugador poco)', () => {
+    // STRIDE es lo que retrocede por ciclo el tobillo apoyado (en el suelo y más bajo que el otro):
+    // la mediana medida en el juego tiene que ser la del clip.
+    const cases: [string, number, Partial<RigState>][] = [['andar', 1.2, {}], ['correr', RUN_SPEED, {}], ['andar_carga', 1.2, { carry: true }], ['cojear', 0.8, { limp: true }]];
     for (const [clip, speed, extra] of cases) {
       const rig = new CharacterRig(look(), 11);
       const st: RigState = { pose: 'walk', speed, ...extra };
-      const dt = 1 / 120;
+      const dt = 1 / 240;
       run(rig, st, 1, dt);
       expect(rig.model!.clip).toBe(clip);
-      const slopes: number[] = [];
-      let prev: { ph: number; z: number } | null = null;
-      for (let i = 0; i < 240; i++) {
+      const samples: { ph: number; z: number; y: number; other: number }[] = [];
+      for (let i = 0; i < 480; i++) {
         rig.animate(st, dt);
         rig.root.updateMatrixWorld(true);
         const a = rig.root.getObjectByName('pie_i')!.getWorldPosition(new THREE.Vector3());
         const b = rig.root.getObjectByName('pie_d')!.getWorldPosition(new THREE.Vector3());
-        const ph = rig.model!.stepPhase;
-        if (prev && a.y < b.y - 0.005 && ph > prev.ph) slopes.push((a.z - prev.z) / (ph - prev.ph));
-        prev = { ph, z: a.z };
+        samples.push({ ph: rig.model!.stepPhase, z: a.z, y: a.y, other: b.y });
+      }
+      const floor = Math.min(...samples.map((s) => s.y));
+      const slopes: number[] = [];
+      for (let i = 1; i < samples.length; i++) {
+        const s = samples[i]!;
+        const prev = samples[i - 1]!;
+        // apoyado: más bajo que el otro y a ras del suelo (al correr, no en el vuelo)
+        if (s.y < s.other - 0.005 && s.y < floor + 0.012 && s.ph > prev.ph) slopes.push((s.z - prev.z) / (s.ph - prev.ph));
       }
       slopes.sort((x, y) => x - y);
       const median = slopes[slopes.length >> 1]!;
       expect(Math.abs(median - STRIDE[clip]!) / STRIDE[clip]!, `${clip}: zancada medida ${median.toFixed(2)}`).toBeLessThan(0.08);
       rig.dispose();
     }
+    // Patinaje: lo que el cuerpo avanza de más respecto a lo que retrocede el pie apoyado.
+    const slip = (clip: string, v: number): number => 1 - (STRIDE[clip]! * cadence(clip, v)) / v;
+    expect(slip('andar', NPC_WALK_SPEED), 'habitantes').toBeLessThan(0.05);
+    expect(slip('andar', NPC_WALK_SPEED * 1.35), 'habitantes con prisa').toBeLessThan(0.12);
+    expect(slip('andar', NPC_WALK_SPEED * 0.8), 'habitantes enfermos').toBeLessThan(0.05);
+    expect(slip('andar_carga', NPC_WALK_SPEED), 'cargando').toBeLessThan(0.1);
+    expect(slip('cojear', NPC_WALK_SPEED * 0.6), 'cojeando').toBeLessThan(0.05);
+    // el jugador: corriendo casi nada (la fase en el aire alarga la zancada); andando, como en los
+    // dibujos (las patitas no dan para su velocidad sin correteo), pero acotado
+    expect(slip('correr', RUN_SPEED), 'jugador corriendo').toBeLessThan(0.15);
+    expect(slip('andar', WALK_SPEED), 'jugador andando').toBeLessThan(0.5);
+  });
+
+  it('la carrera tiene saltito (los dos pies en el aire) y andar y correr aplastan y estiran el cuerpo', () => {
+    const tpl = characterTemplate()!;
+    for (const [name, amp] of [['andar', 0.008], ['correr', 0.025]] as const) {
+      const track = tpl.clips.get(name)!.tracks.find((t) => t.name.startsWith('raiz') && t.name.endsWith('.scale'));
+      expect(track, `${name}: escala de la raíz`).toBeTruthy();
+      let range = 0;
+      for (let k = 0; k < 3; k++) {
+        const vals = Array.from(track!.values).filter((_, i) => i % 3 === k);
+        range = Math.max(range, Math.max(...vals) - Math.min(...vals));
+      }
+      expect(range / 2, `${name}: aplastar y estirar`).toBeGreaterThan(amp);
+      expect(range / 2, `${name}: suave`).toBeLessThan(0.06);
+    }
+    const rig = new CharacterRig(look(), 13);
+    run(rig, { pose: 'stand', speed: 0 }, 0.5);
+    const ground = skinnedBox(rig).min.y;
+    const st: RigState = { pose: 'walk', speed: RUN_SPEED };
+    run(rig, st, 0.8, 1 / 60);
+    const n = 48;
+    let air = 0;
+    for (let i = 0; i < n; i++) {
+      rig.animate(st, 1 / 140);
+      if (skinnedBox(rig).min.y > ground + 0.01) air++;
+    }
+    expect(air / n, 'en el aire al correr').toBeGreaterThan(0.25);
+    // andando, siempre un pie en el suelo
+    const walk: RigState = { pose: 'walk', speed: WALK_SPEED };
+    run(rig, walk, 0.8, 1 / 60);
+    let lifted = 0;
+    for (let i = 0; i < n; i++) {
+      rig.animate(walk, 1 / 100);
+      if (skinnedBox(rig).min.y > ground + 0.02) lifted++;
+    }
+    expect(lifted, 'andando no se despega').toBe(0);
+    rig.dispose();
+  });
+
+  it('sin saltos: arrancar, pasar de andar a correr y volver, y parar mueven pies, manos y cabeza poco a poco', () => {
+    const rig = new CharacterRig(look(), 14);
+    const names = ['pie_i', 'pie_d', 'mano_i', 'mano_d', 'cabeza'];
+    const pos = (): THREE.Vector3[] => {
+      rig.root.updateMatrixWorld(true);
+      return names.map((n) => rig.root.getObjectByName(n)!.getWorldPosition(new THREE.Vector3()));
+    };
+    /** Lo más que se mueve un hueso en un fotograma (60 fps) con una lista de velocidades. */
+    const maxStep = (speeds: number[]): number => {
+      let prev = pos();
+      let m = 0;
+      for (const sp of speeds) {
+        rig.animate({ pose: sp > 0.2 ? 'walk' : 'stand', speed: sp }, 1 / 60);
+        const p = pos();
+        for (let k = 0; k < p.length; k++) m = Math.max(m, p[k]!.distanceTo(prev[k]!));
+        prev = p;
+      }
+      return m;
+    };
+    /** Velocidades al acelerar o frenar como el jugador (m/s², los de PlayerController). */
+    const ramp = (a: number, b: number, accel: number): number[] => {
+      const out: number[] = [];
+      let v = a;
+      while (Math.abs(b - v) > 1e-6) {
+        v += Math.sign(b - v) * Math.min(Math.abs(b - v), accel / 60);
+        out.push(v);
+      }
+      return out;
+    };
+    const hold = (v: number, n = 40): number[] => Array.from({ length: n }, () => v);
+    run(rig, { pose: 'walk', speed: RUN_SPEED }, 1, 1 / 60);
+    const steady = Math.max(maxStep(hold(RUN_SPEED, 60)), maxStep(hold(WALK_SPEED, 60)));
+    run(rig, { pose: 'stand', speed: 0 }, 1, 1 / 60);
+    const steps = {
+      arrancar: maxStep([...ramp(0, WALK_SPEED, 26), ...hold(WALK_SPEED)]),
+      'andar → correr': maxStep([...ramp(WALK_SPEED, RUN_SPEED, 26), ...hold(RUN_SPEED)]),
+      'correr → andar': maxStep([...ramp(RUN_SPEED, WALK_SPEED, 32), ...hold(WALK_SPEED)]),
+      parar: maxStep([...ramp(WALK_SPEED, 0, 32), ...hold(0)]),
+    };
+    for (const [k, v] of Object.entries(steps)) expect(v, `${k}: ${v.toFixed(3)} m (normal ${steady.toFixed(3)})`).toBeLessThan(steady * 1.2);
+    rig.dispose();
   });
 
   it('peinados, gorros y abrigo: piezas que se ponen y se quitan, colores del aspecto', () => {

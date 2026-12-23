@@ -10,7 +10,7 @@
  * Variables: SHOTS=0 (sin capturas), OUT=carpeta (por defecto test-output/ola6/arranque/).
  * Imprime ✓/✗ por paso y termina con código 1 si alguno falla.
  */
-import { install, stepUntil, shot, useProp, closePanel, setOut, press, click, aim, goTo, clickText, invOf, slotClick } from './lib.mjs';
+import { install, stepUntil, shot, useProp, closePanel, setOut, press, click, aim, goTo, clickText, invOf, slotClick, encargar, martillar } from './lib.mjs';
 
 const SHOTS = process.env.SHOTS !== '0';
 
@@ -168,12 +168,13 @@ export default async (page, h) => {
   let u = await useProp(page, h, '6:0', { label: 'banco' });
   check('abrir el banco', u?.panel);
   await sh('06-banco.png');
-  await clickText(page, h, '.ui-panels .rc-row', 'Caña de pescar');
-  await clickText(page, h, '.ui-panels button', 'Fabricar ×1');
-  await stepUntil(page, `(g.state.ship.modules.find(m=>m.id===6).queue.length === 0)`, 1500, 0.1);
+  await encargar(page, h, 'cana', 'Caña de pescar', 'fabricar');
+  // Ronda 8: la caña solo sale a martillazos (unos con el ratón, el resto con cmd.martillar).
+  const ham = await martillar(page, h, 2);
+  await stepUntil(page, `!g.state.ship.modules.find(m=>m.id===6).queue.some((j) => j.by !== 'npc')`, 300, 0.1);
   const tray = await invOf(page, { kind: 'module', id: 6, slot: 'inventory' });
   if (tray && tray.length) await slotClick(page, h, 'module:6:inventory', Number(tray[0].split(':')[0]));
-  check('caña fabricada', await ev(() => __game.state.player.inventory.slots.some((s) => s && s.id === 'cana')));
+  check('caña fabricada', await ev(() => __game.state.player.inventory.slots.some((s) => s && s.id === 'cana')), `golpes con el ratón ${ham.reales} (buenos ${ham.buenos}) + ${ham.auto?.golpes ?? 0} con cmd.martillar`);
   await closePanel(page, h);
 
   // 6. Pescar: el paso nuevo llega y se cumple en la borda.

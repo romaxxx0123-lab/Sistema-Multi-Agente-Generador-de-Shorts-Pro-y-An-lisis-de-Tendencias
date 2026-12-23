@@ -62,6 +62,12 @@ export interface TutorialStep {
    * entonces la píldora sale en naranja con «!»; el resto de pasos, oportunos o no, llevan la estrella.
    */
   warn?: boolean;
+  /**
+   * Fase del paso cuando el siguiente gesto es otro (ronda 8): 'martillar' en «Fabrica una caña»
+   * con tu pieza esperando en el banco (solo sale a martillazos) y 'voltear' en «Cocinar» con tu
+   * plato pidiendo la vuelta. El texto del paso cambia con ella; la tarjeta puede cambiar su verbo.
+   */
+  phase?: 'martillar' | 'voltear';
 }
 
 interface StepDef {
@@ -79,6 +85,8 @@ interface StepDef {
   defer?: boolean;
   /** Frase que se añade al texto según el estado (p. ej. qué mejora se puede pagar ya). */
   detail?: (sim: Simulation) => string | null;
+  /** Fase con su propio texto según el estado (ver `TutorialStep.phase`). */
+  phase?: (sim: Simulation) => { id: 'martillar' | 'voltear'; text: string } | null;
 }
 
 /** Minutos de juego mínimos entre completar un paso y mostrar el siguiente (consejos de después). */
@@ -209,6 +217,29 @@ function payableUpgradesText(sim: Simulation): string | null {
   return names.length ? `Ya puedes: ${listText(names)}.` : null;
 }
 
+/**
+ * Ronda 8: lo tuyo del banco solo sale a martillazos. Con una pieza tuya esperando en un banco, el
+ * paso «Fabrica una caña» pide martillar (con su tecla).
+ */
+function hammerPhase(sim: Simulation): { id: 'martillar'; text: string } | null {
+  for (const m of sim.state.ship.modules) {
+    if (m.type !== 'banco_trabajo') continue;
+    const sk = sim.stationSkill(m.id);
+    if (sk?.kind === 'martillo') return { id: 'martillar', text: `Martilla ${sk.recipeId === 'cana' ? 'la caña' : 'tu pieza'} en el banco: E o clic.` };
+  }
+  return null;
+}
+
+/** Ronda 8: tu plato no se termina sin su vuelta. Con la vuelta abierta (o ya tarde), el paso la pide. */
+function flipPhase(sim: Simulation): { id: 'voltear'; text: string } | null {
+  for (const m of sim.state.ship.modules) {
+    if (m.type !== 'cocina') continue;
+    const sk = sim.stationSkill(m.id);
+    if (sk?.kind === 'vuelta' && (sk.state === 'abierta' || sk.state === 'pasada')) return { id: 'voltear', text: 'Dale la vuelta en el fogón: E o clic.' };
+  }
+  return null;
+}
+
 const STEPS: readonly StepDef[] = [
   // Ronda 6: el orden del primer día pone lo divertido antes (gancho → caña → pescar → cocinar), y
   // lo de inventario (cuaderno, almacén) va después de construir.
@@ -221,7 +252,7 @@ const STEPS: readonly StepDef[] = [
     // no salta a otro consejo solo porque en ese instante no flote nada.
     when: (sim) => sim.state.debris.length > 0 || !!sim.state.welcome?.asked.includes('gancho'),
   },
-  { id: 'fabricar', title: 'Fabricar', text: 'E en el banco: fabrica una caña.' },
+  { id: 'fabricar', title: 'Fabricar', text: 'E en el banco: fabrica una caña.', phase: hammerPhase },
   {
     id: 'pescar',
     title: 'Pescar',
@@ -232,7 +263,9 @@ const STEPS: readonly StepDef[] = [
     id: 'cocinar',
     title: 'Cocinar',
     text: 'E en la cocina: leña y pescado.',
-    when: hasRawFish,
+    // Con tu plato ya al fuego el paso sigue aunque no te quede pescado crudo: falta la vuelta.
+    when: (sim) => hasRawFish(sim) || flipPhase(sim) !== null,
+    phase: flipPhase,
   },
   {
     id: 'comer',
@@ -421,7 +454,10 @@ export function currentTutorial(sim: Simulation): TutorialStep | null {
 function stepView(sim: Simulation, i: number, urgent: boolean): TutorialStep {
   const s = STEPS[i]!;
   const extra = s.detail?.(sim);
-  const out: TutorialStep = { id: s.id, title: s.title, text: extra ? `${s.text} ${extra}` : s.text, index: i + 1, total: STEPS.length };
+  const ph = s.phase?.(sim) ?? null;
+  const text = ph ? ph.text : s.text;
+  const out: TutorialStep = { id: s.id, title: s.title, text: extra ? `${text} ${extra}` : text, index: i + 1, total: STEPS.length };
+  if (ph) out.phase = ph.id;
   if (urgent) out.urgent = true;
   if (needCritical(sim, s.id)) out.warn = true;
   return out;

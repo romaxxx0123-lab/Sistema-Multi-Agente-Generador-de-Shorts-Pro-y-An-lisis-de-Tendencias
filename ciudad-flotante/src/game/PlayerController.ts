@@ -70,8 +70,8 @@ export const SHAKE_MAX = { x: 0.02, y: 0.014, z: 0.022 };
 const SHAKE_DECAY = 2.4;
 const ZERO_SHAKE = { x: 0, y: 0, z: 0 };
 /** Largo de zancada (m por paso) caminando y corriendo. */
-const STRIDE_WALK = 0.74;
-const STRIDE_RUN = 0.98;
+const STRIDE_WALK = 0.81;
+const STRIDE_RUN = 1.02;
 /** Límite de cabeceo de la vista en primera persona (rad). */
 const PITCH_LIMIT = 1.45;
 /** Altura por debajo de la cual se considera que el jugador cayó al mar (m). */

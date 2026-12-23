@@ -148,6 +148,25 @@ Valores iniciales de equilibrio. Todo el texto visible está en español. Tiempo
   estación → si no caben, al almacén → si no, a una caja. Aviso "Pescado asado listo en la cocina".
 - `cancelCraft` devuelve los ingredientes al jugador.
 - Los encargos del jugador van delante de los de habitantes (`by: 'npc'`), que conservan su avance.
+- **El minijuego decide (ronda 8).** Banco: lo que encarga el jugador NO avanza con el tiempo, solo con
+  martillazos buenos (`hammerStrike(sim, id, good)`, espera `HAMMER_COOLDOWN_MIN` entre golpes). Cada
+  pieza pide `hammerHitsFor(r)` = 3 a 7 golpes según su tiempo (tornillería 3, caña 4, kit 5, botiquín 6,
+  abrigo 7); golpe bueno: `hits + 1` y `progress = hits / need × tiempo`; con el último sale ya. Golpe
+  flojo: nada (sonido `herramienta_falla`). Sin golpes no se fabrica nunca: la pieza espera en la cola
+  con su avance y el tiempo salta lo tuyo y sigue con lo de los gatitos. `stationSkill` 'martillo' trae
+  `coolLeft`, `hits` y `need` mientras haya una pieza tuya; en `stationStatus().jobs` tus piezas del
+  banco llevan `etaMin = null`, `hits` y `need` (estado «Esperando martillazos»). Guardados viejos: una
+  pieza a medias pasa a golpes por su avance, hacia abajo (`job.hits`, opcional; SAVE_VERSION 1).
+- Cocina: tu plato que se voltea (`flippable`: lo que se cocina para comer) se asa hasta el final de su
+  ventana (`flipWindow`) y ahí espera, sin gastar leña, a la vuelta (`flipFood`); el tiempo sigue con lo
+  de detrás. A tiempo: +15 % (`FLIP_BONUS`); tarde (`stationSkill` 'pasada'): vuelta sin adelanto.
+  Mientras espera, su `etaMin` es null (sin cuenta atrás congelada) y no suma a la hora de lo de detrás.
+  Lo de los gatitos y destilar agua van solos, como siempre.
+- `waitsForPlayer(m, job)`: ¿ese trabajo espera al jugador (tu pieza del banco o tu plato sin vuelta)?
+  El tiempo no lo mueve, así que quien lea la cola para decidir (los gatitos) debe saltarlo.
+- Depuración (`src/game/debug.ts`): `cmd.martillar(n = 99, moduleId?)` da n golpes buenos respetando la
+  espera; `cmd.voltear(moduleId?)` espera a la ventana y voltea. Las escenas los usan tras unos golpes
+  reales con el ratón (`scripts/escenas/lib.mjs`: `encargar`, `martillar`, `voltear`, `echarLena`).
 - Las cajas se dejan siempre en un punto transitable (`safeDropPoint`): nunca en un hueco de escalera,
   una rampa ni dentro de un mueble.
 - **Huerto**: con luz (a cielo abierto: ritmo completo de día y 30 % de noche; interior: solo con
@@ -685,3 +704,33 @@ Implementado en la simulación y probado. Las áreas de presentación deben cone
   - En pantallas estrechas el plano del inventario se abre mucho y estira la cabeza del gatito.
   - El cartel de mejora en construcción sigue largo (`build/confirm.ts`).
   - Si la barra rápida está llena, la comida recién hecha va a la mochila en vez de desplazar un material.
+
+## 26. Rondas 5 a 8: tercera persona, tutorial guiado y estaciones que se juegan
+
+- **Ronda 5** (tercera persona y tutorial):
+  - La cámara arranca en tercera persona; los ajustes viejos se migran una vez (`game/types.ts`, `migrateSettings`). V sigue cambiando a primera.
+  - Guía en el mundo (`game/guide.ts`): flecha 3D sobre el objetivo, aro en el suelo, flecha de borde con la distancia y ayudas de primera vez (apuntar, picada, pelea, construir). Se puede quitar en el menú («Guía») y repetir («Repetir tutorial»).
+  - Tarjeta «Tutorial N/8» con las teclas dibujadas y sello al terminar (`ui/hud.ts`).
+- **Ronda 6** (arranque sin esperas):
+  - Dos restos de arranque a 13,5 y 17,5 m siguen al barco mientras el paso del gancho está abierto (`sim/debris.ts`, `STARTER_DEBRIS`).
+  - Orden del tutorial: mover → gancho → fabricar → pescar → cocinar → comer → beber → dormir → construir, con cartel grande al cambiar de paso.
+  - Cámara al hombro para apuntar y pescar; los gatitos que tapan la cámara se ocultan; un gatito con «!» gana al mueble que tiene delante.
+  - La cama avisa «Bebe antes» con sed; la tarjeta del día sale solo de 6 a 20 h.
+- **Ronda 7** (primeros minutos amables y algo que perseguir):
+  - El gancho apunta adonde estará el resto al caer (deriva incluida); +1,5 m de radio mientras dura su paso del tutorial; al fallar, «¡Casi!» (`game/tools/hook.ts`).
+  - Primer pez sin carácter, con la zona un 30 % más ancha y un ratón grande «Mantén / Suelta» (`game/tools/fishing.ts`, `minigame.ts`).
+  - El gatito y los habitantes se traman y desaparecen cuando la cámara se les pega (`render/PlayerAvatar.ts`, `NpcView.ts`).
+  - Tras el 8/8, tarjeta de meta; al terminar una obra, fiesta con recompensa; la mañana del día 2, un cofre a la deriva (`sim/progress.ts`, `sim/surprises.ts`).
+  - La sed baja a la mitad durmiendo; la tarjeta dice «Bebe agua» o «Llena la botella» según lo que llevas.
+- **Ronda 8** (lo que dijo la usuaria al jugar la v14):
+  - **Banco y cocina rehechos** (`ui/panels/station.ts`, `ui/station-game.css`): tablero de nogal con una hoja clavada; cuadrícula 3×4 de baldosas grandes solo con el dibujo (apagadas si no alcanza, silueta con candado si no se conoce, flechas para pasar de página); la receta elegida en grande sobre un tocón, con su nombre, los martillitos de golpes que pide y los materiales como fichas «tienes/necesitas»; un único botón dorado «Fabricar ×1 [E]» con − y +. Selectores estables `data-recipe` y `data-act` (`fabricar`, `cocinar`, `martillar`, `voltear`, `lena`).
+  - **El martillo decide** (`sim/stations.ts`, ver §7): tu pieza del banco solo avanza con golpes buenos (`hammerHitsFor`, 3–7 según la receta); sin golpes o con golpes flojos no sale nunca y espera con sus clavos sin frenar lo de los gatitos. Tu plato espera la vuelta al final de su ventana sin gastar leña; tarde se puede voltear sin adelanto.
+  - La tarjeta del tutorial pide «Martilla la caña · E Clic» o «Dale la vuelta» mientras toca, y el aviso del banco o del fogón dice «Martillar» o «Dar la vuelta» (`ui/hud.ts`, `game/tools/prompts.ts`). Al aparecer el gesto, el aro de latón salta a él para que Intro martille o voltee (`ui/UI.ts`).
+  - Los gatitos no cuentan como «en marcha» lo que espera al jugador (`waitsForPlayer`): no vigilan el fogón por tu plato ni dejan de fabricar un repuesto porque tu pieza lo daría (`sim/npc.ts`).
+  - **Caminata tranquila** (`render/ship/characterModel.ts`, `scripts/blender/models/personas.py`): la fase sigue a la distancia con techo de cadencia (`cadence`): andando ~2,1 ciclos/s, corriendo ~2,8, habitantes ~1,5; zancada de andar 0,92 m con rebote, contoneo y brazos en oposición; la carrera con saltito e inclinación. Los pasos suenan al mismo ritmo (`STRIDE_WALK` 0,81, `STRIDE_RUN` 1,02).
+  - **Pesca creíble** (`render/PlayerAvatar.ts`, `RodPoser`): la caña con las dos patas, inclinada ~40° sobre la borda hacia el corcho, el sedal con comba; latigazo al lanzar, tirones en la picada, caña curvada y gatito echado atrás en la pelea. Los gatitos de la tripulación que pescan usan la misma capa (`render/NpcView.ts`). Sin carteles mientras vuela o se recoge el corcho.
+- **Pendiente:**
+  - Aporrear el botón del martillo sin mirar acaba fabricando (1 golpe bueno de cada 4, más despacio).
+  - Una vuelta tarde enseña las mismas tres estrellas que una a tiempo.
+  - Pegada en diagonal a la borda, la caña puede atravesar un poste de la barandilla.
+  - La escena `scripts/escenas/arranque.mjs` falla en los pasos del gancho desde la ronda 7 (la escena, no el juego).

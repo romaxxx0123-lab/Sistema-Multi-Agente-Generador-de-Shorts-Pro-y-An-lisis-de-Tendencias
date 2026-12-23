@@ -240,11 +240,14 @@ export class Simulation {
   cancelCraft(moduleId: number, jobIndex: number): ActionResult {
     return stations.cancelCraft(this, moduleId, jobIndex);
   }
-  /** Martillazo en el banco: `good` = en la zona dorada (adelanta tu trabajo); flojo, nada. Con espera. */
+  /**
+   * Martillazo en el banco: `good` = en la zona dorada (un golpe más a tu pieza; lo tuyo del banco
+   * solo sale a martillazos, `hammerHitsFor`); flojo, nada. Con espera entre golpes.
+   */
   hammerStrike(moduleId: number, good: boolean): ActionResult {
     return stations.hammerStrike(this, moduleId, good);
   }
-  /** «¡Dale la vuelta!» a tu guiso a mitad de cocción: a tiempo sale en su punto y antes. */
+  /** «¡Dale la vuelta!» a tu guiso: sin ella no se termina. A tiempo sale en su punto y antes; tarde, sin adelanto. */
   flipFood(moduleId: number): ActionResult {
     return stations.flipFood(this, moduleId);
   }
@@ -440,7 +443,7 @@ export class Simulation {
   stationStatus(moduleId: number) {
     return stations.stationStatus(this, moduleId);
   }
-  /** Minijuego de la estación ahora mismo (martillo en el banco, vuelta en la cocina) o null. */
+  /** Minijuego de la estación ahora mismo (martillo en el banco, con golpes `hits`/`need`; vuelta en la cocina) o null. */
   stationSkill(moduleId: number) {
     return stations.stationSkill(this, moduleId);
   }

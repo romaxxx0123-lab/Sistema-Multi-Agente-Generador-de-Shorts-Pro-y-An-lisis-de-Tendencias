@@ -18,6 +18,7 @@ import { breakdownReason } from '../../sim/events';
 import { CROPS } from '../../data/crops';
 import { ITEMS } from '../../data/items';
 import { moduleDef, type ModuleDef } from '../../data/modules';
+import type { RecipeDef } from '../../data/recipes';
 import { WATER_PER_DRINK } from '../../sim/constants';
 import { demolishLosses } from '../../sim/construction';
 import { DEBRIS_NAMES, type GruaStatus } from '../../sim/debris';
@@ -26,7 +27,8 @@ import { countIn, countItem } from '../../sim/inventory';
 import { maxTier, moduleDisplayName, moduleMult, moduleStat, moduleTier, nextUpgrade } from '../../sim/moduleStats';
 import type { ActionResult, InvRef } from '../../sim/Simulation';
 import { bedComfortBonus } from '../../sim/needs';
-import { MAX_QUEUE, plotLight, stationKindOf, viveroStatus, type StationSkill } from '../../sim/stations';
+import * as STATIONS from '../../sim/stations';
+import { MAX_QUEUE, plotLight, stationKindOf, viveroStatus, type RecipeAvailability, type StationSkill, type StationStatus } from '../../sim/stations';
 import { daylight } from '../../sim/time';
 import type { ModuleInstance } from '../../sim/types';
 import { conditionFactor, fuelMinutes, hasGrowLamps, hasPowerSwitch, moduleHasSky } from '../../sim/utilities';
@@ -34,15 +36,15 @@ import { barometer } from '../../sim/weather';
 import type { UiEnv } from '../env';
 import { agoText, duration, itemName, num, pct, qtyName } from '../fmt';
 import { glyph, MODULE_GLYPH, SIGHTING_GLYPH } from '../icons';
-import { moduleSubtitle, radioMessages, upgradeEffectsText } from '../model';
+import { ingredientRows, moduleSubtitle, radioMessages, upgradeEffectsText } from '../model';
 import { cx, h, type VInput, type VNode } from '../vdom';
-import { bar, btn, chip, empty, gl, icon, kbd, meter, richKeys, section, slot } from '../widgets';
-import { craftFeedback, mainOutput, recipeDetail, recipeRow } from './crafting';
+import { bar, btn, chip, empty, gl, icon, kbd, meter, section, slot } from '../widgets';
+import { craftFeedback, mainOutput } from './crafting';
 
-/** A dónde vuela lo encargado: la cola de la estación (o su primera sección). */
-const QUEUE_SEL = '.ui-panels .st-side .queue, .ui-panels .st-side .sec';
+/** A dónde vuela lo encargado: al pedestal de la receta (donde se va a hacer). */
+const QUEUE_SEL = '.ui-panels .wb-stage';
 /** Estado local de una estación: `pick` = «Otra receta» pulsado con un trabajo tuyo en marcha. */
-type StationPs = UiEnv['ps'] & { pick?: boolean };
+type StationPs = UiEnv['ps'] & { pick?: boolean; wbPage?: number; qty?: number; qtyFor?: string };
 import type { PanelView } from './index';
 import { helpTip } from './tip';
 import { moveSlotOpts, takeAllFrom, transferHelp, transferView } from './transfer';
@@ -53,7 +55,7 @@ export function renderStation(env: UiEnv, moduleId: number): PanelView | null {
   if (!m) return null;
   const def = moduleDef(m.type);
   // Sin subtítulo explicativo: la descripción del módulo va en la «?» de la cabecera.
-  const head = h('div', { class: 'pn-chips' }, statusChips(m), helpTip(moduleSubtitle(m)));
+  const head = h('div', { class: 'pn-chips' }, statusChips(m), helpTip(stationKindOf(m) && m.status !== 'construction' ? `${moduleSubtitle(m)} ${CRAFT_HELP}` : moduleSubtitle(m)));
   const glyphName = MODULE_GLYPH[m.type] ?? 'box';
   const title = moduleDisplayName(m);
   if (m.status === 'construction') {
@@ -67,8 +69,8 @@ export function renderStation(env: UiEnv, moduleId: number): PanelView | null {
     const res = craftStation(env, m, def);
     body = res.body;
     tabs = res.tabs;
-    // Vista rápida: panel estrecho (el objeto respira a la izquierda). La despensa sigue ancha.
-    if (!(m.type === 'cocina' && env.ps.tab === 'despensa')) cls = 'pn-quick';
+    // Tablero con su hoja (el mueble respira a la izquierda). La despensa completa sigue ancha.
+    if (!(m.type === 'cocina' && env.ps.tab === 'despensa')) cls = 'pn-quick pn-bench';
   } else {
     switch (m.type) {
       case 'almacen':
@@ -124,7 +126,7 @@ export function renderStation(env: UiEnv, moduleId: number): PanelView | null {
     }
   }
   // En la vista rápida, nivel y estado solo con el pliegue «Más» abierto o si hay algo que atender.
-  const quiet = cls === 'pn-quick' && !env.ps.more && !stationNeedsCare(m);
+  const quiet = cls.startsWith('pn-quick') && !stationNeedsCare(m);
   return { title, glyph: glyphName, head, tabs, body, foot: quiet ? null : conditionFoot(env, m, def), cls: `${cls} st-${m.type}` };
 }
 
@@ -290,51 +292,129 @@ function kvRow(k: string, v: VInput): VNode {
 }
 
 /* ================================================================== */
-/* Estaciones de fabricación                                           */
+/* Estaciones de fabricación (ronda 8): un tablero con su hoja clavada */
 /* ================================================================== */
 
 /**
  * Con el panel delante, «En cola en el banco…» sobra: el trabajo ya se ve en marcha (y el dibujo
- * vuela a la cola). Solo se avisa si hay matiz («solo alcanzaba para 3») o si falla.
+ * vuela a su pedestal). Solo se avisa si hay matiz («solo alcanzaba para 3») o si falla.
  */
 export function quietQueued(res: ActionResult): ActionResult {
   return res.ok && res.msg && /^En cola en /.test(res.msg) && !res.msg.includes('(') ? { ok: true } : res;
 }
 
+/** Baldosas por página de la cuadrícula de recetas (3 × 4: el banco entero cabe en una). */
+export const GRID_PER_PAGE = 12;
+/** Columnas de la cuadrícula de recetas. */
+const GRID_COLS = 3;
+/** Lo que el ratón se queda quieto sobre una baldosa para elegirla (ms): cruzarlas no cambia nada. */
+const HOVER_PICK_MS = 90;
+/** Tras encargar, «Otra receta» no responde durante este rato (ms): un doble clic no cae en ella. */
+const OTHER_GUARD_MS = 500;
+/** Lo que dura la celebración del objeto recién hecho (ms). */
+const DONE_FX_MS = 1500;
+/** Dónde cae la zona dorada del martillo según los clavos ya clavados (en % de la barra). */
+const BEAT_ZONES = [56, 22, 66, 34, 72, 28, 50, 62];
+/** Ancho de la zona dorada (en % de la barra). */
+const BEAT_ZONE_W = 22;
+/** Teclas de las estaciones de fabricar (en la «?» de la cabecera). */
+export const CRAFT_HELP = 'Flechas o WASD: elegir · E o Intro: hacerlo · − y + (o la rueda): cuántos · Esc: salir.';
+
+type StationJob = StationStatus['jobs'][number];
+type Hits = { hits: number; need: number };
+
+let hoverTimer: ReturnType<typeof setTimeout> | null = null;
+/** Baldosa bajo el ratón y desde cuándo: el clic fabrica solo si ya estaba elegida y el ratón quieto. */
+let hoverOn: { id: string; at: number } | null = null;
+/** Instante real del último encargo desde el panel (para la guarda de «Otra receta»). */
+let lastOrderAt = -Infinity;
+/** Lo último que se vio de tu pieza en cada estación (para celebrarla cuando sale). */
+let lastMine: { moduleId: number; key: string; item: string; name: string; frac: number; at: number } | null = null;
+/** Celebración del objeto recién hecho. */
+let doneFx: { moduleId: number; item: string; name: string; at: number } | null = null;
+
+function clamp01(v: number): number {
+  return Math.max(0, Math.min(1, Number.isFinite(v) ? v : 0));
+}
+
+/** Número finito de un campo opcional (los golpes del contrato con la simulación), o null. */
+function optNum(o: unknown, k: string): number | null {
+  if (!o || typeof o !== 'object') return null;
+  const v = (o as Record<string, unknown>)[k];
+  return typeof v === 'number' && Number.isFinite(v) ? v : null;
+}
+
+/** Golpes buenos que lleva y que pide una pieza del banco (si la simulación los da; si no, null). */
+function hitsOf(o: unknown): Hits | null {
+  const need = optNum(o, 'need');
+  const hits = optNum(o, 'hits');
+  if (need === null || hits === null || need < 1) return null;
+  const n = Math.min(12, Math.floor(need));
+  return { hits: Math.max(0, Math.min(n, Math.floor(hits))), need: n };
+}
+
+/** Golpes que pedirá una receta del banco (`hammerHitsFor` de la simulación, si ya existe). */
+function hitsFor(r: RecipeDef): number | null {
+  const fn = (STATIONS as unknown as Record<string, unknown>)['hammerHitsFor'];
+  if (typeof fn !== 'function') return null;
+  const v: unknown = (fn as (r: RecipeDef) => unknown)(r);
+  return typeof v === 'number' && Number.isFinite(v) && v >= 1 ? Math.min(12, Math.floor(v)) : null;
+}
+
+/** Avance 0..1 de una pieza: por golpes si los hay; si no, por tiempo. */
+function jobFrac(j: StationJob): number {
+  const hn = hitsOf(j);
+  return hn ? hn.hits / hn.need : clamp01(j.progress);
+}
+
+/** Cuántas veces alcanza lo que hay (mochila y almacenes) para una receta. */
+function affordable(rows: { have: number; need: number }[]): number {
+  let n = Infinity;
+  for (const r of rows) if (r.need > 0) n = Math.min(n, Math.floor(r.have / r.need));
+  return Number.isFinite(n) ? Math.max(0, n) : MAX_QUEUE;
+}
+
+/**
+ * Celebración del objeto recién hecho: si en el repintado anterior (hace nada) tu pieza iba avanzada
+ * y ahora ya no está (o es otra), sale en grande unos instantes antes de volver a las recetas.
+ */
+function watchDone(m: ModuleInstance, mine: StationJob | undefined): { item: string; name: string } | null {
+  const t = nowMs();
+  const prev = lastMine && lastMine.moduleId === m.id ? lastMine : null;
+  const key = mine ? `${mine.index}:${mine.recipe.id}` : '';
+  const frac = mine ? jobFrac(mine) : 0;
+  if (prev && t - prev.at < 1000 && prev.frac >= 0.6 && (!mine || prev.key !== key || frac < prev.frac - 0.25)) {
+    doneFx = { moduleId: m.id, item: prev.item, name: prev.name, at: t };
+  }
+  if (mine) lastMine = { moduleId: m.id, key, item: mainOutput(mine.recipe), name: mine.recipe.name, frac, at: t };
+  else if (prev) lastMine = null;
+  return doneFx && doneFx.moduleId === m.id && t - doneFx.at < DONE_FX_MS ? doneFx : null;
+}
+
+/** Cancela un encargo tuyo (sin celebrarlo como hecho). */
+function cancelJob(env: UiEnv, m: ModuleInstance, index: number): void {
+  if (lastMine && lastMine.moduleId === m.id) lastMine = null;
+  env.act(env.ctx.sim.cancelCraft(m.id, index), 'info');
+}
+
+/**
+ * Banco, taller, cocina y ahumadero. Un tablero de madera con una hoja clavada encima y, en la hoja,
+ * la cuadrícula fija de recetas (solo dibujos) a la izquierda y la receta elegida en grande a la
+ * derecha (objeto en su pedestal, nombre, golpes o relojito, fichas redondas de materiales y un único
+ * botón con su tecla). Abajo, solo si hay algo: la cola en aros y lo que espera. Con una pieza tuya en
+ * marcha, la hoja entera es para ella: el martillo (o la vuelta del guiso) en grande.
+ */
 function craftStation(env: UiEnv, m: ModuleInstance, _def: ModuleDef): { body: VNode; tabs: VInput } {
   const sim = env.ctx.sim;
   const isKitchen = m.type === 'cocina';
   const isSmoker = m.type === 'ahumadero';
+  const isBench = stationKindOf(m) === 'banco';
   const tab = env.ps.tab ?? 'fabricar';
-  const tabs = isKitchen
-    ? h(
-        'nav',
-        { class: 'pn-tabs' },
-        [
-          { id: 'fabricar', label: 'Cocinar', glyph: 'pot' },
-          { id: 'despensa', label: 'Despensa y fogón', glyph: 'box' },
-        ].map((t) =>
-          h(
-            'button',
-            {
-              key: t.id,
-              type: 'button',
-              class: cx('tab', tab === t.id && 'active'),
-              onclick: () => {
-                env.ps.tab = t.id;
-                env.tip.hide();
-                env.refresh();
-              },
-            },
-            gl(t.glyph),
-            t.label,
-          ),
-        ),
-      )
-    : null;
   if (isKitchen && tab === 'despensa') {
+    // La despensa completa (tu mochila ↔ despensa) y las ranuras del fogón; aquí sí hay lengüetas
+    // para volver a los fogones (Q/E o clic).
     return {
-      tabs,
+      tabs: kitchenTabs(env, tab),
       body: h(
         'div',
         null,
@@ -350,6 +430,7 @@ function craftStation(env: UiEnv, m: ModuleInstance, _def: ModuleDef): { body: V
   }
 
   bindSkillKeys(env);
+  const ps = env.ps as StationPs;
   const recipes = sim.stationRecipes(m.id);
   const ss = sim.stationStatus(m.id);
   const tut = stationTutorial(env, m);
@@ -359,221 +440,641 @@ function craftStation(env: UiEnv, m: ModuleInstance, _def: ModuleDef): { body: V
     selId = hinted?.recipe.id ?? recipes.find((r) => r.canCraft)?.recipe.id ?? recipes[0]?.recipe.id ?? null;
   }
   // Con el tutorial en «Fabrica una caña» (o «Asa el pescado»), su receta sale elegida y la primera
-  // del carrusel: se ve al abrir, sin buscarla entre las doce.
+  // de la cuadrícula: se ve al abrir, sin buscarla.
   const shown = hinted ? [hinted, ...recipes.filter((r) => r !== hinted)] : recipes;
   const sel = recipes.find((r) => r.recipe.id === selId) ?? null;
-  const queueFull = m.queue.length >= MAX_QUEUE;
 
-  const verb = isKitchen ? 'Cocinar' : isSmoker ? 'Ahumar' : 'Fabricar';
-  const more = !!env.ps.more;
-  const ps = env.ps as StationPs;
-  // Vista rápida (como el «hazlo tú mismo» de un juego de vida): un carrusel de recetas grandes, la
-  // elegida con lo que pide y un único botón grande. Cola, nivel, eficiencia y combustible, en «Más».
-  const list = h(
-    'div',
-    { class: 'rc-list rc-carousel scroll' },
-    shown.map((a) => {
-      const state = a.locked ? 'locked' : a.canCraft ? 'ok' : Object.keys(a.missing).length ? 'missing' : 'blocked';
-      return recipeRow(a.recipe, state, a.recipe.id === selId, () => {
-        env.ps.recipe = a.recipe.id;
-        env.refresh();
-      });
-    }),
-  );
-
-  let detail: VNode = empty('Elige una receta.');
-  if (sel) {
-    const r = sel.recipe;
-    detail = recipeDetail(
-      env,
-      r,
-      sel.reason,
-      [
-        // «Cocinar» grande con una chapita «×1» (con «Más», al lado sale ×5).
-        // Encargada otra receta desde «Otra receta», el panel vuelve a centrarse en el trabajo.
-        btn([verb, h('span', { class: 'st-go-n' }, ' ×1')], (e) => {
-          ps.pick = false;
-          // Lo encargado queda elegido: al acabar, la vista completa vuelve con esa receta (no salta al
-          // «Martillo» cuando el tutorial deja de sugerir la caña).
-          env.ps.recipe = r.id;
-          craftFeedback(env, e, mainOutput(r), env.act(quietQueued(sim.queueCraft(m.id, r.id, 1)), 'info'), QUEUE_SEL);
-        }, {
-          primary: true,
-          cls: 'st-go',
-          disabled: !sel.canCraft || queueFull,
-          glyph: isKitchen ? 'pot' : isSmoker ? 'smoke' : 'hammer',
-          title: isSmoker
-            ? 'La leña va en la receta. Se paga al encargarlo con tu inventario y los almacenes; cancelar lo devuelve.'
-            : 'Se paga al encargarlo con tu inventario y los almacenes. Cancelar devuelve los ingredientes.',
-        }),
-        more ? btn('×5', (e) => craftFeedback(env, e, mainOutput(r), env.act(quietQueued(sim.queueCraft(m.id, r.id, 5)), 'info'), QUEUE_SEL), { disabled: !sel.canCraft || queueFull, title: 'Encola hasta 5 (los que alcancen)' }) : null,
-      ],
-      queueFull ? h('span', { class: 'warn' }, gl('clock'), ' Cola llena') : null,
-    );
-  }
-
-  // Lo que está en marcha, en una línea: el trabajo actual con su barra y cuántos esperan.
+  // Tu pieza: la del minijuego o, si no lo hay, la tuya que avanza ahora (lo de los gatitos, no).
   const jobs = ss?.jobs ?? [];
   const cur = jobs[0];
-  // Ronda 5: con lo tuyo en marcha, el banco se martillea y el guiso se voltea (aquí mismo).
-  const skill = cur && ss?.working ? sim.stationSkill(m.id) : null;
-  const flipOpen = skill?.kind === 'vuelta' && skill.state === 'abierta';
-  // Ronda 7: con un trabajo TUYO avanzando, el panel se centra en él (`focus`): sin carrusel, sin
-  // «Fabricar» ni «Más», y el martillo (o la vuelta) en grande a media altura. «Otra receta» (`pick`)
-  // devuelve la vista completa; en ella, mientras trabajas, nada invita a encargar otra (`busy`).
-  const busy = !!cur && !cur.byNpc && !!ss?.working;
-  const focus = busy && !ps.pick;
-  // Durante la vuelta, el aro dorado cuenta lo que queda para dársela (se vacía).
-  const ringP = flipOpen ? skill.left : Math.max(0, Math.min(1, cur?.progress ?? 0));
-  const working = cur
-    ? h(
-        'div',
-        { class: cx('st-now', ss?.working ? 'on' : 'stopped', skill?.kind === 'martillo' && 'sk-hammer', flipOpen && 'sk-flip', focus && 'st-now-big'), title: skill ? false : (ss?.status ?? false) },
-        // El tiempo que queda es un aro que se llena alrededor del objeto (sin relojes en texto).
-        h(
-          'span',
-          { key: 'ring', class: cx('st-now-ring', flipOpen && 'flip'), style: `--p:${Math.round(ringP * 360)}deg`, title: flipOpen || cur.etaMin === null ? false : `≈ ${duration(cur.etaMin)}` },
-          h('span', { class: 'st-now-ico' }, icon(Object.keys(cur.recipe.outputs)[0] ?? '', 'ico ico-md')),
-        ),
-        h(
-          'div',
-          { key: 'main', class: 'q-main' },
-          h('div', { class: 'q-name' }, cur.recipe.name),
-          // El martillo: una marca que va y viene sobre una barra corta con la zona dorada.
-          skill?.kind === 'martillo' ? h('div', { key: 'beat', class: 'st-beat', 'aria-hidden': 'true' }, h('i', { class: 'st-beat-zone' }), h('i', { class: 'st-beat-mark' })) : bar(cur.progress, 'var(--accent)', 'thin'),
-        ),
-        skillButton(env, m.id, skill, focus),
-        skillFxNode(m.id),
-        ss?.working ? null : h('span', { key: 'eta', class: 'q-eta' }, gl('alert')),
-        jobs.length > 1 ? h('span', { key: 'more', class: 'st-more-n', title: `${jobs.length - 1} más en cola` }, `+${jobs.length - 1}`) : null,
-      )
-    : null;
+  const skill = sim.stationSkill(m.id);
+  const mine = (skill ? jobs.find((j) => !j.byNpc && j.recipe.id === skill.recipeId) : undefined) ?? (cur && !cur.byNpc && ss?.working ? cur : undefined);
+  const done = watchDone(m, mine);
+  const busy = !!mine;
+  // Con tu pieza en marcha, la hoja se centra en ella (`focus`). «Otra receta» (`pick`) devuelve las
+  // recetas; en ellas, mientras trabajas, nada late para encargar otra (`busy`).
+  const focus = !!done || (busy && !ps.pick);
 
-  // Lo tuyo va solo a tu mochila al terminar. En la bandeja (o la despensa) queda lo que no cupo y lo
-  // que hacen los gatitos: la tira solo sale si hay algo, con un único botón grande.
+  // Lo tuyo va solo a tu mochila al terminar. En la bandeja queda lo que no cupo y lo que hacen los
+  // gatitos: sale solo si hay algo, con un único «Recoger». La despensa de la cocina es de todos (los
+  // gatitos comen y cocinan de ahí): se ve siempre y se coge de una en una, sin vaciarla de golpe.
   const ref: InvRef = { kind: 'module', id: m.id, slot: 'inventory' };
   const used = m.inventory ? m.inventory.slots.filter((x) => !!x).length : 0;
   const ready =
-    used > 0
-      ? h(
-          'div',
-          { class: cx('st-ready', isKitchen && 'pantry'), title: isKitchen ? 'Despensa de la cocina' : 'Lo que no cupo en tu mochila y lo que hacen los gatitos' },
-          // La despensa es la comida de todos (los gatitos comen y cocinan de ahí): se coge de una en
-          // una con clic, sin un «Recoger» que la vacíe de golpe en tu mochila.
-          isKitchen ? h('span', { class: 'st-ready-t' }, gl('box'), 'Despensa') : null,
-          trayRow(env, m, 6),
-          isKitchen ? null : btn('Recoger', () => takeAllFrom(env, ref), { primary: true, cls: 'st-take', glyph: 'hand' }),
-        )
+    !isKitchen && used > 0
+      ? h('div', { key: 'tray', class: 'st-ready wb-tray', title: 'Lo que no cupo en tu mochila y lo que hacen los gatitos' }, trayRow(env, m, 4), btn('Recoger', () => takeAllFrom(env, ref), { primary: true, cls: 'st-take', glyph: 'hand' }))
       : null;
 
-  // Pliegue «Más»: cola con cancelar, ×5, electricidad, mejora de velocidad, fogón completo, despensa.
-  const fold: VInput[] = [];
-  if (more) {
-    fold.push(
-      section(
-        h('span', { class: 'sec-row' }, h('span', null, gl('clock'), 'En cola'), ss ? chip(ss.status, !ss ? 'dim' : ss.working ? 'good' : /Sin|Averiad|Ardiendo/.test(ss.status) ? 'warn' : 'dim') : null),
-        jobs.length
-          ? h(
-              'ol',
-              { class: 'queue' },
-              jobs.map((j) =>
-                h(
-                  'li',
-                  { key: `${j.index}-${j.recipe.id}`, class: cx(j.index === 0 && 'first') },
-                  icon(Object.keys(j.recipe.outputs)[0] ?? '', 'ico ico-md'),
-                  h('div', { class: 'q-main' }, h('div', { class: 'q-name', title: j.byNpc ? 'Encargo de un habitante' : false }, j.recipe.name, j.byNpc ? gl('person', 'gl faint') : null), bar(j.progress, 'var(--accent)', 'thin')),
-                  j.byNpc ? null : h('button', { type: 'button', class: 'q-x', title: 'Cancelar y recuperar los ingredientes', onclick: () => env.act(sim.cancelCraft(m.id, j.index), 'info') }, gl('close')),
-                ),
-              ),
-            )
-          : h('div', { class: 'faint small' }, '—'),
-      ),
-    );
-    if (m.type === 'taller') fold.push(section(h('span', null, gl('power'), 'Electricidad'), powerSwitch(env, m), h('div', { class: 'faint small', title: 'Consumo mientras trabaja · suministro de la red' }, `${num(moduleStat(m, 'powerUse'), 1)} kW · red ${pct(sim.state.utilities.power.satisfaction)}`)));
-    const speed = moduleMult(m, 'workSpeed');
-    if (speed > 1.001) fold.push(h('div', { class: 'faint small', title: 'Velocidad de trabajo mejorada' }, gl('upgrade'), ` ×${num(speed, 1)}`));
-    if (isKitchen) {
-      fold.push(fuelBox(env, m, 'Fogón'));
-      fold.push(
-        btn(
-          'Despensa y fogón',
-          () => {
-            env.ps.tab = 'despensa';
-            env.refresh();
-          },
-          { small: true, glyph: 'box' },
-        ),
-      );
-    }
-  }
-  const moreBtn = h(
-    'button',
-    {
-      type: 'button',
-      class: cx('btn', 'small', 'st-more', more && 'open'),
-      'aria-expanded': more ? 'true' : 'false',
-      title: more ? 'Menos detalles' : 'Cola, nivel, estado y fogón',
-      onclick: (e: MouseEvent) => {
-        e.stopPropagation();
-        env.ps.more = !more;
-        env.refresh();
-      },
-    },
-    gl(more ? 'minus' : 'plus'),
-    more ? 'Menos' : 'Más',
-  );
-
-  // Mientras martilleas (o guisas) lo tuyo, «Fabricar ×1» no se aconseja: ya lo estás haciendo.
-  const tip = tut && !busy ? h('div', { class: 'st-tut' }, gl('star'), h('span', null, richKeys(tut.text))) : null;
   if (focus) {
+    const queue = queueRings(env, m, jobs.filter((j) => j !== mine), undefined, isBench);
     return {
       tabs: null,
       body: h(
         'div',
-        { class: 'station-quick st-focus' },
-        working,
-        ready,
-        h(
-          'div',
-          { class: 'st-focus-foot' },
-          btn(
-            'Otra receta',
-            () => {
-              ps.pick = true;
-              env.tip.hide();
-              env.refresh();
-            },
-            { small: true, cls: 'st-other', glyph: 'plus' },
-          ),
+        { class: cx('station-quick', 'st-focus', 'wb', 'wb-focus', isKitchen && 'wb-kitchen') },
+        done ? doneCard(done, isKitchen) : mine ? workCard(env, m, mine, skill, ss, isKitchen, isBench) : null,
+        isKitchen && !done ? h('div', { key: 'stove', class: 'wb-focus-stove' }, stoveRow(env, m, fuelMinutes(m) <= 0)) : null,
+        queue || ready ? h('div', { key: 'foot', class: 'wb-foot' }, queue, ready) : null,
+        // En una esquina de la hoja (no donde estaba «Fabricar»), con guarda por si el doble clic.
+        btn(
+          h('span', { class: 'wb-sr' }, 'Otra receta'),
+          () => {
+            if (nowMs() - lastOrderAt < OTHER_GUARD_MS) return;
+            ps.pick = true;
+            env.tip.hide();
+            env.refresh();
+          },
+          { cls: 'st-other wb-other', glyph: 'book', title: 'Otra receta', key: 'other' },
         ),
       ),
     };
   }
+
+  // Encargar: sonido de aceptar y el dibujo vuela de la baldosa (o del botón) al pedestal.
+  const order = (e: MouseEvent | null, a: RecipeAvailability, n: number): void => {
+    ps.pick = false;
+    ps.qty = 1;
+    // Lo encargado queda elegido: al acabar, las recetas vuelven con esa (no saltan al «Martillo»
+    // cuando el tutorial deja de sugerir la caña).
+    env.ps.recipe = a.recipe.id;
+    lastOrderAt = nowMs();
+    craftFeedback(env, e, mainOutput(a.recipe), env.act(quietQueued(sim.queueCraft(m.id, a.recipe.id, n)), 'info'), QUEUE_SEL);
+  };
+
+  // Cuadrícula fija: páginas con flechas si no caben (nunca desplazamiento).
+  const pages = Math.max(1, Math.ceil(shown.length / GRID_PER_PAGE));
+  const selIdx = Math.max(0, shown.findIndex((a) => a.recipe.id === selId));
+  const page = Math.max(0, Math.min(pages - 1, ps.wbPage ?? Math.floor(selIdx / GRID_PER_PAGE)));
+  const onPage = shown.slice(page * GRID_PER_PAGE, (page + 1) * GRID_PER_PAGE);
+  const tiles: VNode[] = onPage.map((a) => recipeTile(env, a, a.recipe.id === selId, a === hinted && !busy, (e) => order(e, a, 1)));
+  // La última fila se completa con huecos vacíos: la cuadrícula es un tablero, no una lista.
+  const rows = Math.max(isKitchen ? 2 : 1, Math.ceil(tiles.length / GRID_COLS));
+  for (let i = tiles.length; i < rows * GRID_COLS; i++) tiles.push(h('i', { key: `hueco${i}`, class: 'wb-tile wb-empty', 'aria-hidden': 'true' }));
+  const grid = h(
+    'div',
+    {
+      key: 'grid',
+      class: 'rc-list wb-grid',
+      onmouseleave: () => {
+        if (hoverTimer) clearTimeout(hoverTimer);
+        hoverTimer = null;
+        hoverOn = null;
+      },
+    },
+    tiles,
+  );
+  const turn = (to: number) => (e: MouseEvent) => {
+    e.stopPropagation();
+    ps.wbPage = Math.max(0, Math.min(pages - 1, to));
+    env.refresh();
+  };
+  const pager =
+    pages > 1
+      ? h(
+          'div',
+          { key: 'pager', class: 'wb-pager' },
+          h('button', { type: 'button', class: 'btn wb-page', disabled: page <= 0, 'aria-label': 'Página anterior', onclick: turn(page - 1) }, gl('chevron-left')),
+          h('span', { class: 'wb-dots', 'aria-hidden': 'true' }, Array.from({ length: pages }, (_, i) => h('i', { key: i, class: cx(i === page && 'on') }))),
+          h('button', { type: 'button', class: 'btn wb-page', disabled: page >= pages - 1, 'aria-label': 'Página siguiente', onclick: turn(page + 1) }, gl('chevron-right')),
+        )
+      : null;
+
+  const fuelMins = isKitchen ? fuelMinutes(m) : 0;
+  const hero = sel
+    ? recipeHero(env, m, sel, {
+        verb: isKitchen ? 'Cocinar' : isSmoker ? 'Ahumar' : 'Fabricar',
+        act: isKitchen ? 'cocinar' : 'fabricar',
+        glyph: isKitchen ? 'pot' : isSmoker ? 'smoke' : 'hammer',
+        busy,
+        hint: !!hinted && hinted === sel && !busy,
+        fire: isKitchen ? fuelMins > 0 : null,
+        bench: isBench,
+        // Sin frases al pasar el ratón por el botón (tapaban las fichas); solo el ahumadero avisa de la leña.
+        note: isSmoker ? 'La leña va en la receta.' : null,
+        order: (e, n) => order(e, sel, n),
+      })
+    : empty('Elige una receta.');
+
+  const queue = queueRings(env, m, jobs, mine, isBench);
+  const pantry = isKitchen ? pantryRow(env, m) : null;
   return {
-    tabs,
+    tabs: null,
     body: h(
       'div',
-      { class: cx('station-quick', more && 'with-more', busy && 'busy') },
-      list,
-      h('div', { class: 'st-detail' }, tip, detail),
-      isKitchen ? fuelQuick(env, m) : null,
-      working,
-      ready,
-      h('div', { class: 'st-fold' }, moreBtn, more ? h('div', { class: 'st-fold-body' }, fold) : null),
+      { class: cx('station-quick', 'wb', busy && 'busy', isKitchen && 'wb-kitchen') },
+      h(
+        'div',
+        { key: 'left', class: 'wb-left' },
+        grid,
+        pager,
+        // El fogón apagado con el tutorial de cocinar pendiente: la madera late.
+        isKitchen ? stoveRow(env, m, fuelMins <= 0 && (!!tut || !!jobs.length)) : null,
+        m.type === 'taller' ? powerSwitch(env, m) : null,
+      ),
+      h('div', { key: 'right', class: 'wb-right' }, hero),
+      queue || ready || pantry ? h('div', { key: 'foot', class: 'wb-foot' }, queue, ready, pantry) : null,
     ),
   };
 }
 
-/* ---------- Ronda 5: el banco se martillea y el guiso se voltea ---------- */
+/** Lengüetas de la cocina (solo en la vista de la despensa completa: para volver a los fogones). */
+function kitchenTabs(env: UiEnv, tab: string): VNode {
+  return h(
+    'nav',
+    { class: 'pn-tabs' },
+    [
+      { id: 'fabricar', label: 'Cocinar', glyph: 'pot' },
+      { id: 'despensa', label: 'Despensa y fogón', glyph: 'box' },
+    ].map((t) =>
+      h(
+        'button',
+        {
+          key: t.id,
+          type: 'button',
+          class: cx('tab', tab === t.id && 'active'),
+          onclick: () => {
+            env.ps.tab = t.id;
+            env.tip.hide();
+            env.refresh();
+          },
+        },
+        gl(t.glyph),
+        t.label,
+      ),
+    ),
+  );
+}
 
-/** Lo último que pasó en el minijuego: el «¡Bien!» y la chispa viven unos instantes. */
-let skillFx: { id: number; moduleId: number; cls: 'bien' | 'flojo' | 'perfecto'; at: number } | null = null;
+/**
+ * Baldosa de la cuadrícula: solo el dibujo, grande y a color (el nombre va oculto, para lectores de
+ * pantalla y las escenas). Apagada si falta algo; silueta con candado si aún no se conoce. Pasar el
+ * ratón (quieto un momento) la elige; con ella ya elegida y el ratón encima, el clic la fabrica. El
+ * cursor del teclado (clic con `detail` 0) solo elige.
+ */
+function recipeTile(env: UiEnv, a: RecipeAvailability, selected: boolean, hint: boolean, make: (e: MouseEvent) => void): VNode {
+  const r = a.recipe;
+  const out = mainOutput(r);
+  const qty = r.outputs[out] ?? 1;
+  const state = a.locked ? 'locked' : a.canCraft ? 'ok' : Object.keys(a.missing).length ? 'missing' : 'blocked';
+  return h(
+    'div',
+    {
+      key: r.id,
+      class: cx('rc-row', 'wb-tile', `st-${state}`, selected && 'sel', hint && 'wb-hint'),
+      role: 'button',
+      tabindex: 0,
+      'data-recipe': r.id,
+      'aria-label': r.name,
+      onclick: (e: MouseEvent) => {
+        e.stopPropagation();
+        if (hoverTimer) clearTimeout(hoverTimer);
+        hoverTimer = null;
+        const still = !!hoverOn && hoverOn.id === r.id && nowMs() - hoverOn.at >= HOVER_PICK_MS;
+        const wasSel = env.ps.recipe === r.id || selected;
+        env.ps.recipe = r.id;
+        if (e.detail > 0 && wasSel && still && a.canCraft) make(e);
+        else env.refresh();
+      },
+      onmouseenter: () => {
+        hoverOn = { id: r.id, at: nowMs() };
+        if (hoverTimer) clearTimeout(hoverTimer);
+        hoverTimer = setTimeout(() => {
+          hoverTimer = null;
+          if (env.ps.recipe === r.id) return;
+          env.ps.recipe = r.id;
+          env.refresh();
+        }, HOVER_PICK_MS);
+      },
+    },
+    h('span', { class: 'wb-tile-art' }, icon(out, 'ico rc-ico')),
+    qty > 1 ? h('b', { class: 'wb-tile-n' }, `×${qty}`) : null,
+    a.locked ? gl('lock', 'gl wb-tile-lock') : hint ? gl('star', 'gl wb-tile-star') : null,
+    h('span', { class: 'rc-name wb-sr' }, r.name),
+  );
+}
+
+interface HeroOpts {
+  verb: string;
+  /** `data-act` del botón (las escenas lo pulsan por aquí). */
+  act: string;
+  glyph: string;
+  /** Con lo tuyo en marcha (vista de recetas): el botón no late. */
+  busy: boolean;
+  /** Tutorial pendiente con esta receta: el botón late. */
+  hint: boolean;
+  /** Cocina: ¿hay fuego en el fogón? (null fuera de la cocina). */
+  fire: boolean | null;
+  /** Banco: las piezas se hacen a martillazos (golpes, sin reloj). */
+  bench: boolean;
+  /** Ayuda del botón al pasar el ratón (o null). */
+  note: string | null;
+  order: (e: MouseEvent | null, n: number) => void;
+}
+
+/**
+ * La receta elegida en grande: el objeto flotando sobre su pedestal con un foco detrás, el nombre, los
+ * golpes que pide (banco) o un relojito (cocina, taller), las fichas de materiales (dibujo y
+ * «tienes/necesitas» en verde o rojo) y el botón grande con − y + a los lados. Sin frases: el porqué
+ * de un botón apagado, al pasar el ratón.
+ */
+function recipeHero(env: UiEnv, m: ModuleInstance, a: RecipeAvailability, o: HeroOpts): VNode {
+  const sim = env.ctx.sim;
+  const ps = env.ps as StationPs;
+  const r = a.recipe;
+  const out = mainOutput(r);
+  const def = ITEMS[out];
+  const rows = ingredientRows(sim, r.inputs);
+  const outQty = r.outputs[out] ?? 1;
+  const extra = Object.entries(r.outputs).filter(([id]) => id !== out);
+  const can = a.canCraft;
+  // Cantidad: lo que alcanza y el hueco que queda en la cola; vuelve a 1 al cambiar de receta.
+  const maxQ = Math.max(1, Math.min(MAX_QUEUE - m.queue.length, affordable(rows)));
+  if (ps.qtyFor !== r.id) {
+    ps.qtyFor = r.id;
+    ps.qty = 1;
+  }
+  const qty = can ? Math.max(1, Math.min(maxQ, Math.floor(ps.qty ?? 1))) : 1;
+  const setQty = (n: number): void => {
+    const v = Math.max(1, Math.min(maxQ, n));
+    if (v === qty) return;
+    ps.qty = v;
+    env.ctx.bus.emit('sfx', { name: 'ui_hover', pitch: 1 + (v - 1) * 0.06 });
+    env.refresh();
+  };
+  const mats: VNode[] = rows.map((row) => {
+    const need = row.need * qty;
+    const ok = row.have >= need;
+    const stored = row.have - row.carried;
+    return h(
+      'div',
+      { key: row.id, class: cx('wb-mat', ok ? 'ok' : 'short'), title: `${itemName(row.id)}: ${row.have}/${need}${stored > 0 ? ` (${stored} en almacenes)` : ''}` },
+      h('span', { class: 'wb-mat-disc' }, icon(row.id, 'ico')),
+      h('span', { key: `c${row.have}-${need}`, class: 'wb-mat-n' }, h('b', null, String(row.have)), h('i', null, '/'), String(need)),
+    );
+  });
+  if (o.fire !== null) {
+    // La cocina pide fuego: una ficha más con la llama (apagada y en rojo si el fogón no tiene leña).
+    mats.push(
+      h(
+        'div',
+        { key: 'fuego', class: cx('wb-mat', 'wb-fire', o.fire ? 'ok' : 'short'), title: o.fire ? 'Fogón encendido' : 'Fogón apagado' },
+        h('span', { class: 'wb-mat-disc' }, gl('fire', 'gl wb-fire-gl')),
+        h('span', { class: 'wb-mat-n' }, gl(o.fire ? 'check' : 'close')),
+      ),
+    );
+  }
+  // Banco: los golpes que hacen falta (martillitos); fuera del banco, el relojito con los minutos.
+  const need = o.bench ? hitsFor(r) : null;
+  const cost =
+    need !== null
+      ? h('div', { key: 'cost', class: 'wb-cost wb-cost-hits', title: `${need} martillazos` }, Array.from({ length: need }, (_, i) => gl('hammer', `gl wb-mini-hammer h${i}`)))
+      : h('div', { key: 'cost', class: 'wb-cost', title: r.time > 0 ? `Tiempo: ${duration(r.time)}` : false }, gl('clock'), h('b', null, r.time > 0 ? duration(r.time) : '—'));
+  const go = h(
+    'button',
+    {
+      key: 'go',
+      type: 'button',
+      class: cx('btn', 'primary', 'st-go', 'wb-go', o.busy && 'quiet', o.hint && can && 'hint'),
+      'data-act': o.act,
+      disabled: !can,
+      title: a.reason ? (o.note ? `${a.reason}. ${o.note}` : a.reason) : (o.note ?? false),
+      onclick: (e: MouseEvent) => {
+        e.stopPropagation();
+        if (can) o.order(e, qty);
+      },
+      onwheel: (e: WheelEvent) => {
+        if (!can || maxQ <= 1) return;
+        e.preventDefault();
+        setQty(qty + (e.deltaY < 0 ? 1 : -1));
+      },
+    },
+    gl(o.glyph, 'gl wb-go-gl'),
+    h('span', { class: 'wb-go-t' }, o.verb, h('span', { class: 'st-go-n' }, ` ×${qty}`)),
+    kbd('E'),
+  );
+  const step = (d: -1 | 1): VNode =>
+    h(
+      'button',
+      {
+        key: d < 0 ? 'menos' : 'mas',
+        type: 'button',
+        class: cx('btn', 'wb-step'),
+        disabled: !can || (d < 0 ? qty <= 1 : qty >= maxQ),
+        'aria-label': d < 0 ? 'Menos' : 'Más',
+        onclick: (e: MouseEvent) => {
+          e.stopPropagation();
+          setQty(qty + d);
+        },
+      },
+      gl(d < 0 ? 'minus' : 'plus'),
+    );
+  return h(
+    'div',
+    { class: cx('wb-hero', a.locked && 'locked', !can && 'cant'), key: `rd-${r.id}` },
+    h(
+      'div',
+      // La descripción, al pasar el ratón por el objeto.
+      { key: 'stage', class: 'wb-stage', title: r.desc ?? def?.desc ?? false },
+      h('i', { class: 'wb-spot', 'aria-hidden': 'true' }),
+      h('i', { class: 'wb-pedestal', 'aria-hidden': 'true' }),
+      h('span', { key: `art-${r.id}`, class: 'wb-hero-art' }, icon(out, 'ico')),
+      outQty > 1 ? h('b', { class: 'wb-hero-n' }, `×${outQty}`) : null,
+      a.locked ? gl('lock', 'gl wb-hero-lock') : null,
+    ),
+    h('div', { key: 'name', class: 'wb-name' }, r.name),
+    h('div', { key: 'line', class: 'wb-line' }, cost, extra.map(([id, n]) => h('span', { key: id, class: 'wb-extra', title: `También: ${n}× ${itemName(id)}` }, '+', icon(id, 'ico')))),
+    h('div', { key: 'mats', class: 'wb-mats' }, mats),
+    h('div', { key: 'acts', class: 'rd-actions wb-actions' }, step(-1), go, step(1)),
+  );
+}
+
+/**
+ * Tu pieza en marcha, en grande. En el banco: el objeto se va llenando de color sobre su pedestal, los
+ * clavos que faltan por clavar y la barra del martillo con su tecla (E o clic). En la cocina: el plato
+ * sobre la llama con su aro de tiempo y «¡Dale la vuelta!» cuando toca. Sin golpes en la simulación,
+ * la barra de avance de antes.
+ */
+function workCard(env: UiEnv, m: ModuleInstance, job: StationJob, skill: StationSkill | null, ss: StationStatus | null, isKitchen: boolean, isBench: boolean): VNode {
+  const out = mainOutput(job.recipe);
+  const hammer = skill?.kind === 'martillo' ? skill : null;
+  const flip = skill?.kind === 'vuelta' ? skill : null;
+  const hn = hitsOf(hammer) ?? hitsOf(job);
+  const flipLive = !!flip && (flip.state === 'abierta' || flip.state === 'pasada');
+  const frac = hn ? hn.hits / hn.need : clamp01(job.progress);
+  const fx = skillFx && skillFx.moduleId === m.id && nowMs() - skillFx.at < SKILL_FX_MS ? skillFx : null;
+  const ab = fx ? (fx.id % 2 ? 'a' : 'b') : '';
+  const working = !!ss?.working || !!skill;
+  // Cocina: el aro dorado es el tiempo (durante la vuelta, lo que queda para dársela).
+  const ring = flip && flip.state === 'abierta' ? flip.left : frac;
+  const eta = !isBench && job.etaMin !== null && job.etaMin > 0 ? duration(job.etaMin) : null;
+  return h(
+    'div',
+    {
+      key: 'work',
+      class: cx('st-now', 'st-now-big', 'wb-work', working ? 'on' : 'stopped', hammer && 'sk-hammer', flipLive && 'sk-flip', fx && `fx-${fx.cls}-${ab}`),
+      title: skill ? false : (ss?.status ?? false),
+    },
+    h(
+      'div',
+      { key: 'stage', class: cx('wb-stage', 'wb-stage-big', isKitchen && 'wb-stage-fire'), style: `--fill:${Math.round((1 - frac) * 100)}%;--p:${Math.round(ring * 360)}deg` },
+      h('i', { class: 'wb-spot', 'aria-hidden': 'true' }),
+      isKitchen ? h('span', { class: 'wb-stove-art', 'aria-hidden': 'true', html: FUEL_ART }) : h('i', { class: 'wb-pedestal', 'aria-hidden': 'true' }),
+      // En el banco la pieza se va llenando de color de abajo arriba con cada clavo.
+      isKitchen ? null : h('span', { class: 'wb-ghost', 'aria-hidden': 'true' }, icon(out, 'ico')),
+      h('span', { class: 'wb-fill st-now-ico' }, icon(out, 'ico')),
+      fx && fx.cls !== 'flojo' ? h('span', { key: `fx${fx.id}`, class: cx('st-skill-fx', fx.cls), 'aria-hidden': 'true' }, h('i', { class: 'st-spark' })) : null,
+    ),
+    h('div', { key: 'name', class: 'wb-name q-name' }, job.recipe.name),
+    // El relojito: un aro que se llena (durante la vuelta, rojo y vaciándose) y los minutos.
+    eta || isKitchen ? h('div', { key: 'eta', class: cx('wb-cost', 'wb-eta', flipLive && 'flip'), title: eta ? `Le quedan ≈ ${eta}` : false }, h('i', { class: cx('wb-ring', flipLive && 'flip'), style: `--p:${Math.round(ring * 360)}deg`, 'aria-hidden': 'true' }), eta ? h('b', null, eta) : null) : null,
+    hn ? nailsRow(hn, fx) : hammer || !flip ? h('div', { key: 'prog', class: 'wb-prog' }, bar(job.progress, 'var(--accent)', 'thin')) : null,
+    hammer ? strikeBar(env, m.id, hammer, hn) : flip ? flipButton(env, m.id, flip) : null,
+    working ? null : h('span', { key: 'stop', class: 'q-eta wb-stop', title: ss?.status ?? '' }, gl('alert')),
+    h(
+      'button',
+      {
+        key: 'x',
+        type: 'button',
+        // Fuera del recorrido del teclado: con el guiso esperando su vuelta, Intro no lo cancela.
+        class: 'wb-work-x',
+        title: 'Cancelar y recuperar los ingredientes',
+        'aria-label': 'Cancelar',
+        onclick: (e: MouseEvent) => {
+          e.stopPropagation();
+          cancelJob(env, m, job.index);
+        },
+      },
+      gl('close'),
+    ),
+  );
+}
+
+/** Los clavos de la pieza: clavados (la cabeza a ras), el siguiente (late) y los que faltan, de pie. */
+function nailsRow(hn: Hits, fx: SkillFx | null): VNode {
+  const nails: VNode[] = [];
+  for (let i = 0; i < hn.need; i++) {
+    const isIn = i < hn.hits;
+    const next = i === hn.hits;
+    const just = !!fx && fx.cls === 'bien' && i === hn.hits - 1;
+    const bent = !!fx && fx.cls === 'flojo' && next;
+    nails.push(
+      h(
+        'i',
+        { key: just || bent ? `n${i}-${fx!.id}` : `n${i}`, class: cx('wb-nail', isIn ? 'in' : 'out', next && 'next', just && 'just', bent && 'bent') },
+        h('i', { class: 'wb-nail-shaft' }),
+        h('i', { class: 'wb-nail-head' }),
+        just ? h('i', { class: 'wb-nail-spark' }) : null,
+      ),
+    );
+  }
+  return h('div', { key: 'nails', class: 'wb-nails', 'aria-label': `${hn.hits}/${hn.need}` }, nails);
+}
+
+/**
+ * La barra del martillo: una marca que va y viene y la zona dorada (que cambia de sitio con cada
+ * clavo). Es un botón entero: clic, E, Espacio o Intro golpean. La tecla y el clic, dibujados al lado.
+ */
+function strikeBar(env: UiEnv, moduleId: number, skill: StationSkill & { kind: 'martillo' }, hn: Hits | null): VNode {
+  const cool = nowMs() - lastStrikeAt < STRIKE_GAP_MS || skill.coolLeft > 0;
+  const zone = hn ? BEAT_ZONES[hn.hits % BEAT_ZONES.length]! : 58;
+  return h(
+    'button',
+    {
+      key: 'skill',
+      type: 'button',
+      class: cx('st-skill', 'hammer', 'wb-strike', cool && 'cool', (!hn || hn.hits === 0) && 'first'),
+      'data-skill': 'martillo',
+      'data-act': 'martillar',
+      'data-nav': '',
+      onclick: (e: MouseEvent) => {
+        e.stopPropagation();
+        const el = e.currentTarget as Element | null;
+        playSkill(env, moduleId, 'martillo', el?.closest?.('.st-now') ?? null);
+      },
+    },
+    gl('hammer', 'gl wb-strike-gl'),
+    h('span', { class: 'st-beat', 'aria-hidden': 'true' }, h('i', { class: 'st-beat-zone', style: `left:${zone}%;width:${BEAT_ZONE_W}%` }), h('i', { class: 'st-beat-mark' })),
+    h('span', { class: 'st-skill-keys' }, kbd('E'), kbd('Clic')),
+    h('span', { class: 'wb-sr' }, 'Martillar'),
+  );
+}
+
+/** «¡Dale la vuelta!» en grande (también tarde, en «pasada»); antes de su momento, la sartén quieta. */
+function flipButton(env: UiEnv, moduleId: number, flip: StationSkill & { kind: 'vuelta' }): VNode {
+  if (flip.state === 'hecha') return h('span', { key: 'skill', class: 'st-skill-done wb-flip-done', 'aria-label': 'En su punto' }, gl('star'), gl('star'), gl('star'));
+  if (flip.state === 'pronto') return h('span', { key: 'skill', class: 'wb-flip-wait', 'aria-hidden': 'true' }, gl('swap'));
+  return h(
+    'button',
+    {
+      key: 'skill',
+      type: 'button',
+      class: cx('st-skill', 'flip', 'wb-flipbtn', flip.state === 'pasada' && 'late'),
+      'data-skill': 'vuelta',
+      'data-act': 'voltear',
+      'data-nav': '',
+      onclick: (e: MouseEvent) => {
+        e.stopPropagation();
+        const el = e.currentTarget as Element | null;
+        playSkill(env, moduleId, 'vuelta', el?.closest?.('.st-now') ?? null);
+      },
+    },
+    gl('swap', 'gl wb-strike-gl'),
+    h('span', { class: 'st-skill-t' }, '¡Dale la vuelta!'),
+    h('span', { class: 'st-skill-keys' }, kbd('E'), kbd('Clic')),
+  );
+}
+
+/** El objeto recién hecho: en grande, con rayos y estrellas, unos instantes. */
+function doneCard(d: { item: string; name: string }, isKitchen: boolean): VNode {
+  return h(
+    'div',
+    { key: 'done', class: 'st-now st-now-big wb-work wb-done' },
+    h(
+      'div',
+      { key: 'stage', class: 'wb-stage wb-stage-big' },
+      h('i', { class: 'wb-rays', 'aria-hidden': 'true' }),
+      h('i', { class: 'wb-spot', 'aria-hidden': 'true' }),
+      isKitchen ? null : h('i', { class: 'wb-pedestal', 'aria-hidden': 'true' }),
+      h('span', { class: 'wb-fill wb-done-art' }, icon(d.item, 'ico')),
+    ),
+    h('div', { key: 'name', class: 'wb-name' }, d.name),
+    h('div', { key: 'stars', class: 'wb-done-stars', 'aria-hidden': 'true' }, gl('star'), gl('star'), gl('star')),
+  );
+}
+
+/**
+ * La cola: huecos redondos con su aro de progreso. Tus piezas del banco sin reloj (van a martillazos);
+ * lo de la cocina y lo de los gatitos, con sus minutos. Lo tuyo se cancela con la «×»; tu pieza del
+ * banco, con clic, vuelve al martillo.
+ */
+function queueRings(env: UiEnv, m: ModuleInstance, jobs: StationJob[], mine: StationJob | undefined, isBench: boolean): VNode | null {
+  if (!jobs.length) return null;
+  const ps = env.ps as StationPs;
+  return h(
+    'ol',
+    { key: 'queue', class: 'wb-queue', 'aria-label': 'En cola' },
+    jobs.map((j) => {
+      const own = !!mine && j === mine;
+      const mins = !(isBench && !j.byNpc) && j.etaMin !== null && j.etaMin > 0 ? duration(j.etaMin) : null;
+      return h(
+        'li',
+        {
+          key: `${j.index}-${j.recipe.id}`,
+          class: cx('wb-q', j.byNpc && 'npc', own && 'st-now mine'),
+          style: `--p:${Math.round(jobFrac(j) * 360)}deg`,
+          title: j.byNpc ? `${j.recipe.name} · encargo de un gatito` : j.recipe.name,
+          'data-nav': own ? '' : false,
+          onclick: own
+            ? (e: MouseEvent) => {
+                e.stopPropagation();
+                ps.pick = false;
+                env.refresh();
+              }
+            : false,
+        },
+        h('span', { class: 'wb-q-disc' }, icon(mainOutput(j.recipe), 'ico')),
+        mins ? h('span', { class: 'wb-q-t' }, mins) : null,
+        j.byNpc
+          ? gl('person', 'gl wb-q-npc')
+          : h(
+              'button',
+              {
+                type: 'button',
+                class: 'q-x',
+                title: 'Cancelar y recuperar los ingredientes',
+                'aria-label': 'Cancelar',
+                onclick: (e: MouseEvent) => {
+                  e.stopPropagation();
+                  cancelJob(env, m, j.index);
+                },
+              },
+              gl('close'),
+            ),
+      );
+    }),
+  );
+}
+
+/**
+ * El fogón en fichas: la boca con su llama y un aro con el fuego que queda, y el botón redondo de
+ * echar leña con lo que llevas (en rojo y apagado si no llevas: sin frases).
+ */
+function stoveRow(env: UiEnv, m: ModuleInstance, hint: boolean): VNode {
+  const pinv = env.ctx.sim.state.player.inventory;
+  const mins = fuelMinutes(m);
+  const lit = m.fuelBurn > 0.01 && m.powered;
+  const wood = countItem(pinv, 'madera');
+  const cans = countItem(pinv, 'combustible');
+  const id = wood <= 0 && cans > 0 ? 'combustible' : 'madera';
+  const n = id === 'madera' ? wood : cans;
+  return h(
+    'div',
+    { key: 'stove', class: 'wb-stove' },
+    h(
+      'span',
+      { class: cx('st-fuel', 'wb-fire-disc', lit && 'lit', mins <= 0 && 'empty'), style: `--p:${Math.round(Math.min(1, mins / FUEL_BAR_MIN) * 360)}deg`, title: mins > 0 ? `Fuego · ≈ ${duration(mins)}` : 'Fogón apagado' },
+      h('span', { class: 'st-fuel-art', 'aria-hidden': 'true', html: FUEL_ART }),
+    ),
+    h(
+      'button',
+      {
+        type: 'button',
+        class: cx('btn', 'wb-wood', n > 0 ? 'ok' : 'short', hint && n > 0 && 'hint'),
+        'data-act': 'lena',
+        disabled: n <= 0,
+        title: n > 0 ? `Echa 1 al fogón (Mayús: ${FUEL_BATCH})` : 'No llevas madera',
+        onclick: (e: MouseEvent) => {
+          e.stopPropagation();
+          if (n > 0) addFuel(env, m, id, e.shiftKey ? FUEL_BATCH : 1);
+        },
+      },
+      h('span', { class: 'wb-wood-ico' }, icon(id, 'ico')),
+      h('b', { class: 'wb-wood-n' }, String(n)),
+      gl('plus', 'gl wb-wood-plus'),
+      h('span', { class: 'wb-sr' }, id === 'madera' ? 'Echar madera' : 'Echar un bidón'),
+    ),
+  );
+}
+
+/** Minutos de fuego con los que el aro del fogón se ve lleno. */
+const FUEL_BAR_MIN = 180;
+
+/** La despensa de la cocina, en huecos: clic coge (de una en una); la caja abre la vista completa. */
+function pantryRow(env: UiEnv, m: ModuleInstance): VNode {
+  return h(
+    'div',
+    { key: 'pantry', class: cx('st-ready', 'pantry', 'wb-pantry') },
+    h(
+      'button',
+      {
+        type: 'button',
+        class: 'btn wb-pantry-open',
+        title: 'Despensa y fogón',
+        onclick: (e: MouseEvent) => {
+          e.stopPropagation();
+          env.ps.tab = 'despensa';
+          env.tip.hide();
+          env.refresh();
+        },
+      },
+      gl('box'),
+      h('span', { class: 'wb-sr' }, 'Despensa'),
+    ),
+    trayRow(env, m, 6),
+  );
+}
+
+/* ---------- Ronda 5/8: el banco se martillea y el guiso se voltea ---------- */
+
+type SkillFx = { id: number; moduleId: number; cls: 'bien' | 'flojo' | 'perfecto'; at: number };
+/** Lo último que pasó en el minijuego: el golpe (bueno o flojo) o la vuelta, unos instantes. */
+let skillFx: SkillFx | null = null;
 let skillFxSeq = 0;
 /** Instante real del último martillazo: durante la espera el botón no golpea. */
 let lastStrikeAt = -Infinity;
 /** Espera de la interfaz entre golpes (un pelo más que `HAMMER_COOLDOWN_MIN` a velocidad normal). */
 export const STRIKE_GAP_MS = 480;
-/** Lo que dura el «¡Bien!» / «¡Perfecto!» con su chispa. */
+/** Lo que dura la respuesta del golpe (chispas o clavo doblado). */
 const SKILL_FX_MS = 750;
 
 const nowMs = (): number => (typeof performance !== 'undefined' ? performance.now() : Date.now());
@@ -601,6 +1102,8 @@ function playSkill(env: UiEnv, moduleId: number, kind: 'martillo' | 'vuelta', ca
     if (!sim.hammerStrike(moduleId, good).ok) return;
     lastStrikeAt = t;
     skillFx = { id: ++skillFxSeq, moduleId, cls: good ? 'bien' : 'flojo', at: t };
+    // El golpe flojo: «clonc» de chapa (la simulación pone el suyo; este es el de la interfaz).
+    if (!good) env.ctx.bus.emit('sfx', { name: 'herramienta_falla', pitch: 1.15 });
   } else {
     if (!sim.flipFood(moduleId).ok) return;
     skillFx = { id: ++skillFxSeq, moduleId, cls: 'perfecto', at: t };
@@ -609,49 +1112,18 @@ function playSkill(env: UiEnv, moduleId: number, kind: 'martillo' | 'vuelta', ca
 }
 
 /**
- * «Martillar [Clic]» o «¡Dale la vuelta! [Clic]» dentro de la ficha «En marcha». En la vista centrada
- * en el trabajo (`big`), con las dos teclas que sirven dibujadas: Espacio y Clic.
- */
-function skillButton(env: UiEnv, moduleId: number, skill: StationSkill | null, big = false): VNode | null {
-  if (!skill) return null;
-  const go = (kind: 'martillo' | 'vuelta') => (e: MouseEvent) => {
-    e.stopPropagation();
-    const el = e.currentTarget as Element | null;
-    playSkill(env, moduleId, kind, el?.closest?.('.st-now') ?? null);
-  };
-  const keys = big ? h('span', { class: 'st-skill-keys' }, kbd('Espacio'), kbd('Clic')) : kbd('Clic');
-  if (skill.kind === 'martillo') {
-    const cool = nowMs() - lastStrikeAt < STRIKE_GAP_MS || skill.coolLeft > 0;
-    // En la vista centrada, el aro de latón empieza aquí (`data-nav`): Intro también martillea.
-    return h('button', { key: 'skill', type: 'button', class: cx('st-skill', 'hammer', cool && 'cool'), 'data-skill': 'martillo', 'data-nav': big ? '' : false, onclick: go('martillo') }, gl('hammer'), h('span', { class: 'st-skill-t' }, 'Martillar'), keys);
-  }
-  if (skill.state === 'abierta') {
-    return h('button', { key: 'skill', type: 'button', class: cx('st-skill', 'flip'), 'data-skill': 'vuelta', 'data-nav': big ? '' : false, onclick: go('vuelta') }, gl('pot'), h('span', { class: 'st-skill-t' }, '¡Dale la vuelta!'), keys);
-  }
-  // Ya volteado: una estrellita dorada hasta que sale («en su punto»).
-  if (skill.state === 'hecha') return h('span', { key: 'skill', class: 'st-skill-done', 'aria-label': 'En su punto' }, gl('star'));
-  return null;
-}
-
-/** El «¡Bien!» o «¡Perfecto!» con su chispa (el golpe flojo, solo un soplo gris y sin palabras). */
-function skillFxNode(moduleId: number): VNode | null {
-  const fx = skillFx;
-  if (!fx || fx.moduleId !== moduleId || nowMs() - fx.at > SKILL_FX_MS) return null;
-  const text = fx.cls === 'bien' ? '¡Bien!' : fx.cls === 'perfecto' ? '¡Perfecto!' : null;
-  return h('span', { key: `fx${fx.id}`, class: cx('st-skill-fx', fx.cls), 'aria-hidden': 'true' }, h('i', { class: 'st-spark' }), text ? h('b', null, text) : null);
-}
-
-/**
- * Espacio o Intro sirven igual que el clic mientras se ve el minijuego (antes de que el panel use
- * la tecla para su cursor y de que el juego salte). Se engancha una sola vez.
+ * Teclas de las estaciones de fabricar (antes de que el panel use la tecla para su cursor y de que el
+ * juego salte o cierre): Espacio, Intro y E golpean o voltean mientras se ve el minijuego; con las
+ * recetas a la vista, E fabrica la elegida (si no se puede, meneo y sonido de error). Se engancha una
+ * sola vez.
  */
 let skillKeysBound = false;
 let skillKeyEnv: UiEnv | null = null;
-/** Última vez que Espacio o Intro jugaron (o se tragaron tras acabar el trabajo), en ms. */
+/** Última vez que una tecla jugó (o se tragó tras acabar el trabajo), en ms. */
 let skillKeyAt = -Infinity;
 /**
- * Al acabar el trabajo vuelve la vista completa con el aro de latón en «Fabricar»: la tecla que seguía
- * el ritmo del martillo no debe encargar otro sin querer. Hasta este tiempo sin pulsar, se traga.
+ * Al acabar el trabajo vuelven las recetas con el botón de fabricar: la tecla que seguía el ritmo del
+ * martillo no debe encargar otro sin querer. Hasta este tiempo sin pulsar, se traga.
  */
 const SKILL_KEY_GRACE_MS = 900;
 
@@ -659,6 +1131,15 @@ const SKILL_KEY_GRACE_MS = 900;
 function skillLive(env: UiEnv | null): boolean {
   const c = env?.ctx as { paused?: boolean; mode?: string; ui?: { menuOpen?: boolean } } | undefined;
   return !!c && !c.paused && !c.ui?.menuOpen && (!c.mode || c.mode === 'play');
+}
+
+/** Aplastamiento (o meneo, si no se puede) de lo pulsado con el teclado. */
+function keyPressFx(el: Element, denied: boolean): void {
+  const cls = denied ? 'nav-deny' : 'nav-press';
+  el.classList.remove(cls);
+  void (el as HTMLElement).offsetWidth;
+  el.classList.add(cls);
+  window.setTimeout(() => el.classList.remove(cls), 260);
 }
 
 function bindSkillKeys(env: UiEnv): void {
@@ -669,30 +1150,54 @@ function bindSkillKeys(env: UiEnv): void {
   window.addEventListener(
     'keydown',
     (e: KeyboardEvent) => {
-      if (e.code !== 'Space' && e.code !== 'Enter' && e.code !== 'NumpadEnter') return;
+      const isE = e.code === 'KeyE';
+      if (e.code !== 'Space' && e.code !== 'Enter' && e.code !== 'NumpadEnter' && !isE) return;
       if (e.ctrlKey || e.altKey || e.metaKey) return;
       const tgt = e.target as HTMLElement | null;
       if (tgt && (tgt.tagName === 'INPUT' || tgt.tagName === 'TEXTAREA' || tgt.isContentEditable)) return;
       let el: HTMLElement | null = null;
+      let wb: HTMLElement | null = null;
       try {
         el = document.querySelector<HTMLElement>('.ui-panels .st-now .st-skill[data-skill]');
+        wb = document.querySelector<HTMLElement>('.ui-panels .pn .wb');
       } catch {
         return;
       }
       if (!el) {
-        // Recién acabado (o ya volteado), con la estación aún abierta: la pulsación de más no cae en el aro.
-        if (nowMs() - skillKeyAt < SKILL_KEY_GRACE_MS && document.querySelector('.ui-panels .station-quick')) {
+        // Recién acabado (o ya volteado), con la estación aún abierta: la pulsación de más no cae en
+        // «Fabricar» ni cierra el panel.
+        if (wb && nowMs() - skillKeyAt < SKILL_KEY_GRACE_MS) {
           skillKeyAt = nowMs();
           e.preventDefault();
           e.stopImmediatePropagation();
+          return;
+        }
+        if (!isE || !wb || !skillLive(skillKeyEnv)) return;
+        // E en la estación: fabrica la receta elegida; sin nada que hacer, meneo (no cierra: Esc).
+        e.preventDefault();
+        e.stopImmediatePropagation();
+        if (e.repeat) return;
+        if (doneFx && wb.querySelector('.wb-done')) {
+          // E durante el «¡Hecho!»: se salta la celebración y vuelve ya (sin pitido de error).
+          doneFx = null;
+          skillKeyEnv?.refresh();
+          return;
+        }
+        const go = wb.querySelector<HTMLButtonElement>('.wb-go');
+        if (go && !go.disabled) {
+          keyPressFx(go, false);
+          go.click();
+        } else {
+          skillKeyEnv?.ctx.bus.emit('sfx', { name: 'ui_error' });
+          const what = go ?? wb.querySelector('.wb-flip-wait') ?? wb;
+          keyPressFx(what, true);
         }
         return;
       }
       if (!skillLive(skillKeyEnv)) return;
-      // Intro respeta el aro de latón si lo llevaste a otro botón del panel (Fabricar, Cancelar, Más,
-      // la leña…): si no, con un trabajo tuyo en marcha no se podían pulsar con el teclado. Sobre la
-      // receta elegida (donde se abre el panel), Intro juega; Espacio juega siempre.
-      if (e.code !== 'Space') {
+      // Intro respeta el aro de latón si lo llevaste a otro botón del panel (Cancelar, la leña…): si
+      // no, con un trabajo tuyo en marcha no se podían pulsar con el teclado. Espacio y E juegan siempre.
+      if (e.code === 'Enter' || e.code === 'NumpadEnter') {
         const cur = document.querySelector('.ui-panels .pn .nav-on');
         if (cur && !cur.closest('.st-now') && !cur.matches('.rc-row')) return;
       }
@@ -700,6 +1205,7 @@ function bindSkillKeys(env: UiEnv): void {
       e.stopImmediatePropagation();
       if (!e.repeat) {
         skillKeyAt = nowMs();
+        keyPressFx(el, false);
         el.click();
       }
     },
@@ -707,34 +1213,7 @@ function bindSkillKeys(env: UiEnv): void {
   );
 }
 
-/**
- * Fogón en una línea (vista rápida de la cocina): llama, autonomía y un botón para echar leña.
- * Si no llevas madera ni bidones, lo dice tal cual: «Tu mochila no tiene madera».
- */
-function fuelQuick(env: UiEnv, m: ModuleInstance): VNode {
-  const pinv = env.ctx.sim.state.player.inventory;
-  const mins = fuelMinutes(m);
-  const lit = m.fuelBurn > 0.01 && m.powered;
-  const wood = countItem(pinv, 'madera');
-  const cans = countItem(pinv, 'combustible');
-  const id = wood > 0 ? 'madera' : cans > 0 ? 'combustible' : null;
-  return h(
-    'div',
-    { class: cx('st-fuel', lit && 'lit', mins <= 0 && 'empty') },
-    h('span', { class: 'st-fuel-art', 'aria-hidden': 'true', html: FUEL_ART }),
-    mins > 0
-      ? h('span', { class: 'st-fuel-bar', title: `Fuego en el fogón · ≈ ${duration(mins)}` }, bar(Math.min(1, mins / FUEL_BAR_MIN), 'var(--warn)', 'thin'))
-      : h('b', { class: 'st-fuel-t warn', title: 'Fuego que queda en el fogón' }, 'Apagado'),
-    id
-      ? btn(`Echar ${id === 'madera' ? 'madera' : 'un bidón'}`, () => addFuel(env, m, id, 1), { small: true, glyph: 'fire', title: `Echa 1 al fogón (llevas ${id === 'madera' ? wood : cans})` })
-      : h('span', { class: 'st-fuel-none' }, gl('bag'), NO_WOOD_TEXT),
-  );
-}
-
-/** Minutos de fuego con los que la barra del fogón se ve llena. */
-const FUEL_BAR_MIN = 180;
-
-/** Aviso del fogón sin leña en la mochila (antes «Sin madera ni bidones», que parecía hablar del fogón). */
+/** Aviso del fogón sin leña en la mochila (ya no se pinta: la ficha de la leña sale en rojo con «0»). */
 export const NO_WOOD_TEXT = 'Tu mochila no tiene madera';
 
 /** Pasos del tutorial que se hacen dentro de un panel de estación: receta que se preselecciona y consejo. */
@@ -766,7 +1245,7 @@ function trayRow(env: UiEnv, m: ModuleInstance, max: number, cols = max): VNode 
       { class: 'slot-grid', style: `--cols:${cols}` },
       slots.map((s, i) => slot(env, { ref, index: i, stack: s, ...moveSlotOpts(env, ref, i, { kind: 'player' }, 'coger') })),
     ),
-    more ? h('div', { class: 'faint small' }, `+${more}`) : null,
+    more ? h('div', { class: 'wb-tray-more' }, `+${more}`) : null,
   );
 }
 
@@ -873,6 +1352,7 @@ function fuelBox(env: UiEnv, m: ModuleInstance, title: string): VNode {
     ),
   );
 }
+
 
 /* ================================================================== */
 /* Huerto                                                              */

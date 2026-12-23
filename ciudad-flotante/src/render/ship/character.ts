@@ -18,7 +18,7 @@
  */
 import * as THREE from 'three';
 import { PALETTE } from '../palette';
-import { CharacterModel, characterTemplate } from './characterModel';
+import { CharacterModel, cadence, characterTemplate, runWeight } from './characterModel';
 import { GeoBuilder, hash01, shade } from './geo';
 
 let useModels = true;
@@ -602,9 +602,10 @@ export class CharacterRig {
       case 'walk':
       case 'stand': {
         if (sp > 0.15) {
-          const stride = sp > 3 ? 2.2 : 1.35;
-          this.phase += (sp / stride) * Math.PI * 2 * dt;
-          const run = THREE.MathUtils.clamp((sp - 2.2) / 2, 0, 1);
+          // La misma cadencia (con techo: sin correteo a la velocidad del jugador) y el mismo umbral
+          // de correr que el modelo.
+          const run = runWeight(sp);
+          this.phase += THREE.MathUtils.lerp(cadence('andar', sp), cadence('correr', sp), run) * Math.PI * 2 * dt;
           const A = THREE.MathUtils.clamp(0.3 + sp * 0.14, 0.3, 0.85);
           const ph = this.phase;
           const limpK = st.limp ? 0.35 : 1;

@@ -22,8 +22,9 @@
  * - Las piezas se reconocen por su hueso (los peinados y gorros van pesados al 100 % a un hueso
  *   hijo de la cabeza: `pelo_corto`, `gorro_lana`…) o por su material (el abrigo y sus botones).
  * - Animación: un AnimationMixer con un clip por pose (acciones de Blender) y fundidos lineales de
- *   CLIP_FADE s entre clips. Andar y correr se mezclan según la velocidad real y van sincronizados
- *   con ella (la fase avanza con la distancia recorrida: el pie no patina).
+ *   CLIP_FADE s entre clips. Andar y correr se mezclan según la velocidad real (correr solo por
+ *   encima de la de andar del jugador) y la fase avanza con la distancia recorrida hasta un techo de
+ *   cadencia (`cadence`): los habitantes no patinan y el jugador no corretea.
  * - Enganches en los huesos con el marco del rig procedimental en reposo: la herramienta en
  *   `mano_d`, la caja que carga en `pecho` y la manta en `raiz` (que es lo que se tumba).
  */
@@ -183,11 +184,34 @@ export const POSE_CLIP: Record<Exclude<RigPose, 'walk' | 'stand' | 'wave'>, stri
 };
 
 /**
- * Clips de desplazamiento y su zancada: metros por ciclo del clip, lo que retrocede el pie apoyado
- * en un ciclo (en el apoyo la cadera barre a velocidad constante; tests/arte_personajes.test.ts lo
- * mide). Con la fase avanzando distancia / zancada, el pie apoyado no patina.
+ * Clips de desplazamiento y su zancada física: metros por ciclo que retrocede el pie apoyado (en el
+ * apoyo la cadera barre a velocidad constante; tests/arte_personajes.test.ts lo mide). Hasta el techo
+ * de cadencia la fase avanza distancia / zancada y el pie apoyado no patina.
  */
-export const STRIDE: Record<string, number> = { andar: 0.59, correr: 0.82, andar_carga: 0.53, cojear: 0.56 };
+export const STRIDE: Record<string, number> = { andar: 0.915, correr: 1.77, andar_carga: 0.74, cojear: 0.62 };
+
+/**
+ * Techo de cadencia (ciclos por segundo, dos pasos por ciclo) de cada clip de desplazamiento. Las
+ * patitas del chibi no dan para la velocidad del jugador sin un correteo frenético: por encima del
+ * techo el ciclo ya no acelera y el pie patina un poco, como en los dibujos (lo disimulan la zancada
+ * larga y el saltito de la carrera). Los habitantes andan por debajo del techo: no patinan.
+ */
+export const CADENCE_MAX: Record<string, number> = { andar: 2.1, correr: 2.9, andar_carga: 2.0, cojear: 1.8 };
+
+/** Velocidades (m/s) entre las que andar se funde con correr: el jugador anda a 3,4 (solo andar) y corre a 5,6. */
+export const RUN_BLEND: readonly [number, number] = [3.8, 5.2];
+
+/** Ciclos de paso por segundo de un clip de desplazamiento a `speed` m/s: distancia / zancada con techo suave. */
+export function cadence(clip: string, speed: number): number {
+  const f = Math.max(0, speed) / (STRIDE[clip] ?? 1);
+  const cap = CADENCE_MAX[clip] ?? 2;
+  return f / Math.pow(1 + Math.pow(f / cap, 8), 1 / 8);
+}
+
+/** Peso de correr (0..1) a `speed` m/s (el resto es andar). */
+export function runWeight(speed: number): number {
+  return THREE.MathUtils.clamp((speed - RUN_BLEND[0]) / (RUN_BLEND[1] - RUN_BLEND[0]), 0, 1);
+}
 
 /** Todos los clips que el modelo tiene que traer para usarse. */
 export const REQUIRED_CLIPS: readonly string[] = [
@@ -571,6 +595,8 @@ export class CharacterModel {
   private mixer: THREE.AnimationMixer;
   private layers = new Map<string, Layer>();
   private phase = 0;
+  /** Cadencia actual del paso (ciclos por segundo). */
+  private rate = 0;
   private eyesClosed = false;
   /** Segundos hasta el próximo parpadeo (o, con `blinking`, hasta abrir los ojos). */
   private blinkIn: number;
@@ -758,25 +784,40 @@ export class CharacterModel {
     if (st.pose === 'walk' || st.pose === 'stand') {
       if (sp > 0.15) {
         let out: Record<string, number>;
-        let stride: number;
         if (st.carry) {
           out = { andar_carga: 1 };
-          stride = STRIDE['andar_carga']!;
+          this.rate = cadence('andar_carga', sp);
         } else if (st.limp) {
           out = { cojear: 1 };
-          stride = STRIDE['cojear']!;
+          this.rate = cadence('cojear', sp);
         } else {
-          const run = THREE.MathUtils.clamp((sp - 2.2) / 2, 0, 1);
+          const run = runWeight(sp);
           out = run >= 1 ? { correr: 1 } : run <= 0 ? { andar: 1 } : { andar: 1 - run, correr: run };
-          stride = THREE.MathUtils.lerp(STRIDE['andar']!, STRIDE['correr']!, run);
+          this.rate = THREE.MathUtils.lerp(cadence('andar', sp), cadence('correr', sp), run);
         }
-        this.phase = (this.phase + (sp / stride) * dt) % 1;
+        this.phase = (this.phase + this.rate * dt) % 1;
         return out;
       }
+      this.coast(dt);
       return { [st.carry ? 'idle_carga' : st.limp ? 'idle_cojo' : 'idle']: 1 };
     }
+    this.coast(dt);
     if (st.pose === 'wave') return { [sp < 0.01 ? 'saludar_suelo' : 'saludar']: 1 };
     return { [POSE_CLIP[st.pose]]: 1 };
+  }
+
+  /**
+   * Sin andar: el paso no se queda congelado a medias mientras se funde (la pierna en el aire); la
+   * fase sigue a la última cadencia, frenando con el peso que les queda a los clips de paso.
+   */
+  private coast(dt: number): void {
+    let w = 0;
+    for (const [name, layer] of this.layers) if (name in STRIDE) w = Math.max(w, layer.weight);
+    if (w <= 0) {
+      this.rate = 0;
+      return;
+    }
+    this.phase = (this.phase + this.rate * w * dt) % 1;
   }
 
   /** Avanza la animación (`dt` en segundos reales). */

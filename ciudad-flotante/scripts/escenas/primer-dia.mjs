@@ -6,7 +6,7 @@
  * Variables: SHOTS=0 (sin capturas), PHASE=n (parar tras la fase n).
  * Imprime un resumen con cada paso OK/FALLO y termina con código 1 si alguno falla.
  */
-import { install, log, goTo, aim, stepUntil, press, hold, click, shot, clickText, useProp, closePanel, slotClick, invOf, setOut } from './lib.mjs';
+import { install, log, goTo, aim, stepUntil, press, hold, click, shot, clickText, useProp, closePanel, slotClick, invOf, setOut, encargar, echarLena, martillar, voltear } from './lib.mjs';
 
 const PHASE = Number(process.env.PHASE ?? 99);
 const SHOTS = process.env.SHOTS !== '0';
@@ -114,14 +114,17 @@ export default async (page, h) => {
   // 5. Fabricar una caña en el banco
   u = await useProp(page, h, '6:0', { label: 'banco' });
   check('abrir el banco de trabajo', u?.panel);
-  await clickText(page, h, '.ui-panels .rc-row', 'Caña de pescar');
-  await clickText(page, h, '.ui-panels button', 'Fabricar ×1');
-  await stepUntil(page, `(g.state.ship.modules.find(m=>m.id===6).queue.length === 0)`, 1500, 0.1);
+  await encargar(page, h, 'cana', 'Caña de pescar', 'fabricar');
+  // Ronda 8: sin martillazos la caña no sale (esperar no basta); con ellos, sí.
+  await stepUntil(page, `false`, 120, 0.1);
+  const waiting = await ev(() => __game.state.ship.modules.find((m) => m.id === 6).queue.some((j) => j.recipeId === 'cana' && j.by !== 'npc'));
   await sh('04-banco.png');
+  const ham = await martillar(page, h, 3);
+  await stepUntil(page, `!g.state.ship.modules.find(m=>m.id===6).queue.some((j) => j.by !== 'npc')`, 300, 0.1);
   // La caña va sola a la barra rápida al terminar; la bandeja solo guarda lo que no cupo.
   const tray = await invOf(page, { kind: 'module', id: 6, slot: 'inventory' });
   if (tray && tray.length) await slotClick(page, h, 'module:6:inventory', Number(tray[0].split(':')[0]));
-  check('fabricar y recoger la caña', await ev(() => __game.state.player.inventory.slots.some((s) => s && s.id === 'cana')));
+  check('fabricar y recoger la caña', waiting && (await ev(() => __game.state.player.inventory.slots.some((s) => s && s.id === 'cana'))), `sin martillo esperaba: ${waiting} · golpes con el ratón ${ham.reales} (buenos ${ham.buenos}) + ${ham.auto?.golpes ?? 0} con cmd.martillar`);
   await closePanel(page, h);
   if (PHASE < 5) return finish();
 
@@ -149,10 +152,12 @@ export default async (page, h) => {
   // 7. Cocinar el pescado
   u = await useProp(page, h, '3:0', { label: 'fogon' });
   check('abrir la cocina', u?.panel);
-  await clickText(page, h, '.ui-panels .rc-row', 'Pescado asado');
-  await clickText(page, h, '.ui-panels button', 'Cocinar ×1');
-  if (await page.locator('.ui-panels button', { hasText: 'Echar madera' }).count()) await clickText(page, h, '.ui-panels button', 'Echar madera');
-  await stepUntil(page, `(g.state.ship.modules.find(m=>m.id===3).queue.length === 0)`, 1200, 0.1);
+  await encargar(page, h, 'pescado_asado', 'Pescado asado', 'cocinar');
+  await echarLena(page, h);
+  // Ronda 8: el plato no se termina sin su vuelta (botón del panel; si no, cmd.voltear).
+  const flip = await voltear(page, h);
+  console.log(`vuelta: ${JSON.stringify(flip)}`);
+  await stepUntil(page, `!g.state.ship.modules.find(m=>m.id===3).queue.some((j) => j.by !== 'npc')`, 1200, 0.1);
   await sh('06-cocina.png');
   const ktray = await invOf(page, { kind: 'module', id: 3, slot: 'inventory' });
   const asado = ktray?.find((e) => e.includes(':pescado_asado'));

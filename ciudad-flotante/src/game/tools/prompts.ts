@@ -175,11 +175,16 @@ export function propPrompt(sim: Simulation, prop: PropInstance): PromptInfo | nu
     case 'cocina': {
       const ss = sim.stationStatus(m.id);
       if (prop.kind === 'despensa') return { key: 'E', text: 'Despensa', sub: join(warn, fullSlots(m)) };
+      // Tu plato pide la vuelta: el aviso lo dice (E abre el fogón con el botón grande).
+      const sk = sim.stationSkill(m.id);
+      if (sk?.kind === 'vuelta' && (sk.state === 'abierta' || sk.state === 'pasada')) return { key: 'E', text: 'Dar la vuelta', sub: join(warn) };
       const noFuel = ss && ss.fuelMinutes !== null && ss.fuelMinutes <= 0 ? 'Sin combustible' : null;
       return { key: 'E', text: VERB.cocina, sub: join(warn, noFuel ?? blockingStatus(ss?.status)) };
     }
     case 'banco':
     case 'taller': {
+      // Tu pieza espera martillazos: el aviso lo pide (sin golpes no sale).
+      if (sim.stationSkill(m.id)?.kind === 'martillo') return { key: 'E', text: 'Martillar', sub: join(warn) };
       const ss = sim.stationStatus(m.id);
       return { key: 'E', text: VERB[prop.interact], sub: join(warn, blockingStatus(ss?.status)) };
     }

@@ -1018,12 +1018,16 @@ describe('c2-ui: paneles de estación por nivel y módulos nuevos', () => {
     const ready = vtext(renderStation(env, m.id));
     expect(ready).toContain('Recoger');
     expect(ready).not.toContain('Tomar todo');
-    // El pliegue «Más» enseña la cola, el ×5 y el pie con el nivel.
-    env.ps.more = true;
-    const more = vtext(renderStation(env, m.id));
-    expect(more).toContain('En cola');
-    expect(more).toContain('×5');
-    expect(more).toContain('Nv 1/2');
+    // Ronda 8: sin pliegue «Más»; la cantidad va con − y + redondos a los lados del botón. Lo
+    // encargado se ve en grande con su relojito (el ahumadero va con el tiempo, sin minijuego).
+    expect(findByClass(view, 'wb-step').length).toBe(2);
+    expect(findByClass(view, 'wb-grid').length).toBe(1);
+    addItem(sim.state.player.inventory, 'pescado_crudo', 3);
+    expect(sim.queueCraft(m.id, 'ahumar', 1).ok).toBe(true);
+    const smoking = renderStation(env, m.id);
+    expect(findByClass(smoking, 'st-focus').length).toBe(1);
+    expect(findByClass(smoking, 'wb-eta').length).toBe(1);
+    expect(findByClass(smoking, 'wb-strike').length).toBe(0);
   });
 
   it('vivero: estado, avance hacia el siguiente pescado, consumo e interruptor; bandeja con «Recoger»', () => {
@@ -2172,16 +2176,19 @@ describe('paneles de juego: cursor, fichas y materiales', () => {
     coc.powered = true;
     const lit = findByClass(renderStation(env, coc.id), 'st-fuel')[0]!;
     expect(String(lit.props['class'])).toContain('lit');
-    // B7: sin madera en la mochila lo dice tal cual (no «Sin madera ni bidones» junto a un fogón con leña).
+    // B7 (ronda 8, sin frases): sin madera en la mochila, la ficha de la leña sale en rojo con «0».
     const pinv = sim.state.player.inventory;
     pinv.slots = pinv.slots.map((x) => (x && (x.id === 'madera' || x.id === 'combustible') ? null : x));
-    const t = vtext(renderStation(env, coc.id));
-    expect(t).toContain('Tu mochila no tiene madera');
-    expect(t).not.toContain('Sin madera ni bidones');
-    // El fogón completo (ranuras y ×5) sigue en el pliegue «Más».
-    env.ps.more = true;
+    const noWood = renderStation(env, coc.id);
+    const wood = findByClass(noWood, 'wb-wood')[0]!;
+    expect(String(wood.props['class'])).toContain('short');
+    expect(wood.props['data-act']).toBe('lena');
+    expect(vtext(wood)).toContain('0');
+    expect(vtext(noWood)).not.toContain('Sin madera ni bidones');
+    // El fogón completo (ranuras y ×5) sigue en la vista de la despensa.
+    env.ps.tab = 'despensa';
     expect(findByClass(renderStation(env, coc.id), 'fuel-art').length).toBe(1);
-    env.ps.more = false;
+    env.ps.tab = 'fabricar';
     const ban = mod(sim, 'banco_trabajo');
     expect(renderStation(env, ban.id)!.cls).toContain('st-banco_trabajo');
   });

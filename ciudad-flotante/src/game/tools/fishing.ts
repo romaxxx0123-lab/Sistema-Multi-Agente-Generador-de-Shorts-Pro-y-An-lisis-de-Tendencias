@@ -27,6 +27,13 @@ import { type CoachCue, fightLabel, FIRST_FISH_ZONE, fishLabel, fishVivo, ReelGa
 import type { CatchResult, HookedView } from '../../sim/collection';
 import { fishSvg, showCatchCard, watchCollection } from '../../ui/collection';
 import { FISH } from '../../data/fish';
+import type { RodLook } from '../../render/PlayerAvatar';
+
+/** Lo que la pesca usa del gatito en tercera persona (ver PlayerAvatar.setRodLook y catchPoint). */
+interface RodAvatar {
+  setRodLook?: (look: RodLook | null) => void;
+  catchPoint?: (out: THREE.Vector3) => THREE.Vector3;
+}
 
 /**
  * `fight`: tras el clic en la picada, pelea con el pez (ver `ReelGame`): mantener el clic tira,
@@ -105,6 +112,17 @@ export class FishingTool {
 
   /** Pez enganchado en la pelea en curso (especie y talla de la Pecera). */
   hooked: HookedView | null = null;
+  /** Estado de la caña para el gatito en tercera persona (se rellena cada fotograma). */
+  private readonly look: RodLook = { phase: 'idle', t: 0, target: new THREE.Vector3(), tension: 0, pull: false, jerk: false, fish: false, release: CAST_RELEASE };
+  /** Clic mantenido en el último paso de la pelea (el de la jugadora o el automático). */
+  private lastHold = false;
+  /**
+   * Corcho colgando de la punta mientras se lanza en tercera persona (péndulo: se balancea con el
+   * impulso y sale volando de ahí en el latigazo). `hangOk`: hay una posición válida.
+   */
+  private readonly hang = new THREE.Vector3();
+  private readonly hangV = new THREE.Vector3();
+  private hangOk = false;
   /** La pelea en curso es la del primer pez del juego (fácil: sin carácter, zona ancha y pista grande). */
   firstFight = false;
 
@@ -135,7 +153,8 @@ export class FishingTool {
     switch (this.phase) {
       case 'casting':
       case 'flying':
-        return { key: '', text: 'Lanzando la caña…' };
+        // Mientras vuela el corcho no hay nada que hacer: sin cartel (la caña y el corcho ya lo cuentan).
+        return null;
       case 'waiting':
         return { key: 'Clic', text: 'Recoger' };
       case 'bite':
@@ -145,7 +164,7 @@ export class FishingTool {
         return null;
       case 'reeling':
       case 'retract':
-        return { key: '', text: 'Recogiendo el sedal…' };
+        return null;
       default:
         return null;
     }
@@ -340,6 +359,7 @@ export class FishingTool {
     fx.fish.visible = false;
     fx.alert.visible = false;
     this.fishFlying = 0;
+    this.lastHold = false;
     if (this.game) this.view.hide();
     this.game = null;
     this.releaseHooked();
@@ -406,7 +426,10 @@ export class FishingTool {
 
   update(dt: number): void {
     this.view.tick(dt);
-    if (!this.busy) return;
+    if (!this.busy) {
+      this.publishLook();
+      return;
+    }
     this.t += dt;
     const fx = this.env.fx;
     const water = (x: number, z: number) => this.env.waterHeight(x, z);
@@ -414,6 +437,9 @@ export class FishingTool {
       case 'casting':
         if (this.t >= CAST_RELEASE) {
           this.env.handWorld('punta', this.from);
+          // En tercera persona el corcho sale de donde colgaba de la punta (sin salto).
+          if (this.hangOk && finiteVec(this.hang) && this.hang.distanceTo(this.from) < 1) this.from.copy(this.hang);
+          this.hangOk = false;
           if (!finiteVec(this.from) || !Number.isFinite(this.tx) || !Number.isFinite(this.tz)) {
             this.finish();
             break;
@@ -478,7 +504,9 @@ export class FishingTool {
           this.startWaiting();
           break;
         }
-        const res = g.step(dt, this.auto ? g.autoHold() : this.holding);
+        const hold = this.auto ? g.autoHold() : this.holding;
+        this.lastHold = hold;
+        const res = g.step(dt, hold);
         this.view.render(g, dt);
         // Tirón del pez: la caña da un respingo, suena el sedal y salpica.
         if (g.jerks > this.jerksSeen) {
@@ -530,6 +558,12 @@ export class FishingTool {
           break;
         }
         _a.y -= 0.25;
+        // En tercera persona el pez llega delante del pecho del gatito (no a la punta, en lo alto).
+        const av = this.phase === 'reeling' && this.fishFlying > 0 ? this.avatar3P() : null;
+        if (av?.catchPoint) {
+          av.catchPoint(_c);
+          if (finiteVec(_c)) _a.set(_c.x, _c.y + 0.42 * this.fishScale, _c.z);
+        }
         this.bob.lerpVectors(this.retractFrom, _a, easeOutCubic(u));
         this.bob.y += Math.sin(u * Math.PI) * 0.9;
         if (u >= 1) this.finish();
@@ -550,6 +584,37 @@ export class FishingTool {
         fx.fish.visible = false;
       }
     }
+    this.publishLook();
+  }
+
+  /** El gatito (si se juega en tercera persona); en primera, o sin él (pruebas), null. */
+  private avatar3P(): RodAvatar | null {
+    const ctx = this.env.ctx as { avatar?: RodAvatar; player?: { firstPersonView?: boolean } };
+    return ctx.avatar && ctx.player?.firstPersonView === false ? ctx.avatar : null;
+  }
+
+  /** Le pasa al gatito el estado de la caña (fase, corcho, tensión…) para animarla en tercera persona. */
+  private publishLook(): void {
+    const av = (this.env.ctx as { avatar?: RodAvatar }).avatar;
+    if (typeof av?.setRodLook !== 'function') return;
+    if (!this.busy) {
+      av.setRodLook(null);
+      return;
+    }
+    const l = this.look;
+    l.phase = this.phase;
+    l.t = this.t;
+    // Al lanzar, aún no hay corcho en el agua: el punto donde caerá.
+    if (this.phase === 'casting') l.target.set(this.tx, this.env.waterHeight(this.tx, this.tz), this.tz);
+    else l.target.copy(this.bob);
+    if (!finiteVec(l.target)) l.target.set(Number.isFinite(this.tx) ? this.tx : 0, 0, Number.isFinite(this.tz) ? this.tz : 0);
+    const g = this.game;
+    l.tension = g && Number.isFinite(g.tension) ? g.tension : 0;
+    l.pull = this.phase === 'fight' && this.lastHold;
+    l.jerk = this.phase === 'fight' && !!g?.jerking;
+    l.fish = this.fishFlying > 0;
+    l.release = CAST_RELEASE;
+    av.setRodLook(l);
   }
 
   /** Corcho flotando en (x, z) con oleaje y un desplazamiento vertical extra. */
@@ -561,7 +626,12 @@ export class FishingTool {
   /** Antes de dibujar: corcho y sedal con las transformaciones finales de la caña. */
   late(dtRender: number): void {
     this.updateAlert();
-    if (!this.busy || this.phase === 'casting') return;
+    if (this.phase === 'casting') {
+      this.hangFromTip(dtRender);
+      return;
+    }
+    this.hangOk = false;
+    if (!this.busy) return;
     const fx = this.env.fx;
     this.env.handWorld('punta', _a);
     if (!finiteVec(this.bob) || !finiteVec(_a)) {
@@ -576,7 +646,8 @@ export class FishingTool {
     fx.bobber.scale.setScalar(bobberScale(_a.distanceTo(this.bob)));
     const thrash = this.phase === 'bite' || this.phase === 'fight';
     fx.bobber.rotation.set(thrash ? Math.sin(this.t * 17) * 0.4 : 0, 0, thrash ? Math.cos(this.t * 13) * 0.4 : 0);
-    let sag = 0.35;
+    // Esperando, el sedal cuelga de la punta con una curva suave; en la pelea, tenso y recto.
+    let sag = 0.55;
     let wobble = 0;
     if (this.phase === 'flying') sag = 0.12;
     else if (this.phase === 'bite') {
@@ -585,10 +656,48 @@ export class FishingTool {
     } else if (this.phase === 'fight') {
       // Sedal tenso con el clic; flojo al soltar; vibra cerca de romperse.
       const g = this.game;
-      sag = g ? 0.12 * (1 - g.tension) : 0.04;
-      wobble = 0.02 + (g ? g.danger * 0.06 : 0);
+      sag = g ? 0.04 * (1 - g.tension) : 0.02;
+      wobble = 0.015 + (g ? g.danger * 0.06 : 0);
     } else if (this.phase === 'reeling' || this.phase === 'retract') sag = 0.1;
     fx.fishLine.set(_a, this.bob, sag, wobble, dtRender);
+  }
+
+  /**
+   * Lanzando en tercera persona: el corcho cuelga de la punta con un palmo de sedal y se balancea con
+   * el impulso (péndulo con gravedad); en primera persona ya lo lleva el modelo en mano.
+   */
+  private hangFromTip(dt: number): void {
+    const fx = this.env.fx;
+    const tip = _a;
+    this.env.handWorld('punta', tip);
+    if (!this.avatar3P() || !finiteVec(tip)) {
+      this.hangOk = false;
+      fx.bobber.visible = false;
+      fx.fishLine.visible = false;
+      return;
+    }
+    const len = 0.24;
+    const h = Math.min(0.05, Math.max(0, Number.isFinite(dt) ? dt : 0));
+    if (!this.hangOk || !finiteVec(this.hang) || this.hang.distanceTo(tip) > 1.5) {
+      this.hang.set(tip.x, tip.y - len, tip.z);
+      this.hangV.set(0, 0, 0);
+      this.hangOk = true;
+    } else if (h > 0) {
+      // Gravedad y algo de rozamiento; luego el sedal no deja que se aleje más de `len` de la punta.
+      this.hangV.y -= 9.8 * h;
+      this.hangV.multiplyScalar(Math.max(0, 1 - 1.5 * h));
+      _c.copy(this.hang).addScaledVector(this.hangV, h);
+      const d = _c.distanceTo(tip);
+      if (d > len) _c.sub(tip).multiplyScalar(len / d).add(tip);
+      this.hangV.subVectors(_c, this.hang).divideScalar(h);
+      this.hang.copy(_c);
+    }
+    fx.bobber.visible = true;
+    fx.fishLine.visible = true;
+    fx.bobber.position.copy(this.hang);
+    fx.bobber.scale.setScalar(1);
+    fx.bobber.rotation.set(0, 0, 0);
+    fx.fishLine.set(tip, this.hang, 0, 0, dt);
   }
 
   /**

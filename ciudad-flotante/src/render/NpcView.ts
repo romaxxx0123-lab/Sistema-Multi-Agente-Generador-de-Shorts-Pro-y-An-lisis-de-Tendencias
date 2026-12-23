@@ -27,7 +27,7 @@ import { CharacterRig, lookFromAppearance, type RigPose, type RigTool } from './
 import { bedPose, gameStools, seatsOf, type Seat } from './ship/furniture';
 import { hash01 } from './ship/geo';
 import { insideHull } from './ship/hull';
-import { DitherFade, turnHead } from './PlayerAvatar';
+import { DitherFade, RodPoser, turnHead, type RodLook } from './PlayerAvatar';
 
 interface NpcEntry {
   container: THREE.Group;
@@ -52,6 +52,12 @@ interface NpcEntry {
   fade?: number;
   /** Tramado del fundido (se crea la primera vez que hace falta). */
   dither?: DitherFade;
+  /** Pesca: la caña con las dos patas hacia el corcho (la misma capa que tu gatito; se crea al pescar). */
+  rod?: RodPoser;
+  rodMesh?: THREE.Mesh | null;
+  rodLook?: RodLook;
+  /** Segundos pescando sin parar (para la capa de la caña). */
+  fishT?: number;
 }
 
 /** Segundos que tarda un gatito en desvanecerse (o volver) al ponerse entre la cámara y tu gatito. */
@@ -122,6 +128,9 @@ export function npcNearFade(cam: { x: number; y: number; z: number }, x: number,
 }
 const _p = new THREE.Vector3();
 const _tip = new THREE.Vector3();
+/** Sedal de los pescadores: tramos y comba en el centro (m). */
+const LINE_SEGS = 12;
+const LINE_SAG = 0.32;
 
 /** Radio (m × talla) del gatito que, cruzado por la línea cámara → tu gatito, se oculta. */
 export const NPC_OCCLUDE_R = 0.42;
@@ -513,6 +522,8 @@ export class NpcView {
       if (info.snap) e.yaw = info.yaw;
       else e.yaw += wrapAngle(info.yaw - e.yaw) * Math.min(1, dt * 8);
       e.rig.root.rotation.y = e.yaw;
+      // La capa de la caña toca huesos que algunos clips no mueven: vuelven a su reposo antes del clip.
+      if (visible) e.rod?.restore();
       if (visible) e.rig.animate({ pose: info.pose, speed: e.speed, limp: info.limp, tool: info.tool, carry: info.carry, blanket: info.blanket }, dt);
       // Te mira: al mirarle de cerca o durante la charla, la cabeza se gira hacia la cámara.
       const looks = (talking || this.attention?.id === n.id) && info.pose !== 'lie';
@@ -528,7 +539,7 @@ export class NpcView {
       }
       // Hecho el saltito, no se repite mientras le sigas mirando.
       if (e.notice >= NPC_NOTICE_TIME && !looks) e.notice = -1;
-      this.updateFishingLine(e, info, state, visible && !occluded);
+      this.updateFishing(e, info, state, visible, visible && !occluded, dt);
       // bocadillo
       const saying = n.say && state.time < n.say.until && !near ? n.say.text : null;
       e.bubble.setFov(fov);
@@ -555,20 +566,42 @@ export class NpcView {
     turnHead(e.head, e.container.children[0] ?? e.container, _camW, e.headW);
   }
 
-  /** Sedal desde la punta de la caña hasta un corcho en el agua, delante del pescador. */
-  private updateFishingLine(e: NpcEntry, info: NpcPoseInfo, state: GameState, visible: boolean): void {
-    const fishing = visible && info.tool === 'cana';
+  /**
+   * Pesca: la caña con las dos patas, inclinada sobre la borda hacia el corcho (la misma capa que tu
+   * gatito, `RodPoser`), y el sedal con comba desde la punta hasta el corcho, delante del pescador.
+   */
+  private updateFishing(e: NpcEntry, info: NpcPoseInfo, state: GameState, animated: boolean, shown: boolean, dt: number): void {
+    const fishing = animated && info.tool === 'cana';
+    // corcho a unos metros por delante, en la superficie (solo si cae fuera del casco)
+    const bx = info.x - Math.sin(e.yaw) * 3.6;
+    const bz = info.z - Math.cos(e.yaw) * 3.6;
+    const inWater = fishing && !insideHull(bx, bz, state.ship.length, state.ship.width);
+    const by = WATERLINE_Y + 0.04 + Math.sin(e.yaw * 7 + performance.now() / 600) * 0.03;
+    if (animated) {
+      // Solo con el modelo de Blender (el muñeco de respaldo no tiene esqueleto para la capa).
+      if (!e.rod && inWater && e.rig.model) {
+        e.rod = new RodPoser(e.rig);
+        e.rodMesh = e.rig.root.getObjectByName('herramienta') as THREE.Mesh | null;
+      }
+      if (e.rod && e.rodMesh) {
+        e.fishT = inWater ? (e.fishT ?? 0) + dt : 0;
+        let look: RodLook | null = null;
+        if (inWater) {
+          look = e.rodLook ??= { phase: 'waiting', t: 0, target: new THREE.Vector3(), tension: 0, pull: false, jerk: false, fish: false, release: 0.39 };
+          look.t = e.fishT;
+          this.root.localToWorld(look.target.set(bx, by, bz));
+        }
+        e.rod.apply(look, e.rodMesh, e.container, dt, info.tool === 'cana');
+      }
+    }
     let show = false;
-    if (fishing) {
+    if (inWater && shown) {
       const tip = e.rig.rodTip(_tip);
-      // corcho a unos metros por delante, en la superficie (solo si cae fuera del casco)
-      const bx = info.x - Math.sin(e.yaw) * 3.6;
-      const bz = info.z - Math.cos(e.yaw) * 3.6;
-      if (tip && !insideHull(bx, bz, state.ship.length, state.ship.width)) {
+      if (tip) {
         this.root.worldToLocal(tip);
         if (!e.line) {
           const g = new THREE.BufferGeometry();
-          g.setAttribute('position', new THREE.Float32BufferAttribute(new Float32Array(6), 3));
+          g.setAttribute('position', new THREE.Float32BufferAttribute(new Float32Array((LINE_SEGS + 1) * 3), 3));
           e.line = new THREE.Line(g, LINE_MAT);
           e.line.frustumCulled = false;
           e.line.name = 'sedal';
@@ -576,10 +609,12 @@ export class NpcView {
           e.bobber.name = 'corcho';
           this.root.add(e.line, e.bobber);
         }
-        const by = WATERLINE_Y + 0.04 + Math.sin(e.yaw * 7 + performance.now() / 600) * 0.03;
+        // Sedal flojo: cuelga con una comba suave (parábola) de la punta al corcho.
         const pos = e.line.geometry.getAttribute('position') as THREE.BufferAttribute;
-        pos.setXYZ(0, tip.x, tip.y, tip.z);
-        pos.setXYZ(1, bx, by, bz);
+        for (let i = 0; i <= LINE_SEGS; i++) {
+          const u = i / LINE_SEGS;
+          pos.setXYZ(i, tip.x + (bx - tip.x) * u, tip.y + (by - tip.y) * u - LINE_SAG * 4 * u * (1 - u), tip.z + (bz - tip.z) * u);
+        }
         pos.needsUpdate = true;
         e.bobber!.position.set(bx, by, bz);
         show = true;
@@ -598,6 +633,7 @@ export class NpcView {
 
   private disposeEntry(e: NpcEntry): void {
     e.dither?.dispose();
+    e.rod?.dispose();
     if (e.line) {
       e.line.geometry.dispose();
       e.line.removeFromParent();

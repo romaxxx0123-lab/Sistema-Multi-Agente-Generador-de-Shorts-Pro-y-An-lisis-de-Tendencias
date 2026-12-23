@@ -141,6 +141,8 @@ const PANEL_REFRESH = 0.15;
  * Opciones de un panel que recorre el cursor de selección (flechas/WASD): ranuras, recetas, botones,
  * selectores y lo que se marque con `data-nav`. Las pestañas van con Q/E y el cierre con Esc.
  */
+/** Gesto de una estación que manda sobre lo elegido (voltear el plato, martillar la pieza). */
+const SKILL_SEL = '.pn-body [data-act="voltear"]:not(:disabled), .pn-body [data-act="martillar"]:not(:disabled)';
 export const PANEL_NAV_SEL = '.pn-body .inv-slot, .pn-body .rc-row, .pn-body .btn, .pn-body .seg-btn, .pn-body .q-x, .pn-body [data-nav], .pn-foot .btn';
 /** Lo que suena al pasar el ratón (además de las opciones): pestañas y cierre. */
 const PANEL_HOVER_SEL = `${PANEL_NAV_SEL}, .pn-tabs .tab, .pn-close`;
@@ -280,6 +282,8 @@ export class UI {
   private readonly cursor: HTMLElement;
   /** Opción del panel bajo el cursor (teclado o ratón). */
   private navEl: Element | null = null;
+  /** Último gesto de estación visto en el panel («¡Dale la vuelta!», la barra del martillo). */
+  private skillSeen: Element | null = null;
   /** Hasta cuándo esperar a que el contenido recién montado aterrice antes de mostrar el cursor. */
   private cursorHold = 0;
   /** Clic hecho por el cursor de teclado al elegir (sin el «pop» del clic de ratón). */
@@ -991,7 +995,7 @@ export class UI {
   private preferredNav(): Element | null {
     const items = this.navItems();
     const pick = (sel: string): Element | undefined => items.find((el) => el.matches(sel));
-    return pick('.rc-row.sel') ?? pick('.inv-slot.sel') ?? pick('.btn.primary:not(:disabled)') ?? pick('.inv-slot:not(.empty)') ?? items[0] ?? null;
+    return pick(SKILL_SEL) ?? pick('.rc-row.sel') ?? pick('.inv-slot.sel') ?? pick('.btn.primary:not(:disabled)') ?? pick('.inv-slot:not(.empty)') ?? items[0] ?? null;
   }
 
   private moveNav(dx: number, dy: number): void {
@@ -1160,6 +1164,16 @@ export class UI {
       this.navEl = null;
       this.setNav(this.preferredNav());
       return;
+    }
+    // Aparece el gesto de la estación («¡Dale la vuelta!», la barra del martillo): el aro salta a él,
+    // para que Intro haga lo que pide el panel y no lo que estaba elegido antes (la leña).
+    const skill = this.panelLayer.querySelector(SKILL_SEL);
+    if (skill !== this.skillSeen) {
+      this.skillSeen = skill;
+      if (skill && skill !== el && this.navItems().includes(skill)) {
+        this.setNav(skill);
+        return;
+      }
     }
     if (!el.classList.contains('nav-on')) el.classList.add('nav-on');
     if (performance.now() < this.cursorHold) {

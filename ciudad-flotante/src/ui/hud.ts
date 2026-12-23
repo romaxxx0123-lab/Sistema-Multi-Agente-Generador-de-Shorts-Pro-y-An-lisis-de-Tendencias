@@ -1163,6 +1163,9 @@ export class Hud {
       if (done_(state) && this.beberShown) c = this.beberShown;
       else c = this.beberShown = beberCard(this.ctx.sim.state.player.inventory.slots);
     }
+    // Con tu pieza en el banco o tu plato en el fogón, la tarjeta pide el gesto que falta.
+    if (step?.phase === 'martillar') c = { verb: 'Martilla la caña', item: 'cana', keys: [['E'], ['Clic']] };
+    else if (step?.phase === 'voltear') c = { verb: 'Dale la vuelta', glyph: 'pot', keys: [['E'], ['Clic']] };
     // La cinta nunca cuenta hacia atrás: pasos de la cinta ya hechos + 1 (tutorial.ts).
     const chapter = tutorialChapterFor(this.ctx.sim, id === 'bienvenida' ? 'mover' : id);
     // Las teclas laten al aparecer; pasado medio minuto se calman (la tarjeta sigue a la vista).

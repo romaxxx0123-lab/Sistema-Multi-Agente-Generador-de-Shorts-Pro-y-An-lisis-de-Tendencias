@@ -6,7 +6,9 @@
 import * as THREE from 'three';
 import type { ToolKind } from '../data/items';
 import { ITEMS } from '../data/items';
-import { CharacterRig, type CharacterLook, type RigPose, type RigTool } from './ship/character';
+import { PALETTE } from './palette';
+import { CharacterRig, toolGeometry, type CharacterLook, type RigPose, type RigTool } from './ship/character';
+import { GeoBuilder } from './ship/geo';
 
 export interface AvatarPose {
   x: number;
@@ -312,6 +314,526 @@ export function turnHead(head: THREE.Object3D, root: THREE.Object3D, target: THR
   head.quaternion.copy(_qp.invert().multiply(_qw));
 }
 
+/* ------------------------------------------------------------------ */
+/* Pesca: la caña con las dos patas, hacia el corcho                   */
+/* ------------------------------------------------------------------ */
+
+/**
+ * Estado de la pesca que `game/tools/fishing.ts` le pasa al gatito cada fotograma
+ * (`PlayerAvatar.setRodLook`); con él se anima la caña en tercera persona.
+ */
+export interface RodLook {
+  /** Fase de la pesca: 'casting', 'flying', 'waiting', 'bite', 'fight', 'reeling' o 'retract'. */
+  phase: string;
+  /** Segundos desde que empezó la fase. */
+  t: number;
+  /** Corcho (al lanzar, el punto donde caerá) en coordenadas de mundo. */
+  target: THREE.Vector3;
+  /** Pelea: tensión del sedal (0..1). */
+  tension: number;
+  /** Pelea: clic mantenido (tira del pez). */
+  pull: boolean;
+  /** Pelea: el pez está dando un tirón. */
+  jerk: boolean;
+  /** Recogida: sale un pez del agua. */
+  fish: boolean;
+  /** Segundo del lanzamiento en el que sale el corcho (el latigazo). */
+  release: number;
+}
+
+/** Punta de la caña en su geometría (la que lee `CharacterRig.rodTip`): la curva la deja fija. */
+const ROD_TIP = new THREE.Vector3(0, 0.13, -1.95);
+const ROD_LEN = ROD_TIP.length();
+/** Cuerda (empuñadura → punta) y su normal «hacia arriba» en el espacio de la caña. */
+const ROD_CHORD = ROD_TIP.clone().normalize();
+const ROD_UP = new THREE.Vector3(0, -ROD_CHORD.z, ROD_CHORD.y);
+const ROD_SIDE = new THREE.Vector3().crossVectors(ROD_UP, ROD_CHORD.clone().negate());
+
+/** Postura de la caña en cada momento (espacio del gatito: x a la derecha, y arriba, frente −z). */
+const GRIP_WAIT = new THREE.Vector3(0.05, 0.49, -0.215);
+const GRIP_BACK = new THREE.Vector3(0.17, 0.66, -0.07);
+const GRIP_WHIP = new THREE.Vector3(0.05, 0.53, -0.24);
+const GRIP_PULL = new THREE.Vector3(0.03, 0.53, -0.12);
+/**
+ * Caña arriba y atrás por encima del hombro derecho (al coger impulso): más hacia el lado que hacia
+ * atrás, para que la punta no se meta en la cámara (que va detrás y a la derecha).
+ */
+const DIR_BACK = new THREE.Vector3(0.66, 0.68, 0.32).normalize();
+/** Inclinación de la caña esperando (rad sobre la horizontal) y al soltar el corcho. */
+export const ROD_WAIT_ELEV = 0.72;
+/** La caña va algo abierta a la derecha del corcho: desde la cámara (detrás) se ve en diagonal. */
+const ROD_YAW_BIAS = 0.42;
+const ROD_WHIP_ELEV = 0.28;
+/** Brazo izquierdo suelto (lanzando): hacia fuera y adelante, para equilibrar. */
+const LEFT_OUT = new THREE.Vector3(-0.42, 0.62, -0.24);
+
+const smooth01 = (x: number): number => {
+  const t = Math.max(0, Math.min(1, x));
+  return t * t * (3 - 2 * t);
+};
+const easeOut = (x: number): number => 1 - Math.pow(1 - Math.max(0, Math.min(1, x)), 3);
+
+/** Dirección (espacio del gatito) con rumbo `yaw` (rad, + a la derecha) y elevación `elev`. */
+function rodDirection(yaw: number, elev: number, out: THREE.Vector3): THREE.Vector3 {
+  const c = Math.cos(elev);
+  return out.set(c * Math.sin(yaw), Math.sin(elev), -c * Math.cos(yaw));
+}
+
+/** Interpola entre dos direcciones unitarias por el arco más corto. */
+function slerpDir(a: THREE.Vector3, b: THREE.Vector3, s: number, out: THREE.Vector3): THREE.Vector3 {
+  _qs.setFromUnitVectors(a, b);
+  _qs.slerp(_qi.identity(), 1 - Math.max(0, Math.min(1, s)));
+  return out.copy(a).applyQuaternion(_qs);
+}
+
+/**
+ * Caña flexible: la misma silueta que `toolGeometry('cana')` en tramos cortos, con la empuñadura en el
+ * origen y la punta en ROD_TIP. `bendRod` la curva dejando fijas la empuñadura y la punta.
+ */
+function flexRodGeometry(): { geo: THREE.BufferGeometry; rest: Float32Array; u: Float32Array } {
+  const b = new GeoBuilder();
+  const a = new THREE.Vector3(0, -0.05, 0.15);
+  const m = new THREE.Vector3(0, 0.1, -1.6);
+  const n = 9;
+  const p = new THREE.Vector3();
+  const q = new THREE.Vector3();
+  for (let i = 0; i < n; i++) {
+    p.lerpVectors(a, m, i / n);
+    q.lerpVectors(a, m, (i + 1) / n);
+    b.cylinderBetween(p.x, p.y, p.z, q.x, q.y, q.z, 0.02 - 0.007 * (i / n), 5, '#bc8a5f');
+  }
+  for (let i = 0; i < 2; i++) {
+    p.lerpVectors(m, ROD_TIP, i / 2);
+    q.lerpVectors(m, ROD_TIP, (i + 1) / 2);
+    b.cylinderBetween(p.x, p.y, p.z, q.x, q.y, q.z, 0.009 - 0.002 * i, 4, '#6e4a2e');
+  }
+  b.cylinder(0.04, -0.03, 0.0, 0.035, 0.035, 0.05, 6, PALETTE.metalDark);
+  const geo = b.build(false);
+  geo.name = 'caña-flexible';
+  geo.boundingSphere = new THREE.Sphere(new THREE.Vector3(0, 0.1, -0.9), 1.5);
+  geo.boundingBox = new THREE.Box3(new THREE.Vector3(-0.8, -0.8, -2.2), new THREE.Vector3(0.8, 1, 0.4));
+  const pos = geo.getAttribute('position') as THREE.BufferAttribute;
+  const rest = Float32Array.from(pos.array as Float32Array);
+  const u = new Float32Array(pos.count);
+  for (let i = 0; i < pos.count; i++) u[i] = (rest[i * 3]! * ROD_CHORD.x + rest[i * 3 + 1]! * ROD_CHORD.y + rest[i * 3 + 2]! * ROD_CHORD.z) / ROD_LEN;
+  return { geo, rest, u };
+}
+
+/**
+ * Flecha de la curva de una caña cargada en la punta (fracción de la cuerda): 0 en la empuñadura y en
+ * la punta, máxima (≈0,19) hacia el 42 %. Por detrás de la empuñadura sigue recta.
+ */
+export function rodBow(u: number): number {
+  if (u <= 0) return u;
+  if (u >= 1) return 0;
+  return u - (u * u * (3 - u)) / 2;
+}
+
+const _qs = new THREE.Quaternion();
+const _qi2 = new THREE.Quaternion();
+const _m3 = new THREE.Matrix4();
+const _m4 = new THREE.Matrix4();
+const _w1 = new THREE.Vector3();
+const _w2 = new THREE.Vector3();
+const _w3 = new THREE.Vector3();
+const _w4 = new THREE.Vector3();
+const _w5 = new THREE.Vector3();
+const _w6 = new THREE.Vector3();
+const _w7 = new THREE.Vector3();
+const _bq = new THREE.Quaternion();
+const _bodyQ = new THREE.Quaternion();
+const _ax = new THREE.Vector3();
+
+/**
+ * IK de dos huesos: gira `arm` y `fore` para que `end` (la mano o la empuñadura) llegue a `target`
+ * (mundo), con el codo hacia `pole`. Si no llega, estira el brazo hacia allí. Mezclado `w`.
+ */
+export function reachBones(arm: THREE.Object3D, fore: THREE.Object3D, end: THREE.Object3D, target: THREE.Vector3, pole: THREE.Vector3, w: number): void {
+  if (!(w > 0.001)) return;
+  const s = arm.getWorldPosition(_w1);
+  const e = fore.getWorldPosition(_w2);
+  const p = end.getWorldPosition(_w3);
+  const l1 = s.distanceTo(e);
+  const l2 = e.distanceTo(p);
+  const d0 = _w4.subVectors(target, s);
+  let d = d0.length();
+  if (d < 1e-5 || l1 < 1e-5 || l2 < 1e-5) return;
+  d0.divideScalar(d);
+  d = Math.max(Math.abs(l1 - l2) + 1e-3, Math.min((l1 + l2) * 0.999, d));
+  const a = (l1 * l1 - l2 * l2 + d * d) / (2 * d);
+  const h = Math.sqrt(Math.max(0, l1 * l1 - a * a));
+  const pp = _w5.copy(pole).addScaledVector(d0, -pole.dot(d0));
+  if (pp.lengthSq() < 1e-8) pp.set(0, -1, 0);
+  pp.normalize();
+  const elbow = _w6.copy(s).addScaledVector(d0, a).addScaledVector(pp, h);
+  const goal = _w7.copy(s).addScaledVector(d0, d);
+  // `aimBone` usa _a/_b: las direcciones se calculan antes de llamarlo.
+  const up = elbow.sub(s).normalize().clone();
+  aimBone(arm, fore, up, w);
+  const e2 = fore.getWorldPosition(_w2);
+  aimBone(fore, end, goal.sub(e2).normalize().clone(), w);
+}
+
+/** Gira un hueso un ángulo alrededor de un eje de mundo (sobre su giro actual). */
+function turnBone(bone: THREE.Object3D, axis: THREE.Vector3, angle: number): void {
+  if (!bone.parent || Math.abs(angle) < 1e-5) return;
+  _bq.setFromAxisAngle(axis, angle);
+  bone.getWorldQuaternion(_qw);
+  _qw.premultiply(_bq);
+  bone.parent.getWorldQuaternion(_qp);
+  bone.quaternion.copy(_qp.invert().multiply(_qw));
+  bone.updateMatrixWorld(true);
+}
+
+/**
+ * Capa de la pesca sobre el clip del gatito (tercera persona): caña con las dos patas hacia el
+ * corcho, el lanzamiento con latigazo, la caña que se curva en la pelea y el cuerpo que acompaña.
+ * Los huesos que toca vuelven a su reposo antes del siguiente clip (`restore`), así nada se acumula.
+ */
+export class RodPoser {
+  /** Mezcla de la capa (0 = la pose del clip, 1 = la de la pesca). */
+  w = 0;
+  private readonly flex = flexRodGeometry();
+  private readonly bones = new Map<string, THREE.Object3D>();
+  private readonly rest = new Map<THREE.Object3D, THREE.Quaternion>();
+  private readonly leftGrip: THREE.Object3D | null = null;
+  private readonly socket: THREE.Object3D | null = null;
+  private touched = false;
+  private last: RodLook | null = null;
+  // Estado suavizado (espacio del gatito).
+  private readonly dir = rodDirection(0, ROD_WAIT_ELEV, new THREE.Vector3());
+  private readonly prevDir = this.dir.clone();
+  private readonly grip = GRIP_WAIT.clone();
+  private leftOn = 1;
+  private readonly leftFree = LEFT_OUT.clone();
+  private readonly bendV = new THREE.Vector3();
+  private readonly bend = new THREE.Vector3();
+  private lean = 0;
+  private twist = 0;
+  private hop = 0;
+  private perk = 0;
+  private pullS = 0;
+  private jerkS = 0;
+  private clock = 0;
+  /** Dirección de espera de este lanzamiento (para volver a ella tras el latigazo). */
+  private readonly waitDir = new THREE.Vector3();
+  private readonly whipDir = new THREE.Vector3();
+  private readonly startDir = new THREE.Vector3();
+  private readonly startGrip = new THREE.Vector3();
+  private castSeen = false;
+
+  constructor(private readonly rig: CharacterRig) {
+    const model = rig.model;
+    if (!model) return;
+    const o = model.object;
+    for (const n of ['columna', 'pecho', 'cabeza', 'hombro_d', 'hombro_i', 'brazo_d', 'antebrazo_d', 'mano_d', 'brazo_i', 'antebrazo_i', 'mano_i', 'oreja_d', 'oreja_i']) {
+      const b = o.getObjectByName(n);
+      if (!b) return;
+      this.bones.set(n, b);
+      this.rest.set(b, b.quaternion.clone());
+    }
+    this.socket = rig.root.getObjectByName('herramienta')?.parent ?? null;
+    // Empuñadura de la pata izquierda: la de la derecha en espejo (la caña pasa por el puño).
+    if (this.socket) {
+      rig.root.updateMatrixWorld(true);
+      const handI = this.bones.get('mano_i')!;
+      const at = this.socket.getWorldPosition(new THREE.Vector3());
+      rig.root.worldToLocal(at);
+      at.x = -at.x;
+      rig.root.localToWorld(at);
+      const g = new THREE.Object3D();
+      g.name = 'enganche-mano-i';
+      handI.worldToLocal(g.position.copy(at));
+      handI.add(g);
+      this.leftGrip = g;
+    }
+  }
+
+  /** ¿Puede animar (modelo con esqueleto y la caña en la mano)? */
+  get ready(): boolean {
+    return !!this.leftGrip && !!this.socket;
+  }
+
+  /** Devuelve a su reposo los huesos que tocó (antes del mixer del siguiente fotograma). */
+  restore(): void {
+    if (!this.touched) return;
+    for (const [b, q] of this.rest) b.quaternion.copy(q);
+    this.touched = false;
+  }
+
+  /** Punto delante del pecho (mundo), adonde llega el pez al sacarlo. */
+  catchPoint(out: THREE.Vector3): THREE.Vector3 {
+    return this.rig.root.localToWorld(out.set(0.02, 0.62, -0.42));
+  }
+
+  /**
+   * Aplica la capa tras animar el clip. `look` null: la pesca acabó (la capa se desvanece). `obj` es el
+   * contenedor del gatito (para el saltito) y `rod` la malla de la caña.
+   */
+  apply(look: RodLook | null, rod: THREE.Mesh, obj: THREE.Object3D, dt: number, hasRod = true): void {
+    const on = !!look && this.ready && rod.visible && hasRod;
+    this.w += ((on ? 1 : 0) - this.w) * Math.min(1, dt * (on ? 10 : 6));
+    // Sin la caña en la mano (otra herramienta, guardada), la capa se quita en el acto.
+    if (!hasRod || !rod.visible) this.w = 0;
+    if (!on && this.w < 0.01) {
+      this.w = 0;
+      this.last = null;
+      this.castSeen = false;
+      this.setFlex(rod, false);
+      return;
+    }
+    if (look) this.last = look;
+    const lk = this.last;
+    if (!lk || !this.ready) return;
+    this.clock += dt;
+    const root = this.rig.root;
+    obj.updateWorldMatrix(true, true);
+    root.getWorldQuaternion(_bodyQ);
+    // Corcho (o punto de caída) en el espacio del gatito: rumbo de la caña.
+    const tgt = root.worldToLocal(_w1.copy(lk.target));
+    const aimYaw = Number.isFinite(tgt.x) && Number.isFinite(tgt.z) && Math.hypot(tgt.x, tgt.z) > 0.3 ? Math.atan2(tgt.x, -tgt.z) : 0;
+    const yaw = Math.max(-0.9, Math.min(0.9, aimYaw)) + ROD_YAW_BIAS;
+    const t = lk.t;
+    const want = _w2;
+    const grip = _w3.copy(GRIP_WAIT);
+    let loadK = 0.07;
+    let leftOn = 1;
+    let lean = 0.015 * Math.sin(this.clock * 2.1);
+    let twist = 0;
+    let hop = 0;
+    let perk = 0;
+    let rate = 9;
+    let lagK = 0;
+    const pull = lk.phase === 'fight' && lk.pull ? 1 : 0;
+    const jerk = lk.phase === 'fight' && lk.jerk ? 1 : 0;
+    this.pullS += (pull - this.pullS) * Math.min(1, dt * 8);
+    this.jerkS += (jerk - this.jerkS) * Math.min(1, dt * (jerk ? 14 : 5));
+    rodDirection(yaw, ROD_WAIT_ELEV, this.waitDir);
+    if (lk.phase !== 'casting') this.castSeen = false;
+    switch (lk.phase) {
+      case 'casting': {
+        if (!this.castSeen) {
+          this.castSeen = true;
+          this.startDir.copy(this.w > 0.5 ? this.dir : this.waitDir);
+          this.startGrip.copy(this.w > 0.5 ? this.grip : GRIP_WAIT);
+        }
+        rodDirection(yaw, ROD_WHIP_ELEV, this.whipDir);
+        const r = Math.max(0.15, lk.release);
+        const wind = r * 0.7;
+        if (t < wind) {
+          // Coge impulso: la caña atrás por encima del hombro derecho, el tronco atrás y girado.
+          const s = smooth01(t / wind);
+          slerpDir(this.startDir, DIR_BACK, s, want);
+          grip.lerpVectors(this.startGrip, GRIP_BACK, s);
+          lean = 0.14 * s;
+          twist = -0.32 * s;
+          leftOn = 1 - s;
+          loadK = 0.04;
+        } else {
+          // Latigazo (acelerando): llega abajo justo al soltar el corcho; la punta se queda atrás.
+          const s = Math.min(1, (t - wind) / (r - wind));
+          const e = s * s;
+          slerpDir(DIR_BACK, this.whipDir, e, want);
+          grip.lerpVectors(GRIP_BACK, GRIP_WHIP, e);
+          lean = 0.14 - 0.36 * e;
+          twist = -0.32 + 0.44 * e;
+          leftOn = 0;
+          loadK = 0;
+          lagK = 0.5;
+        }
+        rate = 60;
+        break;
+      }
+      case 'flying': {
+        // Acompaña al corcho y vuelve a la postura de espera.
+        const s = easeOut(t / 0.5);
+        rodDirection(yaw, ROD_WHIP_ELEV, this.whipDir);
+        slerpDir(this.whipDir, this.waitDir, s, want);
+        grip.lerpVectors(GRIP_WHIP, GRIP_WAIT, s);
+        lean = -0.22 * (1 - s);
+        twist = 0.12 * (1 - s);
+        leftOn = smooth01((t - 0.12) / 0.3);
+        rate = 30;
+        break;
+      }
+      case 'bite': {
+        // Tirones del pez: la punta cabecea hacia el agua; el gatito da un saltito con las orejas arriba.
+        const tug = Math.pow(Math.max(0, Math.sin(t * Math.PI * 2 * 2.4)), 5);
+        rodDirection(yaw, ROD_WAIT_ELEV - 0.1 * tug, want);
+        loadK = 0.1 + 0.4 * tug;
+        hop = t < 0.3 ? Math.sin((t / 0.3) * Math.PI) * 0.07 : 0;
+        perk = t < 0.9 ? 1 : 0.5;
+        lean = t < 0.25 ? 0.1 * Math.sin((t / 0.25) * Math.PI) : -0.06;
+        rate = 14;
+        break;
+      }
+      case 'fight': {
+        // Tira (clic): la caña arriba y curvada, el gatito echado atrás; suelta: afloja. Tirón: adelante.
+        const p = this.pullS;
+        const j = this.jerkS;
+        // Sin pasar de ~62°: pegado a la borda, más alta la caña atravesaba el pasamanos (a 1,1 m).
+        rodDirection(yaw + 0.04 * Math.sin(this.clock * 3.1), 0.92 + 0.16 * p - 0.12 * j, want);
+        grip.lerpVectors(GRIP_WAIT, GRIP_PULL, p);
+        loadK = 0.25 + 0.3 * Math.max(0, Math.min(1, lk.tension)) + 0.25 * j + 0.08 * p;
+        lean = 0.12 + 0.2 * p - 0.26 * j + 0.02 * Math.sin(this.clock * 9);
+        twist = -0.05 * p;
+        perk = 0.6;
+        rate = 10;
+        break;
+      }
+      case 'reeling':
+      case 'retract': {
+        // Tira hacia atrás: la caña sube de golpe y el gatito se echa atrás; luego vuelve.
+        const up = easeOut(t / 0.22);
+        const back = 1 - smooth01((t - 0.28) / 0.35);
+        const big = lk.phase === 'reeling' && lk.fish ? 1 : 0.45;
+        // Sube poco (~53°) y el puño solo recula a medias: pegado a la borda, si no, atraviesa el pasamanos.
+        rodDirection(yaw, ROD_WAIT_ELEV + (0.14 * up * back + 0.06) * big, want);
+        grip.lerpVectors(GRIP_WAIT, GRIP_PULL, 0.5 * up * back);
+        loadK = 0.3 * (1 - up) + 0.05;
+        lean = 0.34 * up * back * big;
+        hop = lk.fish ? -0.03 * up * back : 0;
+        perk = big > 0.5 ? 1 : 0.3;
+        rate = 16;
+        break;
+      }
+      default: {
+        // Esperando: respira y la punta se mece un poco.
+        rodDirection(yaw + 0.025 * Math.sin(this.clock * 0.9), ROD_WAIT_ELEV + 0.035 * Math.sin(this.clock * 1.3), want);
+        loadK = 0.07 + 0.015 * Math.sin(this.clock * 1.3 + 1);
+        rate = 6;
+        break;
+      }
+    }
+    // Suavizado: la dirección y la empuñadura siguen al objetivo (al lanzar, casi sin retraso).
+    const k = Math.min(1, dt * rate);
+    this.prevDir.copy(this.dir);
+    slerpDir(this.dir, want, k, this.dir).normalize();
+    this.grip.lerp(grip, k);
+    this.leftOn += (leftOn - this.leftOn) * Math.min(1, dt * 12);
+    this.lean += (lean - this.lean) * Math.min(1, dt * 10);
+    this.twist += (twist - this.twist) * Math.min(1, dt * 10);
+    this.hop += (hop - this.hop) * Math.min(1, dt * 30);
+    this.perk += (perk - this.perk) * Math.min(1, dt * (perk > this.perk ? 18 : 4));
+    // Curva de la caña: muelle sobre un vector perpendicular a la caña (carga del sedal hacia abajo y
+    // retraso de la punta al girar deprisa, que tras el latigazo rebota y se asienta).
+    const up = _w4.set(0, 1, 0).addScaledVector(this.dir, -this.dir.y);
+    if (up.lengthSq() < 1e-6) up.set(0, 0, 1);
+    up.normalize();
+    const goal = _w5.copy(up).multiplyScalar(loadK);
+    if (lagK > 0 && dt > 0) {
+      const motion = _w6.subVectors(this.dir, this.prevDir).divideScalar(dt);
+      motion.addScaledVector(this.dir, -motion.dot(this.dir));
+      goal.addScaledVector(motion, lagK * 0.06);
+    }
+    const om = 24;
+    const z = 0.32;
+    if (dt > 0) {
+      this.bendV.addScaledVector(_w6.subVectors(goal, this.bend), om * om * dt).addScaledVector(this.bendV, -2 * z * om * dt);
+      this.bend.addScaledVector(this.bendV, dt);
+    }
+    this.bend.addScaledVector(this.dir, -this.bend.dot(this.dir));
+    if (this.bend.length() > 0.75) this.bend.setLength(0.75);
+    this.pose(rod, obj);
+  }
+
+  /** Lleva el estado suavizado a los huesos y a la caña. */
+  private pose(rod: THREE.Mesh, obj: THREE.Object3D): void {
+    const w = this.w;
+    const root = this.rig.root;
+    const bone = (n: string): THREE.Object3D => this.bones.get(n)!;
+    this.touched = true;
+    obj.position.y += this.hop * w;
+    obj.updateWorldMatrix(false, true);
+    const right = _ax.set(1, 0, 0).applyQuaternion(_bodyQ).clone();
+    const upW = new THREE.Vector3(0, 1, 0).applyQuaternion(_bodyQ);
+    // Tronco: atrás/adelante y girado; hombros algo adelantados (los bracitos chibi llegan a la caña).
+    turnBone(bone('columna'), right, this.lean * 0.45 * w);
+    turnBone(bone('pecho'), right, this.lean * 0.55 * w);
+    turnBone(bone('pecho'), upW, this.twist * w);
+    turnBone(bone('hombro_d'), upW, 0.42 * w);
+    turnBone(bone('hombro_i'), upW, -0.42 * w);
+    // Cabeza hacia el corcho y orejas atentas.
+    if (this.last) turnHead(bone('cabeza'), root, this.last.target, 0.75 * w, 0.8);
+    for (const [n, sx] of [['oreja_d', 1], ['oreja_i', -1]] as const) {
+      turnBone(bone(n), right, -0.3 * this.perk * w);
+      const fwd = _w4.set(0, 0, -1).applyQuaternion(_bodyQ);
+      turnBone(bone(n), fwd, sx * -0.18 * this.perk * w);
+    }
+    // Pata derecha a la empuñadura.
+    const gripW = root.localToWorld(_w1.copy(this.grip)).clone();
+    const poleD = new THREE.Vector3(0.7, -0.6, 0.3).applyQuaternion(_bodyQ);
+    reachBones(bone('brazo_d'), bone('antebrazo_d'), this.socket!, gripW, poleD, w);
+    // Caña: la cuerda baja según la curva; la normal de la curva, «hacia arriba» de la caña.
+    const k = this.bend.length();
+    const n = k > 1e-4 ? _w2.copy(this.bend).divideScalar(k) : _w2.set(0, 1, 0).addScaledVector(this.dir, -this.dir.y).normalize();
+    const beta = Math.atan(k);
+    const chord = _w3.copy(this.dir).multiplyScalar(Math.cos(beta)).addScaledVector(n, -Math.sin(beta)).normalize();
+    const nrm = _w5.copy(n).multiplyScalar(Math.cos(beta)).addScaledVector(this.dir, Math.sin(beta)).normalize();
+    const side = _w6.crossVectors(nrm, _w4.copy(chord).negate()).normalize();
+    // Base de la caña en el cuerpo (side, nrm, −chord) por la inversa de la suya (ROD_SIDE, ROD_UP, −ROD_CHORD).
+    _m3.makeBasis(side, nrm, _w4.copy(chord).negate());
+    _m4.makeBasis(ROD_SIDE, ROD_UP, _w1.copy(ROD_CHORD).negate());
+    _m3.multiply(_m4.transpose());
+    _bq.setFromRotationMatrix(_m3);
+    // Respecto al padre (la mano): quitar su giro en el espacio del gatito.
+    const parent = rod.parent!;
+    parent.getWorldQuaternion(_qa);
+    root.getWorldQuaternion(_qb);
+    _qa.premultiply(_qb.invert());
+    const want = _qi2.copy(_qa).invert().multiply(_bq);
+    rod.quaternion.slerp(want, w);
+    this.setFlex(rod, true);
+    this.bendGeometry(k * w);
+    rod.updateMatrixWorld(true);
+    // Pata izquierda: sobre la caña, un poco más abajo que la derecha; lanzando, suelta y abierta.
+    const sock = this.socket!.getWorldPosition(new THREE.Vector3());
+    const chordW = chord.clone().applyQuaternion(_bodyQ);
+    const onRod = sock.addScaledVector(chordW, -0.075);
+    const free = root.localToWorld(this.leftFree.clone());
+    const target = free.lerp(onRod, this.leftOn);
+    const poleI = new THREE.Vector3(-0.7, -0.6, 0.3).applyQuaternion(_bodyQ);
+    reachBones(bone('brazo_i'), bone('antebrazo_i'), this.leftGrip!, target, poleI, w);
+  }
+
+  /** Pone (o quita) la geometría flexible en la caña (si otra herramienta ocupa la mano, no la toca). */
+  private setFlex(rod: THREE.Mesh, on: boolean): void {
+    if (on) {
+      if (rod.geometry !== this.flex.geo) rod.geometry = this.flex.geo;
+    } else if (rod.geometry === this.flex.geo) rod.geometry = toolGeometry('cana');
+  }
+
+  /** Curva la caña: flecha `k` (tangente del ángulo entre el tramo de la empuñadura y la cuerda). */
+  private bendGeometry(k: number): void {
+    const { geo, rest, u } = this.flex;
+    const pos = geo.getAttribute('position') as THREE.BufferAttribute;
+    const arr = pos.array as Float32Array;
+    const amp = ROD_LEN * k;
+    for (let i = 0; i < u.length; i++) {
+      const d = amp * rodBow(u[i]!);
+      arr[i * 3] = rest[i * 3]!;
+      arr[i * 3 + 1] = rest[i * 3 + 1]! + ROD_UP.y * d;
+      arr[i * 3 + 2] = rest[i * 3 + 2]! + ROD_UP.z * d;
+    }
+    pos.needsUpdate = true;
+  }
+
+  /** Curva aplicada ahora (tangente; pruebas). */
+  get bendAmount(): number {
+    return this.bend.length() * this.w;
+  }
+
+  /** Dirección del tramo de la empuñadura en el espacio del gatito (pruebas). */
+  get rodDir(): THREE.Vector3 {
+    return this.dir.clone();
+  }
+
+  dispose(): void {
+    this.flex.geo.dispose();
+    this.leftGrip?.removeFromParent();
+  }
+}
+
 export class PlayerAvatar {
   readonly object = new THREE.Group();
   readonly rig: CharacterRig;
@@ -329,6 +851,11 @@ export class PlayerAvatar {
   private toolStowed = false;
   /** Fundido por tramado (cámara pegada a la cabezota): ver `AvatarPose.fade`. */
   readonly dither: DitherFade;
+  /** Pesca en tercera persona: la caña con las dos patas hacia el corcho (ver `RodPoser`). */
+  readonly rodPoser: RodPoser;
+  private rodLook: RodLook | null = null;
+  /** Segundos desde el último `setRodLook` (si la pesca deja de avisar, la capa se va). */
+  private rodLookAge = 0;
 
   constructor(readonly root: THREE.Group) {
     this.rig = new CharacterRig({ ...PLAYER_LOOK }, 7);
@@ -338,6 +865,18 @@ export class PlayerAvatar {
     root.add(this.object);
     // La sombra redonda (calidad baja) se queda: marca dónde está el gatito aunque se desvanezca.
     this.dither = new DitherFade(this.object, (o) => o === this.rig.shadowBlob);
+    this.rodPoser = new RodPoser(this.rig);
+  }
+
+  /** Estado de la pesca (lo pasa `FishingTool` cada fotograma; null al acabar). */
+  setRodLook(look: RodLook | null): void {
+    this.rodLook = look;
+    this.rodLookAge = 0;
+  }
+
+  /** Punto delante del pecho (mundo) adonde llega el pez al sacarlo (tercera persona). */
+  catchPoint(out: THREE.Vector3): THREE.Vector3 {
+    return this.rodPoser.catchPoint(out);
   }
 
   /** Fundido aplicado ahora (0 entero .. 1 invisible; pruebas y escenas). */
@@ -392,8 +931,15 @@ export class PlayerAvatar {
     if (cheering) rp = 'stand';
     this.object.position.set(x, y, z);
     this.rig.root.rotation.y = yaw;
+    // La capa de la pesca toca huesos que algunos clips no mueven: vuelven a su reposo antes del clip.
+    if (visible) this.rodPoser.restore();
     if (visible) this.rig.animate({ pose: rp, speed: cheering ? 0 : speed, tool: pose.sleeping || cheering ? null : (pose.tool as RigTool), blanket }, dt);
     if (visible) this.poseHeldTool(pose, rp, dt);
+    this.rodLookAge += dt;
+    if (visible && this.toolObj) {
+      const hasRod = pose.tool === 'cana' && !pose.sleeping && !cheering && !pose.stowTool;
+      this.rodPoser.apply(hasRod && this.rodLookAge < 0.5 ? this.rodLook : null, this.toolObj as THREE.Mesh, this.object, dt, hasRod);
+    }
     this.cheerT += dt;
     if (visible && cheering) this.raiseArms(this.cheer);
     if (this.trophy) {
@@ -506,6 +1052,7 @@ export class PlayerAvatar {
 
   dispose(): void {
     this.dropTrophy();
+    this.rodPoser.dispose();
     this.dither.dispose();
     this.rig.dispose();
     this.object.removeFromParent();

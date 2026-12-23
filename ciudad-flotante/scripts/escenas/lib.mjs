@@ -212,3 +212,98 @@ export async function slotClick(page, h, inv, slot, opts = {}) {
 export async function invOf(page, ref) {
   return page.evaluate((ref) => { const inv = __game.sim.inventoryOf(ref); return inv ? inv.slots.map((s, i) => s ? `${i}:${s.id}x${s.qty}` : null).filter(Boolean) : null; }, ref);
 }
+
+/* ---------- Ronda 8: el banco solo fabrica a martillazos y el plato pide su vuelta ---------- */
+
+/** Primer elemento que exista de `tries` ([selector, texto?]): los del contrato del panel primero, luego los textos de antes. */
+async function firstLoc(page, tries) {
+  for (const [sel, text] of tries) {
+    const loc = text ? page.locator(sel, { hasText: text }).first() : page.locator(sel).first();
+    if (await loc.count()) return loc;
+  }
+  return null;
+}
+/** Clic real en el primero que exista de `tries`. Con `quiet`, sin aviso si no hay ninguno. */
+export async function clickFirst(page, h, tries, label = '', { quiet = false } = {}) {
+  const loc = await firstLoc(page, tries);
+  if (!loc) { if (!quiet) console.log(`clickFirst: no encuentro ${label || JSON.stringify(tries)}`); return false; }
+  await loc.scrollIntoViewIfNeeded({ timeout: 3000 }).catch(() => {});
+  // El panel se redibuja: si el nodo ya no está, sin esperar 30 s (quien llama tiene su plan B).
+  const box = await loc.boundingBox({ timeout: 3000 }).catch(() => null);
+  if (!box) { if (!quiet) console.log(`clickFirst: sin caja ${label}`); return false; }
+  await page.mouse.click(box.x + box.width / 2, box.y + box.height / 2);
+  await h.step(2);
+  return true;
+}
+/**
+ * Elige una receta en la estación abierta y pulsa su botón (`act`: 'fabricar' en el banco,
+ * 'cocinar' en la cocina). Selectores `[data-recipe]` y `[data-act]`; si no están, los de antes.
+ */
+export async function encargar(page, h, recipeId, name, act) {
+  const okR = await clickFirst(page, h, [[`.ui-panels [data-recipe="${recipeId}"]`], ['.ui-panels .rc-row', name]], `receta ${recipeId}`);
+  const okA = await clickFirst(page, h, [[`.ui-panels [data-act="${act}"]`], ['.ui-panels button', act === 'fabricar' ? 'Fabricar ×1' : 'Cocinar ×1']], `botón ${act}`);
+  return okR && okA;
+}
+/** Echa leña al fogón de la cocina abierta si el panel lo ofrece (`[data-act="lena"]` o «Echar madera»). */
+export async function echarLena(page, h) {
+  return clickFirst(page, h, [['.ui-panels [data-act="lena"]'], ['.ui-panels button', 'Echar madera']], 'leña', { quiet: true });
+}
+/** Golpes buenos que lleva tu pieza del banco (-1 si no hay ninguna). */
+async function benchHits(page) {
+  return page.evaluate(() => {
+    const g = window.__game;
+    const b = g.state.ship.modules.find((m) => m.type === 'banco_trabajo' && g.sim.stationSkill(m.id)?.kind === 'martillo');
+    const sk = b ? g.sim.stationSkill(b.id) : null;
+    return sk ? sk.hits : -1;
+  });
+}
+/**
+ * Martilla de verdad la pieza del banco abierto: `reales` golpes con el ratón sobre el botón del
+ * minijuego (buenos o flojos según dónde vaya la marca: eso lo decide el panel) y luego los que
+ * falten con `cmd.martillar` (golpes buenos, con su espera). Devuelve { reales, buenos, auto }.
+ */
+export async function martillar(page, h, reales = 3) {
+  let n = 0;
+  let buenos = 0;
+  for (let i = 0; i < reales; i++) {
+    const before = await benchHits(page);
+    if (before < 0) break;
+    await page.waitForTimeout(520); // la espera de la interfaz entre golpes (STRIKE_GAP_MS)
+    await h.step(30); // y la del juego (HAMMER_COOLDOWN_MIN)
+    if (!(await clickFirst(page, h, [['.ui-panels [data-act="martillar"]'], ['.ui-panels .st-skill.hammer'], ['.ui-panels button', 'Martillar']], 'martillo'))) break;
+    n++;
+    const after = await benchHits(page);
+    if (after > before || after < 0) buenos++;
+  }
+  const auto = await page.evaluate(() => window.__game.cmd.martillar(99));
+  await h.step(3);
+  return { reales: n, buenos, auto };
+}
+/**
+ * Da la vuelta al plato de la cocina abierta: deja correr el juego hasta que se abre la vuelta y
+ * pulsa su botón (`[data-act="voltear"]` o el de antes); si el clic no la dio, `cmd.voltear`.
+ * Con `tarde`, espera a que el plato aguarde en el fuego al final de la ventana (sale en su tiempo
+ * de siempre, sin adelanto).
+ */
+export async function voltear(page, h, { tarde = false } = {}) {
+  const state = () => page.evaluate(() => {
+    const g = window.__game;
+    const c = g.state.ship.modules.find((m) => m.type === 'cocina' && g.sim.stationSkill(m.id)?.kind === 'vuelta');
+    const sk = c ? g.sim.stationSkill(c.id) : null;
+    return sk ? sk.state : null;
+  });
+  const wanted = tarde ? `sk.state !== 'pronto' && sk.state !== 'abierta'` : `sk.state !== 'pronto'`;
+  await stepUntil(page, `(() => { const c = g.state.ship.modules.find((m) => m.type === 'cocina' && g.sim.stationSkill(m.id)?.kind === 'vuelta'); const sk = c ? g.sim.stationSkill(c.id) : null; return !sk || (${wanted}); })()`, 1500, 0.1);
+  await h.step(3);
+  const before = await state();
+  let real = false;
+  if (before === 'abierta' || before === 'pasada') {
+    if (await clickFirst(page, h, [['.ui-panels [data-act="voltear"]'], ['.ui-panels .st-skill.flip'], ['.ui-panels button', 'vuelta']], 'vuelta')) {
+      const after = await state();
+      real = after === 'hecha' || after === null;
+    }
+  }
+  const auto = real ? null : await page.evaluate(() => window.__game.cmd.voltear());
+  await h.step(2);
+  return { antes: before, real, auto };
+}

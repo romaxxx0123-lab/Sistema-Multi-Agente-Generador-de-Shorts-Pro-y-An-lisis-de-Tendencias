@@ -74,7 +74,7 @@ import { bedComfortBonus, healingBedMults } from './needs';
 import { makeNpc } from './newGame';
 import { cellAtPoint, cellCenter, levelOfY, levelY, moduleCells, moduleCenter, type PropInstance } from './ship';
 import type { ActionResult, NpcTalk, Simulation } from './Simulation';
-import { harvest, plant, queueCraft, tendPlot } from './stations';
+import { harvest, plant, queueCraft, tendPlot, waitsForPlayer } from './stations';
 import { hourOf, minuteOfDay } from './time';
 import { PAGES_TO_REVEAL } from '../data/story';
 import { askLine, CALLOUT, tutorialCallout } from './tutorial';
@@ -1924,7 +1924,8 @@ function roastPlan(sim: Simulation, npc: NpcState, prio: number): Plan | null {
   if (!k) return null;
   const stove = stoveSpot(sim, k);
   if (!stove) return null;
-  const cooking = k.queue.some((j) => ['pescado_asado', 'guiso', 'sopa'].includes(j.recipeId));
+  // Lo que espera tu vuelta no cuenta: nadie se queda de guardia por un plato que no avanza.
+  const cooking = k.queue.some((j) => !waitsForPlayer(k, j) && ['pescado_asado', 'guiso', 'sopa'].includes(j.recipeId));
   if (cooking && fuelMinutes(k) > 0) {
     return { kind: 'trabajar', prio, target: stove.pos, moduleId: k.id, data: { job: 'vigilar', anim: 'cocinar', faceYaw: stove.faceYaw }, duration: 15 };
   }
@@ -2977,7 +2978,7 @@ function cookPlan(sim: Simulation, npc: NpcState): Plan | null {
   // El pescado crudo que sobra, al ahumadero; y el ahumado ya listo, de su bandeja al almacén.
   const smoke = smokePlan(sim, npc) ?? trayPlan(sim, npc, PRIO.trabajar, true);
   if (smoke) return smoke;
-  if (k.queue.length > 0 && fuelMinutes(k) > 0) {
+  if (k.queue.some((j) => !waitsForPlayer(k, j)) && fuelMinutes(k) > 0) {
     return { kind: 'trabajar', prio: PRIO.trabajar, target: stove.pos, moduleId: k.id, data: { job: 'vigilar', anim: 'cocinar', faceYaw: stove.faceYaw }, duration: 30 };
   }
   const u = sim.state.utilities;
@@ -3063,7 +3064,8 @@ const PART_CHAIN: Record<string, { recipe: string; station: string }[]> = {
 
 /** ¿Se está fabricando ya ese repuesto en alguna estación? */
 function partInProduction(sim: Simulation, part: string): boolean {
-  return sim.state.ship.modules.some((m) => m.queue.some((j) => (RECIPES[j.recipeId]?.outputs[part] ?? 0) > 0));
+  // Tu pieza esperando martillazos no cuenta: el repuesto de la nave no puede esperar a que la remates.
+  return sim.state.ship.modules.some((m) => m.queue.some((j) => !waitsForPlayer(m, j) && (RECIPES[j.recipeId]?.outputs[part] ?? 0) > 0));
 }
 
 /**

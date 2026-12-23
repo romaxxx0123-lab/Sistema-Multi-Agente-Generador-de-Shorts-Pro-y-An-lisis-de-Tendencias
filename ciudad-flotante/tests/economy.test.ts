@@ -97,6 +97,44 @@ function made(sim: Simulation, m: ModuleInstance, id: string): number {
   return countItem(sim.state.player.inventory, id) + countItem(m.inventory, id);
 }
 
+/**
+ * Ronda 8: lo que encargas en el banco solo se fabrica a martillazos. Golpes buenos (con su espera)
+ * hasta que no quede nada tuyo en el banco; devuelve los golpes que acertó.
+ */
+function hammerOut(sim: Simulation, m: ModuleInstance, max = 150): number {
+  let n = 0;
+  for (let i = 0; i < max && m.queue.some((j) => j.by !== 'npc'); i++) {
+    if (sim.hammerStrike(m.id, true).ok) n++;
+    run(sim, stations.HAMMER_COOLDOWN_MIN + 0.01);
+  }
+  return n;
+}
+
+/** Minutos hasta que tu primer plato llega al final de su ventana de vuelta (Infinity si no hay). */
+function untilHold(sim: Simulation, cocina: ModuleInstance): number {
+  const job = cocina.queue[0] as (ModuleInstance['queue'][number] & { flip?: unknown }) | undefined;
+  const r = job ? RECIPES[job.recipeId] : undefined;
+  if (!job || !r || job.by === 'npc' || job.flip === true || !stations.flippable(r)) return Infinity;
+  const speed = stations.stationStatus(sim, cocina.id)?.speed ?? 0;
+  const left = stations.flipWindow(r).to - job.progress;
+  return speed > 0 && left > 1e-9 ? left / speed : Infinity;
+}
+
+/**
+ * Ronda 8: tu plato no se termina sin su vuelta. Como `run`, pero voltea tus platos justo cuando
+ * llegan al final de su ventana (tarde, sin adelanto): así salen en el tiempo de siempre.
+ */
+function cook(sim: Simulation, cocina: ModuleInstance, minutes: number, chunk = 30): void {
+  let left = minutes;
+  while (left > 1e-9) {
+    const sk = sim.stationSkill(cocina.id);
+    if (sk?.kind === 'vuelta' && sk.state === 'pasada') expect(sim.flipFood(cocina.id).ok).toBe(true);
+    const h = Math.min(chunk, left, untilHold(sim, cocina));
+    run(sim, h, undefined, chunk);
+    left -= h;
+  }
+}
+
 /** Coloca un módulo (paga del jugador/almacenes) y espera a que termine la obra. */
 function build(sim: Simulation, type: string, level: number, x: number, z: number, rot: 0 | 1 | 2 | 3 = 0): ModuleInstance {
   const r = sim.placeModule(type, level, x, z, rot);
@@ -581,20 +619,27 @@ describe('fabricación', () => {
     expect(banco.queue).toHaveLength(3);
     expect(countItem(almacen.inventory, 'chatarra')).toBe(7); // se paga al encolar
 
+    // Ronda 8: lo tuyo no avanza con el tiempo, solo a martillazos (3 golpes la tornillería).
     sim.tick(3);
-    expect(banco.queue[0]!.progress).toBeCloseTo(3, 6);
+    expect(banco.queue[0]!.progress).toBe(0);
     const st = stations.stationStatus(sim, banco.id)!;
     expect(st.working).toBe(true);
-    expect(st.status).toBe('Trabajando');
-    expect(st.jobs[0]!.progress).toBeCloseTo(0.5, 6);
-    expect(st.jobs[2]!.etaMin).toBeCloseTo(15, 6);
+    expect(st.status).toBe('Esperando martillazos');
+    expect(st.jobs[0]).toMatchObject({ progress: 0, etaMin: null, hits: 0, need: 3 });
+    expect(st.jobs[2]!.etaMin).toBeNull();
 
-    sim.tick(3);
+    for (let i = 0; i < 2; i++) {
+      expect(sim.hammerStrike(banco.id, true).ok).toBe(true);
+      sim.tick(stations.HAMMER_COOLDOWN_MIN + 0.01);
+    }
+    expect(banco.queue[0]!.progress).toBeCloseTo(4, 6);
+    expect(stations.stationStatus(sim, banco.id)!.jobs[0]!.progress).toBeCloseTo(2 / 3, 6);
+    expect(sim.hammerStrike(banco.id, true).ok).toBe(true);
     expect(banco.queue).toHaveLength(2);
     expect(made(sim, banco, 'tornillos')).toBe(4);
     expect(texts(notes, /^Tornillería lista en el banco de trabajo \(a la (mochila|barra · \d+)\)$/)).toHaveLength(1);
 
-    run(sim, 12);
+    expect(hammerOut(sim, banco)).toBe(6);
     expect(banco.queue).toHaveLength(0);
     expect(made(sim, banco, 'tornillos')).toBe(12);
     expect(sim.state.player.stats.itemsCrafted).toBe(12);
@@ -640,7 +685,7 @@ describe('fabricación', () => {
     const { sim } = setup();
     const banco = mod(sim, 'banco_trabajo');
     sim.queueCraft(banco.id, 'cana');
-    sim.tick(2);
+    expect(sim.hammerStrike(banco.id, true).ok).toBe(true);
     expect(banco.queue[0]!.progress).toBeGreaterThan(0);
     const r = sim.cancelCraft(banco.id, 0);
     expect(r.ok).toBe(true);
@@ -672,7 +717,7 @@ describe('fabricación', () => {
     sim.queueCraft(banco.id, 'tornillos');
     // Con la mochila llena, lo fabricado sigue el camino de siempre.
     sim.state.player.inventory.slots = sim.state.player.inventory.slots.map(() => ({ id: 'plastico', qty: 999 }));
-    run(sim, 7);
+    hammerOut(sim, banco);
     expect(countItem(almacen.inventory, 'tornillos')).toBe(4);
     expect(texts(notes, /^Tornillería lista en el banco de trabajo \(bandeja llena: se ha guardado en el almacén\)$/)).toHaveLength(1);
 
@@ -680,7 +725,7 @@ describe('fabricación', () => {
     for (const inv of [almacen.inventory!, cocina.inventory!]) for (const s of inv.slots) if (s) s.qty = s.id === 'tornillos' ? 99 : (s.qty = 999);
     give(sim, { chatarra: 1 });
     sim.queueCraft(banco.id, 'tornillos');
-    run(sim, 7);
+    hammerOut(sim, banco);
     expect(sim.state.crates).toHaveLength(1);
     const crate = sim.state.crates[0]!;
     expect(countItem(crate.inventory, 'tornillos')).toBe(4);
@@ -758,13 +803,13 @@ describe('cocina', () => {
     sim.tick(0.5);
     expect(cocina.powered).toBe(true);
     expect(stations.isStoveLit(cocina)).toBe(true);
-    run(sim, 7.5);
+    cook(sim, cocina, 7.5);
     expect(made(sim, cocina, 'pescado_asado')).toBe(1);
     expect(cocina.fuelBurn).toBeCloseTo(32, 6);
     expect(countItem(cocina.fuelInv, 'madera')).toBe(2);
     expect(texts(notes, /^Pescado asado listo en la cocina \(a la (mochila|barra · \d+)\)$/)).toHaveLength(1);
     expect(sim.state.tutorial.done).toContain('cocinar');
-    run(sim, 8.5);
+    cook(sim, cocina, 8.5);
     expect(made(sim, cocina, 'pescado_asado')).toBe(2);
     expect(cocina.queue).toHaveLength(0);
     expect(cocina.powered).toBe(false); // sin trabajo el fogón no arde
@@ -786,7 +831,7 @@ describe('cocina', () => {
 
     // Con leña termina.
     addItem(cocina.fuelInv!, 'madera', 1);
-    run(sim, 8);
+    cook(sim, cocina, 8);
     expect(made(sim, cocina, 'pescado_asado')).toBe(1);
 
     // Se acaba a mitad de un trabajo: pausa con el progreso hecho y nuevo aviso.
@@ -1484,7 +1529,7 @@ describe('integridad', () => {
     expect(Number.isFinite(u.water.inPerHour)).toBe(true);
     expect(Number.isFinite(u.power.generation)).toBe(true);
     sim.queueCraft(mod(sim, 'cocina').id, 'pescado_asado');
-    run(sim, 10);
+    cook(sim, mod(sim, 'cocina'), 10);
     expect(made(sim, mod(sim, 'cocina'), 'pescado_asado')).toBe(1);
   });
 
@@ -1789,7 +1834,7 @@ describe('regresiones QA 1 (economía)', () => {
     const st = stations.stationStatus(sim, cocina.id)!;
     expect(st.jobs.map((j) => `${j.recipe.id}${j.byNpc ? '*' : ''}`)).toEqual(['pescado_asado', 'pescado_asado', 'guiso*', 'pescado_asado*']);
     // El primer pescado del jugador sale en 8 min, no tras el guiso.
-    run(sim, 8, undefined, 1);
+    cook(sim, cocina, 8, 1);
     expect(made(sim, cocina, 'pescado_asado')).toBe(1);
     expect(cocina.queue.find((j) => j.recipeId === 'guiso')!.progress).toBeCloseTo(5, 6);
     // Un segundo encargo del jugador va detrás del suyo, pero delante de los de habitantes.
@@ -1809,7 +1854,7 @@ describe('regresiones QA 1 (economía)', () => {
     const banco = mod(sim, 'banco_trabajo');
     const q = sim.queueCraft(banco.id, 'pieza_improvisada');
     expect(q.ok, q.msg).toBe(true);
-    run(sim, RECIPES.pieza_improvisada!.time + 1, undefined, 10);
+    expect(hammerOut(sim, banco)).toBe(stations.hammerHitsFor(RECIPES.pieza_improvisada!));
     expect(made(sim, banco, 'pieza_mecanica')).toBe(1);
     expect(sim.repairInfo(taller.id).ok).toBe(true);
     expect(sim.repair(taller.id).ok).toBe(true);
@@ -1851,7 +1896,7 @@ describe('regresiones QA 1 (economía)', () => {
     expect(recs.find((r) => r.recipe.id === 'martillo')!.reason).toMatch(/repáralo primero/);
     expect(sim.queueCraft(banco.id, 'kit_reparacion').ok).toBe(true);
     expect(stations.stationStatus(sim, banco.id)!.status).toBe('Averiado: fabricando su repuesto');
-    run(sim, RECIPES.kit_reparacion!.time + 1, undefined, 5);
+    expect(hammerOut(sim, banco)).toBe(stations.hammerHitsFor(RECIPES.kit_reparacion!));
     expect(made(sim, banco, 'kit_reparacion')).toBe(1);
     expect(sim.repair(banco.id).ok).toBe(true);
     expect(banco.status).toBe('active');
@@ -2313,9 +2358,11 @@ describe('mejoras: estaciones y huerto', () => {
     const banco = mod(sim, 'banco_trabajo');
     upgrade(sim, banco);
     expect(banco.inventory!.slots).toHaveLength(10);
-    give(sim, { chatarra: 2 });
+    // Lo de los gatitos va ×1,5 (lo tuyo, a martillazos: ronda 8).
+    addItem(mod(sim, 'almacen').inventory!, 'chatarra', 2);
+    addItem(mod(sim, 'almacen').inventory!, 'madera', 2);
     const mart0 = made(sim, banco, 'martillo');
-    expect(sim.queueCraft(banco.id, 'martillo').ok).toBe(true);
+    expect(stations.queueCraft(sim, banco.id, 'martillo', 1, { by: 'npc' }).ok).toBe(true);
     const ss = stations.stationStatus(sim, banco.id)!;
     expect(ss.speed).toBeCloseTo(1.5, 9);
     expect(ss.status).toBe('Trabajando');
@@ -2369,9 +2416,9 @@ describe('mejoras: estaciones y huerto', () => {
     expect(utilities.fuelMinutes(cocina)).toBeCloseTo(120 * 1.5, 9);
     expect(stations.stationStatus(sim, cocina.id)!.fuelMinutes).toBe(180);
     expect(sim.queueCraft(cocina.id, 'pescado_asado').ok).toBe(true);
-    run(sim, 5, undefined, 0.5);
+    cook(sim, cocina, 5, 0.5);
     expect(countItem(cocina.inventory, 'pescado_asado')).toBe(0);
-    run(sim, 0.5, undefined, 0.5);
+    cook(sim, cocina, 0.5, 0.5);
     expect(made(sim, cocina, 'pescado_asado')).toBe(1);
     // 8 min de receta ÷ 1,5 de velocidad = 5,33 min de fuego; ÷ 1,5 de eficiencia = 3,56 min de leña.
     expect(cocina.fuelBurn).toBeCloseTo(40 - 8 / 1.5 / 1.5, 6);
@@ -2836,7 +2883,7 @@ describe('regresiones QA 2 (equilibrio)', () => {
     expect(sim.queueCraft(ah.id, 'ahumar').ok).toBe(true);
     expect(sim.queueCraft(cocina.id, 'pescado_asado', 3).ok).toBe(true);
     const fuel0 = utilities.fuelMinutes(cocina);
-    run(sim, r.time, undefined, 0.5);
+    cook(sim, cocina, r.time, 0.5);
     expect(made(sim, ah, 'pescado_ahumado')).toBe(ahu0 + 3);
     expect(made(sim, cocina, 'pescado_asado') + countItem(mod(sim, 'almacen').inventory, 'pescado_asado')).toBe(asa0 + 3);
     // El ahumadero no tiene fogón que vigilar ni gasta la leña de la cocina.
@@ -2955,7 +3002,7 @@ describe('ola 4: lo que fabricas va a tu mochila', () => {
     inv.slots = inv.slots.map(() => null);
     give(sim, { madera: 2, cuerda: 2, chatarra: 8 });
     expect(sim.queueCraft(banco.id, 'cana').ok).toBe(true);
-    run(sim, 11);
+    hammerOut(sim, banco);
     const at = inv.slots.findIndex((s) => s?.id === 'cana');
     expect(at).toBeGreaterThanOrEqual(0);
     expect(at).toBeLessThan(8);
@@ -2963,7 +3010,7 @@ describe('ola 4: lo que fabricas va a tu mochila', () => {
     expect(texts(notes, new RegExp(`^Caña de pescar lista en el banco de trabajo \\(a la barra · ${at + 1}\\)$`))).toHaveLength(1);
     // Un material va a la mochila (fuera de la barra rápida).
     expect(sim.queueCraft(banco.id, 'tornillos').ok).toBe(true);
-    run(sim, 10);
+    hammerOut(sim, banco);
     expect(inv.slots.findIndex((s) => s?.id === 'tornillos')).toBeGreaterThanOrEqual(8);
     expect(countItem(banco.inventory, 'tornillos')).toBe(0);
     expect(texts(notes, /^Tornillería lista en el banco de trabajo \(a la mochila\)$/)).toHaveLength(1);
@@ -2976,7 +3023,7 @@ describe('ola 4: lo que fabricas va a tu mochila', () => {
     expect(sim.queueCraft(banco.id, 'tornillos').ok).toBe(true);
     const inv = sim.state.player.inventory;
     inv.slots = inv.slots.map(() => ({ id: 'plastico', qty: 999 }));
-    run(sim, 10);
+    hammerOut(sim, banco);
     expect(countItem(banco.inventory, 'tornillos')).toBe(4);
     expect(texts(notes, /^Tornillería lista en el banco de trabajo \(mochila llena: en la bandeja\)$/)).toHaveLength(1);
     // (Lo de los gatitos, `by: 'npc'`, va siempre a la bandeja: ver «los trabajos de habitantes…».)
