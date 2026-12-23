@@ -537,6 +537,7 @@ function needPhrase(a: Agent, s: Sim, goal: string): string {
     case 'sueno': return isNight(s.tick) ? `es de noche y está ${gx(a, 'cansado', 'cansada')}` : `está ${gx(a, 'agotado', 'agotada')}`;
     case 'dolor': { const w = worstInjury(a); return w ? (w.kind === 'fiebre' ? 'tiene fiebre' : `le duele ${partName(w.part)}`) : 'le duele el cuerpo'; }
     case 'miedo': return 'tiene miedo';
+    case 'refugio': return 'hay tormenta';
     case 'cobijo': return a.home ? 'quiere mudarse' : 'no tiene dónde vivir';
     case 'reconocer': return 'no conoce la isla';
     case 'campamento': return s.camp?.lit ? 'cae la tarde y no tiene techo' : 'cae la tarde y no hay fuego';

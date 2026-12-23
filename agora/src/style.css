@@ -305,7 +305,7 @@ body.apuntando #view{cursor:crosshair}
 @media (max-width:820px){
   #hud #dones{bottom:calc(58px + env(safe-area-inset-bottom,0px));padding:6px 8px 7px}
   body.sheet-alma #hud #dones,body.sheet-pueblo #hud #dones{display:none}
-  .don{width:50px;height:44px}
+  .don{width:46px;height:44px}
   #apuntar{bottom:calc(132px + env(safe-area-inset-bottom,0px))}
   #cartas{top:calc(134px + env(safe-area-inset-top,0px))}
   .carta .tt{display:none}

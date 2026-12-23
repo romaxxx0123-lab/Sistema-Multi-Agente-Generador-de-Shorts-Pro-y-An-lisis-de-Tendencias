@@ -74,7 +74,7 @@ const MAX_STRUCT: Partial<Record<SKind, number>> = {
 
 /** Lo que pasó y dónde: la pantalla lo muestra (carteles, avisos, chispas) y suena. No cambia la simulación. */
 export type FxKind = 'nace' | 'muere' | 'pareja' | 'boda' | 'casa' | 'primera' | 'hallazgo' | 'fuego' | 'pelea' | 'incendio'
-  | 'naufrago' | 'descubre' | 'era' | 'lluvia' | 'escampa' | 'rayo' | 'frutos' | 'inspira' | 'despegue' | 'bote' | 'fiesta';
+  | 'naufrago' | 'descubre' | 'era' | 'lluvia' | 'escampa' | 'rayo' | 'frutos' | 'inspira' | 'despegue' | 'bote' | 'fiesta' | 'tormenta' | 'calma';
 export interface Fx { id: number; k: FxKind; x: number; z: number; t: number; text: string; who: number; }
 
 /** Muro mínimo (por su nivel) de lo que no puede ser de troncos. */
@@ -122,7 +122,10 @@ export class Sim {
   fleet: Bote[] = []; boatSeq = 1;               // los botes de la isla (ver boats.ts)
   fiestas = 0;                                    // cuántas fiestas del desembarco se hicieron
   found = new Set<string>();                     // lo que ya se encontró al reconocer la isla el primer día
-  weather = { rain: 0, until: 0, natural: true, was: false };   // la lluvia: cuánto llueve ahora (0..1) y hasta cuándo
+  weather = { rain: 0, until: 0, natural: true, was: false,     // la lluvia: cuánto llueve ahora (0..1) y hasta cuándo
+    storm: 0, stormAt: 0, stormEnd: 0, power: 0,                 // la tormenta: cuán fuerte ahora, cuándo llega y cuándo pasa
+    windDir: 0, wind: 0.12, lastStorm: -1e9, omen: true,         // el viento: hacia dónde sopla y cuánto (0..1); omen: se la vio venir
+    toll: [0, 0, 0, 0] as number[], last: [0, 0, 0, 0] as number[] };   // lo que deja (y lo que dejó la última): botes volcados, perdidos, ahogados, árboles
   rainedAt = -1e9;                               // la última vez que llovió (la tierra rinde más unos días)
   fx: Fx[] = []; private fxSeq = 0;
   shore: { x: number; z: number }[] | null = null;  // las playas de la isla grande (adonde el mar trae náufragos)          // cuándo se perdió (o se torció el tobillo) cada uno por última vez

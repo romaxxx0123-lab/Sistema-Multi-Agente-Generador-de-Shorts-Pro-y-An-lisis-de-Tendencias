@@ -182,7 +182,7 @@ function lesson(s: Sim, c: Chat, A: Agent, B: Agent, say: Say, sd: Sd) {
 }
 
 type Say = (x: Agent, text: string, tone?: Tone, k?: Line['k']) => void;
-type Sd = (k: string | number) => number;
+export type Sd = (k: string | number) => number;
 
 /** El saludo, y cómo le contesta el otro (lo que se le nota, sin el porqué: el porqué viene después, si viene). */
 function hello(s: Sim, c: Chat, A: Agent, B: Agent, say: Say, sd: Sd) {
@@ -321,6 +321,18 @@ function conjura(s: Sim, c: Chat, A: Agent, B: Agent, say: Say, sd: Sd) {
   say(B, p.res === 'si' ? pick(['Contá conmigo.', 'Decime cuándo.'], sd('cj2')) : p.res === 'no' ? pick([`¿Estás loc${o_(A)}? No quiero saber nada.`, 'Yo no me meto en eso.'], sd('cj2')) : pick(['Mmm… dejame pensarlo.', 'No sé… es peligroso.'], sd('cj2')), 'susurro');
 }
 
+/** Lo que dice alguien de la tormenta que pasó: lo suyo primero (si se le dio vuelta el bote), después lo que dejó. */
+export function stormAfter(s: Sim, B: Agent, sd: Sd): string {
+  const w = s.weather, since = w.lastStorm - TICKS_PER_DAY;
+  const mine = B.mem.find(m => m.t >= since && m.text.startsWith('La tormenta me dio vuelta'));
+  if (mine) return pick(['Ni me hables: se me dio vuelta el bote. Llegué nadando.', 'Casi no la cuento. Se me dio vuelta el bote en el mar.'], sd('ta'));
+  const gone = s.agents.find(x => !x.alive && x.cause === 'se ahogó en la tormenta' && x.deathTick >= since);
+  if (gone) return pick([`Sí… y ${gone.name} no volvió del mar.`, `No puedo creer lo de ${gone.name}.`], sd('ta'));
+  const [cap, lost, , trees] = w.last;
+  if (cap) return lost ? 'Dicen que el mar se llevó un bote. Hecho astillas.' : 'Dicen que a uno se le dio vuelta el bote. Llegó nadando.';
+  if (trees) return pick([trees > 1 ? 'Los rayos partieron unos árboles enormes.' : 'Un rayo partió un árbol enorme.', 'Toda la noche tronó. No pegué un ojo.'], sd('ta'));
+  return pick(['Toda la noche sopló. No pegué un ojo.', 'Por suerte no pasó nada.', 'Pensé que se volaba el techo.'], sd('ta'));
+}
 /** Charla de paso: de lo que hay a mano (el tiempo, la hora, el trabajo, la obra, los chicos, la isla). */
 function smallTalk(s: Sim, c: Chat, A: Agent, B: Agent, kids: boolean, hadNews: boolean, say: Say, sd: Sd) {
   const H = hourOf(s.tick), rain = s.weather.rain > 0.25;
@@ -330,7 +342,8 @@ function smallTalk(s: Sim, c: Chat, A: Agent, B: Agent, kids: boolean, hadNews: 
   if (kids) {
     add(3, both(pick(['¿Jugamos a la mancha?', '¿Jugamos a las escondidas?', '¿Vamos a buscar caracoles a la playa?', '¿Hacemos una carrera hasta el árbol?'], sd('j')),
       pick(['¡Dale! ¡Vos la llevás!', 'Bueno, pero un rato, que me llaman.', '¡Sí! ¡Yo primero!', '¡Te gano!'], sd('j2')), 'feliz', 'feliz'));
-    if (rain) add(2, both('¡Mirá cómo llueve!', '¡Vamos a saltar en los charcos!', 'feliz', 'risa'));
+    if (s.weather.storm > 0.4) add(4, both(pick(['¡¿Viste ese rayo?!', '¡Qué trueno!'], sd('kt')), pick(['¡Tengo miedo!', '¡Contá hasta cinco y viene otro!', '¡Me tapo los oídos!'], sd('kt2')), 'feliz', 'triste'));
+    else if (rain) add(2, both('¡Mirá cómo llueve!', '¡Vamos a saltar en los charcos!', 'feliz', 'risa'));
     add(1, both(pick(['¿Sabés silbar?', 'Mi papá dice que hay monstruos en el mar.', '¿Viste el perro de al lado?'], sd('j3')), pick(['¡Obvio! Mirá…', '¡Mentira! ¿En serio?', '¡Sí! Es re bueno.'], sd('j4'))));
     return pickW(opts, sd('st')).run();
   }
@@ -342,7 +355,10 @@ function smallTalk(s: Sim, c: Chat, A: Agent, B: Agent, kids: boolean, hadNews: 
     add(2.4, both(pick([`${cap(callTo(A, B))}, ¿puedo ir a jugar?`, `¡${cap(callTo(A, B))}, mirá lo que encontré!`, `${cap(callTo(A, B))}, tengo hambre.`], sd('kp')),
       pick(['Sí, pero volvé antes de que oscurezca.', '¡Qué lindo! ¿Dónde estaba?', 'Ya comemos. Aguantá un poquito.'], sd('kp2')), 'feliz', 'n'));
   if (c.fire) add(3, both(pick(['Qué lindo el fuego, ¿no?', 'Esta noche refresca.', '¿Te acordás del barco?'], sd('f')), pick(['Sí. Da gusto.', 'Arrimate, que hay lugar.', 'Cómo olvidarlo. Parece que fue hace mucho.'], sd('f2'))));
-  if (rain) add(2.5, both(pick(['¡Qué manera de llover!', 'Llueve y llueve…'], sd('ll')), A.know.has('agricultura') || B.know.has('agricultura') ? 'Mejor. La tierra lo necesita.' : pick(['Ojalá pare pronto.', 'Mejor, así no hay que regar.'], sd('ll2'))));
+  if (s.weather.storm > 0.4) add(4, both(pick(['¡Qué tormenta!', '¡Cómo sopla!', 'Hacía mucho que no veía una así.'], sd('tt')),
+    s.boatOf(B) ? pick(['Menos mal que volví a tiempo del mar.', 'Mi bote… ojalá aguante amarrado.'], sd('tt2')) : pick(['Ni se te ocurra salir.', 'Que pase pronto…', '¿Habrán vuelto todos del mar?'], sd('tt2'))));
+  else if (s.tick - s.weather.lastStorm < 96 && s.weather.lastStorm > 0) add(2.2, both(pick(['¿Viste la tormenta?', 'Qué tormenta la de ayer, ¿eh?'], sd('tp')), stormAfter(s, B, sd)));
+  else if (rain) add(2.5, both(pick(['¡Qué manera de llover!', 'Llueve y llueve…'], sd('ll')), A.know.has('agricultura') || B.know.has('agricultura') ? 'Mejor. La tierra lo necesita.' : pick(['Ojalá pare pronto.', 'Mejor, así no hay que regar.'], sd('ll2'))));
   if (H >= 21 || H < 4.5) add(2, both('Ya es tarde. Me voy a dormir.', pick(['Que descanses.', 'Hasta mañana.'], sd('n'))));
   if (H >= 5 && H < 8) add(1.4, both(pick(['¡Qué temprano!', 'Madrugaste, eh.'], sd('m')), pick(['El que madruga…', 'Hay mucho que hacer.'], sd('m2'))));
   // qué anda haciendo el otro

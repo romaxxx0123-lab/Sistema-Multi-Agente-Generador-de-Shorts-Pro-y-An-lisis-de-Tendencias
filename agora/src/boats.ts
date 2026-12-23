@@ -19,6 +19,7 @@ export interface Bote {
   out: number;                   // quién lo tiene en el agua (0: amarrado)
   color: number;                 // de qué color lo pintó
   maker: number;                 // quién lo hizo
+  adrift?: { x: number; z: number; t: number };   // dado vuelta por la tormenta: flota quilla arriba hasta que el mar lo devuelve
 }
 export const BOAT: Record<BoatKind, { label: string; fem: boolean; speed: number; wood: number; work: number; reach: number; life: number }> = {
   canoa:  { label: 'canoa',  fem: true,  speed: 0.55, wood: 8,  work: 22, reach: 15, life: 10 },
@@ -158,10 +159,10 @@ export function dailyBoats(s: Sim) {
       if (heir && o) s.log(`${heir.name} se queda con ${elBote(b.kind)} de ${o.name}`, 'neutral');
     }
   }
-  const gone = s.fleet.filter(b => b.hp <= 0 && !b.out);
+  const gone = s.fleet.filter(b => b.hp <= 0 && !b.out && !b.adrift);
   for (const b of gone) {
     const o = s.byId(b.owner);
     if (o && o.alive && b.prog >= 1) s.log(`${elBote(b.kind)[0].toUpperCase()}${elBote(b.kind).slice(1)} de ${o.name} ya no flota: se deshizo de viejo`, 'neutral');
   }
-  if (gone.length) s.fleet = s.fleet.filter(b => !(b.hp <= 0 && !b.out));
+  if (gone.length) s.fleet = s.fleet.filter(b => !gone.includes(b));
 }

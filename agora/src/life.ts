@@ -48,6 +48,7 @@ export function deathText(a: Agent, cause: string): string {
   if (cause === 'enfermedad') return 'murió de una enfermedad';
   if (cause === 'fiebres de la infancia') return 'murió de fiebres';
   if (cause === 'sus heridas') return 'murió de sus heridas';
+  if (cause.startsWith('se ')) return cause;                            // «se ahogó en la tormenta»
   const fight = cause.match(/^heridas tras la pelea con (.+)$/);
   if (fight) return `murió de las heridas de la pelea con ${fight[1]}`;
   return `murió: ${cause}`;

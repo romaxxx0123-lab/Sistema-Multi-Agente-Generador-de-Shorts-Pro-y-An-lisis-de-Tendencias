@@ -30,6 +30,11 @@ export function barkOf(s: Sim, a: Agent, sd: number): Line | null {
   if (op === 'dormir') return (sd % 4 === 0) ? L(a.id, 'Zzz…', 'susurro') : null;
   if (a.lost) return say(y < 14 ? ['¡Ma! ¡Pa! ¿Dónde están?', 'Tengo miedo…', 'No sé volver…'] : ['¿Por dónde era?', 'Me perdí…'], 'triste');
   if (op === 'huir') return say(['¡Socorro!', '¡Ayuda!', '¡Corran!', '¡Que alguien me ayude!'], 'enojo');
+  if (op === 'nadar') return say(['¡Socorro!', '¡Aguantá… ya falta poco!', '¡La orilla… la orilla!', '¡Ayuda!'], 'enojo');
+  if (a.plan?.goal === 'refugio' && s.weather.storm > 0.4) {                  // la tormenta encima
+    if (op === 'esperar') return sd % 3 === 0 ? say(y < 13 ? ['¡Otro trueno!', '¿Ya pasa?', 'Tengo miedo…'] : ['Que pase pronto…', 'Cómo sopla…', 'Ojalá aguante el techo.', '¿Habrán vuelto todos del mar?'], y < 13 ? 'triste' : 'susurro') : null;
+    return say(y < 13 ? ['¡Mamá!', '¡Corré, corré!', '¡Qué miedo!'] : ['¡A casa, rápido!', '¡Cuidado con los rayos!', '¡Qué tormenta!', '¡Corran!'], 'enojo');
+  }
   if (op === 'golpear') {
     const b = s.byId(st!.a1);
     return say(b ? [`¡Tomá, ${b.name}!`, '¡Te lo buscaste!', `¡Esto es por lo que hiciste!`] : ['¡Tomá!'], 'enojo');
@@ -114,6 +119,10 @@ function work(s: Sim, a: Agent, op: string, s1: string, a1: number, sd: number):
     case 'hacerBote': {
       const b = s.boatById(a1);
       return say(b && b.prog > 0.75 ? ['¡Ya casi flota!', 'Un poco de brea acá…', 'Mañana lo echo al agua.'] : ['Una tabla más…', 'Que no le entre agua.', 'Este va a flotar.', 'Derechito, la quilla.']);
+    }
+    case 'arreglarBote': {
+      const b = s.boatById(a1);
+      return say(b && b.hp > 0.8 ? ['Un poco de brea y listo.', 'Ya casi.', 'Esta tabla no se sale más.'] : ['Mirá cómo lo dejó la tormenta…', 'Esta tabla está partida.', 'Por acá le entraba el agua.', 'Hay que cambiarle el fondo.']);
     }
     case 'hierba': return say(['Esta sirve para la fiebre.', 'Esta no, que es amarga.', 'Hojas de las buenas.']);
     case 'fabricar': case 'turno': return craft(s, a, s1 as Item, a1, sd);

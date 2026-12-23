@@ -94,6 +94,9 @@ export function noteStep(d: Day, a: Agent, s: Sim) {
   } else if (st.op === 'hacerBote') {
     const b = s.boatById(st.a1);
     text = b ? `trabajé en mi ${b.kind === 'bote' ? 'bote' : b.kind}` : 'empecé a hacer un bote';
+  } else if (st.op === 'arreglarBote') {
+    const b = s.boatById(st.a1);
+    text = `arreglé mi ${b ? b.kind : 'bote'}`;
   }
   else if (st.op === 'abastecer' && st.label === 'poner precio') {   // el que vende: «puse precio» → «atendí mi mercado»
     const site = s.structById(st.a1), b = site ? s.byId(site.owner) : undefined;

@@ -38,6 +38,15 @@ const HIT_OF: Partial<Record<Gear, Hit>> = { hacha: 'hacha', hachaP: 'hacha', pi
 const HAUL_OPS = new Set(['entregar', 'guardar', 'abastecer', 'vender', 'regalar', 'soltar']);   // pasos que llevan la carga a algún lado
 const HAIR = [0x2b1d14, 0x3d2a1c, 0x1a1512, 0x6b4a2e, 0xb08a4e, 0x8a3e22];
 const AX = new THREE.Vector3(1, 0, 0);          // el eje de los hombros y las caderas (la figura mira hacia +Z)
+// la marejada de la tormenta: olas largas que corren con el viento. La misma cuenta en la placa (para el agua) y acá
+// (para lo que flota: botes, gente nadando), así suben y bajan juntos
+const SWELL_GLSL = `float swellV(vec2 p, float t, vec2 wd){ float a = dot(p, wd), b = dot(p, vec2(-wd.y, wd.x));
+  return 0.55 * sin(a * 0.11 - t * 1.25 + sin(b * 0.035) * 1.4) + 0.3 * sin(a * 0.23 + b * 0.07 - t * 1.9); }`;
+const SWELL_H = 0.65;                            // cuánto sube y baja el agua con la tormenta entera
+function swellV(x: number, z: number, t: number, dx: number, dz: number): number {
+  const a = x * dx + z * dz, b = -x * dz + z * dx;
+  return 0.55 * Math.sin(a * 0.11 - t * 1.25 + Math.sin(b * 0.035) * 1.4) + 0.3 * Math.sin(a * 0.23 + b * 0.07 - t * 1.9);
+}
 
 /** Techo a dos aguas: prisma con la cumbrera a lo largo de x, subdividido para que se vean las hileras. */
 function prism(len: number, halfDepth: number, height: number, steps = 5): THREE.BufferGeometry {
@@ -399,6 +408,10 @@ export class Renderer {
   rain!: THREE.InstancedMesh;     // la lluvia: gotas que caen alrededor de lo que se mira
   private drops: Float32Array = new Float32Array(0);
   rainLevel = 0;                  // cuánto llueve en pantalla (sigue al clima de a poco)
+  stormLevel = 0;                 // cuánta tormenta en pantalla: el mar picado, el cielo negro, el viento
+  private wdx = 1; private wdz = 0;   // hacia dónde sopla (y corren las olas, las nubes, la lluvia)
+  private flash = 0;              // el fogonazo del relámpago en todo el cielo
+  private seaP = { y: 0, pitch: 0, roll: 0 };
   sparks!: THREE.InstancedMesh;   // chispas: frutos, inspiración, el golpe del rayo
   private sp = { x: new Float32Array(360), y: new Float32Array(360), z: new Float32Array(360), vx: new Float32Array(360), vy: new Float32Array(360), vz: new Float32Array(360), life: new Float32Array(360), max: new Float32Array(360), col: new Uint32Array(360), n: 0 };
   beacons: [number, number, number][] = [];   // luces rojas en lo alto (antena, rascacielos): titilan de noche
@@ -407,6 +420,7 @@ export class Renderer {
   private rocketT = -1; private rocketV = 0;
   bolt!: THREE.Group;             // el rayo: unos tramos quebrados, un instante
   private boltT = -1;
+  private driftR = new Map<number, { x: number; z: number }>();   // dónde se ve el bote a la deriva (suave)
   boltLight!: THREE.PointLight;
   private fly: { x0: number; z0: number; x1: number; z1: number; d0: number; d1: number; t: number; dur: number } | null = null;
   private propsTick = -1;
@@ -481,6 +495,7 @@ export class Renderer {
   onSplash?: (x: number, z: number) => void;
   private ripples: { m: THREE.Mesh; t: number; s: number }[] = [];
   private fishes: { m: THREE.Mesh; t: number; x: number; z: number; dx: number; dz: number }[] = [];
+  private foam: THREE.Mesh[] = []; private nFoam = 0; private foamMat?: THREE.MeshBasicMaterial;
   private nextJump = 0;
   private gM = new THREE.Matrix4(); private tM = new THREE.Matrix4(); private hM = new THREE.Matrix4(); private lM = new THREE.Matrix4(); private uM = new THREE.Matrix4();
   private gQ = new THREE.Quaternion(); private gV = new THREE.Vector3(); private gS = new THREE.Vector3();
@@ -598,15 +613,18 @@ export class Renderer {
   }
   /** Las nubes, corridas por el viento (dan la vuelta al llegar al borde). */
   private syncClouds(dt: number, light: number) {
-    const d = this.dummy, wind = 1.6 + this.rainLevel * 3;
+    const st = this.stormLevel, d = this.dummy, wind = 1.6 + this.rainLevel * 3 + st * 10;
     const mat = this.clouds.material as THREE.MeshLambertMaterial;
-    mat.emissiveIntensity = 0.08 + light * 0.62;
-    mat.color.setScalar(1 - this.rainLevel * 0.45);
+    mat.emissiveIntensity = (0.08 + light * 0.62) * (1 - st * 0.55) + this.flash * 0.9;
+    mat.color.setScalar(1 - this.rainLevel * 0.45 - st * 0.3);
+    const ux = lerp(1, this.wdx, st), uz = this.wdz * st, un = Math.hypot(ux, uz) || 1;   // sin tormenta, la brisa de siempre
     let i = 0;
     const cp = this.cam.position;
     for (const p of this.cloudPuffs) {
-      p.x += wind * dt * (this.fastForward ? 6 : 1);
-      if (p.x > 430) p.x -= 860;
+      const ff = wind * dt * (this.fastForward ? 6 : 1);
+      p.x += ff * ux / un; p.z += ff * uz / un;
+      if (p.x > 430) p.x -= 860; else if (p.x < -430) p.x += 860;
+      if (p.z > 430) p.z -= 860; else if (p.z < -430) p.z += 860;
       const dx = p.x - cp.x, dy = p.y - cp.y, dz = p.z - cp.z, rr = Math.max(p.sx, p.sz) + 20;
       if (dx * dx + dy * dy + dz * dz < rr * rr) continue;            // la cámara no atraviesa nubes: la que está muy cerca no se dibuja
       d.position.set(p.x, p.y, p.z); d.rotation.set(0, 0, 0); d.scale.set(p.sx, p.sy, p.sz); d.updateMatrix();
@@ -675,37 +693,68 @@ export class Renderer {
     depthTex.magFilter = THREE.LinearFilter; depthTex.minFilter = THREE.LinearFilter; depthTex.needsUpdate = true;
     const mat = new THREE.ShaderMaterial({
       uniforms: {
-        time: { value: 0 }, depthTex: { value: depthTex }, light: { value: 1 }, wet: { value: 0 },
+        time: { value: 0 }, depthTex: { value: depthTex }, light: { value: 1 }, wet: { value: 0 }, storm: { value: 0 }, wdir: { value: new THREE.Vector2(1, 0) },
         sunDir: { value: new THREE.Vector3(0, 1, 0) }, sunCol: { value: new THREE.Color(0xfff0d0) }, sunUp: { value: 1 },
         skyTop: { value: new THREE.Color(0x3d72b4) }, skyBot: { value: new THREE.Color(0xd8e4ea) },
         fogCol: { value: new THREE.Color(0xbfc9c0) }, fogNear: { value: 120 }, fogFar: { value: 420 }, glow: { value: 0 },
       },
-      vertexShader: 'varying vec3 vW; void main(){ vec4 w = modelMatrix * vec4(position, 1.0); vW = w.xyz; gl_Position = projectionMatrix * viewMatrix * w; }',
-      fragmentShader: `uniform float time; uniform sampler2D depthTex; uniform float light; uniform float wet;
+      vertexShader: `uniform float time; uniform float storm; uniform vec2 wdir; uniform sampler2D depthTex; varying vec3 vW;
+        ${SWELL_GLSL}
+        void main(){
+          vec4 w = modelMatrix * vec4(position, 1.0);
+          if (storm > 0.001) {                                             // con tormenta, el mar sube y baja (no en la orilla)
+            vec2 g = (w.xz + ${(WORLD / 2).toFixed(1)}) / ${TILE.toFixed(1)};
+            float edge = min(min(g.x, g.y), min(${MAP.toFixed(1)} - g.x, ${MAP.toFixed(1)} - g.y));
+            float dep = mix(1.0, texture2D(depthTex, (g + 0.5) / ${(MAP + 1).toFixed(1)}).r, smoothstep(0.0, 12.0, edge)) * 8.0;
+            w.y += swellV(w.xz, time, wdir) * storm * smoothstep(0.4, 3.0, dep) * ${SWELL_H.toFixed(2)};
+          }
+          vW = w.xyz; gl_Position = projectionMatrix * viewMatrix * w; }`,
+      fragmentShader: `uniform float time; uniform sampler2D depthTex; uniform float light; uniform float wet; uniform float storm; uniform vec2 wdir;
+        ${SWELL_GLSL}
         uniform vec3 sunDir; uniform vec3 sunCol; uniform float sunUp; uniform vec3 skyTop; uniform vec3 skyBot;
         uniform vec3 fogCol; uniform float fogNear; uniform float fogFar; uniform float glow; varying vec3 vW;
+        float h12(vec2 p){ vec3 p3 = fract(vec3(p.xyx) * 0.1031); p3 += dot(p3, p3.yzx + 33.33); return fract((p3.x + p3.y) * p3.z); }
+        float vn(vec2 p){ vec2 i = floor(p), f = fract(p); f = f * f * (3.0 - 2.0 * f);
+          return mix(mix(h12(i), h12(i + vec2(1.0, 0.0)), f.x), mix(h12(i + vec2(0.0, 1.0)), h12(i + vec2(1.0, 1.0)), f.x), f.y); }
         void main(){
           vec2 g = (vW.xz + ${(WORLD / 2).toFixed(1)}) / ${TILE.toFixed(1)};
           float edge = min(min(g.x, g.y), min(${MAP.toFixed(1)} - g.x, ${MAP.toFixed(1)} - g.y));
           float inside = smoothstep(0.0, 12.0, edge);                       // hacia el borde del mapa, mar hondo (sin costura)
           float dep = mix(1.0, texture2D(depthTex, (g + 0.5) / ${(MAP + 1).toFixed(1)}).r, inside) * 8.0;
           vec2 p = vW.xz; float t = time; float dist = length(vW - cameraPosition);
-          float amp = (1.0 + wet * 0.9) / (1.0 + dist * 0.018);
+          float amp = (1.0 + wet * 0.9 + storm * 2.2) / (1.0 + dist * 0.018);
+          float k = storm * smoothstep(0.4, 3.0, dep);
+          float sw0 = swellV(p, t, wdir), sw1 = swellV(p + vec2(0.7, 0.0), t, wdir), sw2 = swellV(p + vec2(0.0, 0.7), t, wdir);
           vec2 gr = vec2(
             0.08 * cos(p.x * 0.31 + p.y * 0.12 + t * 1.05) + 0.05 * cos(p.x * 0.73 - p.y * 0.47 + t * 1.6 + sin(p.y * 0.11)) + 0.03 * cos(p.x * 1.63 + p.y * 1.37 + t * 2.4) + 0.02 * cos(p.x * 2.9 - p.y * 0.7 + t * 3.1),
             0.08 * cos(p.y * 0.27 - p.x * 0.13 - t * 0.95) + 0.05 * cos(p.y * 0.81 + p.x * 0.53 + t * 1.45 + sin(p.x * 0.09)) + 0.03 * cos(p.y * 1.97 - p.x * 1.21 - t * 2.7) + 0.02 * cos(p.y * 3.3 + p.x * 0.9 - t * 3.4)) * amp;
+          gr += vec2(sw1 - sw0, sw2 - sw0) / 0.7 * k * ${SWELL_H.toFixed(2)} * 1.6;   // la pendiente de la ola
           vec3 n = normalize(vec3(-gr.x, 1.0, -gr.y));
           vec3 V = normalize(cameraPosition - vW);
           float fres = pow(1.0 - clamp(dot(n, V), 0.0, 1.0), 4.0);
           vec3 base = mix(vec3(0.13, 0.55, 0.53), vec3(0.025, 0.14, 0.26), smoothstep(0.0, 3.5, dep)) * light * light;
+          base = mix(base, vec3(0.05, 0.1, 0.11) * light, storm * 0.55);         // con tormenta: gris verdoso, revuelto
           vec3 R = reflect(-V, n);
           vec3 refl = mix(skyBot, skyTop, clamp(R.y * 1.6, 0.0, 1.0));
           vec3 col = mix(base, refl, 0.12 + fres * 0.6);
           vec3 H = normalize(sunDir + V);
           col += sunCol * pow(max(dot(n, H), 0.0), 240.0) * 2.4 * sunUp * (1.0 - wet * 0.85);
-          float shore = (1.0 - smoothstep(0.0, 0.6, dep)) * inside;
-          float band = 0.5 + 0.5 * sin(dep * 20.0 - t * 1.7 + sin(p.x * 0.35 + p.y * 0.27) * 2.0);
+          float shore = (1.0 - smoothstep(0.0, 0.6 + storm * 1.6, dep)) * inside;   // con tormenta, la rompiente se abre
+          float band = 0.5 + 0.5 * sin(dep * (20.0 - storm * 11.0) - t * (1.7 + storm * 2.2) + sin(p.x * 0.35 + p.y * 0.27) * 2.0);
           float foam = shore * (0.4 + 0.6 * band);
+          // las crestas que rompen (espuma blanca en lo alto de la ola) y las estrías que deja el viento
+          // (ruido, no senos: con senos sale un damero). Las crestas, alargadas de través al viento y más donde la ola está alta;
+          // las estrías, finas y largas a favor del viento. Lejos, donde el ruido ya no se distingue, un blanqueo parejo.
+          if (k > 0.002) {
+            vec2 q = vec2(dot(p, wdir), dot(p, vec2(-wdir.y, wdir.x)));
+            float n1 = vn(q * vec2(0.7, 0.36) - vec2(t * 1.5, t * 0.1));
+            float n2 = vn(mat2(0.8, -0.6, 0.6, 0.8) * q * 1.45 + vec2(t * 0.6, 3.7));
+            float crest = smoothstep(-0.1, 0.75, sw0);
+            float caps = smoothstep(0.66, 0.73, n1 * 0.62 + n2 * 0.38 + (crest - 0.55) * 0.34) * k;
+            float streak = smoothstep(0.72, 0.86, vn(vec2(q.x * 0.05 - t * 0.06, q.y * 1.2))) * smoothstep(0.4, 0.7, n2) * k * 0.45;
+            float near = 1.0 - smoothstep(60.0, 190.0, dist);
+            foam = max(foam, clamp(mix(k * 0.08, caps * 1.2 + streak, near), 0.0, 0.85));
+          }
           col = mix(col, vec3(0.92, 0.95, 0.96) * (0.05 + 0.95 * light * light), clamp(foam, 0.0, 1.0) * 0.8);
           float a = max(mix(0.55, 1.0, smoothstep(0.0, 5.0, dep)), foam * 0.9);
           float toward = pow(max(dot(normalize(-V.xz + 1e-4), normalize(sunDir.xz + 1e-4)), 0.0), 2.5);
@@ -717,9 +766,10 @@ export class Renderer {
         }`,
       transparent: true, depthWrite: false,
     });
-    const g = new THREE.PlaneGeometry(1800, 1800, 1, 1);
+    const g = new THREE.PlaneGeometry(1800, 1800, 256, 256);              // fina, para que la marejada de la tormenta se vea
     g.rotateX(-Math.PI / 2);
     this.water = new THREE.Mesh(g, mat);
+    this.water.frustumCulled = false;
     this.water.position.y = 0.08;
     this.scene.add(this.water);
   }
@@ -1040,6 +1090,7 @@ export class Renderer {
       px = nx; py = ny; pz = nz;
     }
     this.bolt.visible = true; this.boltT = 0;
+    this.flash = 1;
     this.boltLight.position.set(x, y0 + 6, z);
     this.burst(x, y0 + 0.5, z, 26, 0xfff2b0, 3.5, 3.4, 0.9);
   }
@@ -1072,13 +1123,18 @@ export class Renderer {
   private syncWeather(dt: number) {
     const s = this.sim;
     this.rainLevel += ((s.weather?.rain ?? 0) - this.rainLevel) * Math.min(1, dt * 0.8);
+    this.stormLevel += ((s.weather?.storm ?? 0) - this.stormLevel) * Math.min(1, dt * 0.6);
+    const wd = s.weather?.windDir ?? 0; this.wdx = Math.cos(wd); this.wdz = Math.sin(wd);
+    this.flash = Math.max(0, this.flash - dt * 3.2);
+    const st = this.stormLevel, fall = 34 + st * 18, side = st * 15;          // con tormenta: más fuerte y de costado
+    const tx = Math.atan2(this.wdz * side, fall) * -1, tz = Math.atan2(this.wdx * side, fall);
     const n = Math.round((this.drops.length / 3) * this.rainLevel), d = this.dummy;
     for (let k = 0; k < n; k++) {
       const i = k * 3;
-      this.drops[i + 1] -= dt * 34;
-      if (this.drops[i + 1] < 0) { this.drops[i + 1] += 46; this.drops[i] = (Math.random() - 0.5) * 140; this.drops[i + 2] = (Math.random() - 0.5) * 140; }
+      this.drops[i + 1] -= dt * fall; this.drops[i] += dt * side * this.wdx; this.drops[i + 2] += dt * side * this.wdz;
+      if (this.drops[i + 1] < 0) { this.drops[i + 1] += 46; this.drops[i] = (Math.random() - 0.5) * 140 - this.wdx * side * 0.7; this.drops[i + 2] = (Math.random() - 0.5) * 140 - this.wdz * side * 0.7; }
       const x = this.target.x + this.drops[i], z = this.target.z + this.drops[i + 2];
-      d.position.set(x, s.world.heightAt(x, z) + this.drops[i + 1], z); d.rotation.set(0.12, 0, 0.08); d.scale.set(1, 1, 1); d.updateMatrix();
+      d.position.set(x, s.world.heightAt(x, z) + this.drops[i + 1], z); d.rotation.set(0.12 * (1 - st) + tx, 0, 0.08 * (1 - st) + tz); d.scale.set(1, 1 + st * 0.6, 1); d.updateMatrix();
       this.rain.setMatrixAt(k, d.matrix);
     }
     this.rain.count = n;
@@ -1729,7 +1785,8 @@ export class Renderer {
     }
     const sunDir = new THREE.Vector3(Math.cos(t) * 170, elev * 150, 60).normalize();
     const wet = this.rainLevel;                                          // con lluvia: más oscuro, más gris, más niebla
-    this.sun.intensity = clamp(elev * 1.6, 0, 1) * 2.3 * (1 - wet * 0.58);
+    const storm = this.stormLevel, fl = this.flash * this.flash;
+    this.sun.intensity = clamp(elev * 1.6, 0, 1) * 2.3 * (1 - wet * 0.58) * (1 - storm * 0.4);
     const warm = clamp(1 - Math.abs(elev) * 1.5, 0, 1);
     this.sun.color.setHSL(lerp(0.13, 0.055, warm), lerp(0.25, 0.85, warm) * (1 - wet * 0.7), 0.62);
     const sunC = this.sunC.copy(this.sun.color);                         // el cielo y el agua llevan el color del sol
@@ -1741,7 +1798,7 @@ export class Renderer {
       this.sun.intensity = 0.5 * moonUp;
       this.sun.color.setRGB(0.6, 0.7, 0.95);
     }
-    this.hemi.intensity = lerp(0.17, 0.82, twi) * (1 - wet * 0.12);   // de día, la sombra no es negra: la llena el cielo
+    this.hemi.intensity = lerp(0.17, 0.82, twi) * (1 - wet * 0.12 * twi) * (1 - storm * 0.25 * twi) + (1 - twi) * wet * 0.07 + fl * 1.1;   // de día, la sombra no es negra: la llena el cielo (y el relámpago)
     this.hemi.color.setHSL(lerp(0.62, 0.6, twi), lerp(0.45, 0.4, twi), lerp(0.55, 0.85, twi));   // de noche, luz de luna
     const skyMat = this.sky.material as THREE.ShaderMaterial;
     // colores tal como se ven en pantalla: cielo hondo arriba, horizonte claro; naranja sólo cerca de la salida y la puesta
@@ -1751,6 +1808,8 @@ export class Renderer {
     const topC = this.skyCols.nightTop.clone().lerp(this.skyCols.dayTop, twi).lerp(this.skyCols.duskTop, sunset * 0.35);
     const botC = this.skyCols.nightHor.clone().lerp(this.skyCols.dayHor, dayL).lerp(this.skyCols.sunHor, sunset * 0.15);
     if (wet > 0) { const grey = this.tmpC.setHSL(0.6, 0.05, 0.55 * dayL + 0.05, THREE.SRGBColorSpace); topC.lerp(grey, wet * 0.75); botC.lerp(grey, wet * 0.6); }
+    if (storm > 0) { const slate = this.tmpC.setHSL(0.57, 0.12, 0.2 * dayL + 0.03, THREE.SRGBColorSpace); topC.lerp(slate, storm * 0.7); botC.lerp(slate, storm * 0.45); }
+    if (fl > 0) { const white = this.tmpC.setRGB(0.82, 0.86, 0.98); topC.lerp(white, fl * 0.55); botC.lerp(white, fl * 0.6); }
     const glow = clamp(1 - Math.abs(elev + 0.04) / 0.3, 0, 1) * (1 - wet * 0.85);
     skyMat.uniforms.top.value.copy(topC); skyMat.uniforms.bot.value.copy(botC);
     skyMat.uniforms.sunDir.value.copy(sunDir); skyMat.uniforms.sunCol.value.copy(sunC);
@@ -1758,11 +1817,12 @@ export class Renderer {
     skyMat.uniforms.moon.value = THREE.MathUtils.smoothstep(-elev, 0.05, 0.3) * (1 - wet);
     const fog = this.scene.fog as THREE.Fog;
     fog.color.copy(botC).lerp(this.tmpC.setRGB(1, 0.55, 0.3), glow * 0.1);
-    fog.near = (100 + this.dolly * 0.6) * (1 - wet * 0.5); fog.far = (380 + this.dolly * 1.6) * (1 - wet * 0.45);   // desde lejos se ve más lejos
+    fog.near = (100 + this.dolly * 0.6) * (1 - wet * 0.5) * (1 - storm * 0.3); fog.far = (380 + this.dolly * 1.6) * (1 - wet * 0.45) * (1 - storm * 0.25);   // desde lejos se ve más lejos
     (this.stars.material as THREE.PointsMaterial).opacity = clamp(-elev * 2.4, 0, 0.9) * (1 - wet);
     this.sky.position.copy(this.cam.position); this.stars.position.copy(this.cam.position);   // el cielo va con quien mira
     const wm = (this.water.material as THREE.ShaderMaterial).uniforms;
-    wm.time.value = this.time; wm.light.value = lerp(0.16, 1, twi) * (1 - wet * 0.3); wm.wet.value = wet;
+    wm.time.value = this.time; wm.light.value = lerp(0.16, 1, twi) * (1 - wet * 0.3) * (1 - storm * 0.2) + fl * 0.5; wm.wet.value = wet;
+    wm.storm.value = storm; (wm.wdir.value as THREE.Vector2).set(this.wdx, this.wdz);
     if (elev < -0.04) { wm.sunDir.value.copy(md); wm.sunCol.value.setRGB(0.75, 0.82, 1); wm.sunUp.value = moonUp * 0.45; }
     else { wm.sunDir.value.copy(sunDir); wm.sunCol.value.copy(sunC); wm.sunUp.value = clamp(elev * 4, 0, 1); }
     wm.skyTop.value.copy(topC); wm.skyBot.value.copy(botC);
@@ -1770,7 +1830,7 @@ export class Renderer {
     this.syncClouds(dt, twi);
     this.waterLife();
     this.syncBoats(dt);
-    this.windU.time.value = this.time; this.windU.wind.value = 1 + wet * 2.2;
+    this.windU.time.value = this.time; this.windU.wind.value = 1 + wet * 2.2 + this.stormLevel * 3.2;
     if (Math.abs(s.tick - this.wearAt) >= 24) { this.wearAt = s.tick; this.syncWear(); }   // los caminos, cada tanto
     const night = day < 0.08;
     const lit = s.power;                                                  // con luz eléctrica, las ventanas brillan más blancas
@@ -1814,7 +1874,7 @@ export class Renderer {
 
     const d = this.dummy;
     let i = 0, nb = 0;
-    this.ng = 0; this.nr = 0;
+    this.ng = 0; this.nr = 0; this.nFoam = 0;
     this.syncDance();
     const escorts = new Set<number>();                                     // los que cargan a un náufrago al hombro
     for (const b of s.agents) if (b.alive && b.stranded && b.escort) escorts.add(b.escort);
@@ -1824,7 +1884,7 @@ export class Renderer {
       if (this.fastForward) { a.rx = lerp(a.rx, a.x, 0.5); a.rz = lerp(a.rz, a.z, 0.5); a.ry = lerp(a.ry, a.y, 0.5); }
       else if (a.id === this.ctrl) this.alongTrail(a);                      // a quien manejás lo frenan las paredes de verdad
       else { this.alongTrail(a, this.walk(a, occ.get(a.id))); const fl = this.walls.floorUnder(a.rx, a.rz); if (fl > a.ry) a.ry = fl; }
-      if (a.afloat) a.ry = 0;                                               // en el bote: sobre el agua, no sobre el fondo
+      if (a.afloat || a.swim) a.ry = 0;                                     // en el bote o nadando: sobre el agua, no sobre el fondo
       const dp = this.fastForward ? undefined : this.partyPose.get(a.id);  // bailando en la ronda de la fiesta
       if (dp) { const k = Math.min(1, dt * 5); a.rx = lerp(a.rx, dp.x, k); a.rz = lerp(a.rz, dp.z, k); a.ry = s.world.heightAt(a.rx, a.rz); }
       const y = ageYears(a);
@@ -1880,8 +1940,9 @@ export class Renderer {
         } else if (walk < 0.1 && op === 'hablar') { armA = -0.25 - Math.sin(this.time * 3 + a.id) * 0.25; }
         const bt = a.afloat ? s.boatById(a.afloat) : undefined;
         if (bt) {                                                          // sentado en el bote, meciéndose con el agua
-          const t = this.time + bt.id * 1.37;
-          this.fV.set(a.rx, Math.sin(t * 1.6) * 0.045 + (bt.kind === 'canoa' ? 0.1 : 0.24) + 0.05 - 0.58 * sc, a.rz);
+          const t = this.time + bt.id * 1.37, sp = this.sea(a.rx, a.rz, a.facing, t);
+          this.fV.set(a.rx, sp.y + (bt.kind === 'canoa' ? 0.1 : 0.24) + 0.05 - 0.58 * sc, a.rz);
+          this.fE.set(sp.pitch, -a.facing + Math.PI / 2, sp.roll, 'YXZ');
           seated = true;
           if (walk > 0.1) {
             if (bt.kind === 'canoa') { const sw = Math.sin(t * 3.4); armA = -1.15 + sw * 0.5; armB = -1.15 - sw * 0.5; }
@@ -1908,6 +1969,17 @@ export class Renderer {
         const k = Math.floor((this.time * 6.5 + a.id - 4.712389) / 6.283185), prev = this.strikeK.get(a.id);
         if (prev !== undefined && k !== prev) this.onStrike!(hk, a.rx, a.rz);
         this.strikeK.set(a.id, k);
+      }
+      if (a.swim && !a.stranded) {                                         // nadando: casi acostado, la cabeza afuera, crol y patada
+        const ph2 = this.time * 3.3 + a.id, lean = 1.2;
+        this.fE.set(lean, -a.facing + Math.PI / 2, Math.sin(ph2) * 0.25, 'YXZ');
+        this.fV.set(a.rx, 0.08 + this.swellAt(a.rx, a.rz) + 0.12 - 1.38 * sc * Math.cos(lean) + Math.sin(ph2 * 2) * 0.03, a.rz);
+        armA = -(ph2 % (Math.PI * 2)); armB = armA - Math.PI;
+        swing = Math.sin(this.time * 9 + a.id) * 0.28;
+        const fx = Math.cos(a.facing), fz = Math.sin(a.facing), hd = 1.38 * sc * Math.sin(lean);
+        this.foamAt(a.rx + fx * hd, a.rz + fz * hd, 0.85 + Math.sin(ph2 * 2) * 0.12, 0.55);          // la cabeza y los brazos revuelven el agua
+        this.foamAt(a.rx + fx * 0.1, a.rz + fz * 0.1, 0.55 + Math.abs(Math.sin(this.time * 9 + a.id)) * 0.2, 0.45);   // y la patada
+        if (!this.fastForward && Math.random() < dt * 3) this.ripple(a.rx + fx * hd, a.rz + fz * hd, 0.45);
       }
       let legA = swing, legB = -swing;
       if (seated) legA = legB = -1.15;
@@ -1976,6 +2048,7 @@ export class Renderer {
       i++;
     }
     this.bodies.count = i; this.heads.count = i; this.hair.count = i; this.legs.count = i * 2; this.arms.count = i * 2;
+    for (let k = this.nFoam; k < this.foam.length; k++) this.foam[k].visible = false;
     this.blankets.count = nb; this.blankets.instanceMatrix.needsUpdate = true;
     this.gear.count = this.ng; this.gearR.count = this.nr;
     for (const m of [this.gear, this.gearR]) { m.instanceMatrix.needsUpdate = true; if (m.instanceColor) m.instanceColor.needsUpdate = true; }
@@ -2118,7 +2191,7 @@ export class Renderer {
         case 'talar': r.g = inv.hacha ? 'hacha' : 'hachaP'; return r;
         case 'minar': case 'excavar': r.g = inv.pico ? 'pico' : 'mazo'; return r;
         case 'cavar': r.g = 'pala'; return r;
-        case 'obrar': case 'reformar': case 'fabricar': r.g = 'martillo'; return r;
+        case 'obrar': case 'reformar': case 'fabricar': case 'hacerBote': case 'arreglarBote': r.g = 'martillo'; return r;
         case 'forrajear': case 'hierba': case 'recoger': r.g = 'canasta'; return r;
         case 'atizar': r.g = 'palo'; return r;
         case 'turno': {
@@ -2161,15 +2234,35 @@ export class Renderer {
       const t = this.time + b.id * 1.37;
       let x = b.wx, z = b.wz, y = 0, rot = b.rot, moving = 0;
       if (sailing) { x = a!.rx; z = a!.rz; rot = a!.facing; moving = clamp(a!.moving, 0, 1); }
+      else if (b.adrift) {                                                 // dado vuelta: la quilla para arriba, a la deriva
+        const k = Math.min(1, dt * 1.5), dr = this.driftR.get(b.id) ?? { x: b.adrift.x, z: b.adrift.z };
+        dr.x = lerp(dr.x, b.adrift.x, k); dr.z = lerp(dr.z, b.adrift.z, k); this.driftR.set(b.id, dr);
+        const sp = this.sea(dr.x, dr.z, b.rot + t * 0.05, t);
+        this.bE.set(sp.pitch, -(b.rot + t * 0.05) + Math.PI / 2, Math.PI + sp.roll * 0.6, 'YXZ'); this.bQ.setFromEuler(this.bE);
+        this.bV.set(dr.x, sp.y + 0.22, dr.z); this.bS.set(1, 1, 1);
+        this.boatM.compose(this.bV, this.bQ, this.bS);
+        this.drawBoat(b, undefined, 0, t);
+        continue;
+      }
       else if (b.prog < 1) {                                               // en la playa, sobre los caballetes
         x = b.x + Math.cos(b.rot + Math.PI / 2) * 1.5; z = b.z + Math.sin(b.rot + Math.PI / 2) * 1.5;
         y = Math.max(0.05, this.sim.world.heightAt(x, z)) + 0.42; rot = b.rot + Math.PI / 2;
+      } else if (this.fixing(b)) {                                         // lo están arreglando: en la arena, dado vuelta
+        this.driftR.delete(b.id);
+        const fx = b.x + Math.cos(b.rot + Math.PI / 2) * 1.5, fz = b.z + Math.sin(b.rot + Math.PI / 2) * 1.5;
+        this.bE.set(0, -(b.rot + Math.PI / 2) + Math.PI / 2, Math.PI, 'YXZ'); this.bQ.setFromEuler(this.bE);
+        this.bV.set(fx, Math.max(0.05, this.sim.world.heightAt(fx, fz)) + 0.5, fz); this.bS.set(1, 1, 1);
+        this.boatM.compose(this.bV, this.bQ, this.bS);
+        this.drawBoat(b, undefined, 0, t);
+        continue;
       }
+      this.driftR.delete(b.id);
       const wet = b.prog >= 1;
-      const heel = sailing && b.kind === 'velero' && moving > 0.1 ? 0.14 : 0;
-      const bob = wet ? Math.sin(t * 1.6) * 0.045 : 0;
-      const pitch = wet ? Math.sin(t * 1.25 + 1) * 0.03 - (sailing && b.kind === 'lancha' && moving > 0.1 ? 0.09 : 0) : 0;
-      const roll = wet ? Math.sin(t * 1.05) * 0.045 + heel : 0;
+      const heel = sailing && b.kind === 'velero' && moving > 0.1 ? 0.14 * (1 + this.stormLevel) : 0;
+      const sp = wet ? this.sea(x, z, rot, t) : null;
+      const bob = sp ? sp.y : 0;
+      const pitch = sp ? sp.pitch - (sailing && b.kind === 'lancha' && moving > 0.1 ? 0.09 : 0) : 0;
+      const roll = sp ? sp.roll + heel : 0;
       this.bE.set(pitch, -rot + Math.PI / 2, roll, 'YXZ'); this.bQ.setFromEuler(this.bE);
       this.bV.set(x, y + bob, z); this.bS.set(1, 1, 1);
       this.boatM.compose(this.bV, this.bQ, this.bS);
@@ -2189,6 +2282,11 @@ export class Renderer {
     this.boatSail.count = this.nbs; this.boatSail.instanceMatrix.needsUpdate = true;
     if (this.boatSail.instanceColor) this.boatSail.instanceColor.needsUpdate = true;
   }
+  /** Si el dueño lo está arreglando ahora, al lado. */
+  private fixing(b: Bote) {
+    const o = b.owner ? this.sim.byId(b.owner) : undefined, st = o?.alive ? o.plan?.steps[o.plan.i] : undefined;
+    return !!st && st.op === 'arreglarBote' && st.a1 === b.id && Math.hypot(o!.x - b.x, o!.z - b.z) < 3;
+  }
   /** Una tabla del bote, en sus coordenadas (z: hacia la proa; y: arriba), girada en X y después en Y. */
   private bp(x: number, y: number, z: number, sx: number, sy: number, sz: number, col: number, rx = 0, ry = 0) {
     if (this.nbb >= 900) return;
@@ -2198,6 +2296,24 @@ export class Renderer {
     this.boatBox.setMatrixAt(this.nbb, this.partM);
     this.boatBox.setColorAt(this.nbb, this.tmpC.setHex(col));
     this.nbb++;
+  }
+  /** Lo que flota en (x, z) mirando hacia rot: cuánto sube con la ola y cómo se inclina (más, cuanto más tormenta). */
+  private sea(x: number, z: number, rot: number, t: number) {
+    const st = this.stormLevel, rough = 1 + st * 3.2, o = this.seaP;
+    const c = Math.cos(rot), sn = Math.sin(rot);
+    o.y = this.swellAt(x, z) + Math.sin(t * 1.6) * 0.045 * rough;
+    if (st < 0.01) { o.pitch = Math.sin(t * 1.25 + 1) * 0.03; o.roll = Math.sin(t * 1.05) * 0.045; return o; }
+    const fwd = (this.swellAt(x + c, z + sn) - this.swellAt(x - c, z - sn)) / 2;
+    const side = (this.swellAt(x + sn, z - c) - this.swellAt(x - sn, z + c)) / 2;
+    o.pitch = Math.sin(t * 1.25 + 1) * 0.03 * rough - Math.atan(fwd) * 1.2;
+    o.roll = Math.sin(t * 1.05) * 0.045 * rough + Math.atan(side) * 1.2;
+    return o;
+  }
+  /** Cuánto subió el agua en (x, z) con la tormenta (lo mismo que dibuja la placa del mar). */
+  swellAt(x: number, z: number): number {
+    if (this.stormLevel < 0.01) return 0;
+    const dep = clamp(-this.sim.world.heightAt(x, z), 0, 8);
+    return swellV(x, z, this.time, this.wdx, this.wdz) * this.stormLevel * THREE.MathUtils.smoothstep(dep, 0.4, 3) * SWELL_H;
   }
   private drawBoat(b: Bote, a: Agent | undefined, moving: number, t: number) {
     const P = this.bp.bind(this);
@@ -2299,7 +2415,34 @@ export class Renderer {
       m.rotation.x = -Math.PI / 2; m.renderOrder = 2; this.scene.add(m);
       r = { m, t: 0, s: 1 }; this.ripples.push(r);
     }
-    r.t = this.time; r.s = s; r.m.position.set(x, 0.06, z); r.m.visible = true;
+    r.t = this.time; r.s = s; r.m.position.set(x, 0.1 + this.swellAt(x, z), z); r.m.visible = true;
+  }
+  /** Agua revuelta (blanca, con burbujas) en un punto: la de alguien que nada. */
+  private foamAt(x: number, z: number, r: number, op: number) {
+    if (!this.foamMat) {
+      const cv = document.createElement('canvas'); cv.width = cv.height = 64;
+      const g = cv.getContext('2d')!;
+      const gr = g.createRadialGradient(32, 32, 2, 32, 32, 31);
+      gr.addColorStop(0, 'rgba(255,255,255,0.95)'); gr.addColorStop(0.55, 'rgba(255,255,255,0.5)'); gr.addColorStop(1, 'rgba(255,255,255,0)');
+      g.fillStyle = gr; g.fillRect(0, 0, 64, 64);
+      for (let k = 0; k < 26; k++) {                                       // burbujas sueltas hacia el borde
+        const an = k * 2.399, rr = 9 + (k * 7919 % 19);
+        g.fillStyle = 'rgba(255,255,255,0.75)';
+        g.beginPath(); g.arc(32 + Math.cos(an) * rr, 32 + Math.sin(an) * rr, 1.2 + (k % 3) * 0.7, 0, Math.PI * 2); g.fill();
+      }
+      const tex = new THREE.CanvasTexture(cv);
+      this.foamMat = new THREE.MeshBasicMaterial({ map: tex, transparent: true, opacity: 0.6, depthWrite: false, color: 0xffffff });
+    }
+    let m = this.foam[this.nFoam];
+    if (!m) {
+      if (this.foam.length >= 24) return;
+      m = new THREE.Mesh(new THREE.CircleGeometry(1, 16), this.foamMat.clone());
+      m.rotation.x = -Math.PI / 2; m.renderOrder = 2; this.scene.add(m); this.foam.push(m);
+    }
+    this.nFoam++;
+    m.visible = true; m.position.set(x, 0.11 + this.swellAt(x, z), z); m.scale.setScalar(r);
+    m.rotation.z = this.time * 0.7 + x;
+    (m.material as THREE.MeshBasicMaterial).opacity = op;
   }
   /** El agua viva: ondas que se apagan y, de vez en cuando, un pez que salta cerca de donde se pesca (más donde hay más). */
   private waterLife() {
@@ -2309,6 +2452,7 @@ export class Renderer {
       if (u >= 1) { r.m.visible = false; continue; }
       const k = (0.35 + u * 1.5) * r.s;
       r.m.scale.set(k, k, k);
+      if (this.stormLevel > 0.01) r.m.position.y = 0.1 + this.swellAt(r.m.position.x, r.m.position.z);
       (r.m.material as THREE.MeshBasicMaterial).opacity = (1 - u) * 0.55;
     }
     if (this.time > this.nextJump && !this.fastForward) {

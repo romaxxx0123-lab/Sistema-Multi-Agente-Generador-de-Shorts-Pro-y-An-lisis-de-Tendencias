@@ -21,7 +21,7 @@ export const GOAL_NAME: Record<string, string> = {
   sed: 'Sed', hambre: 'Hambre', dolor: 'Dolor', sueno: 'Sueño', miedo: 'Miedo', cobijo: 'Techo', perro: 'El perro', viaje: 'Viaje',
   escuela: 'Escuela', guardar: 'La carga', oficio: 'Oficio', fundar: 'Obra', compania: 'Compañía', pareja: 'Pareja', hijo: 'Familia',
   venganza: 'Venganza', poder: 'Poder', orden: 'Orden', robar: 'Robo', vagar: 'Descanso', perdido: 'Perdido', deber: 'Compromiso',
-  jugar: 'Juego', ocio: 'Rato libre', cena: 'Cena', reconocer: 'Conocer la isla', campamento: 'El fuego',
+  jugar: 'Juego', ocio: 'Rato libre', cena: 'Cena', reconocer: 'Conocer la isla', campamento: 'El fuego', refugio: 'Tormenta',
 };
 const DUTY_NAME: Record<string, string> = {
   socorro: 'Socorro', avisar: 'Aviso', atender: 'Cuidar', buscar: 'Búsqueda', llevar: 'De vuelta a casa', devolver: 'La bolsa ajena',

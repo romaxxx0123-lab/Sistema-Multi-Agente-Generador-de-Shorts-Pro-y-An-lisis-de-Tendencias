@@ -32,6 +32,8 @@ const K: Record<FxKind, Kind> = {
   despegue: { glyph: '▲', cls: 'saber', label: true, toast: 'Despegue', cue: 'despegue', major: true },
   bote:     { glyph: '≈', cls: 'mar', label: true, toast: '', cue: 'hallazgo', major: true },          // el hito ya lo anuncia
   fiesta:   { glyph: '♪', cls: 'fuego', label: true, toast: 'Fiesta del desembarco', cue: 'boda', major: true },
+  tormenta: { glyph: '≈', cls: 'mar', label: true, toast: 'Se viene una tormenta', cue: 'trueno', major: true },
+  calma:    { glyph: '', cls: '', label: false, toast: '', cue: '', major: false },
 };
 
 // íconos de los gestos: dibujos chicos, del mismo trazo que la barra de dones
@@ -113,7 +115,7 @@ export class Effects {
     switch (f.k) {
       case 'era': this.announce(f.text, 'Una nueva edad', 'era'); return;
       case 'despegue': this.rend.launch(); if (f.text === 'El primer cohete') this.announce('El primer cohete', 'La isla mira el cielo', 'hito'); break;
-      case 'rayo': this.rend.strike(f.x, f.z); this.flash.classList.remove('on'); void this.flash.offsetWidth; this.flash.classList.add('on'); break;
+      case 'rayo': this.rend.strike(f.x, f.z); if (d < 70 || !f.text && d < 110) { this.flash.classList.remove('on'); void this.flash.offsetWidth; this.flash.classList.add('on'); } break;   // el de lejos ilumina el cielo, no la pantalla
       case 'frutos': for (let i = 0; i < 4; i++) this.rend.burst(f.x + (Math.random() - 0.5) * 14, this.sim.world.heightAt(f.x, f.z) + 0.8, f.z + (Math.random() - 0.5) * 14, 14, i % 2 ? 0x9ad66a : 0xf2d06b, 1.4, 1.8, 1.8); break;
       case 'inspira': if (who) this.rend.burst(who.x, who.y + 1.2, who.z, 40, 0xf6d782, 1.1, 2.8, 2.2); break;
       case 'boda': this.rend.burst(f.x, this.sim.world.heightAt(f.x, f.z) + 1, f.z, 30, 0xf4b6c2, 2.2, 3, 2); break;

@@ -68,7 +68,7 @@ const persona = (a: Agent) => gx(a, 'un hombre', 'una mujer');
 /** En cama en casa ajena: no se levanta hasta que se le pasan las heridas. */
 export const bedridden = (a: Agent) => !!a.guestOf && (a.health < 0.6 || (worstInjury(a)?.severity ?? 0) > 0.22);
 /** No decide por sí: tendido en la playa, en brazos o de la mano de alguien, perdido o en cama. */
-export const noThink = (a: Agent) => !!a.stranded || !!a.escort || !!a.lost || bedridden(a);
+export const noThink = (a: Agent) => !!a.stranded || !!a.escort || !!a.lost || !!a.swim || bedridden(a);   // nadando: sólo nada
 /** Ni siquiera se mueve por sí (el que se perdió sí camina: sigue lo que lo distrajo, o vuelve rengueando). */
 export const noAct = (a: Agent) => !!a.stranded || !!a.escort || bedridden(a);
 export const isSick = (a: Agent) => (worstInjury(a)?.severity ?? 0) >= 0.3 || a.health < 0.5;

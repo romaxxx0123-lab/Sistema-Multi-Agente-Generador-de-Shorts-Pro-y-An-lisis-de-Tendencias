@@ -18,6 +18,7 @@ import * as life from './life';
 import * as land from './landing';
 import { Bote, BOAT, BOAT_RANK, BoatKind, PAINT, elBote, unBote, alBote, bestKind, chooseMooring, waterFrom, seaSpot, tiedToShore } from './boats';
 import { TICKS_PER_YEAR } from './core';
+import * as pw from './powers';
 
 const S = (op: OpId, label: string, a1 = 0, a2 = 0, s1 = '', x = 0, z = 0): Step => ({ op, label, a1, a2, s1, x, z });
 export const mkStep = S;
@@ -603,6 +604,22 @@ function planDuty(a: Agent, s: Sim, d: Duty): Step[] | null {
   return dropD(a, d);
 }
 
+// ------------------------------------------------------------------ bajo techo
+const NO_ROOF = new Set<SKind>(['pozo', 'monumento', 'plataforma']);
+/** Lo que se hace adentro: quien lo está haciendo bajo techo no tiene por qué salir. */
+const INDOOR = new Set<OpId>(['dormir', 'esperar', 'turno', 'estudiar', 'cenar', 'gobernar', 'fabricar', 'ensenar', 'atender', 'acoger',
+  'hablar', 'visitar', 'comer', 'comprar', 'vender', 'abastecer', 'jugar', 'pasatiempo', 'guardar', 'retirar', 'usar', 'atizar', 'fogon']);
+/** El techo que hay acá (una casa, un taller, la escuela…). */
+export function roofAt(s: Sim, x: number, z: number): Structure | null {
+  return s.nearestStruct(SKIND_LIST, x, z, st => st.built && !NO_ROOF.has(st.kind), 4.2);
+}
+/** ¿Está bajo techo, en algo de adentro? */
+export function sheltered(a: Agent, s: Sim): boolean {
+  if (!roofAt(s, a.x, a.z)) return false;
+  const st = a.plan && a.plan.i < a.plan.steps.length ? a.plan.steps[a.plan.i] : null;
+  return !st || INDOOR.has(st.op);
+}
+
 export const GOALS: GoalDef[] = [
   {
     id: 'sed', urg: a => a.needs.sed * a.needs.sed * 2.9 + (a.needs.sed > 0.6 ? 0.9 : 0) + (a.needs.sed > 0.85 ? 1.6 : 0),
@@ -700,6 +717,32 @@ export const GOALS: GoalDef[] = [
       if (!worst) { a.needs.miedo *= 0.5; return null; }
       const f = s.byId(worst)!;
       return [S('huir', `alejarse de ${f.name}`, worst, 0, '', 0, 0)];
+    },
+  },
+  {
+    // la tormenta encima: bajo techo hasta que pase (en casa si queda cerca; si no, en el techo que haya a mano).
+    // Quien ya está bajo techo en lo suyo (durmiendo, trabajando en el taller, en la escuela) no se mueve: lo que no
+    // hace es salir
+    id: 'refugio',
+    urg: (a, s) => {
+      const w = s.weather;
+      if (w.storm < 0.4 || a.afloat || a.swim || ageYears(a) < 3) return 0;
+      if (a.plan?.goal === 'refugio' && a.plan.i < a.plan.steps.length) return 1.1 + w.storm * 1.3;
+      return sheltered(a, s) ? 0 : 1.1 + w.storm * 1.3;
+    },
+    plan: (a, s) => {
+      const left = Math.max(3, s.weather.stormEnd - s.tick + 2);
+      const wait = (what: string, id = 0) => S('esperar', what, id, left);
+      const here = roofAt(s, a.x, a.z);
+      if (here) return [wait(`esperar ${here.id === a.home ? 'en casa' : `en ${la(here)}`} que pase la tormenta`, here.id)];
+      const home = s.structById(a.home);
+      const sp = Math.max(0.3, speedOf(a));
+      if (home && s.world.travel(a.x, a.z, home.x, home.z) / sp <= 10) return [goS(home, 'correr a casa'), wait('esperar en casa que pase la tormenta', home.id)];
+      const roof = s.nearestStruct(SKIND_LIST, a.x, a.z, st => st.built && !NO_ROOF.has(st.kind), sp * 6);
+      if (roof) return [goS(roof, `guarecerse en ${la(roof)}`), wait(`esperar en ${la(roof)} que pase la tormenta`, roof.id)];
+      if (home) return [goS(home, 'volver a casa con la tormenta'), wait('esperar en casa que pase la tormenta', home.id)];
+      if (land.campOn(s) && s.camp) return [S('ir', 'volver al campamento', 0, 0, '', s.camp.x, s.camp.z), wait('aguantar la tormenta junto a los demás')];
+      return [wait('aguantar la tormenta')];
     },
   },
   {
@@ -1118,6 +1161,7 @@ export const GOALS: GoalDef[] = [
       if (!a.know.has('tala') || tiedToShore(a, s)) return 0;
       if (s.fleet.some(b => b.owner === a.id && b.prog < 1)) return 0.5 + a.traits.industria * 0.1;   // el que dejó a medias
       const mine = s.boatOf(a);
+      if (mine && needsFix(mine, s) && s.weather.storm < 0.3) return 0.3 + (0.62 - mine.hp) * 0.7 + a.traits.industria * 0.08;   // golpeado: a arreglarlo
       if (mine && mine.hp > 0.2 && (BOAT_RANK.indexOf(bestKind(a, s)) <= BOAT_RANK.indexOf(mine.kind) || s.tick - mine.built < 5 * TICKS_PER_YEAR)) return 0;
       if (!mine && s.fleet.filter(b => b.hp > 0 && b.owner).length >= Math.max(2, Math.ceil(s.living() / 10))) return 0;   // no todos tienen bote
       return 0.24 + a.skills.pesca * 0.34 + (a.pastime === 'pescar' ? 0.08 : 0) + a.traits.industria * 0.08;
@@ -1125,6 +1169,12 @@ export const GOALS: GoalDef[] = [
     plan: (a, s) => {
       const wip = s.fleet.find(b => b.owner === a.id && b.prog < 1);
       if (wip) return [S('ir', `ir a seguir con ${elBote(wip.kind)}`, 0, 0, '', wip.x, wip.z), S('hacerBote', `seguir con ${elBote(wip.kind)}`, wip.id)];
+      const hurt = s.boatOf(a);
+      if (hurt && needsFix(hurt, s)) {                                        // sacarlo a la arena, darlo vuelta y emparcharlo
+        const wood = acquire(a, s, 'madera', fixWood(hurt));
+        if (!wood) return null;
+        return [...wood, S('ir', `ir hasta ${elBote(hurt.kind)}`, 0, 0, '', hurt.x, hurt.z), S('arreglarBote', `arreglar ${elBote(hurt.kind)}`, hurt.id)];
+      }
       const kind = bestKind(a, s), k = BOAT[kind];
       const m = chooseMooring(a, s);
       if (!m) return null;
@@ -1266,6 +1316,7 @@ export function act(a: Agent, s: Sim) {
   const st = p.steps[p.i];
   a.thought = st.label;
   if (a.holdUntil > s.tick && !VITAL.has(p.goal) && HELD.has(st.op) && !(p.mine && s.ctrl === a.id)) { a.moving = 0; return; }   // le están hablando: espera (salvo que vos lo mandes a otro lado)
+  if (HELD.has(st.op) && !p.out && s.weather.storm >= 0.4 && stormStays(a, s, p)) return;
   const r = OPS[st.op](a, st, s);
   if (r === 'ok') {
     p.i++; a.opTimer = 0; a.fails = 0;
@@ -1279,6 +1330,22 @@ export function act(a: Agent, s: Sim) {
   }
 }
 
+/** Bajo techo, a punto de salir con la tormenta encima: ¿vale la pena? Si lo que iba a hacer no apura más que
+ *  mojarse (y que caiga un rayo), se queda adentro hasta que pase; si apura, sale igual (y no lo vuelve a pensar). */
+let REFUGIO: GoalDef | undefined;
+function stormStays(a: Agent, s: Sim, p: Plan): boolean {
+  p.out = true;
+  if (p.goal === 'refugio' || VITAL.has(p.goal) || s.ctrl === a.id || !roofAt(s, a.x, a.z)) return false;
+  const u = 1.1 + s.weather.storm * 1.3;
+  if (u <= p.urg + 0.26) return false;
+  REFUGIO ??= GOALS.find(g => g.id === 'refugio');
+  const steps = REFUGIO?.plan(a, s);
+  if (!steps || !steps.length) return false;
+  a.plan = { goal: 'refugio', steps, i: 0, urg: u };
+  a.opTimer = 0; a.path = null; a.stuck = 0; a.moving = 0; a.lastGoal = 'refugio';
+  if (s.rng.chance(0.35)) cg.think(a, s, ageYears(a) < 12 ? 'No me dejan salir con tormenta.' : s.rng.pick(['Con esta tormenta no salgo.', 'Mejor espero que pase.', 'Así no se puede salir.']));
+  return true;
+}
 type Res = 'run' | 'ok' | 'fail';
 const HELD = new Set<OpId>(['ir', 'irRec', 'irAg', 'vagar', 'huir']);
 
@@ -1323,6 +1390,7 @@ const OPS: Record<OpId, (a: Agent, st: Step, s: Sim) => Res> = {
   forrajear: (a, st, s) => work(a, s, st, 'arbusto', 'baya', 'agricultura', 8),
   pescar: (a, st, s) => fish(a, s, st),
   hacerBote: (a, st, s) => buildBoat(a, s, st),
+  arreglarBote: (a, st, s) => fixBoat(a, s, st),
   zarpar: (a, st, s) => embark(a, s, st),
   remar: (a, st, s) => {
     const b = s.boatById(a.afloat);
@@ -2002,6 +2070,7 @@ const OPS: Record<OpId, (a: Agent, st: Step, s: Sim) => Res> = {
     ev.throwWater(s, a, f.id);
     return 'ok';
   },
+  nadar: (a, st, s) => swim(a, s, st),
   tumba: (a, st, s) => {
     a.moving = 0;
     if (a.opTimer <= 0) a.opTimer = 3;
@@ -2081,13 +2150,37 @@ function fishHere(a: Agent, s: Sim, st: Step): Res {
   if (--a.opTimer > 0) return 'run';
   return (a.inv.pescado ?? 0) > 0 ? 'ok' : 'fail';
 }
+/** Nadar hasta la orilla (la tormenta dio vuelta el bote): despacio, contra las olas, en línea recta hacia la tierra
+ *  más cercana. Lejos, cansado o lastimado, el mar puede ganar. */
+function swim(a: Agent, s: Sim, st: Step): Res {
+  if (!a.swim) return 'ok';
+  const w = s.world;
+  if (st.a2 === 1 && s.tick - a.swim > 1 && s.rng.chance(0.32)) { pw.drown(s, a, st.x, st.z); return 'fail'; }
+  const px = a.x, pz = a.z;
+  let budget = speedOf(a) * 0.25 * (1 - s.weather.storm * 0.35);
+  for (let hop = 0; hop < 24 && budget > 0.05; hop++) {
+    const dd = dist(a.x, a.z, st.x, st.z);
+    if (dd <= 0.6) break;
+    const sp = Math.min(budget, dd, 1.2), ang = Math.atan2(st.z - a.z, st.x - a.x);
+    a.x += Math.cos(ang) * sp; a.z += Math.sin(ang) * sp; a.facing = ang;
+    budget -= sp;
+    if (w.walkable(a.x, a.z)) break;
+  }
+  if (!a.trail.length) a.trail.push(px, pz);
+  a.trail.push(a.x, a.z);
+  a.moving = 0.8;
+  a.needs.sueno = clamp(a.needs.sueno + 0.03, 0, 1);
+  if (w.walkable(a.x, a.z) || dist(a.x, a.z, st.x, st.z) <= 0.6) { pw.ashore(s, a, s.boatById(st.a1)); return 'ok'; }
+  a.y = -1.15;
+  return 'run';
+}
 // ------------------------------------------------------------------ los botes
 /** Salir con el bote: hasta donde se amarra, al agua, mar adentro a pescar, y de vuelta. late: a la tardecita, cerca. */
 export function boatTrip(a: Agent, s: Sim, want: number, late = false): Step[] | null {
   const b = s.boatOf(a);
-  if (!b || b.out) return null;
+  if (!b || b.out || b.adrift) return null;
   const h = hourOf(s.tick);
-  if (h < 5 || h > (late ? 18.25 : 15.5) || s.weather.rain > 0.55) return null;
+  if (h < 5 || h > (late ? 18.25 : 15.5) || s.weather.rain > 0.55 || pw.stormSoon(s)) return null;   // con tormenta, nadie sale
   if (a.needs.sueno > 0.72 || a.needs.hambre > 0.75 || a.needs.sed > 0.6 || a.needs.dolor > 0.35 || ageYears(a) < 12 || ageYears(a) > 74 || tiedToShore(a, s)) return null;
   const sea = seaSpot(s, b, BOAT[b.kind].reach * (late ? 0.55 : 1));
   if (!sea) return null;
@@ -2114,7 +2207,13 @@ function afloatThink(a: Agent, s: Sim): boolean {
   if (!b) { a.afloat = 0; a.y = s.world.heightAt(a.x, a.z); return false; }
   const st = a.plan && a.plan.i < a.plan.steps.length ? a.plan.steps[a.plan.i] : null;
   const hurry = a.needs.sed > 0.8 || (a.needs.hambre > 0.85 && !(a.inv.pescado ?? 0)) || a.needs.dolor > 0.5 || a.needs.sueno > 0.92 || s.weather.rain > 0.75;
-  if (st && ON_BOAT.has(st.op) && !(hurry && st.op === 'pescarMar')) return true;
+  // se viene la tormenta: quien la ve venir (o la tiene encima) vuelve ya, aunque recién saliera
+  const storm = pw.stormSoon(s) && (s.weather.storm > 0.35 || pw.readsSky(a, s));
+  const back = !!st && (st.op === 'amarrar' || (st.op === 'remar' && st.x === b.wx && st.z === b.wz));
+  if (storm && !back) {
+    if (!a.plan || a.plan.goal !== 'bote' || a.plan.steps.length !== 2) cg.think(a, s, s.weather.storm > 0.35 ? '¡A la orilla, rápido!' : 'Se pone feo: mejor vuelvo.');
+  } else if (st && ON_BOAT.has(st.op) && !(hurry && st.op === 'pescarMar')) return true;
+  else if (back) return true;
   a.plan = { goal: 'bote', steps: backToShore(a, s, b), i: 0, urg: 2 };
   a.opTimer = 0; a.path = null; a.stuck = 0; a.replan = 0;
   return true;
@@ -2122,7 +2221,7 @@ function afloatThink(a: Agent, s: Sim): boolean {
 /** Subir al bote: desde donde se amarra, al agua. */
 function embark(a: Agent, s: Sim, st: Step): Res {
   const b = s.boatById(st.a1);
-  if (!b || b.prog < 1 || b.hp <= 0) return 'fail';
+  if (!b || b.prog < 1 || b.hp <= 0 || b.adrift) return 'fail';
   if (a.afloat === b.id) return 'ok';
   if (b.out || a.afloat) return 'fail';
   const own = s.byId(b.owner);
@@ -2139,7 +2238,8 @@ function embark(a: Agent, s: Sim, st: Step): Res {
 export function row(a: Agent, s: Sim, b: Bote, x: number, z: number): boolean {
   if (dist(a.x, a.z, x, z) <= 1.0) { a.moving = Math.max(0, a.moving - 0.4); return true; }
   const px = a.x, pz = a.z, w = s.world;
-  let budget = speedOf(a) * BOAT[b.kind].speed * (b.kind === 'velero' ? 0.8 + 0.4 * Math.abs(Math.sin(s.day * 0.7 + 1)) : 1);
+  let budget = speedOf(a) * BOAT[b.kind].speed * (b.kind === 'velero' ? 0.8 + 0.4 * Math.abs(Math.sin(s.day * 0.7 + 1)) : 1)
+    * (1 - s.weather.storm * (b.kind === 'lancha' ? 0.3 : 0.55));        // contra las olas y el viento se avanza poco
   for (let hop = 0; hop < 30 && budget > 0.05; hop++) {
     const dd = dist(a.x, a.z, x, z);
     if (dd <= 1.0) break;
@@ -2226,6 +2326,38 @@ function buildBoat(a: Agent, s: Sim, st: Step): Res {
   feel(a, 'alegria', 0.12, `terminó ${elBote(b.kind).replace(/^(el|la) /, 'su ')}`);
   s.log(first ? `${a.name} echa al agua ${unBote(b.kind)}: el primer bote de la isla` : `${a.name} echa al agua ${elBote(b.kind).replace(/^(el|la) /, b.kind === 'canoa' || b.kind === 'lancha' ? 'su nueva ' : 'su nuevo ')}`, first ? 'epic' : 'good');
   if (first) s.emit('bote', b.wx, b.wz, `El primer bote`, a.id);
+  return 'ok';
+}
+/** Hasta dónde se puede arreglar: uno nuevo queda como nuevo; uno viejo, cada vez menos (hasta que no tiene arreglo). */
+export const fixCap = (b: Bote, s: Sim) => Math.min(0.95, 1.2 - (s.tick - b.built) / (BOAT[b.kind].life * TICKS_PER_YEAR));
+/** Golpeado (de un vuelco, de los años), pero no tanto como para tirarlo, y todavía con arreglo. */
+export const needsFix = (b: Bote, s: Sim) => b.prog >= 1 && !b.out && !b.adrift && b.hp < 0.62 && b.hp > 0.15 && fixCap(b, s) - b.hp > 0.2;
+/** Cuánta madera lleva emparcharlo: más cuanto más golpeado. */
+export const fixWood = (b: Bote) => Math.max(2, Math.round((1 - b.hp) * BOAT[b.kind].wood * 0.5));
+/** Arreglar el bote en la playa: sacarlo del agua, darlo vuelta, cambiar las tablas rotas y calafatear. */
+function fixBoat(a: Agent, s: Sim, st: Step): Res {
+  const b = s.boatById(st.a1);
+  if (!b || b.owner !== a.id || b.prog < 1 || b.out || b.adrift || b.hp <= 0) return 'fail';
+  const cap = fixCap(b, s);
+  if (b.hp >= cap && !st.a2) return 'ok';
+  if (dist(a.x, a.z, b.x, b.z) > 2.8) return goto(a, s, b.x, b.z, 1.5) ? 'run' : a.stuck > 24 ? 'fail' : 'run';
+  const k = BOAT[b.kind];
+  if (!st.a2) {                                                          // la madera se usa al empezar
+    const need = fixWood(b);
+    if ((a.inv.madera ?? 0) < need) return 'fail';
+    a.inv.madera = (a.inv.madera ?? 0) - need; st.a2 = 1;
+  }
+  a.moving = 0;
+  a.facing = b.rot + Math.PI / 2;
+  b.hp = Math.min(cap, b.hp + (0.6 + a.skills.carpinteria * 0.9) * (1 - a.needs.dolor * 0.4) * 1.8 / k.work);
+  learnChance(a, 'carpinteria');
+  if (b.hp < cap) return 'run';
+  const old = cap < 0.8;
+  const mi = elBote(b.kind).replace(/^(el|la) /, 'mi '), su = elBote(b.kind).replace(/^(el|la) /, 'su ');
+  remember(a, s.tick, old ? `Emparché ${mi} otra vez. Ya está viej${BOAT[b.kind].fem ? 'a' : 'o'}` : `Arreglé ${mi}: le cambié las tablas rotas y quedó como nuevo`, 0.3);
+  feel(a, 'alegria', 0.06, `arregló ${su}`);
+  cg.think(a, s, old ? s.rng.pick(['Aguanta un tiempo más.', 'No sé cuántos arreglos más le quedan.']) : s.rng.pick(['Quedó como nuevo.', 'Ya flota otra vez como corresponde.', `Listo. Mañana ${b.kind === 'canoa' || b.kind === 'lancha' ? 'la' : 'lo'} saco al mar.`]));
+  s.log(`${a.name} arregla ${su} en la playa`, 'neutral');
   return 'ok';
 }
 /** Trabajo sobre un recurso natural: rinde, enseña y a veces lastima. */

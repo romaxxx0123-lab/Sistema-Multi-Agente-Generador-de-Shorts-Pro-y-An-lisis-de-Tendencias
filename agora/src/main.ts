@@ -7,6 +7,7 @@ import { TICKS_PER_YEAR, hourOf } from './core';
 import * as ev from './events';
 import { Guide } from './guide';
 import { Sound } from './audio';
+import * as pw from './powers';
 import { Music, MoodWatch } from './music';
 import { Effects } from './fx';
 import { Bubbles } from './bubbles';
@@ -412,9 +413,9 @@ async function start(seed: number, warp: number, from?: { sim: Sim; view?: SaveV
     if (frame % 10 === 0) hitos.check();
     if (frame % 6 === 0) {
       const c = sim.camp, near = c && !c.out && c.lit ? Math.max(0, 1 - Math.hypot(c.x - rend.target.x, c.z - rend.target.z) / 70) * (rend.dolly < 110 ? 1 : 0) : 0;
-      sound.ambience({ hour: hourOf(sim.tick), zoom: rend.dolly, rain: rend.rainLevel, fire: near, running: !paused, fast: TPS[speed] > 40 });
+      sound.ambience({ hour: hourOf(sim.tick), zoom: rend.dolly, rain: rend.rainLevel, fire: near, running: !paused, fast: TPS[speed] > 40, storm: rend.stormLevel });
       const party = sim.gatherings.some(g => g.kind === 'fiesta' && g.open && !g.done && sim.tick < g.end);
-      music.update({ hour: hourOf(sim.tick), era: sim.era, rain: rend.rainLevel, mood: moods.update(sim.fx, now, avatar.agent, party), fast: TPS[speed] > 40 });
+      music.update({ hour: hourOf(sim.tick), era: sim.era, rain: rend.rainLevel, mood: moods.update(sim.fx, now, avatar.agent, party, rend.stormLevel), fast: TPS[speed] > 40 });
     }
     if (frame % 10 === 0) { rend.syncStructures(); rend.maybeSyncResources(true); }
     if (frame % (avatar.id ? 15 : 6) === 0) ui.update(rend);
@@ -438,4 +439,5 @@ async function start(seed: number, warp: number, from?: { sim: Sim; view?: SaveV
   (window as any).avatar = avatar;
   (window as any).play = play;
   (window as any).agora.save = saveNow;
+  (window as any).agora.pw = pw;
 }

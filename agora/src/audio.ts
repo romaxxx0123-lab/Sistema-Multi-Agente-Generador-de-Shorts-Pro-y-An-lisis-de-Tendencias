@@ -6,7 +6,7 @@ const KEY = 'agora.sonido';
 export type Cue = 'click' | 'nace' | 'boda' | 'muere' | 'pelea' | 'hallazgo' | 'descubre' | 'era' | 'hito' | 'trueno'
   | 'don' | 'frutos' | 'inspira' | 'casa' | 'fuego' | 'incendio' | 'naufrago' | 'pareja' | 'carta' | 'despegue';
 
-export interface Ambience { hour: number; zoom: number; rain: number; fire: number; running: boolean; fast: boolean; }
+export interface Ambience { hour: number; zoom: number; rain: number; fire: number; running: boolean; fast: boolean; storm?: number; }
 
 export class Sound {
   ctx: AudioContext | null = null;
@@ -87,11 +87,13 @@ export class Sound {
     const t = c.currentTime;
     const close = 1 - Math.min(1, Math.max(0, (a.zoom - 20) / 200));          // cerca del suelo: más mar y pájaros
     const day = a.hour > 5.8 && a.hour < 19.5, night = a.hour < 5 || a.hour > 20.5;
-    this.sea.gain.setTargetAtTime(0.06 + close * 0.06, t, 0.8);
-    this.wind.gain.setTargetAtTime(0.012 + (1 - close) * 0.05 + a.rain * 0.03, t, 1.2);
+    const st = a.storm ?? 0;                                                  // la tormenta: el mar ruge y el viento aúlla
+    this.sea.gain.setTargetAtTime(0.06 + close * 0.06 + st * 0.09, t, 0.8);
+    this.wind.gain.setTargetAtTime(0.012 + (1 - close) * 0.05 + a.rain * 0.03 + st * 0.15, t, 1.2);
+    this.windF.Q.setTargetAtTime(0.9 + st * 2.6, t, 1.5);
     this.rainG.gain.setTargetAtTime(a.rain * 0.16, t, 0.6);
     if (!a.running) return;
-    if (day && a.rain < 0.4 && t > this.nextBird) { this.nextBird = t + 1.6 + Math.random() * (a.fast ? 7 : 4.5); this.bird(0.035 + close * 0.04); }
+    if (day && a.rain < 0.4 && st < 0.15 && t > this.nextBird) { this.nextBird = t + 1.6 + Math.random() * (a.fast ? 7 : 4.5); this.bird(0.035 + close * 0.04); }
     if (night && t > this.nextCricket) { this.nextCricket = t + 0.8 + Math.random() * 2.2; this.cricket(0.012 + close * 0.012); }
     if (a.fire > 0.05 && t > this.nextCrackle) { this.nextCrackle = t + 0.05 + Math.random() * 0.22; this.crackle(0.05 * a.fire); }
   }

@@ -11,7 +11,7 @@ import {
   Agent, AgendaItem, ageYears, isAdult, opinion, peekOp, nudge, remember, feel, worstInjury, partName, partHurt, dePart, injName,
   Injury, InjKind, eat, EmoKind, EMO_KINDS,
 } from './agent';
-import { clamp, TICKS_PER_DAY, hourOf, dayOf } from './core';
+import { clamp, TICKS_PER_DAY, DAYS_PER_YEAR, hourOf, dayOf } from './core';
 import { KNOW, KNOW_LIST, BUILD, ITEMS, Item, Know, add, canLearn } from './economy';
 import * as nw from './news';
 import * as cs from './conscience';
@@ -22,6 +22,7 @@ import { metLongEnough } from './landing';
 import { giftFor, GIFT_NAME, adopt, order, siteWork } from './mind';
 import { vocationName } from './life';
 import { BOAT, unBote } from './boats';
+import { stormAfter } from './chatter';
 import { gx, o_, lo, cap, low, seedOf, pick, HOW, knowsHow, la, yo, selfWhy, toYou, toMe, doing, willDo, when, greet, num, gerund, myGerund } from './speech';
 
 export type Group = 'el' | 'vos' | 'mundo' | 'noticia' | 'pedir' | 'dar' | 'amor' | 'saber' | 'trabajo' | 'pelea' | 'juego' | 'familia' | 'chau';
@@ -59,7 +60,7 @@ export const asleep = (x: Agent) => stepOf(x)?.op === 'dormir';
 const foodOf = (x: Agent) => FOOD.find(it => (x.inv[it] ?? 0) > 0);
 const foodName = (it: Item) => GIFT_NAME[it] ?? ITEMS[it].label.toLowerCase();
 const hurt = (x: Agent): Injury | null => { const w = worstInjury(x); return w && w.severity >= 0.14 ? w : null; };
-const WORK_OPS = new Set<string>(['talar', 'minar', 'obrar', 'turno', 'fabricar', 'forrajear', 'hierba', 'entregar', 'cavar', 'excavar', 'reformar', 'balde', 'tirar', 'pescar', 'pescarMar', 'hacerBote']);
+const WORK_OPS = new Set<string>(['talar', 'minar', 'obrar', 'turno', 'fabricar', 'forrajear', 'hierba', 'entregar', 'cavar', 'excavar', 'reformar', 'balde', 'tirar', 'pescar', 'pescarMar', 'hacerBote', 'arreglarBote']);
 export const working = (x: Agent) => { const st = stepOf(x); return !!st && WORK_OPS.has(st.op); };
 const nameOf = (s: Sim, id: number) => s.byId(id)?.name ?? '';
 const dist = (p: { x: number; z: number }, q: { x: number; z: number }) => Math.hypot(p.x - q.x, p.z - q.z);
@@ -650,6 +651,7 @@ function gSuDia(t: Ctx): Topic[] {
     else if (st.op === 'pescar' || (st.op === 'pasatiempo' && b.pastime === 'pescar' && !st.a1))
       out.push({ key: 'haciendo', label: pick(['¿Pican?', '¿Cómo viene la pesca?', '¿Pica algo?'], s.day, b.id), w: 0.75, g: 'trabajo', run: pican });
     else if (st.op === 'hacerBote') out.push({ key: 'haciendo', label: pick(['¿Es un bote eso?', '¿Cómo va el bote?'], s.day, b.id), w: 0.75, g: 'trabajo', run: boteTalk });
+    else if (st.op === 'arreglarBote') out.push({ key: 'haciendo', label: pick(['¿Qué le pasó al bote?', '¿Lo estás arreglando?'], s.day, b.id), w: 0.8, g: 'trabajo', run: fixTalk });
     else if (st.op === 'obrar' || st.op === 'entregar') {
       const site = s.structById(st.a1);
       if (site && !site.built) out.push({ key: 'haciendo', label: site.owner === b.id ? '¿Cómo va la obra?' : '¿Qué están levantando?', w: 0.75, g: 'trabajo', run: tt => obraTalk(tt, site) });
@@ -744,6 +746,23 @@ function boteTalk(t: Ctx) {
   const K = BOAT[bt.kind], it = K.fem ? 'la' : 'lo', name = unBote(bt.kind);
   const why = bt.kind === 'canoa' ? 'Mar adentro hay más pescado que en la orilla.' : bt.kind === 'velero' ? 'Con vela se llega lejos, donde nadie pesca.' : bt.kind === 'lancha' ? 'Con motor, en un rato estoy mar adentro.' : 'Con remos se sale más lejos que con la canoa.';
   t.say(bt.prog > 0.75 ? `${cap(name)}. Ya casi: en unos días ${it} echo al agua.` : bt.prog > 0.35 ? `${cap(name)}. Va por la mitad. ${why}` : `${cap(name)}. Recién empiezo. ${why}`);
+}
+/** Arreglando el bote en la arena: qué le pasó (lo que recuerda: el vuelco, la tormenta, los años) y si le das una mano. */
+function fixTalk(t: Ctx) {
+  const { s, a, b } = t;
+  const st = b.plan?.steps[b.plan.i], bt = st ? s.boatById(st.a1) : undefined;
+  if (!bt) { t.say('Nada, unas tablas flojas.'); return; }
+  const it = BOAT[bt.kind].fem ? 'la' : 'lo', flip = b.mem.some(m => /me dio vuelta|me devolvió/.test(m.text) && s.tick - m.t < 30 * TICKS_PER_DAY);
+  const old = s.tick - bt.built > BOAT[bt.kind].life * 0.6 * TICKS_PER_DAY * DAYS_PER_YEAR;
+  t.say(flip ? pick([`La tormenta me ${it} dio vuelta. Tiene el fondo hecho un colador.`, `Me ${it} devolvió el mar, pero ¡mirá cómo ${it} dejó!`], s.tick, b.id)
+    : old ? pick([`Los años. Ya tiene sus inviernos y le entra agua por todos lados.`, `Es ${bt.kind === 'canoa' || bt.kind === 'lancha' ? 'vieja' : 'viejo'}, pero ${it} quiero. ${it === 'la' ? 'La' : 'Lo'} emparcho y sigue.`], s.tick, b.id)
+    : pick(['Se golpeó contra las piedras. Le cambio unas tablas.', 'La última tormenta. Le entraba agua por la quilla.'], s.tick, b.id));
+  if (ageYears(a) >= 12 && a.skills.carpinteria > 0.25 && peekOp(b, a.id).aff > -0.2) {
+    t.then({ key: 'ayudar', label: 'Te doy una mano', w: 1, g: 'dar', run: tt => {
+      bt.hp = Math.min(1, bt.hp + 0.12); nudge(b, a.id, { aff: 0.06, debt: 1 });
+      tt.say(pick(['¡Gracias! Sostené esta tabla mientras clavo.', 'Dale, entre dos sale más rápido.'], s.tick, b.id));
+    } });
+  }
 }
 /** En la orilla, con la caña: cuánto lleva y, si le sobra, te convida. */
 function pican(t: Ctx) {
@@ -1052,8 +1071,16 @@ function gMundo(t: Ctx): Topic[] {
     if (!g.expect.has(a.id) && !(g.kind === 'velorio' ? nw.knows(s, a, 'muerte', g.who[0], 3) : nw.knows(s, a, 'pareja', g.who[0], 30))) continue;
     out.push({ key: `reunion:${g.id}`, label: g.kind === 'velorio' ? `¿Vas a ir al velorio de ${g.names[0]}?` : `¿Vas a la boda de ${g.names[0]} y ${g.names[1]}?`, w: 1.1 + (s.tick >= g.start - 8 ? 0.5 : 0), g: 'mundo', run: tt => gatheringTalk(tt, g) });
   }
+  // la tormenta (mientras pasa, y al otro día)
+  if (s.weather.storm > 0.4 && !t.seen('tormenta')) out.push({ key: 'tormenta', label: pick(['¡Qué tormenta!', '¿Escuchás cómo sopla?'], s.day, a.id), w: 0.9, g: 'mundo', run: tt => {
+    const bt = s.boatOf(b);
+    tt.say(kidB ? pick(['¡Tengo miedo de los truenos!', '¡Cayó un rayo re cerca!'], s.day, b.id) : !b.home ? 'Y yo sin techo…'
+      : bt?.adrift ? 'Se me dio vuelta el bote… Ojalá el mar lo devuelva.' : bt ? 'Menos mal que volví a tiempo del mar.'
+      : pick(['Hay que esperar que pase.', 'No se puede ni asomar la nariz.', 'Ojalá aguante el techo.'], s.day, b.id));
+  } });
+  else if (s.weather.lastStorm > 0 && s.tick - s.weather.lastStorm < TPD && !t.seen('tormenta')) out.push({ key: 'tormenta', label: '¿Viste la tormenta?', w: 0.6, g: 'mundo', run: tt => tt.say(stormAfter(s, b, (k: string | number) => seedOf(s.day, b.id, k))) });
   // la lluvia
-  if (s.weather.rain > 0.3 && !t.seen('lluvia')) out.push({ key: 'lluvia', label: pick(['¡Qué manera de llover!', 'Se largó fuerte, ¿eh?'], s.day, a.id), w: 0.45, g: 'mundo', run: tt => {
+  if (s.weather.rain > 0.3 && !t.seen('lluvia') && s.weather.storm <= 0.4) out.push({ key: 'lluvia', label: pick(['¡Qué manera de llover!', 'Se largó fuerte, ¿eh?'], s.day, a.id), w: 0.45, g: 'mundo', run: tt => {
     const farm = b.role === 'granjero' || b.know.has('agricultura') && !b.job;
     tt.say(kidB ? '¡A mí me encanta saltar en los charcos!' : !b.home ? 'Y yo sin techo…' : farm ? 'Bendita lluvia. La tierra la estaba pidiendo.' : pick(['Mejor quedarse adentro.', 'Así no se puede trabajar.'], s.day, b.id));
   } });

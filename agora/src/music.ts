@@ -341,7 +341,7 @@ export class Music {
 export class MoodWatch {
   private seen = -1;
   private mood: Mood = 'calma'; private until = 0;
-  update(fx: { id: number; k: string }[], now: number, me?: { emo: { pena: number; enojo: number; alegria: number }; needs: { miedo: number } }, party = false): Mood {
+  update(fx: { id: number; k: string }[], now: number, me?: { emo: { pena: number; enojo: number; alegria: number }; needs: { miedo: number } }, party = false, storm = 0): Mood {
     if (this.seen < 0) { this.seen = fx.reduce((m, f) => Math.max(m, f.id), 0); }   // lo de antes de abrir la isla ya pasó
     for (const f of fx) {
       if (f.id <= this.seen) continue;
@@ -353,7 +353,8 @@ export class MoodWatch {
       if (now > this.until || rank[m] >= rank[this.mood]) { this.mood = m; this.until = now + (m === 'duelo' ? 150000 : 100000); }
     }
     if (now > this.until) this.mood = 'calma';
-    if (party && this.mood !== 'duelo' && !(me && me.emo.pena > 0.55)) return 'fiesta';   // la noche del desembarco, se baila
+    if (party && this.mood !== 'duelo' && !(me && me.emo.pena > 0.55) && storm < 0.4) return 'fiesta';   // la noche del desembarco, se baila
+    if (storm > 0.45 && this.mood !== 'duelo') return 'tension';                                     // la tormenta encima
     if (me) {                                                     // viviendo una vida: suena lo que le pasa por dentro
       const e = me.emo;
       if (e.pena > 0.55) return 'duelo';

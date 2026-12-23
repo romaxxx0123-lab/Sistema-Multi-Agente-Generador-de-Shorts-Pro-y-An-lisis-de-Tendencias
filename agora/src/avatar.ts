@@ -10,7 +10,7 @@ import type { Design } from './design';
 import { BUILD, ITEMS, Item, askPrice } from './economy';
 import { clamp, dist, hourOf, isNight, lerp } from './core';
 import { layoutOf, roomy, toLocal, toWorld, wallSegs, WT, BASE, FH, SIZE_W, SIZE_D, occupancy, dirtyOcc, spotWorld, Spot, prefer, residents, Seg } from './interior';
-import { mkStep, rankGoals, adopt, order, backToShore, act } from './mind';
+import { mkStep, rankGoals, adopt, order, backToShore, act, roofAt, needsFix, fixWood } from './mind';
 import { BOAT, BOAT_RANK, Bote, alBote, bestKind, elBote, unBote, waterFrom } from './boats';
 import { bedridden, addDuty, bloodOf, danceAsk, acceptDance, declineDance, partyNow, partyHere, joinDance, leaveDance, canToast, partyToast, canTell, partyStory, partyEat, spotAt, gatherGo, gatherBe, type Gathering } from './events';
 import * as cg from './cognition';
@@ -156,9 +156,9 @@ export class Avatar {
     }
     // lo movés vos
     const mv = Math.min(1, Math.hypot(this.move.x, this.move.z));
-    const stuck = a.stranded || !!a.escort || !!a.lost || bedridden(a) || ageYears(a) < 1.2;
+    const stuck = a.stranded || !!a.escort || !!a.lost || bedridden(a) || ageYears(a) < 1.2 || !!a.swim;
     if (mv > 0.08 && stuck && performance.now() > this.noteUntil) {
-      this.tell(ageYears(a) < 1.2 ? 'Todavía no sé caminar' : bedridden(a) ? 'No me puedo levantar' : a.escort ? 'Me llevan en brazos' : a.lost ? 'No sé para dónde ir' : 'No tengo fuerzas');
+      this.tell(a.swim ? 'Nado con todo lo que tengo hacia la orilla' : ageYears(a) < 1.2 ? 'Todavía no sé caminar' : bedridden(a) ? 'No me puedo levantar' : a.escort ? 'Me llevan en brazos' : a.lost ? 'No sé para dónde ir' : 'No tengo fuerzas');
     }
     if (mv > 0.08 && !stuck) {
       const pg = partyNow(s); if (pg) this.offFloor(a, pg);
@@ -252,9 +252,15 @@ export class Avatar {
     const turn = (b.kind === 'lancha' ? 2.3 : b.kind === 'canoa' ? 1.9 : b.kind === 'velero' ? 1.1 : 1.5) * dt;
     a.facing += clamp(da, -turn, turn);
     const y = ageYears(a), push = this.run || this.sprint ? (b.kind === 'lancha' ? 1.35 : 1.45) : 1;
-    const want = 4.2 * BOAT[b.kind].speed * push * (y > 66 ? 0.75 : y < 15 ? 0.85 : 1) * (1 - a.needs.dolor * 0.4) * mv * Math.max(0.15, Math.cos(da));
+    const w = this.sim.weather;
+    const want = 4.2 * BOAT[b.kind].speed * push * (y > 66 ? 0.75 : y < 15 ? 0.85 : 1) * (1 - a.needs.dolor * 0.4) * mv * Math.max(0.15, Math.cos(da))
+      * (1 - w.storm * (b.kind === 'lancha' ? 0.3 : 0.55));               // con la tormenta, las olas frenan
     this.speed = lerp(this.speed, want, Math.min(1, dt * (b.kind === 'lancha' ? 2.6 : 1.4)));
     this.glide(a, dt);
+    if (w.storm > 0.3) {                                               // y el viento te lleva
+      const k = w.storm * 0.9 * dt, nx = a.x + Math.cos(w.windDir) * k, nz = a.z + Math.sin(w.windDir) * k;
+      if (this.sim.world.heightAt(nx, nz) < -0.22) { a.x = nx; a.z = nz; a.px = a.x; a.pz = a.z; }
+    }
   }
   /** El bote avanza hacia la proa; con tierra adelante se frena (y si se puede, se desliza por la costa). */
   private glide(a: Agent, dt: number) {
@@ -425,8 +431,8 @@ export class Avatar {
     if (step) out.push({ id: 'dejar', label: step.op === 'dormir' ? (baby ? 'Despertarte' : 'Levantarte') : atParty ? 'Irte de la fiesta' : 'Dejar lo que hacés',
       run: () => { a.plan = null; a.opTimer = 0; prefer.delete(a.id); if (g) leaveDance(g, a); } });
     if (baby && !a.stranded && !a.escort && !a.lost) { this.babyActs(a, step?.op === 'dormir', out); return out; }
-    const stuck = a.stranded || !!a.escort || !!a.lost || bedridden(a) || ageYears(a) < 1.2;
-    if (stuck) return out;
+    const stuck = a.stranded || !!a.escort || !!a.lost || bedridden(a) || ageYears(a) < 1.2 || !!a.swim;
+    if (stuck) return out.filter(x => !(a.swim && x.id === 'dejar'));      // nadando no se deja de nadar
     const b = this.personHere();
     const talkAct = b ? { id: 'hablar', label: `Hablar con ${b.name}`, run: () => this.startTalk(b) } : null;
     if (a.afloat) { this.boatActs(a, out); if (talkAct) out.push(talkAct); return out; }
@@ -437,6 +443,9 @@ export class Avatar {
       if (atParty) { if (talkAct) out.splice(fun.length, 0, talkAct); return out; }
     }
     if (talkAct && b && dist(a.x, a.z, b.rx, b.rz) < 1.5) out.push(talkAct);
+    if (s.weather.storm >= 0.4 && !roofAt(s, a.x, a.z) && step?.op !== 'esperar' && a.plan?.goal !== 'refugio')   // la tormenta encima, a la intemperie
+      out.unshift({ id: 'refugio', label: a.home && dist(a.x, a.z, s.structById(a.home)?.x ?? 1e9, s.structById(a.home)?.z ?? 1e9) < 90 ? 'Correr a casa' : 'Guarecerte de la tormenta',
+        run: () => { if (!adopt(a, s, 'refugio')) this.tell('No hay dónde meterse'); } });
     if (!step) {
       const night = isNight(s.tick) || hourOf(s.tick) >= 21;
       const here = this.spotHere();
@@ -477,6 +486,8 @@ export class Avatar {
     const ours = (b: Bote) => b.owner === a.id || (!!a.home && s.byId(b.owner)?.home === a.home);
     const bt = s.fleet.find(b => b.prog >= 1 && b.hp > 0 && !b.out && ours(b) && dist(a.x, a.z, b.x, b.z) < 3.4);
     if (bt) out.push({ id: 'zarpar', label: `Subir ${alBote(bt.kind)}`, run: () => { this.speed = 0; order(a, 'bote', [mkStep('zarpar', `subir ${alBote(bt.kind)}`, bt.id)]); act(a, s); } });   // se sube ya, sin esperar al reloj
+    if (bt && bt.owner === a.id && needsFix(bt, s) && (a.inv.madera ?? 0) >= fixWood(bt))   // golpeado, y con la madera encima
+      out.push({ id: 'arreglarBote', label: `Arreglar ${elBote(bt.kind)}`, run: () => order(a, 'bote', [mkStep('arreglarBote', `arreglar ${elBote(bt.kind)}`, bt.id)]) });
     const wip = s.fleet.find(b => b.prog < 1 && b.owner === a.id);
     if (wip) {
       if (dist(a.x, a.z, wip.x, wip.z) < 4) out.push({ id: 'hacerBote', label: `Seguir con ${elBote(wip.kind)}`, run: () => order(a, 'bote', [mkStep('hacerBote', `seguir con ${elBote(wip.kind)}`, wip.id)]) });
@@ -734,6 +745,7 @@ export class Avatar {
     const a = this.agent; if (!a) return '';
     const st = a.plan?.steps[a.plan.i];
     if (a.stranded) return a.escort ? 'Me llevan a cuestas' : 'Tirado en la arena, sin fuerzas';
+    if (a.swim) return 'Nadando hacia la orilla';
     if (a.lost) return 'Perdido: no sé volver';
     if (bedridden(a)) return 'En cama: no me puedo levantar';
     if (!st && a.afloat && !this.talk) {

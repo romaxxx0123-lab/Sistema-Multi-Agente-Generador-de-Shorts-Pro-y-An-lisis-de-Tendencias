@@ -145,7 +145,8 @@ export function restore(text: string): { sim: Sim; view?: SaveView } {
   S.ridx = null; S.liv = { t: -1, n: 0 };
   // lo que se sumó al juego después (una isla guardada antes no lo tiene): arranca como en una isla nueva
   S.fleet ??= []; S.boatSeq ??= 1; S.fiestas ??= Math.floor(sim.day / 72);
-  for (const a of sim.agents) a.afloat ??= 0;
+  for (const a of sim.agents) { a.afloat ??= 0; a.swim ??= 0; }
+  const W0 = sim.weather; W0.storm ??= 0; W0.stormAt ??= 0; W0.stormEnd ??= 0; W0.power ??= 0; W0.windDir ??= 0; W0.wind ??= 0.12; W0.lastStorm ??= -1e9; W0.omen ??= true; W0.toll ??= [0, 0, 0, 0]; W0.last ??= [0, 0, 0, 0];
   const ids = data.ids ?? {};
   resetIds(ids.a ?? 1); resetDogIds(ids.d ?? 1); resetEventIds(ids.e ?? 1); resetNewsIds(ids.n ?? 1); resetPid(ids.p ?? 1); resetSid(ids.s ?? 1);
   setPaidLoans(data.paid ?? []);

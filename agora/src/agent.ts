@@ -48,10 +48,10 @@ export type OpId =
   | 'patrullar' | 'huir' | 'vagar' | 'esperar' | 'guardar' | 'retirar' | 'soltar' | 'cavar' | 'excavar' | 'ocupar' | 'reformar' | 'estudiar' | 'alimentar' | 'encargar' | 'recoger' | 'etapa'
   | 'cargar' | 'acoger' | 'atender' | 'avisar' | 'rastrear' | 'reunir' | 'devolver' | 'reclamar' | 'rebuscar' | 'reunirse' | 'visitar' | 'tumba'
   | 'balde' | 'tirar' | 'regalar' | 'disculparse' | 'jugar' | 'pasatiempo' | 'cenar' | 'explorar' | 'atizar' | 'fogon' | 'pescar'
-  | 'hacerBote' | 'zarpar' | 'remar' | 'pescarMar' | 'amarrar';
+  | 'hacerBote' | 'arreglarBote' | 'zarpar' | 'remar' | 'pescarMar' | 'amarrar' | 'nadar';
 
 export interface Step { op: OpId; a1: number; a2: number; s1: string; x: number; z: number; label: string; }
-export interface Plan { goal: string; steps: Step[]; i: number; urg: number; duty?: Duty; mine?: boolean; }   // mine: lo eligió quien vive su vida
+export interface Plan { goal: string; steps: Step[]; i: number; urg: number; duty?: Duty; mine?: boolean; out?: boolean; }   // mine: lo eligió quien vive su vida; out: sale igual con la tormenta
 /** Lo que le toca hacer por otro: buscar a un chico perdido, cargar a un náufrago, atender a un convaleciente,
  *  devolver una bolsa, ir a un velorio o a una boda, visitar a un enfermo, llevarle flores a un muerto. */
 export type DutyKind = 'buscar' | 'llevar' | 'socorro' | 'avisar' | 'atender' | 'devolver' | 'bolsa' | 'reclamar' | 'reunion' | 'visita' | 'tumba' | 'apagar' | 'agradecer'
@@ -126,6 +126,7 @@ export interface Agent {
   escort: number;                        // quién lo lleva (en brazos, o de la mano)
   carrying: number;                      // a quién lleva en brazos
   afloat: number;                        // en qué bote está, en el agua (0: en tierra)
+  swim: number;                          // nadando hacia la orilla (se le dio vuelta el bote): desde cuándo (0: no)
   guestOf: number;                       // convaleciente en la casa de…
   lost: number;                          // chico perdido desde este paso
   lodged: number;                        // se le quemó la casa: duerme en lo de…
@@ -219,7 +220,7 @@ export function makeAgent(rng: RNG, tick: number, x: number, z: number, y: numbe
     sex, alive: true, bornTick: tick, ageDays: parents ? 0 : rng.range(17, 34) * DAYS_PER_YEAR,
     maxAge: clamp(rng.gauss(64, 9), 42, 94) * DAYS_PER_YEAR, deathTick: 0, cause: '',
     x, z, y, rx: x, rz: z, ry: y, facing: rng.range(0, 6.28), moving: 0, px: x, pz: z, py: y, trail: [], holdUntil: 0, pregnant: 0, pregFather: 0, trip: null,
-    duties: [], stranded: 0, escort: 0, carrying: 0, afloat: 0, guestOf: 0, lost: 0, lodged: 0,
+    duties: [], stranded: 0, escort: 0, carrying: 0, afloat: 0, swim: 0, guestOf: 0, lost: 0, lodged: 0,
     emo: { alegria: 0, pena: 0, enojo: 0, inquietud: 0, culpa: 0, verguenza: 0, orgullo: 0, envidia: 0, gratitud: 0, esperanza: 0, why: {}, about: {}, at: {} }, aspir: [], agenda: [], agendaDay: -1, reviewed: -1,
     beliefs: [], lastReflect: tick + rng.int(0, 3 * 96), achieved: [], dreamAt: -1e9,
     heard: new Map(), promesas: [], faltas: [], inner: [], dear: [],

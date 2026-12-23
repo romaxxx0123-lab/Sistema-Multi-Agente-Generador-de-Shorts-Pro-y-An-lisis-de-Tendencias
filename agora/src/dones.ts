@@ -1,4 +1,4 @@
-// La barra de dones: la fuerza de la isla, que se junta con el tiempo, y los cinco dones para gastarla.
+// La barra de dones: la fuerza de la isla, que se junta con el tiempo, y los seis dones para gastarla.
 // Los que piden un lugar o una persona se apuntan con un clic (o un toque) sobre el mapa.
 import type { Sim } from './sim';
 import type { UI } from './ui';
@@ -13,6 +13,7 @@ const ICON: Record<PowerId, string> = {
   inspirar: SVG('<path d="M12 2.5v5M12 16.5v5M2.5 12h5M16.5 12h5M5.3 5.3l3.4 3.4M15.3 15.3l3.4 3.4M18.7 5.3l-3.4 3.4M8.7 15.3l-3.4 3.4"/>'),
   naufrago: SVG('<path d="M2.5 18c2.2 0 2.2-1.6 4.7-1.6S9.8 18 12 18s2.4-1.6 4.8-1.6S19.3 18 21.5 18"/><path d="M5.5 13.5h13l-2.2 2.4H7.7Z"/><path d="M12 13.5V4.5l5 6.5h-5"/>'),
   rayo: SVG('<path d="M13.5 2.5 5.5 13.5h6l-1.5 8 8.5-11.5h-6.2Z"/>'),
+  tormenta: SVG('<path d="M6.8 12.2a3.7 3.7 0 0 1 .4-7.3 4.7 4.7 0 0 1 8.8 1.5 3 3 0 0 1 1 5.8"/><path d="M12.6 9.6 10.2 13.4h3l-1.3 3.4"/><path d="M2.5 20.5c2.2 0 2.2-1.6 4.7-1.6s2.6 1.6 4.8 1.6 2.4-1.6 4.8-1.6 2.5 1.6 4.7 1.6"/>'),
 };
 
 export class Dones {
