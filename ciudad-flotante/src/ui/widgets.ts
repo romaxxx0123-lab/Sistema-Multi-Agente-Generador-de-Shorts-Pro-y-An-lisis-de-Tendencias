@@ -186,10 +186,14 @@ export function slot(env: UiEnv, o: SlotOpts): VNode {
         env.tip.hide();
       },
       title: !s && o.emptyTitle ? o.emptyTitle : false,
+      // Orden de aparición al montar (escalonado).
+      style: `--i:${o.index % 32}`,
     },
     o.hotkey !== undefined ? h('span', { class: 'hk' }, String(o.hotkey)) : null,
-    s ? icon(s.id) : o.placeholder ? gl(o.placeholder, 'gl ph') : null,
-    s && s.qty > 1 ? h('span', { class: 'qty' }, String(s.qty)) : null,
+    // Con clave por objeto y por cantidad: al llegar otro objeto el icono hace «pop» y la cifra
+    // rebota al cambiar (elementos nuevos con su animación de entrada; el resto no se toca).
+    s ? h('span', { key: `i:${s.id}`, class: 'ico', html: itemIcon(s.id) }) : o.placeholder ? gl(o.placeholder, 'gl ph') : null,
+    s && s.qty > 1 ? h('span', { key: `q:${s.qty}`, class: 'qty' }, String(s.qty)) : null,
   );
 }
 

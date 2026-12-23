@@ -1,7 +1,10 @@
 /**
- * Panel de HABITANTE: retrato (aspecto real del personaje), nombre, rasgo, puesto con selector,
- * ánimo (y por qué), relaciones con el resto de la tripulación, necesidades, qué hace ahora,
- * frases de `sim.talkTo` y opciones: mediar, curar, vendar, charlar y darle un objeto del inventario.
+ * Panel de HABITANTE como conversación de RPG cartoon: placa con nombre y oficio, carita de ánimo y
+ * corazones de aprecio, caja de diálogo con el texto letra a letra (clic/Espacio lo completa) y
+ * blips de voz con el tono de cada gatito, encargo como nota clavada y opciones como botones
+ * grandes numerados (1–9, flechas/WASD e Intro): cuidados (mediar, curar, vendar), Charlar, Dar
+ * objeto, Entregar y Ficha. La Ficha es un carné de tripulante con polaroid y sellos: necesidades,
+ * por qué se siente así, relaciones y puesto de trabajo (Esc vuelve a la charla).
  */
 import { ITEMS } from '../../data/items';
 import { ROLES, TRAITS } from '../../data/names';
@@ -15,7 +18,7 @@ import type { UiEnv } from '../env';
 import { duration, itemName, signed } from '../fmt';
 import { shade } from '../icons';
 import { cx, h, type VNode } from '../vdom';
-import { bar, btn, chip, empty, gl, grid, icon, section } from '../widgets';
+import { empty, gl, grid, icon } from '../widgets';
 import type { PanelView } from './index';
 
 /** Misma semilla que usa NpcView para el aspecto (pelo, gorro). */
@@ -136,6 +139,7 @@ export function portrait(npc: NpcState): string {
   );
 }
 
+
 const NEEDS = [
   { k: 'hunger', label: 'Hambre', glyph: 'hunger' },
   { k: 'thirst', label: 'Sed', glyph: 'thirst' },
@@ -143,96 +147,511 @@ const NEEDS = [
   { k: 'health', label: 'Salud', glyph: 'health' },
 ] as const;
 
-export function renderNpc(env: UiEnv, npcId: string): PanelView | null {
-  const sim = env.ctx.sim;
-  const npc = sim.state.npcs.find((n) => n.id === npcId);
-  if (!npc) return null;
-  const talk = sim.talkTo(npc.id);
-  if (!talk) return null;
-  const trait = TRAITS[npc.trait];
-  const away = npc.awayUntil !== null;
-  const mood = npc.needs.mood;
-  const moodGlyph = mood >= 60 ? 'smile' : mood >= 35 ? 'meh' : 'frown';
-  const moodTone = mood >= 60 ? 'good' : mood >= 35 ? 'warn' : 'danger';
-  let factors: { label: string; value: number }[] = [];
-  try {
-    factors = npcMoodFactors(sim, npc).filter((f) => f.label !== 'Ánimo de base');
-  } catch {
-    factors = [];
+/* ================================================================== */
+/* Conversación de RPG cartoon                                         */
+/* ================================================================== */
+
+/** Milisegundos por letra del texto que aparece letra a letra (rápido). */
+export const CHAR_MS = 22;
+/** Cada cuántas letras suena un «blip» de voz. */
+const BLIP_EVERY = 3;
+
+/** Reloj de la interfaz (inyectable en las pruebas). */
+let clock: () => number = () => (typeof performance !== 'undefined' ? performance.now() : Date.now());
+/** Cambia el reloj del diálogo (pruebas). Sin argumento vuelve al real. */
+export function setDialogClock(fn?: () => number): void {
+  clock = fn ?? (() => (typeof performance !== 'undefined' ? performance.now() : Date.now()));
+}
+
+/** Estado de la conversación abierta (vive mientras viva el estado del panel). */
+export interface DialogState {
+  npcId: string;
+  /** Línea que se está diciendo (índice en `lines`). */
+  line: number;
+  /** Texto de la línea en pantalla (si cambia, vuelve a escribirse). */
+  text: string;
+  /** Momento en que empezó a escribirse (ms del reloj). */
+  start: number;
+  /** El jugador la completó con un clic o Espacio. */
+  skip: boolean;
+  /** Opción bajo el cursor de selección. */
+  cursor: number;
+  /** Fin de la última frase (`npc.say`) ya mostrada: una nueva pasa a la caja de diálogo. */
+  sayUntil: number;
+  /** Frase dicha en respuesta (charlar, dar, entregar…), si la hay. */
+  reply: string | null;
+  /** Letras ya «habladas» (para los blips). */
+  spoken: number;
+}
+
+const STATES = new WeakMap<object, DialogState>();
+
+/** Estado de la conversación del panel (se crea al abrirlo; otro panel empieza de cero). */
+export function dialogState(env: UiEnv, npc: NpcState): DialogState {
+  let st = STATES.get(env.ps);
+  if (!st || st.npcId !== npc.id) {
+    st = { npcId: npc.id, line: 0, text: '', start: clock(), skip: false, cursor: 0, sayUntil: npc.say?.until ?? -1, reply: null, spoken: 0 };
+    STATES.set(env.ps, st);
   }
+  return st;
+}
 
-  const card = h(
-    'div',
-    { class: 'npc-card' },
-    h('div', { class: 'npc-portrait', html: portrait(npc) }),
-    h('div', { class: 'npc-name' }, npc.name),
-    h('div', { class: 'npc-trait', title: trait?.desc ?? '' }, npcTraitName(npc)),
-    h('div', { class: 'npc-chips' }, chip(npcRoleName(npc, npc.role), 'info', 'wrench'), npc.sick ? chip(npcAdj(npc, 'Enfermo'), 'warn', 'sick') : null, npc.injured ? chip(npcAdj(npc, 'Herido'), 'warn', 'medical') : null, away ? chip('De expedición', 'dim', 'ship') : null, !npc.bed ? chip('Sin cama', 'warn', 'bed') : null),
-    h('div', { class: cx('npc-mood', `tone-${moodTone}`) }, h('div', { class: 'mood-head' }, gl(moodGlyph), h('span', null, 'Ánimo'), h('b', null, String(Math.round(mood)))), bar(mood / 100, `var(--${moodTone})`)),
-    h(
-      'div',
-      { class: 'npc-needs' },
-      NEEDS.map((d) => {
-        const v = Math.max(0, Math.min(100, (npc.needs as unknown as Record<string, number>)[d.k] ?? 0));
-        return h('div', { key: d.k, class: cx('nt-row', 'compact', v < 30 && 'low') }, gl(d.glyph, 'gl need-ico'), h('span', { class: 'nt-label' }, d.label), bar(v / 100, `var(--${d.k})`), h('span', { class: 'nt-val' }, String(Math.round(v))));
-      }),
-    ),
-  );
+/** Tono de voz propio de cada habitante (0,8..1,3), estable por su id. */
+export function voicePitch(id: string): number {
+  let hh = 7;
+  for (let i = 0; i < id.length; i++) hh = (hh * 33 + id.charCodeAt(i)) | 0;
+  return 0.8 + (Math.abs(hh) % 1000) / 2000;
+}
 
-  const status = h('div', { class: 'npc-doing', title: 'Ahora mismo' }, gl('eye'), h('b', null, sim.npcStatus(npc.id) || '—'));
-  // Lo que hace ya está arriba: los bocadillos, sin repetirlo y como mucho dos.
-  // Si tiene un encargo pendiente, lo primero que dice es lo que pide.
+/** ¿Ha terminado de escribirse la línea? */
+export function lineDone(st: DialogState, now = clock()): boolean {
+  return st.skip || now - st.start >= [...st.text].length * CHAR_MS;
+}
+
+/** Letras visibles ahora mismo de la línea. */
+export function visibleChars(st: DialogState, now = clock()): number {
+  const n = [...st.text].length;
+  if (st.skip) return n;
+  return Math.max(0, Math.min(n, Math.floor((now - st.start) / CHAR_MS)));
+}
+
+/** Pone una línea nueva en la caja (vuelve a escribirse letra a letra). */
+function setLine(st: DialogState, text: string): void {
+  if (st.text === text) return;
+  st.text = text;
+  st.start = clock();
+  st.skip = false;
+  st.spoken = 0;
+}
+
+/** Lo que dice el habitante: lo que pide (encargo) y sus frases, sin repetir lo que hace. */
+export function dialogLines(env: UiEnv, npc: NpcState): string[] {
+  const sim = env.ctx.sim;
+  const talk = sim.talkTo(npc.id);
+  if (!talk) return [];
   let asks: string | null = null;
   try {
     asks = sim.quests().find((x) => x.npcId === npc.id && !x.ready)?.say ?? null;
   } catch {
     asks = null;
   }
-  const said = [...(asks ? [asks] : []), ...talk.lines.filter((l) => !/^Ahora mismo\b/i.test(l))].slice(0, asks ? 2 : undefined).slice(-2);
-  const lines = h(
-    'div',
-    { class: 'talk' },
-    said.map((l, i) => h('div', { key: `${i}-${l.length}`, class: cx('bubble', i === 0 && 'first') }, l)),
-  );
+  const said = talk.lines.filter((l) => !/^Ahora mismo\b/i.test(l));
+  const out = [...(asks ? [asks] : []), ...said];
+  return out.length ? out.slice(0, 4) : ['…'];
+}
 
-  const opts = talk.options.filter((o) => !o.id.startsWith('rol:'));
-  const OPT_GLYPH: Record<string, string> = { mediar: 'chat', curar: 'medical', vendar: 'health', charlar: 'smile', dar: 'hand' };
-  const actions = h(
+/** Opción de la conversación (botón grande numerado). */
+export interface DialogOption {
+  id: string;
+  label: string;
+  glyph: string;
+  enabled: boolean;
+  tone?: 'primary' | 'good' | 'warn';
+  cls?: string;
+  title?: string;
+  run: () => void;
+}
+
+/** Sonido de interfaz por el bus. */
+export function uiSfx(env: UiEnv, name: string, pitch?: number): void {
+  const bus = env.ctx.bus as unknown as { emit?: (t: string, e: unknown) => void } | undefined;
+  bus?.emit?.('sfx', pitch === undefined ? { name } : { name, pitch });
+}
+
+let lastHover = 0;
+/** Sonido de hover (como mucho uno cada 70 ms). */
+export function hoverSfx(env: UiEnv): void {
+  const now = clock();
+  if (now - lastHover < 70) return;
+  lastHover = now;
+  uiSfx(env, 'ui_hover');
+}
+
+/** Opciones de la conversación, en orden: cuidados, Charlar, Dar objeto, Entregar y Ficha. */
+export function dialogOptions(env: UiEnv, npc: NpcState): DialogOption[] {
+  const sim = env.ctx.sim;
+  const talk = sim.talkTo(npc.id);
+  const away = npc.awayUntil !== null;
+  const out: DialogOption[] = [];
+  const st = STATES.get(env.ps);
+  const after = (): void => {
+    // La respuesta del habitante (npc.say) pasa a la caja en el siguiente repintado.
+    if (st) st.reply = null;
+    env.refresh();
+  };
+  if (talk && !away) {
+    const care: Record<string, { label: string; glyph: string }> = {
+      mediar: { label: 'Mediar', glyph: 'chat' },
+      curar: { label: 'Curar', glyph: 'medical' },
+      vendar: { label: 'Vendar', glyph: 'health' },
+    };
+    for (const o of talk.options) {
+      const c = care[o.id];
+      if (!c) continue;
+      out.push({ id: o.id, label: c.label, glyph: c.glyph, enabled: o.enabled, tone: o.enabled ? 'good' : undefined, title: o.label, run: () => (env.act(sim.npcOption(npc.id, o.id), 'good'), after()) });
+    }
+    const chat = talk.options.find((o) => o.id === 'charlar');
+    if (chat) out.push({ id: 'charlar', label: 'Charlar', glyph: 'smile', enabled: chat.enabled, title: chat.enabled ? '' : 'Está durmiendo', run: () => (env.act(sim.npcOption(npc.id, 'charlar'), 'good'), after()) });
+    out.push({
+      id: 'dar',
+      label: 'Dar objeto',
+      glyph: 'hand',
+      enabled: true,
+      cls: env.ps.giving ? 'active' : undefined,
+      run: () => {
+        env.ps.giving = !env.ps.giving;
+        env.refresh();
+      },
+    });
+    let q: QuestView | undefined;
+    try {
+      q = sim.quests().find((x) => x.npcId === npc.id);
+    } catch {
+      q = undefined;
+    }
+    if (q && !q.action) {
+      const quest = q;
+      out.push({
+        id: 'entregar',
+        label: 'Entregar',
+        glyph: 'star',
+        enabled: quest.ready,
+        tone: quest.ready ? 'primary' : undefined,
+        cls: 'q-deliver',
+        title: quest.ready ? `Dar ${quest.label} a ${npc.name}` : `Te faltan ${quest.qty - quest.have}`,
+        run: () => (env.act(sim.deliverQuest(quest.id), 'good'), after()),
+      });
+    }
+  }
+  out.push({
+    id: 'ficha',
+    label: 'Ficha',
+    glyph: 'book',
+    enabled: true,
+    run: () => {
+      env.ps.tab = 'ficha';
+      env.ps.giving = false;
+      uiSfx(env, 'ui_tab');
+      env.refresh();
+    },
+  });
+  return out;
+}
+
+/** Ejecuta una opción (con su sonido); las desactivadas suenan a error. */
+function choose(env: UiEnv, o: DialogOption): void {
+  if (!o.enabled) {
+    uiSfx(env, 'ui_error');
+    return;
+  }
+  if (o.id !== 'ficha') uiSfx(env, 'ui_ok');
+  o.run();
+}
+
+/* ------------------------------------------------------------------ */
+/* Teclado: 1–9, flechas/WASD, Intro/Espacio y Esc (de la ficha vuelve) */
+/* ------------------------------------------------------------------ */
+
+/** Conversación activa (la última pintada) para el teclado. */
+interface KeyTarget {
+  env: UiEnv;
+  npcId: string;
+  handle: (code: string) => boolean;
+}
+let keyTarget: KeyTarget | null = null;
+const keyHandlers: { kind: string; get: () => KeyTarget | null }[] = [];
+let keysBound = false;
+
+/**
+ * Registra el teclado propio de un panel (conversación y carta): un único oyente en fase de captura
+ * que solo actúa con ese panel abierto y sin menús, y se queda la tecla si la usa.
+ */
+export function bindPanelKeys(kind: string, get: () => KeyTarget | null): void {
+  if (!keyHandlers.some((k) => k.kind === kind)) keyHandlers.push({ kind, get });
+  if (keysBound || typeof window === 'undefined' || typeof window.addEventListener !== 'function') return;
+  keysBound = true;
+  window.addEventListener(
+    'keydown',
+    (e: KeyboardEvent) => {
+      const t = e.target as HTMLElement | null;
+      if (t && (t.tagName === 'INPUT' || t.tagName === 'TEXTAREA' || t.isContentEditable)) return;
+      for (const k of keyHandlers) {
+        const target = k.get();
+        if (!target) continue;
+        const ui = (target.env.ctx as unknown as { ui?: { currentPanel?: { kind: string } | null; menuOpen?: boolean } }).ui;
+        if (!ui || ui.menuOpen || ui.currentPanel?.kind !== k.kind) continue;
+        if (e.repeat && !/^Arrow|^Key[WASD]$/.test(e.code)) continue;
+        if (target.handle(e.code)) {
+          e.preventDefault();
+          e.stopImmediatePropagation();
+          return;
+        }
+      }
+    },
+    true,
+  );
+}
+
+/** Mueve el cursor de una rejilla de `cols` columnas. */
+export function moveCursor(cur: number, n: number, code: string, cols = 2): number {
+  if (n <= 0) return 0;
+  const step = code === 'ArrowLeft' || code === 'KeyA' ? -1 : code === 'ArrowRight' || code === 'KeyD' ? 1 : code === 'ArrowUp' || code === 'KeyW' ? -cols : code === 'ArrowDown' || code === 'KeyS' ? cols : 0;
+  if (!step) return cur;
+  const next = cur + step;
+  if (next < 0) return Math.abs(step) === 1 ? n - 1 : cur;
+  if (next >= n) return Math.abs(step) === 1 ? 0 : cur;
+  return next;
+}
+
+/** Tecla en la conversación: devuelve true si la usa. */
+export function dialogKey(env: UiEnv, npcId: string, code: string): boolean {
+  const sim = env.ctx.sim;
+  const npc = sim.state.npcs.find((n) => n.id === npcId);
+  if (!npc) return false;
+  if (env.ps.tab === 'ficha') {
+    if (code === 'Escape' || code === 'Backspace' || code === 'KeyQ') {
+      env.ps.tab = undefined;
+      uiSfx(env, 'ui_tab');
+      env.refresh();
+      return true;
+    }
+    return false;
+  }
+  if (env.hover && /^Digit/.test(code)) return false;
+  const st = dialogState(env, npc);
+  const opts = dialogOptions(env, npc);
+  const digit = /^(?:Digit|Numpad)([1-9])$/.exec(code);
+  if (digit) {
+    const o = opts[Number(digit[1]) - 1];
+    if (!o) return false;
+    st.cursor = Number(digit[1]) - 1;
+    choose(env, o);
+    return true;
+  }
+  if (/^Arrow|^Key[WASD]$/.test(code)) {
+    const next = moveCursor(st.cursor, opts.length, code);
+    if (next !== st.cursor) {
+      st.cursor = next;
+      uiSfx(env, 'ui_hover');
+      env.refresh();
+    }
+    return true;
+  }
+  if (code === 'Space' || code === 'Enter' || code === 'NumpadEnter') {
+    if (!lineDone(st)) {
+      st.skip = true;
+      env.refresh();
+      return true;
+    }
+    const lines = dialogLines(env, npc);
+    if (!st.reply && st.line < lines.length - 1) {
+      st.line++;
+      env.refresh();
+      return true;
+    }
+    const o = opts[Math.min(st.cursor, opts.length - 1)];
+    if (o) choose(env, o);
+    return true;
+  }
+  return false;
+}
+
+bindPanelKeys('npc', () => keyTarget);
+
+/** Blips de voz mientras se escribe la línea (uno cada BLIP_EVERY letras). */
+let blipTimer: ReturnType<typeof setInterval> | null = null;
+function startBlips(env: UiEnv, st: DialogState): void {
+  if (blipTimer !== null || typeof window === 'undefined' || typeof setInterval !== 'function') return;
+  const pitch = voicePitch(st.npcId);
+  blipTimer = setInterval(() => {
+    const cur = STATES.get(env.ps);
+    const ui = (env.ctx as unknown as { ui?: { currentPanel?: { kind: string } | null } }).ui;
+    if (cur !== st || ui?.currentPanel?.kind !== 'npc' || env.ps.tab === 'ficha' || lineDone(st)) {
+      if (blipTimer !== null) clearInterval(blipTimer);
+      blipTimer = null;
+      return;
+    }
+    const vis = visibleChars(st);
+    if (vis - st.spoken >= BLIP_EVERY) {
+      st.spoken = vis;
+      // Cada blip con un pelín de variación: suena a maullido que habla.
+      uiSfx(env, 'voz_gato', pitch * (0.94 + ((vis * 7) % 5) * 0.03));
+    }
+  }, 40);
+}
+
+/** Texto que aparece letra a letra (CSS con retraso por letra; con `key` estable por línea). */
+function typedText(st: DialogState): VNode {
+  const chars = [...st.text];
+  return h(
+    'p',
+    { key: `ln-${st.start}`, class: cx('dlg-text', st.skip && 'instant') },
+    chars.map((c, i) => h('span', { key: i, class: 'ch', style: `animation-delay:${i * CHAR_MS}ms` }, c)),
+  );
+}
+
+/** Carita de ánimo (glifo y tono). */
+export function moodFace(mood: number): { glyph: string; tone: 'good' | 'warn' | 'danger'; label: string } {
+  if (mood >= 60) return { glyph: 'smile', tone: 'good', label: 'Contento' };
+  if (mood >= 35) return { glyph: 'meh', tone: 'warn', label: 'Regular' };
+  return { glyph: 'frown', tone: 'danger', label: 'Triste' };
+}
+
+/** Corazones de aprecio (encargos cumplidos): 5 huecos, con «×n» si pasa de 5. */
+function hearts(favor: number): VNode {
+  const full = Math.max(0, Math.min(5, favor));
+  return h(
+    'span',
+    { class: 'dlg-hearts', title: `Aprecio: ${favor} encargo${favor === 1 ? '' : 's'} cumplido${favor === 1 ? '' : 's'}`, 'aria-label': `Aprecio ${favor}` },
+    [0, 1, 2, 3, 4].map((i) => h('i', { key: i, class: cx('hrt', i < full && 'on') }, gl('heart'))),
+    favor > 5 ? h('b', null, `×${favor}`) : null,
+  );
+}
+
+/** Placa con el nombre, el oficio, la carita de ánimo y los corazones. */
+function nameplate(npc: NpcState, favor: number): VNode {
+  const face = moodFace(npc.needs.mood);
+  return h(
     'div',
-    { class: 'npc-actions' },
-    opts.map((o) =>
-      btn(
-        o.label,
-        () => {
-          if (o.id === 'dar') {
-            env.ps.giving = !env.ps.giving;
-            env.refresh();
-            return;
-          }
-          env.act(sim.npcOption(npc.id, o.id), 'good');
-        },
-        { key: o.id, disabled: !o.enabled, primary: o.id === 'mediar' || (o.id === 'curar' && o.enabled), glyph: OPT_GLYPH[o.id] ?? 'chat', cls: o.id === 'dar' && env.ps.giving ? 'active' : undefined },
-      ),
+    { class: 'dlg-plate' },
+    h('div', { class: 'dlg-avatar', html: portrait(npc) }),
+    h('div', { class: 'dlg-who' }, h('b', { class: 'dlg-name' }, npc.name), h('span', { class: 'dlg-role' }, gl('wrench'), npcRoleName(npc, npc.role))),
+    h('span', { class: cx('dlg-mood', `tone-${face.tone}`), title: `Ánimo: ${face.label} (${Math.round(npc.needs.mood)})` }, gl(face.glyph)),
+    hearts(favor),
+  );
+}
+
+/** Nota clavada con el encargo: lo que pide, cuánto tienes, el plazo y la recompensa. */
+export function questSection(env: UiEnv, npc: NpcState, _away: boolean): VNode | null {
+  const sim = env.ctx.sim;
+  let q: QuestView | undefined;
+  try {
+    q = sim.quests().find((x) => x.npcId === npc.id);
+  } catch {
+    q = undefined;
+  }
+  if (!q) return null;
+  const what = q.item ? icon(q.item, 'ico q-big') : gl(q.action ? QUEST_ACTION_GLYPH[q.action] : 'star', 'gl q-big');
+  return h(
+    'div',
+    { key: `q${q.id}`, class: cx('npc-quest', 'dlg-note', q.ready && 'ready', q.left < 120 && !q.ready && 'urgent'), title: `«${q.say}»` },
+    h('i', { class: 'pin' }),
+    h('div', { class: 'q-head' }, gl('star'), h('b', null, 'Encargo'), h('span', { class: 'q-time' }, gl('clock'), duration(q.left))),
+    h(
+      'div',
+      { class: 'q-body' },
+      what,
+      h('div', { class: 'q-what' }, h('b', null, q.label), h('div', { class: 'q-bar' }, h('i', { style: { width: `${Math.round((q.have / q.qty) * 100)}%` } }), h('span', null, `${q.have}/${q.qty}`))),
+      q.action ? h('span', { class: cx('q-auto', q.ready && 'ready') }, gl(q.ready ? 'check' : 'eye'), q.ready ? '¡Hecho!' : 'Solo') : null,
+    ),
+    h(
+      'div',
+      { class: 'q-reward', title: 'Recompensa' },
+      gl('plus'),
+      q.reward.map((r, i) => h('span', { key: i, class: 'q-rw', title: itemName(r.id) }, icon(r.id, 'ico ico-sm'), r.qty > 1 ? h('b', null, `×${r.qty}`) : null)),
+      h('span', { class: 'q-rw mood', title: 'Ánimo' }, gl('smile')),
     ),
   );
+}
 
-  const giving = env.ps.giving && !away
-    ? section(
-        h('span', { title: 'Si es comida, bebida o medicina y lo necesita, lo usa; lo demás lo guarda en el almacén.' }, 'Darle un objeto'),
-        grid(env, { kind: 'player' }, 8, (i, s) => ({
-          noDrag: true,
-          hints: s ? [`Clic: dárselo a ${npc.name}`] : [],
-          onClick: () => {
-            if (!s) return;
-            env.act(sim.giveItemToNpc(npc.id, i), 'good');
-          },
-          dim: !!s && !['comida', 'bebida', 'medicina'].includes(ITEMS[s.id]?.category ?? ''),
-        })),
+/** Botón grande numerado de una opción. */
+function optionButton(env: UiEnv, st: DialogState, o: DialogOption, i: number): VNode {
+  const sel = st.cursor === i;
+  return h(
+    'button',
+    {
+      key: o.id,
+      type: 'button',
+      class: cx('dlg-opt', sel && 'sel', o.tone && `tone-${o.tone}`, o.cls),
+      disabled: !o.enabled,
+      title: o.title || false,
+      'aria-label': `${i + 1}. ${o.label}`,
+      onmouseenter: () => {
+        if (st.cursor !== i) {
+          st.cursor = i;
+          hoverSfx(env);
+          env.refresh();
+        }
+      },
+      onclick: (e: MouseEvent) => {
+        e?.stopPropagation?.();
+        st.cursor = i;
+        choose(env, o);
+      },
+    },
+    sel ? h('span', { key: 'paw', class: 'dlg-paw', 'aria-hidden': 'true' }, '▶') : null,
+    h('span', { class: 'dlg-num' }, String(i + 1)),
+    gl(o.glyph, 'gl dlg-ico'),
+    h('span', { class: 'dlg-lbl' }, o.label),
+  );
+}
+
+/** Ficha de tripulante (carné con polaroid y sellos): necesidades, ánimo, relaciones y puesto. */
+function fichaView(env: UiEnv, npc: NpcState): VNode {
+  const sim = env.ctx.sim;
+  const trait = TRAITS[npc.trait];
+  const away = npc.awayUntil !== null;
+  let factors: { label: string; value: number }[] = [];
+  try {
+    factors = npcMoodFactors(sim, npc).filter((f) => f.label !== 'Ánimo de base');
+  } catch {
+    factors = [];
+  }
+  const stamps: VNode[] = [];
+  if (npc.sick) stamps.push(h('span', { key: 'sick', class: 'stamp red' }, npcAdj(npc, 'Enfermo')));
+  if (npc.injured) stamps.push(h('span', { key: 'inj', class: 'stamp red' }, npcAdj(npc, 'Herido')));
+  if (!npc.bed) stamps.push(h('span', { key: 'bed', class: 'stamp red' }, 'Sin cama'));
+  if (away) stamps.push(h('span', { key: 'away', class: 'stamp blue' }, 'De expedición'));
+  if (!stamps.length) stamps.push(h('span', { key: 'ok', class: 'stamp green' }, 'A bordo'));
+  const face = moodFace(npc.needs.mood);
+  const needs = h(
+    'div',
+    { class: 'id-needs' },
+    NEEDS.map((d) => {
+      const v = Math.max(0, Math.min(100, (npc.needs as unknown as Record<string, number>)[d.k] ?? 0));
+      return h(
+        'div',
+        { key: d.k, class: cx('id-need', v < 30 && 'low'), title: `${d.label}: ${Math.round(v)}` },
+        gl(d.glyph, 'gl need-ico'),
+        h('span', { class: 'id-gauge' }, h('i', { style: { width: `${v}%`, background: `var(--${d.k})` } })),
+      );
+    }),
+  );
+  const card = h(
+    'div',
+    { key: 'card', class: 'id-card' },
+    h('div', { class: 'id-band' }, gl('anchor'), h('span', null, 'Tripulación'), h('b', null, `Nº ${npc.id.replace(/\D/g, '').slice(-3) || '1'}`)),
+    h(
+      'div',
+      { class: 'id-main' },
+      h('div', { class: 'polaroid' }, h('div', { class: 'pol-pic', html: portrait(npc) }), h('div', { class: 'pol-name' }, npc.name), h('i', { class: 'tape' })),
+      h(
+        'div',
+        { class: 'id-fields' },
+        h('div', { class: 'id-field' }, h('small', null, 'Oficio'), h('b', null, npcRoleName(npc, npc.role))),
+        h('div', { class: 'id-field', title: trait?.desc ?? '' }, h('small', null, 'Carácter'), h('b', null, npcTraitName(npc))),
+        h('div', { class: cx('id-field', 'id-moodf', `tone-${face.tone}`) }, h('small', null, 'Ánimo'), h('b', null, gl(face.glyph), String(Math.round(npc.needs.mood)))),
+        needs,
+      ),
+      h('div', { class: 'id-stamps' }, stamps),
+    ),
+  );
+  const why = factors.length
+    ? h(
+        'div',
+        { key: 'why', class: 'id-sheet' },
+        h('h4', null, gl('smile'), '¿Cómo se siente?'),
+        h(
+          'ul',
+          { class: 'mini-list mood-factors' },
+          factors.slice(0, 6).map((f, i) => h('li', { key: i }, h('span', { class: 'ml-name' }, f.label), h('span', { class: cx('ml-val', f.value > 0 ? 'good' : 'danger') }, signed(f.value)))),
+        ),
       )
     : null;
-
-  const roles = section(
-    'Puesto de trabajo',
+  const roles = h(
+    'div',
+    { key: 'roles', class: 'id-sheet' },
+    h('h4', null, gl('wrench'), 'Puesto'),
     h(
       'div',
       { class: 'role-grid' },
@@ -245,8 +664,12 @@ export function renderNpc(env: UiEnv, npcId: string): PanelView | null {
             class: cx('role', npc.role === r && 'active'),
             title: ROLES[r].desc,
             disabled: away,
+            'data-nav': '',
             onclick: () => {
-              if (npc.role !== r) env.act(sim.setNpcRole(npc.id, r), 'good');
+              if (npc.role !== r) {
+                uiSfx(env, 'ui_ok');
+                env.act(sim.setNpcRole(npc.id, r), 'good');
+              }
             },
           },
           h('b', null, npcRoleName(npc, r)),
@@ -254,29 +677,104 @@ export function renderNpc(env: UiEnv, npcId: string): PanelView | null {
       ),
     ),
   );
-
-  const why = factors.length
-    ? section(
-        '¿Cómo se siente?',
-        h(
-          'ul',
-          { class: 'mini-list mood-factors' },
-          factors.map((f, i) => h('li', { key: i }, h('span', { class: 'ml-name' }, f.label), h('span', { class: cx('ml-val', f.value > 0 ? 'good' : 'danger') }, signed(f.value)))),
-        ),
-      )
-    : null;
-
-  const ties = relationsSection(env, npc);
-  const quest = questSection(env, npc, away);
-
-  return {
-    title: npc.name,
-    glyph: 'person',
-    body: h('div', { class: 'npc-layout' }, card, h('div', { class: 'npc-main scroll' }, status, quest, lines, away ? empty('Fuera del barco', 'ship') : actions, giving, why, ties, roles)),
-    cls: 'pn-wide',
-  };
+  const back = h(
+    'button',
+    {
+      key: 'back',
+      type: 'button',
+      class: 'dlg-back',
+      title: 'Volver a la charla (Esc)',
+      'data-nav': '',
+      onclick: () => {
+        env.ps.tab = undefined;
+        uiSfx(env, 'ui_tab');
+        env.refresh();
+      },
+    },
+    gl('back'),
+    h('span', null, 'Charla'),
+    h('kbd', { class: 'kbd' }, 'Esc'),
+  );
+  return h('div', { key: 'ficha', class: 'dlg-ficha' }, back, card, h('div', { class: 'id-cols' }, why, relationsSection(env, npc)), roles);
 }
 
+export function renderNpc(env: UiEnv, npcId: string): PanelView | null {
+  const sim = env.ctx.sim;
+  const npc = sim.state.npcs.find((n) => n.id === npcId);
+  if (!npc) return null;
+  const talk = sim.talkTo(npc.id);
+  if (!talk) return null;
+  const away = npc.awayUntil !== null;
+  const favor = questFavor(sim, npc.id);
+  const st = dialogState(env, npc);
+  keyTarget = { env, npcId: npc.id, handle: (code) => dialogKey(env, npc.id, code) };
+
+  if (env.ps.tab === 'ficha') {
+    return { title: npc.name, glyph: 'person', body: h('div', { class: 'dlg-wrap ficha' }, fichaView(env, npc)), cls: 'pn-wide pn-dlg pn-dlg-ficha' };
+  }
+
+  // Línea en la caja: la respuesta reciente (npc.say) manda; si no, sus frases una a una.
+  const lines = dialogLines(env, npc);
+  if (npc.say && npc.say.until !== st.sayUntil && sim.state.time < npc.say.until) {
+    st.sayUntil = npc.say.until;
+    st.reply = npc.say.text;
+  }
+  const lineIdx = Math.max(0, Math.min(st.line, lines.length - 1));
+  setLine(st, st.reply ?? lines[lineIdx] ?? '…');
+  const done = lineDone(st);
+  const more = !st.reply && lineIdx < lines.length - 1;
+  if (!done) startBlips(env, st);
+
+  const opts = dialogOptions(env, npc);
+  if (st.cursor >= opts.length) st.cursor = Math.max(0, opts.length - 1);
+  const box = h(
+    'div',
+    {
+      key: 'box',
+      class: cx('dlg-box', done && 'done'),
+      role: 'button',
+      tabindex: 0,
+      'aria-label': 'Diálogo (clic o Espacio para seguir)',
+      onclick: (e: MouseEvent) => {
+        e?.stopPropagation?.();
+        if (!lineDone(st)) st.skip = true;
+        else if (more) st.line++;
+        env.refresh();
+      },
+    },
+    nameplate(npc, favor),
+    h('div', { class: 'dlg-status', title: 'Ahora mismo' }, gl('eye'), h('span', null, sim.npcStatus(npc.id) || '—')),
+    typedText(st),
+    done && more ? h('span', { key: 'next', class: 'dlg-next', 'aria-hidden': 'true' }, '▼') : null,
+    h('i', { class: 'dlg-tail' }),
+  );
+  const giving =
+    env.ps.giving && !away
+      ? h(
+          'div',
+          { key: 'give', class: 'dlg-give' },
+          h('div', { class: 'dlg-give-head' }, gl('hand'), h('b', null, `¿Qué le das a ${npc.name}?`)),
+          grid(env, { kind: 'player' }, 8, (i, s) => ({
+            noDrag: true,
+            hints: s ? [`Clic: dárselo a ${npc.name}`] : [],
+            onClick: () => {
+              if (!s) return;
+              uiSfx(env, 'ui_ok');
+              env.act(sim.giveItemToNpc(npc.id, i), 'good');
+              st.reply = null;
+            },
+            dim: !!s && !['comida', 'bebida', 'medicina'].includes(ITEMS[s.id]?.category ?? ''),
+          })),
+        )
+      : null;
+  const options = h(
+    'div',
+    { key: 'opts', class: cx('dlg-opts', opts.length > 4 && 'many') },
+    opts.map((o, i) => optionButton(env, st, o, i)),
+  );
+  const body = h('div', { class: 'dlg-wrap' }, questSection(env, npc, away), giving, box, away ? h('div', { key: 'away', class: 'dlg-away' }, gl('ship'), 'De expedición') : null, options);
+  return { title: npc.name, glyph: 'person', body, cls: 'pn-wide pn-dlg' };
+}
 
 /** Tono y glifo de una afinidad (−100..100). */
 export function relationTone(value: number): { tone: 'good' | 'warn' | 'danger'; glyph: string } {
@@ -299,8 +797,10 @@ function relationsSection(env: UiEnv, npc: NpcState): VNode {
     rels = [];
   }
   const alone = sim.state.npcs.length <= 1;
-  return section(
-    h('span', null, gl('people'), 'Relaciones'),
+  return h(
+    'div',
+    { key: 'rels', class: 'id-sheet' },
+    h('h4', null, gl('people'), 'Relaciones'),
     rels.length
       ? h(
           'ul',
@@ -312,60 +812,26 @@ function relationsSection(env: UiEnv, npc: NpcState): VNode {
               'li',
               { key: r.id, class: `rel-${t.tone}` },
               gl(t.glyph, `gl ${t.tone}`),
-              h('button', { type: 'button', class: 'rel-name', title: `Ver la ficha de ${r.name}`, onclick: () => env.open({ kind: 'npc', npcId: r.id }) }, r.name),
+              h(
+                'button',
+                {
+                  type: 'button',
+                  class: 'rel-name',
+                  'data-nav': '',
+                  title: `Ver la ficha de ${r.name}`,
+                  onclick: () => {
+                    env.open({ kind: 'npc', npcId: r.id });
+                    env.ps.tab = 'ficha';
+                    env.refresh();
+                  },
+                },
+                r.name,
+              ),
               h('span', { class: 'rel-bar', title: `Afinidad ${v > 0 ? '+' : ''}${v}` }, h('i', { class: v >= 0 ? 'pos' : 'neg', style: { width: `${Math.abs(v) / 2}%` } })),
               h('span', { class: `ml-val ${t.tone}` }, r.label),
             );
           }),
         )
       : empty(alone ? 'Sin más tripulación' : 'Sin amigos ni roces', 'people'),
-  );
-}
-
-/**
- * Encargo que ha pedido este habitante: objeto (o acción) con «1/3», tiempo que queda, recompensa en
- * iconos y el botón «Entregar» (coge lo pedido de la mochila y de los almacenes). Los de acción se
- * cumplen solos. Debajo, el aprecio ganado con encargos cumplidos (corazones). Null si no hay nada.
- */
-export function questSection(env: UiEnv, npc: NpcState, away: boolean): VNode | null {
-  const sim = env.ctx.sim;
-  let q: QuestView | undefined;
-  try {
-    q = sim.quests().find((x) => x.npcId === npc.id);
-  } catch {
-    q = undefined;
-  }
-  const favor = questFavor(sim, npc.id);
-  if (!q && favor <= 0) return null;
-  const hearts = favor > 0 ? h('span', { class: 'q-favor', title: `Encargos cumplidos: ${favor}` }, gl('heart'), `×${favor}`) : null;
-  if (!q) return h('div', { class: 'npc-quest done' }, gl('check'), h('b', null, 'Sin encargos'), hearts);
-  const what = q.item ? icon(q.item, 'ico q-big') : gl(q.action ? QUEST_ACTION_GLYPH[q.action] : 'star', 'gl q-big');
-  const deliver = q.action
-    ? h('span', { class: cx('q-auto', q.ready && 'ready') }, gl(q.ready ? 'check' : 'eye'), q.ready ? '¡Hecho!' : 'Se cumple solo')
-    : btn(
-        'Entregar',
-        () => {
-          env.act(sim.deliverQuest(q.id), 'good');
-        },
-        { key: `dq${q.id}`, primary: true, disabled: !q.ready || away, glyph: 'hand', cls: 'q-deliver', title: q.ready ? `Dar ${q.label} a ${npc.name}` : `Te faltan ${q.qty - q.have}` },
-      );
-  return h(
-    'div',
-    { class: cx('npc-quest', q.ready && 'ready', q.left < 120 && !q.ready && 'urgent'), title: `«${q.say}»` },
-    h('div', { class: 'q-head' }, gl('star'), h('b', null, 'Encargo'), h('span', { class: 'q-time' }, gl('clock'), duration(q.left)), hearts),
-    h(
-      'div',
-      { class: 'q-body' },
-      what,
-      h('div', { class: 'q-what' }, h('b', null, q.label), h('div', { class: 'q-bar' }, h('i', { style: { width: `${Math.round((q.have / q.qty) * 100)}%` } }), h('span', null, `${q.have}/${q.qty}`))),
-      deliver,
-    ),
-    h(
-      'div',
-      { class: 'q-reward', title: 'Recompensa' },
-      gl('plus'),
-      q.reward.map((r, i) => h('span', { key: i, class: 'q-rw' }, icon(r.id, 'ico ico-sm'), r.qty > 1 ? h('b', null, `×${r.qty}`) : null, h('span', null, itemName(r.id)))),
-      h('span', { class: 'q-rw mood' }, gl('smile'), h('b', null, 'Ánimo')),
-    ),
   );
 }

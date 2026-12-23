@@ -1200,25 +1200,6 @@
   }
 }
 
-/* Pantallas medianas: Girar, Vista y Salir solo con icono y tecla (caben pestañas y herramientas
-   en una sola fila de cabecera); Mejorar y Demoler conservan su nombre. */
-@media (max-width: 1440px) {
-  .bm-toolbtn:not(.upgrade):not(.demolish) span:not(.kbd) {
-    display: none;
-  }
-}
-
-/* Pantallas estrechas: herramientas solo con icono y tecla (una sola fila de cabecera). */
-@media (max-width: 1180px) {
-  .bm-toolbtn span:not(.kbd) {
-    display: none;
-  }
-
-  .bm-tab {
-    padding: 5px 9px;
-  }
-}
-
 /* Pantallas bajas: la paleta y los atajos se compactan. */
 @media (max-height: 640px) {
   .bm-card-desc {

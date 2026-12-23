@@ -127,6 +127,40 @@ export function arrivalCountdown(w: ArrivalWait, dt: number, o: { running: boole
 /** Intervalo de repintado de los paneles (s). */
 const PANEL_REFRESH = 0.15;
 
+/**
+ * Opciones de un panel que recorre el cursor de selección (flechas/WASD): ranuras, recetas, botones,
+ * selectores y lo que se marque con `data-nav`. Las pestañas van con Q/E y el cierre con Esc.
+ */
+export const PANEL_NAV_SEL = '.pn-body .inv-slot, .pn-body .rc-row, .pn-body .btn, .pn-body .seg-btn, .pn-body .q-x, .pn-body [data-nav], .pn-foot .btn';
+/** Lo que suena al pasar el ratón (además de las opciones): pestañas y cierre. */
+const PANEL_HOVER_SEL = `${PANEL_NAV_SEL}, .pn-tabs .tab, .pn-close`;
+/** Pausa mínima entre dos sonidos de paso por encima (ms). */
+const HOVER_SFX_GAP = 70;
+/** Duración de la salida del panel (ms; la animación CSS dura un poco menos). */
+const PANEL_LEAVE_MS = 200;
+
+/**
+ * Siguiente opción en una dirección (navegación espacial de los paneles): la más cercana en ese
+ * sentido, penalizando lo que se aparta del eje. `null` si no hay nada más allá.
+ */
+export function nextInDirection<T>(from: { x: number; y: number }, dir: { dx: number; dy: number }, items: { el: T; x: number; y: number }[]): T | null {
+  let best: T | null = null;
+  let bestScore = Infinity;
+  for (const it of items) {
+    const ddx = it.x - from.x;
+    const ddy = it.y - from.y;
+    const along = dir.dx !== 0 ? ddx * dir.dx : ddy * dir.dy;
+    if (along <= 6) continue;
+    const across = dir.dx !== 0 ? Math.abs(ddy) : Math.abs(ddx);
+    const score = along + across * 2.2;
+    if (score < bestScore) {
+      bestScore = score;
+      best = it.el;
+    }
+  }
+  return best;
+}
+
 export class UI {
   readonly root: HTMLElement;
   private readonly layer: HTMLElement;
@@ -167,6 +201,19 @@ export class UI {
    * primera andanada de fuegos y farolillos de la celebración, desde fuera (`arrivalCountdown`).
    */
   private arrivalWait: ArrivalWait = { delay: 0, indoor: 0, nudged: false };
+  /** Capa donde el panel que se cierra hace su salida (ya fuera del DOM virtual). */
+  private readonly leaveLayer: HTMLElement;
+  /** Cursor de selección animado (aro de latón) que salta entre las opciones del panel. */
+  private readonly cursor: HTMLElement;
+  /** Opción del panel bajo el cursor (teclado o ratón). */
+  private navEl: Element | null = null;
+  /** La opción se eligió con el teclado (muestra su descripción emergente). */
+  private navByKey = false;
+  private cursorKey = '';
+  private lastHoverSfx = 0;
+  private lastHoverEl: Element | null = null;
+  /** Pestaña activa del panel montado (para el sentido del deslizamiento al cambiar). */
+  private tabIdx = -1;
 
   constructor(
     container: HTMLElement,
@@ -189,12 +236,22 @@ export class UI {
     this.panelLayer = document.createElement('div');
     this.panelLayer.className = 'ui-panels';
     this.layer.appendChild(this.panelLayer);
+    this.leaveLayer = document.createElement('div');
+    this.leaveLayer.className = 'ui-panels ui-panels-out';
+    this.layer.appendChild(this.leaveLayer);
+    // Ratón por encima de las opciones: el cursor de latón va con él y suena un toque suave.
+    this.panelLayer.addEventListener('mouseover', (e) => this.onPanelHover(e));
 
     this.reader = new PageReader(this.layer);
 
     this.overLayer = document.createElement('div');
     this.overLayer.className = 'ui-layer ui-over';
     this.root.appendChild(this.overLayer);
+    this.cursor = document.createElement('div');
+    this.cursor.className = 'pn-cursor';
+    this.cursor.setAttribute('aria-hidden', 'true');
+    this.cursor.innerHTML = '<i class="pc-ring"></i><i class="pc-paw"></i>';
+    this.overLayer.appendChild(this.cursor);
 
     this.tip = new Tooltip(this.overLayer);
     this.drag = new DragManager(this.overLayer, (from, fromSlot, to, toSlot) => this.onDrop(from, fromSlot, to, toSlot));
@@ -268,7 +325,8 @@ export class UI {
           // Con el teclado (Tab + Intro/Espacio, `detail` 0) un botón de menú conserva el foco para
           // seguir navegando; los menús desaparecen al volver al juego, así que no se repite nada.
           if ((e as MouseEvent).detail !== 0 || !b.closest('.ui-menus')) b.blur();
-          this.sfx('ui_clic');
+          // Las lengüetas de los paneles pasan página con su propio sonido.
+          this.sfx(b.classList.contains('tab') && b.closest('.ui-panels') ? 'ui_tab' : 'ui_clic');
         }
       },
       true,
@@ -307,7 +365,12 @@ export class UI {
       this.ps.page = this.reader.current;
       this.reader.hide();
     } else if (!same && this.reader.visible) this.reader.hide();
-    if (!this.panel) this.sfx('ui_abrir');
+    if (!this.panel) {
+      this.sfx('ui_abrir');
+      // Si el anterior aún sale, se va ya: el nuevo entra limpio.
+      this.leaveLayer.textContent = '';
+    }
+    if (!same) this.setNav(null);
     this.panel = p;
     this.skipE = true;
     this.env.hover = null;
@@ -326,6 +389,19 @@ export class UI {
     this.env.hover = null;
     this.tip.hide();
     this.drag.cancel();
+    this.setNav(null);
+    this.tabIdx = -1;
+    // Salida rápida: el panel deja el DOM virtual y se desliza fuera desde la capa de salida.
+    const wrap = this.panelLayer.firstElementChild as HTMLElement | null;
+    if (wrap && typeof window !== 'undefined') {
+      this.panelLayer.removeChild(wrap);
+      wrap.classList.add('pn-leaving');
+      this.leaveLayer.textContent = '';
+      this.leaveLayer.appendChild(wrap);
+      window.setTimeout(() => {
+        if (wrap.parentNode === this.leaveLayer) this.leaveLayer.removeChild(wrap);
+      }, PANEL_LEAVE_MS);
+    }
     patch(this.panelLayer, null);
     this.panelLayer.classList.remove('open');
   }
@@ -456,6 +532,7 @@ export class UI {
       this.panelTimer += dtReal;
       if (this.panelTimer >= PANEL_REFRESH) this.renderPanelNow();
     }
+    this.placeCursor();
     // La espera solo corre mientras se ve la fiesta: despierto, sin pausa y al aire libre (o en el puente).
     if (this.arrivalPending && this.arrivalWait.delay > 0) {
       const p = ctx.sim.state.player;
@@ -537,6 +614,235 @@ export class UI {
     this.ctx.bus.emit('sfx', { name });
   }
 
+  /* ------------------------------------------------------------------ */
+  /* Cursor de selección y teclado dentro de los paneles                 */
+  /* ------------------------------------------------------------------ */
+
+  private hoverSfx(): void {
+    const now = performance.now();
+    if (now - this.lastHoverSfx < HOVER_SFX_GAP) return;
+    this.lastHoverSfx = now;
+    this.sfx('ui_hover');
+  }
+
+  private onPanelHover(e: MouseEvent): void {
+    if (!this.panel || this.drag.active) return;
+    const t = e.target as Element | null;
+    const over = t?.closest?.(PANEL_HOVER_SEL) ?? null;
+    if (over !== this.lastHoverEl) {
+      this.lastHoverEl = over;
+      if (over && !over.matches(':disabled')) this.hoverSfx();
+    }
+    const nav = t?.closest?.(PANEL_NAV_SEL) ?? null;
+    if (nav && nav !== this.navEl && nav.closest('.ui-panels .pn')) {
+      this.setNav(nav);
+      this.navByKey = false;
+    }
+  }
+
+  /** Pone el cursor en `el` (o lo quita). Con el teclado, además, muestra su descripción emergente. */
+  private setNav(el: Element | null, byKey = false): void {
+    const prev = this.navEl;
+    if (prev === el) return;
+    prev?.classList.remove('nav-on');
+    if (prev && this.navByKey && prev.isConnected) prev.dispatchEvent(new MouseEvent('mouseleave'));
+    this.navEl = el;
+    this.navByKey = byKey;
+    if (!el) {
+      this.cursor.classList.remove('on');
+      return;
+    }
+    el.classList.add('nav-on');
+    // Recién puesto: el aro «salta» (clase que reinicia su animación de llegada).
+    this.cursor.classList.remove('hop');
+    void this.cursor.offsetWidth;
+    this.cursor.classList.add('hop');
+    // Con el teclado se comporta como pasar el ratón: descripción emergente y 1-8 a la barra rápida.
+    if (byKey) el.dispatchEvent(new MouseEvent('mouseenter'));
+  }
+
+  /** Opciones visibles del panel abierto. */
+  private navItems(): Element[] {
+    const pn = this.panelLayer.querySelector('.pn');
+    if (!pn) return [];
+    return Array.from(pn.querySelectorAll(PANEL_NAV_SEL)).filter((el) => (el as HTMLElement).offsetParent !== null || el.getClientRects().length > 0);
+  }
+
+  /** Opción de partida al montar el panel: lo elegido, la acción principal o la primera. */
+  private preferredNav(): Element | null {
+    const items = this.navItems();
+    const pick = (sel: string): Element | undefined => items.find((el) => el.matches(sel));
+    return pick('.rc-row.sel') ?? pick('.inv-slot.sel') ?? pick('.btn.primary:not(:disabled)') ?? pick('.inv-slot:not(.empty)') ?? items[0] ?? null;
+  }
+
+  private moveNav(dx: number, dy: number): void {
+    const items = this.navItems();
+    if (!items.length) return;
+    const cur = this.navEl && this.navEl.isConnected && items.includes(this.navEl) ? this.navEl : null;
+    if (!cur) {
+      this.setNav(this.preferredNav(), true);
+      this.hoverSfx();
+      return;
+    }
+    const center = (el: Element): { x: number; y: number } => {
+      const r = el.getBoundingClientRect();
+      return { x: r.left + r.width / 2, y: r.top + r.height / 2 };
+    };
+    const next = nextInDirection(
+      center(cur),
+      { dx, dy },
+      items.filter((el) => el !== cur).map((el) => ({ el, ...center(el) })),
+    );
+    if (!next) {
+      // Tope: el aro rebota contra el borde.
+      this.cursor.classList.remove('bump');
+      void this.cursor.offsetWidth;
+      this.cursor.classList.add('bump');
+      return;
+    }
+    this.setNav(next, true);
+    (next as HTMLElement).scrollIntoView?.({ block: 'nearest', inline: 'nearest' });
+    this.hoverSfx();
+  }
+
+  /** Intro/Espacio: la acción de la opción elegida (en una receta ya elegida, su acción principal). */
+  private activateNav(): void {
+    const el = this.navEl;
+    if (!el || !el.isConnected) {
+      this.setNav(this.preferredNav(), true);
+      return;
+    }
+    let target: Element = el;
+    if (el.matches('.rc-row.sel')) {
+      const main = this.panelLayer.querySelector('.rd-actions .btn.primary');
+      if (main) target = main;
+    } else if (el.matches('.inv-slot.sel') && this.panel?.kind === 'inventory') {
+      // La ranura ya elegida se usa (como el doble clic).
+      el.dispatchEvent(new MouseEvent('dblclick', { bubbles: true }));
+      this.pressFx(el);
+      return;
+    }
+    if (target.matches(':disabled')) {
+      this.sfx('ui_error');
+      this.pressFx(target, true);
+      return;
+    }
+    this.pressFx(target);
+    (target as HTMLElement).click();
+  }
+
+  /** Aplastamiento visible de lo pulsado con el teclado (y meneo si no se puede). */
+  private pressFx(el: Element, denied = false): void {
+    const cls = denied ? 'nav-deny' : 'nav-press';
+    el.classList.remove(cls);
+    void (el as HTMLElement).offsetWidth;
+    el.classList.add(cls);
+    window.setTimeout(() => el.classList.remove(cls), 260);
+  }
+
+  /** Q/E: lengüeta anterior o siguiente del panel (si tiene). */
+  private switchTab(step: number): boolean {
+    const tabs = Array.from(this.panelLayer.querySelectorAll('.pn .pn-tabs .tab')) as HTMLElement[];
+    if (tabs.length < 2) return false;
+    let i = tabs.findIndex((t) => t.classList.contains('active'));
+    if (i < 0) i = 0;
+    const next = tabs[(i + step + tabs.length) % tabs.length]!;
+    next.click();
+    return true;
+  }
+
+  /** Teclas con un panel abierto. Devuelve true si la tecla era del panel (no llega al juego). */
+  private panelKey(e: KeyboardEvent): boolean {
+    const tgt = e.target as HTMLElement | null;
+    if (tgt && (tgt.tagName === 'INPUT' || tgt.tagName === 'TEXTAREA' || tgt.isContentEditable)) return false;
+    if (e.ctrlKey || e.altKey || e.metaKey) return false;
+    switch (e.code) {
+      case 'ArrowUp':
+      case 'KeyW':
+        this.moveNav(0, -1);
+        return true;
+      case 'ArrowDown':
+      case 'KeyS':
+        this.moveNav(0, 1);
+        return true;
+      case 'ArrowLeft':
+      case 'KeyA':
+        this.moveNav(-1, 0);
+        return true;
+      case 'ArrowRight':
+      case 'KeyD':
+        this.moveNav(1, 0);
+        return true;
+      case 'Enter':
+      case 'NumpadEnter':
+      case 'Space':
+        if (e.repeat) return true;
+        this.activateNav();
+        return true;
+      case 'KeyQ':
+        if (e.repeat) return true;
+        return this.switchTab(-1);
+      case 'KeyE':
+        // Con lengüetas, E pasa a la siguiente; sin ellas, E cierra como siempre (en update).
+        if (e.repeat) return this.panelLayer.querySelectorAll('.pn .pn-tabs .tab').length > 1;
+        return this.switchTab(1);
+      case 'KeyC':
+      case 'KeyJ': {
+        // En el inventario, C y J llevan a su pestaña; pulsadas en ella, cierran.
+        if (this.panel?.kind !== 'inventory' || e.repeat) return false;
+        const tab = e.code === 'KeyC' ? 'fabricar' : 'diario';
+        if ((this.ps.tab ?? 'objetos') === tab) {
+          this.closePanel();
+          return true;
+        }
+        this.ps.tab = tab;
+        this.tip.hide();
+        this.sfx('ui_tab');
+        this.renderPanelNow();
+        return true;
+      }
+      default:
+        return false;
+    }
+  }
+
+  /** Coloca el aro de latón sobre la opción elegida (cada frame: sigue el desplazamiento de las listas). */
+  private placeCursor(): void {
+    const el = this.navEl;
+    if (!this.panel || !el) {
+      if (this.cursor.classList.contains('on')) this.cursor.classList.remove('on');
+      return;
+    }
+    if (!el.isConnected) {
+      // El panel se montó de nuevo (otra pestaña): el cursor vuelve a lo elegido.
+      this.navEl = null;
+      this.setNav(this.preferredNav());
+      return;
+    }
+    if (!el.classList.contains('nav-on')) el.classList.add('nav-on');
+    const r = el.getBoundingClientRect();
+    if (r.width <= 0 || r.height <= 0) {
+      this.cursor.classList.remove('on');
+      return;
+    }
+    const s = this.scale || 1;
+    const pad = el.matches('.inv-slot') ? 5 : 4;
+    const x = Math.round(r.left / s - pad);
+    const y = Math.round(r.top / s - pad);
+    const w = Math.round(r.width / s + pad * 2);
+    const h2 = Math.round(r.height / s + pad * 2);
+    const shape = el.matches('.inv-slot') ? 'slot' : el.matches('.rc-row') ? 'row' : 'btn';
+    const key = `${x},${y},${w},${h2},${shape}`;
+    if (key !== this.cursorKey) {
+      this.cursorKey = key;
+      this.cursor.style.transform = `translate(${x}px, ${y}px)`;
+      this.cursor.style.width = `${w}px`;
+      this.cursor.style.height = `${h2}px`;
+      this.cursor.dataset['shape'] = shape;
+    }
+    if (!this.cursor.classList.contains('on')) this.cursor.classList.add('on');
+  }
+
   private renderPanelNow(): void {
     this.panelTimer = 0;
     const req = this.panel;
@@ -557,7 +863,8 @@ export class UI {
     // animación de entrada: reutilizar el mismo elemento con un contenido muy distinto dejaba sin
     // repintar parte de su fondo en Chromium.
     const viewKey = panelViewKey(req, this.ps);
-    if (viewKey !== this.panelView) {
+    const mounted = viewKey !== this.panelView;
+    if (mounted) {
       // La clase se queda mientras viva este elemento: quitarla relanzaría la animación de entrada.
       this.panelSwap = this.panelView !== null && this.panelView.split(':')[0] === req.kind;
       if (this.panelSwap) this.tip.hide();
@@ -590,17 +897,34 @@ export class UI {
             view.head ?? null,
             h(
               'button',
-              { class: 'pn-close', type: 'button', title: 'Cerrar (Esc, E o Tab)', onclick: () => this.closePanel() },
+              { class: 'pn-close', type: 'button', title: 'Cerrar (Esc)', 'aria-label': 'Cerrar', onclick: () => this.closePanel() },
               kbd('Esc'),
               gl('close'),
             ),
           ),
-          view.tabs ?? null,
+          // Lengüetas de cuaderno con sus teclas Q/E a los lados.
+          view.tabs ? h('div', { class: 'pn-tabbar' }, h('span', { class: 'pn-tabkey', title: 'Pestaña anterior (Q)' }, kbd('Q')), view.tabs, h('span', { class: 'pn-tabkey', title: 'Pestaña siguiente (E)' }, kbd('E'))) : null,
           h('div', { class: 'pn-body' }, view.body),
           view.foot ? h('footer', { class: 'pn-foot' }, view.foot) : null,
         ),
       ),
     );
+    if (mounted) this.afterMount(swapped);
+  }
+
+  /**
+   * Recién montado el panel (o una pestaña nueva): sentido del deslizamiento de la lengüeta y
+   * cursor sobre lo elegido.
+   */
+  private afterMount(swapped: boolean): void {
+    const pn = this.panelLayer.querySelector('.pn') as HTMLElement | null;
+    if (!pn) return;
+    const tabs = Array.from(pn.querySelectorAll('.pn-tabs .tab'));
+    const idx = tabs.findIndex((t) => t.classList.contains('active'));
+    if (swapped && idx >= 0 && this.tabIdx >= 0 && idx !== this.tabIdx) pn.dataset['dir'] = idx > this.tabIdx ? 'next' : 'prev';
+    this.tabIdx = idx;
+    this.navEl = null;
+    this.setNav(this.preferredNav());
   }
 
   private onKey(e: KeyboardEvent): void {
@@ -612,6 +936,12 @@ export class UI {
     if (e.code === 'F1' && !e.repeat && (this.ctx.mode === 'play' || this.ctx.mode === 'build') && !this.menuOpen) {
       e.preventDefault();
       this.toggleTutorial();
+      return;
+    }
+    // Panel abierto: flechas/WASD mueven el cursor, Intro/Espacio aceptan, Q/E cambian de lengüeta.
+    if (this.panel && !this.menuOpen && this.ctx.mode === 'play' && this.panelKey(e)) {
+      e.preventDefault();
+      this.ctx.input.consume(e.code);
       return;
     }
     // Con un panel abierto y el ratón sobre una ranura del jugador, 1-8 la lleva a la barra rápida.

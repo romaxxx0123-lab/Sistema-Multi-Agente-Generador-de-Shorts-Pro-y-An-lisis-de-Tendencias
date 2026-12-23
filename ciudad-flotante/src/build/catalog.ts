@@ -49,6 +49,35 @@ export const CATEGORIES: CategoryInfo[] = [
   { id: 'estructura', label: 'Estructura', glyph: 'ship' },
 ];
 
+/**
+ * Nombres cortos para las fichas de la barra (el nombre completo va en la ficha flotante y en el
+ * aria-label). Los que no están aquí ya son cortos.
+ */
+export const MODULE_SHORT: Record<string, string> = {
+  dormitorio: 'Dormitorio',
+  banco_trabajo: 'Banco',
+  taller: 'Taller',
+  colector: 'Colector',
+  deposito: 'Depósito',
+  potabilizadora: 'Potabilizador',
+  bateria: 'Baterías',
+  motor: 'Motor',
+  vivero: 'Vivero',
+  grua: 'Grúa',
+  radar: 'Radar',
+};
+
+export function shortModuleName(def: Pick<ModuleDef, 'id' | 'name'>): string {
+  return MODULE_SHORT[def.id] ?? def.name;
+}
+
+/** Objeto plano que desbloquea un módulo (`unlock` → `plano_taller`), para pintar su icono. */
+export function blueprintItemId(unlock: string | null | undefined): ItemId | null {
+  if (!unlock) return null;
+  for (const it of Object.values(ITEMS)) if (it.unlocks === unlock) return it.id;
+  return null;
+}
+
 /** Número con coma decimal y sin ",0" sobrante: 1.5 → "1,5"; 2 → "2". */
 export function fmtNum(v: number, decimals = 1): string {
   if (!Number.isFinite(v)) return '0';

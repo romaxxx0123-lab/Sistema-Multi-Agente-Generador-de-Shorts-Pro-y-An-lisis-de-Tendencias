@@ -1,16 +1,41 @@
 /**
- * Interfaz DOM del modo construcción: paleta inferior (categorías, fichas de módulos, demoler y
- * ampliar casco), selector de nivel, resumen del barco, atajos, rótulo junto al cursor, ficha de
- * información al pasar sobre módulos y diálogo de confirmación.
+ * Interfaz DOM del modo construcción, como la de un juego de construir (Townscaper, Happy Home):
+ *
+ *  - Muelle inferior de madera: categorías como pestañas de iconos grandes (Tab / ⇧Tab), herramientas
+ *    como botones redondos con su tecla (R, U, X, F, B) y una fila de piezas: miniatura 3D del módulo
+ *    (`thumbs.ts`; si no hay WebGL, su icono), nombre corto y coste con iconos (en rojo lo que no
+ *    alcanza), candado y plano si falta. Los detalles van en una ficha flotante sobre la pieza.
+ *  - Arriba a la derecha, medidores compactos (energía, agua, camas, eslora).
+ *  - A la izquierda, el selector de nivel como un corte lateral del barco con sus pisos.
+ *  - Rótulo junto al cursor, ficha del módulo señalado y diálogo de confirmación.
  *
  * El DOM se crea una vez y se actualiza por partes: cada bloque se repinta solo cuando cambia su
- * "clave" de contenido, y los clics se atienden por delegación (`data-act`), así que repintar no
- * pierde manejadores. Usa las variables de `src/ui/base.css` y sus propios estilos (`build.css`).
+ * HTML, y los clics se atienden por delegación (`data-act`), así que repintar no pierde manejadores.
+ * Las miniaturas y las barras de progreso se parchean en su sitio (no relanzan animaciones). Los
+ * constructores de HTML son funciones puras exportadas (los tests las usan sin DOM). Estilos:
+ * `build.css` (base) y `build-game.css` (aspecto de juego; UI.ts la importa después de theme.css).
  */
 import './build.css';
 import type { ModuleCategory } from '../data/modules';
 import { glyph, itemIcon, MODULE_GLYPH } from '../ui/icons';
-import { CATEGORIES, fmtNum, levelName, tierRoman, UPGRADE_STALL_HINT, type CardInfo, type CostLine, type DemolishPreview, type ExpansionInfo, type ModuleInfo, type ShipSummary, type StatChip, type UpgradePreview } from './catalog';
+import {
+  blueprintItemId,
+  CATEGORIES,
+  fmtNum,
+  LEVEL_SHORT,
+  levelName,
+  shortModuleName,
+  tierRoman,
+  UPGRADE_STALL_HINT,
+  type CardInfo,
+  type CostLine,
+  type DemolishPreview,
+  type ExpansionInfo,
+  type ModuleInfo,
+  type ShipSummary,
+  type StatChip,
+  type UpgradePreview,
+} from './catalog';
 import { durationText } from '../sim/construction';
 
 /** Acciones que la interfaz pide al modo construcción. */
@@ -32,6 +57,8 @@ export interface HudActions {
   pickUpgrade(moduleId: number): void;
   /** El puntero pasa por la ficha de mejora de un módulo (null = la deja). */
   hoverUpgrade(moduleId: number | null): void;
+  /** Sonido de interfaz (ui_hover, ui_tab…), por el bus. */
+  sfx?(name: string): void;
 }
 
 export interface PaletteModel {
@@ -75,6 +102,9 @@ export interface ConfirmModel {
   danger: boolean;
 }
 
+/** Miniatura (URL de imagen) de un tipo de módulo, o null si aún no está o no hay WebGL. */
+export type ThumbSource = (type: string) => string | null;
+
 /* ------------------------------------------------------------------ */
 /* Utilidades                                                          */
 /* ------------------------------------------------------------------ */
@@ -87,7 +117,7 @@ export function esc(s: string): string {
 const gl = (name: string, cls = 'bm-gl'): string => `<i class="${cls}">${glyph(name)}</i>`;
 
 /** Glifos que usa la interfaz del modo construcción (los tests comprueban que existen). */
-export const HUD_GLYPHS = ['alert', 'arrow', 'battery', 'bed', 'box', 'check', 'clock', 'drop', 'exit', 'eye', 'fire', 'hammer', 'info', 'keyboard', 'lock', 'map', 'medical', 'power', 'ship', 'star', 'swap', 'trash'] as const;
+export const HUD_GLYPHS = ['alert', 'arrow', 'battery', 'bed', 'box', 'check', 'clock', 'drop', 'exit', 'eye', 'fire', 'hammer', 'info', 'keyboard', 'lock', 'map', 'medical', 'people', 'power', 'ship', 'star', 'swap', 'trash'] as const;
 const kbd = (k: string): string => `<span class="kbd">${esc(k)}</span>`;
 
 /** Estructura de un diálogo (lo que no se puede parchear sin repintarlo). */
@@ -102,15 +132,24 @@ function el(tag: string, cls: string, parent?: HTMLElement): HTMLElement {
   return e;
 }
 
-function setHtml(e: HTMLElement, html: string): void {
-  if (e.dataset.html !== html) {
-    e.innerHTML = html;
-    e.dataset.html = html;
-  }
+function setHtml(e: HTMLElement, html: string): boolean {
+  if (e.dataset.html === html) return false;
+  e.innerHTML = html;
+  e.dataset.html = html;
+  return true;
 }
 
+/** Coste "tengo/necesito" (fichas flotantes, diálogos de mejora). */
 function costHtml(c: CostLine): string {
   return `<span class="bm-cost${c.ok ? '' : ' miss'}" title="${esc(`${c.name}: tienes ${c.have}, necesitas ${c.need}`)}"><i class="bm-item">${itemIcon(c.id)}</i><b>${c.have}</b><span class="bm-need">/${c.need}</span></span>`;
+}
+
+/**
+ * Coste compacto de una pieza de la barra: icono del material y cantidad; en rojo (`miss`) si no
+ * alcanza lo que hay a bordo.
+ */
+export function costChipHtml(c: CostLine): string {
+  return `<span class="bm-chip${c.ok ? '' : ' miss'}" aria-label="${esc(`${c.name}: ${c.need} (tienes ${c.have})`)}"><i class="bm-item">${itemIcon(c.id)}</i><b>${c.need}</b></span>`;
 }
 
 function statHtml(s: StatChip): string {
@@ -191,8 +230,215 @@ export function tooltipPos(b: TooltipBox): { left: number; top: number } {
 }
 
 /* ------------------------------------------------------------------ */
+/* Constructores de HTML (puros)                                       */
+/* ------------------------------------------------------------------ */
+
+export type PaletteTool = 'build' | 'demolish' | 'upgrade';
+
+/** Pestañas de categoría: iconos grandes; la activa enseña su nombre. ⇧Tab / Tab a los lados. */
+export function tabsHtml(category: ModuleCategory, tool: PaletteTool): string {
+  const tabs = CATEGORIES.map((c) => {
+    const on = c.id === category && tool === 'build';
+    return `<button type="button" class="bm-tab${on ? ' on' : ''}" data-act="cat" data-v="${c.id}" aria-label="${esc(c.label)}" aria-pressed="${on}" data-label="${esc(c.label)}">${gl(c.glyph, 'bm-gl bm-tab-gl')}<span class="bm-tab-lbl">${esc(c.label)}</span></button>`;
+  }).join('');
+  return `<span class="bm-bumper l" aria-hidden="true">${kbd('⇧Tab')}</span>${tabs}<span class="bm-bumper r" aria-hidden="true">${kbd('Tab')}</span>`;
+}
+
+const TOOLS: { act: string; glyph: string; label: string; key: string }[] = [
+  { act: 'rotate', glyph: 'swap', label: 'Girar', key: 'R' },
+  { act: 'upgrade', glyph: 'star', label: 'Mejorar', key: 'U' },
+  { act: 'demolish', glyph: 'trash', label: 'Demoler', key: 'X' },
+  { act: 'recenter', glyph: 'eye', label: 'Vista', key: 'F' },
+  { act: 'exit', glyph: 'exit', label: 'Salir', key: 'B' },
+];
+
+/** Herramientas: botones redondos con icono y su tecla (el nombre, en un cartelito al pasar). */
+export function toolsHtml(tool: PaletteTool, rotateEnabled: boolean): string {
+  return TOOLS.map((t) => {
+    const on = (t.act === 'upgrade' && tool === 'upgrade') || (t.act === 'demolish' && tool === 'demolish');
+    const off = t.act === 'rotate' && !rotateEnabled;
+    const cls = ['bm-toolbtn', t.act, on ? 'on' : '', off ? 'off' : ''].filter(Boolean).join(' ');
+    return `<button type="button" class="${cls}" data-act="${t.act}" data-label="${esc(t.label)}" aria-label="${esc(`${t.label} (${t.key})`)}" aria-pressed="${on}">${gl(t.glyph, 'bm-gl bm-tool-gl')}<span class="bm-tool-key">${t.key}</span></button>`;
+  }).join('');
+}
+
+/** Hueco de la miniatura: el icono del módulo hasta que llega su imagen 3D (`data-thumb`). */
+function thumbSlot(type: string, glyphName: string): string {
+  return `<span class="bm-thumb" data-thumb="${esc(type)}">${gl(glyphName, 'bm-gl bm-thumb-gl')}</span>`;
+}
+
+/**
+ * Pieza de la barra: miniatura, nombre corto y coste con iconos (rojo si no alcanza); bloqueada,
+ * candado y el plano que falta. Sin más líneas: lo demás va en la ficha flotante.
+ */
+export function moduleTileHtml(c: CardInfo, index: number, selected: boolean): string {
+  const d = c.def;
+  const cls = ['bm-card', 'bm-tile', selected ? 'sel' : '', c.locked ? 'locked' : '', !c.locked && !c.affordable ? 'poor' : ''].filter(Boolean).join(' ');
+  const key = index < 9 ? `<span class="bm-card-key">${index + 1}</span>` : '';
+  const up = c.maxTier > 1 ? `<span class="bm-card-up">${gl('star')}${tierRoman(c.maxTier)}</span>` : '';
+  const name = shortModuleName(d);
+  const cost = c.cost.length ? c.cost.map(costChipHtml).join('') : `<span class="bm-free">Gratis</span>`;
+  const plan = blueprintItemId(d.unlock);
+  const lock = c.locked ? `<span class="bm-tile-lock" aria-label="${esc(c.lockReason ?? 'Bloqueado')}">${gl('lock', 'bm-gl bm-lock-gl')}${plan ? `<i class="bm-item bm-plan">${itemIcon(plan)}</i>` : ''}</span>` : '';
+  return (
+    `<div class="${cls}" role="button" data-act="mod" data-v="${d.id}" data-tile="m:${d.id}" aria-label="${esc(d.name)}" style="--i:${index}">` +
+    key +
+    up +
+    thumbSlot(d.id, MODULE_GLYPH[d.id] ?? 'box') +
+    `<span class="bm-card-name${name.length > 10 ? ' long' : ''}">${esc(name)}</span>` +
+    `<span class="bm-card-cost">${cost}</span>` +
+    lock +
+    `</div>`
+  );
+}
+
+/** Pieza «Ampliar casco» (Estructura): coste, o la obra en curso con su barra. */
+export function expansionTileHtml(x: ExpansionInfo, index: number): string {
+  const busy = x.progress !== null;
+  const poor = !x.locked && !busy && x.cost.some((c) => !c.ok);
+  const cls = ['bm-card', 'bm-tile', 'bm-expand', x.locked ? 'locked' : '', poor ? 'poor' : '', busy ? 'busy' : '', !x.ok && !x.locked && !poor && !busy ? 'na' : ''].filter(Boolean).join(' ');
+  const key = index < 9 ? `<span class="bm-card-key">${index + 1}</span>` : '';
+  let foot: string;
+  if (busy) {
+    const p = Math.floor((x.progress ?? 0) * 100);
+    foot = `<span class="bm-tile-prog"><b data-prog-text="expansion">${p} %</b><span class="bm-bar work"><i data-prog="expansion" style="width:${p}%"></i></span></span>`;
+  } else foot = `<span class="bm-card-cost">${x.cost.map(costChipHtml).join('')}</span>`;
+  const lock = x.locked ? `<span class="bm-tile-lock" aria-label="${esc(x.reason ?? 'Bloqueado')}">${gl('lock', 'bm-gl bm-lock-gl')}<i class="bm-item bm-plan">${itemIcon('plano_casco')}</i></span>` : '';
+  return (
+    `<div class="${cls}" role="button" data-act="expand" data-hover="expand" data-tile="x" aria-label="Ampliar el casco" style="--i:${index}">` +
+    key +
+    `<span class="bm-thumb bm-thumb-ship">${gl('ship', 'bm-gl bm-thumb-gl')}</span>` +
+    `<span class="bm-card-name">Ampliar casco</span>` +
+    foot +
+    lock +
+    `</div>`
+  );
+}
+
+/** Pieza de la lista de mejoras: módulo, placas de nivel y coste (o la obra con su barra). */
+export function upgradeTileHtml(u: UpgradePreview, index: number): string {
+  const busy = u.state === 'busy';
+  const cls = ['bm-card', 'bm-tile', 'bm-upcard', `up-${u.state}`, busy && u.paused ? 'paused' : ''].filter(Boolean).join(' ');
+  const key = index < 9 ? `<span class="bm-card-key">${index + 1}</span>` : '';
+  let foot = '';
+  if (u.state === 'max') foot = `<span class="bm-tile-max">${gl('check')}Máx.</span>`;
+  else if (busy)
+    foot = `<span class="bm-tile-prog"><b class="bm-up-prog" data-up-text="${u.id}"></b><span class="bm-bar ${u.paused ? 'bad' : 'work'}"><i data-up-bar="${u.id}" style="width:0%"></i></span></span>`;
+  else foot = `<span class="bm-card-cost">${u.cost.map(costChipHtml).join('')}</span>`;
+  const lock = u.state === 'blocked' ? `<span class="bm-tile-lock" aria-label="${esc(u.reason ?? 'No se puede mejorar')}">${gl('lock', 'bm-gl bm-lock-gl')}</span>` : '';
+  return (
+    `<div class="${cls}" role="button" data-act="upmod" data-v="${u.id}" data-upid="${u.id}" data-tile="u:${u.id}" aria-label="${esc(`Mejorar ${u.name}`)}" style="--i:${index}">` +
+    key +
+    `<span class="bm-tile-pips">${tierPips(u.tier, u.maxTier, busy && !u.paused)}</span>` +
+    thumbSlot(u.type, MODULE_GLYPH[u.type] ?? 'box') +
+    `<span class="bm-card-name${u.name.length > 10 ? ' long' : ''}">${esc(u.name)}</span>` +
+    foot +
+    lock +
+    `</div>`
+  );
+}
+
+/** Ficha flotante de una pieza: nombre, lo que hace, coste «tengo/necesito», tamaño y pisos. */
+export function moduleFichaHtml(c: CardInfo): string {
+  const d = c.def;
+  const stats = c.stats.map(statHtml).join('');
+  const cost = c.cost.length ? c.cost.map(costHtml).join('') : `<span class="bm-free">Gratis</span>`;
+  const up = c.maxTier > 1 ? `<span class="bm-card-up">${gl('star')}${tierRoman(c.maxTier)}</span>` : '';
+  let foot = `<div class="bm-ficha-foot">${gl('map')}<span>${esc(c.sizeText)} · ${esc(c.levelsText)}</span></div>`;
+  if (c.locked) foot = `<div class="bm-ficha-foot bad">${gl('lock')}<span>${esc(c.lockReason ?? 'Bloqueado')}</span></div>`;
+  else if (!c.affordable) foot += `<div class="bm-ficha-foot warn">${gl('alert')}<span>Faltan materiales</span></div>`;
+  return (
+    `<div class="bm-ficha-head">${gl(MODULE_GLYPH[d.id] ?? 'box', 'bm-gl bm-ficha-gl')}<b>${esc(d.name)}</b>${up}</div>` +
+    `<div class="bm-card-stats">${stats}</div>` +
+    `<div class="bm-card-cost">${cost}</div>` +
+    foot
+  );
+}
+
+function expansionFichaHtml(x: ExpansionInfo): string {
+  const stats =
+    statHtml({ glyph: 'clock', text: x.timeText, tone: 'dim', title: 'Tiempo de obra' }) +
+    statHtml({ glyph: 'ship', text: x.atMax ? `${x.lengthNowM} m (máx.)` : `${x.lengthNowM} → ${x.lengthAfterM} m`, tone: 'good', title: 'Eslora del barco' });
+  let foot = '';
+  if (x.progress !== null) foot = `<div class="bm-ficha-foot">${gl('hammer')}<span>En obras${x.etaMin !== null ? ` · faltan ${esc(durationText(x.etaMin))}` : ''}</span></div>`;
+  else if (x.locked) foot = `<div class="bm-ficha-foot bad">${gl('lock')}<span>${esc(x.reason ?? 'Bloqueado')}</span></div>`;
+  else if (!x.ok && x.reason) foot = `<div class="bm-ficha-foot warn">${gl('alert')}<span>${esc(x.reason)}</span></div>`;
+  return `<div class="bm-ficha-head">${gl('ship', 'bm-gl bm-ficha-gl')}<b>Ampliar el casco</b></div><div class="bm-card-stats">${stats}</div><div class="bm-card-cost">${x.cost.map(costHtml).join('')}</div>${foot}`;
+}
+
+function upgradeFichaHtml(u: UpgradePreview): string {
+  let html = `<div class="bm-ficha-head">${gl(MODULE_GLYPH[u.type] ?? 'box', 'bm-gl bm-ficha-gl')}<b>${esc(u.name)}</b>${tierPips(u.tier, u.maxTier, u.state === 'busy' && !u.paused)}</div>`;
+  if (u.state === 'max') return html + `<div class="bm-ficha-foot good">${gl('check')}<span>Nivel máximo</span></div>`;
+  html += `<div class="bm-up-next">${gl(u.state === 'busy' ? (u.paused ? 'fire' : 'hammer') : 'arrow')}<span>${u.state === 'busy' ? 'Mejorando a ' : ''}<b>${esc(u.nextName ?? '')}</b></span></div>`;
+  if (u.state === 'busy') {
+    html += `<div class="bm-ficha-foot ${u.paused ? 'bad' : ''}">${gl(u.paused ? 'fire' : 'clock')}<span>${esc(upgradeProgressText(u, true))}</span></div>`;
+    return html + `<div class="bm-ficha-foot dim">${gl('trash')}<span>Clic: cancelar (recuperas todo)</span></div>`;
+  }
+  if (u.effects.length) html += `<div class="bm-card-stats">${u.effects.map(statHtml).join('')}</div>`;
+  html += `<div class="bm-card-cost">${u.cost.map(costHtml).join('')}</div>`;
+  if (u.timeText) html += `<div class="bm-ficha-foot">${gl('clock')}<span>${esc(u.timeText)} · ${esc(levelName(u.level))}</span></div>`;
+  if (u.state === 'blocked' || u.state === 'cost') html += `<div class="bm-ficha-foot ${u.state === 'blocked' ? 'bad' : 'warn'}">${gl(u.state === 'blocked' ? 'lock' : 'alert')}<span>${esc(u.reason ?? '')}</span></div>`;
+  return html;
+}
+
+/**
+ * Selector de nivel como corte lateral del barco: cubierta superior (camareta), cubierta y bodega
+ * (dentro del casco, bajo la línea de flotación). El piso actual se ilumina; los que no admiten la
+ * pieza elegida salen rayados.
+ */
+export function levelsHtml(levels: number, current: number, allowed: (l: number) => boolean | null): string {
+  let floors = '';
+  for (let l = levels - 1; l >= 0; l--) {
+    const ok = allowed(l);
+    const on = l === current;
+    const cls = ['bm-level', 'bm-floor', `f${Math.min(l, 2)}`, on ? 'on' : '', ok === false ? 'na' : ''].filter(Boolean).join(' ');
+    const label = ok === false ? `${levelName(l)}: la pieza no va aquí` : levelName(l);
+    floors +=
+      `<button type="button" class="${cls}" data-act="level" data-v="${l}" aria-label="${esc(label)}" aria-pressed="${on}">` +
+      `<span class="bm-floor-n">${l}</span><span class="bm-floor-name">${esc(LEVEL_SHORT[l] ?? levelName(l))}</span>` +
+      (on ? `<span class="bm-floor-here" aria-hidden="true"></span>` : '') +
+      `</button>`;
+  }
+  return `<div class="bm-xsec"><span class="bm-xsec-mast" aria-hidden="true"></span>${floors}<span class="bm-xsec-sea" aria-hidden="true"></span></div><div class="bm-levels-keys">${kbd('Re Pág')}${kbd('Av Pág')}</div>`;
+}
+
+/** Medidores compactos del barco (arriba a la derecha). */
+export function summaryHtml(s: ShipSummary): string {
+  const pct = (v: number) => Math.round(Math.max(0, Math.min(1, v)) * 100);
+  const meter = (cls: string, g: string, val: string, fill: number | null, label: string) =>
+    `<div class="bm-meter ${cls}" aria-label="${esc(label)}"><span class="bm-meter-ico">${gl(g)}</span><span class="bm-meter-val">${val}</span>${fill !== null ? `<span class="bm-meter-bar"><i style="width:${pct(fill)}%"></i></span>` : ''}</div>`;
+  const short = s.demandKW > s.genKW + 0.05 && s.batteryKWh < 0.5;
+  const powerFill = s.batteryCapKWh > 0 ? s.batteryKWh / s.batteryCapKWh : s.demandKW > 0 ? Math.min(1, s.genKW / s.demandKW) : s.genKW > 0 ? 1 : 0;
+  const powerLabel = `Energía: genera ${fmtNum(s.genKW)} kW, consume ${fmtNum(s.demandKW)} kW${s.batteryCapKWh > 0 ? `; baterías ${fmtNum(s.batteryKWh, 0)} de ${fmtNum(s.batteryCapKWh, 0)} kWh` : ''}`;
+  let html = meter(`power${short ? ' bad' : ''}`, 'power', `<b>${signedKw(s.genKW, '+')}</b><small>/${signedKw(s.demandKW, '−')}</small>`, powerFill, powerLabel);
+  const net = s.waterInPerHour - s.waterOutPerHour;
+  const waterLow = s.waterCapL > 0 && s.waterL / s.waterCapL < 0.2;
+  html += meter(
+    `water${waterLow ? ' bad' : ''}`,
+    'drop',
+    `<b>${fmtNum(s.waterL, 0)}</b><small>/${fmtNum(s.waterCapL, 0)}</small>${Math.abs(net) >= 0.05 ? `<em class="${net >= 0 ? 'good' : 'bad'}">${net >= 0 ? '▲' : '▼'}</em>` : ''}`,
+    s.waterCapL > 0 ? s.waterL / s.waterCapL : 0,
+    `Agua: ${fmtNum(s.waterL, 0)} de ${fmtNum(s.waterCapL, 0)} L${Math.abs(net) >= 0.05 ? ` (${net >= 0 ? '+' : '−'}${fmtNum(Math.abs(net))} L/h)` : ''}`,
+  );
+  const bedsShort = s.beds < s.inhabitants;
+  html += meter(`beds${bedsShort ? ' bad' : ''}`, 'bed', `<b>${s.beds}</b><small>${gl('people', 'bm-gl bm-mini-gl')}${s.inhabitants}</small>`, null, `Camas: ${s.beds} para ${s.inhabitants} a bordo${s.healingBeds ? `; ${s.healingBeds} camillas` : ''}`);
+  html += meter('ship', 'ship', `<b>${s.lengthM}</b><small>/${s.maxLengthM} m</small>`, s.maxLengthM > 0 ? s.lengthM / s.maxLengthM : 0, `Eslora: ${s.lengthM} de ${s.maxLengthM} m`);
+  let badges = '';
+  if (s.works) badges += `<span class="bm-badge work" aria-label="${s.works} obras en curso">${gl('hammer')}${s.works}</span>`;
+  if (s.upgrades) badges += `<span class="bm-badge work" aria-label="${s.upgrades} mejoras en obras">${gl('star')}${s.upgrades}</span>`;
+  if (s.expansion) badges += `<span class="bm-badge work" aria-label="Ampliación del casco">${gl('ship')}${Math.floor(s.expansion.progress * 100)} %</span>`;
+  return `<div class="bm-meters">${html}</div>${badges ? `<div class="bm-badges">${badges}</div>` : ''}`;
+}
+
+/* ------------------------------------------------------------------ */
 /* Interfaz                                                            */
 /* ------------------------------------------------------------------ */
+
+/** Lo que enseña la ficha flotante (lo último pintado de cada pieza). */
+type FichaData = { kind: 'mod'; card: CardInfo } | { kind: 'x'; x: ExpansionInfo } | { kind: 'u'; u: UpgradePreview };
+
+/** Milisegundos mínimos entre dos sonidos de «pasar por encima». */
+const HOVER_SFX_GAP = 70;
 
 export class BuildHud {
   readonly root: HTMLElement;
@@ -203,6 +449,7 @@ export class BuildHud {
   private readonly tabs: HTMLElement;
   private readonly tools: HTMLElement;
   private readonly cards: HTMLElement;
+  private readonly ficha: HTMLElement;
   private readonly tip: HTMLElement;
   private readonly info: HTMLElement;
   private readonly modal: HTMLElement;
@@ -215,19 +462,35 @@ export class BuildHud {
   private confirmShape = '';
   /** El puntero está sobre un panel de la interfaz (no sobre el lienzo). */
   pointerOverUi = false;
+  /** Miniaturas 3D (opcional: sin ellas, iconos). */
+  private thumbSource: ThumbSource | null = null;
+  /** Datos de cada pieza pintada (para la ficha flotante), por `data-tile`. */
+  private fichas = new Map<string, FichaData>();
+  /** Pieza bajo el puntero y pieza elegida (su ficha se ve si no se señala otra). */
+  private hoverTile: string | null = null;
+  private selectedTile: string | null = null;
+  private fichaKey = '';
+  /** Qué lista hay en la barra (categoría o herramienta): al cambiar, las piezas entran escalonadas. */
+  private listKey = '';
+  private enterTimer: ReturnType<typeof setTimeout> | null = null;
+  private leaveTimer: ReturnType<typeof setTimeout> | null = null;
+  private lastHoverSfx = 0;
 
   constructor(parent: HTMLElement, private readonly actions: HudActions) {
     this.root = el('div', 'bm-root', parent);
     this.root.setAttribute('aria-label', 'Modo construcción');
     this.levels = el('div', 'bm-levels panel interactive', this.root);
+    this.levels.setAttribute('aria-label', 'Nivel');
     const side = el('div', 'bm-side', this.root);
-    this.summary = el('div', 'bm-summary panel', side);
-    this.keys = el('div', 'bm-keys panel interactive', side);
+    this.summary = el('div', 'bm-summary', side);
+    this.keys = el('div', 'bm-keys interactive', side);
     this.palette = el('div', 'bm-palette panel interactive', this.root);
     const head = el('div', 'bm-head', this.palette);
     this.tabs = el('div', 'bm-tabs', head);
+    this.tabs.setAttribute('role', 'tablist');
     this.tools = el('div', 'bm-tools', head);
     this.cards = el('div', 'bm-cards', this.palette);
+    this.ficha = el('div', 'bm-ficha', this.root);
     this.tip = el('div', 'bm-tip', this.root);
     this.info = el('div', 'bm-info panel', this.root);
     this.modal = el('div', 'bm-modal interactive', this.root);
@@ -239,7 +502,7 @@ export class BuildHud {
     this.root.addEventListener('mousedown', (e) => {
       if ((e.target as HTMLElement).closest('[data-act]')) e.preventDefault();
     });
-    // Rueda sobre las fichas: desplazamiento horizontal.
+    // Rueda sobre las piezas: desplazamiento horizontal.
     this.cards.addEventListener(
       'wheel',
       (e) => {
@@ -250,7 +513,25 @@ export class BuildHud {
       },
       { passive: false },
     );
-    // Vista previa de la ampliación del casco al pasar por su ficha.
+    // Sonido al pasar por botones y piezas (como mucho uno cada 70 ms).
+    this.root.addEventListener('mouseover', (e) => {
+      const t = (e.target as HTMLElement).closest<HTMLElement>('[data-act]');
+      const from = (e.relatedTarget as HTMLElement | null)?.closest?.('[data-act]');
+      if (t && t !== from && !t.classList.contains('off')) this.hoverSfx();
+    });
+    // Ficha flotante de la pieza señalada.
+    this.cards.addEventListener('mouseover', (e) => {
+      const tile = (e.target as HTMLElement).closest<HTMLElement>('[data-tile]');
+      if (tile && tile.dataset.tile !== this.hoverTile) {
+        this.hoverTile = tile.dataset.tile ?? null;
+        this.updateFicha();
+      }
+    });
+    this.cards.addEventListener('mouseleave', () => {
+      this.hoverTile = null;
+      this.updateFicha();
+    });
+    // Vista previa de la ampliación del casco al pasar por su pieza.
     this.cards.addEventListener('mouseover', (e) => {
       if ((e.target as HTMLElement).closest('[data-hover="expand"]')) this.actions.hoverExpansion(true);
     });
@@ -259,7 +540,7 @@ export class BuildHud {
       const to = (e.relatedTarget as HTMLElement | null)?.closest?.('[data-hover="expand"]');
       if (from && from !== to) this.actions.hoverExpansion(false);
     });
-    // Fichas de la lista de mejoras: resaltan su módulo en el barco.
+    // Piezas de la lista de mejoras: resaltan su módulo en el barco.
     this.cards.addEventListener('mouseover', (e) => {
       const card = (e.target as HTMLElement).closest<HTMLElement>('[data-upid]');
       if (card) this.actions.hoverUpgrade(Number(card.dataset.upid));
@@ -269,30 +550,71 @@ export class BuildHud {
       const to = (e.relatedTarget as HTMLElement | null)?.closest?.('[data-upid]');
       if (from && !to) this.actions.hoverUpgrade(null);
     });
+    // Al desplazar la fila, la ficha sigue a su pieza.
+    this.cards.addEventListener('scroll', () => this.placeFicha(), { passive: true });
     for (const p of [this.levels, this.keys, this.palette, this.modal]) {
       p.addEventListener('mouseenter', () => (this.pointerOverUi = true));
       p.addEventListener('mouseleave', () => (this.pointerOverUi = false));
     }
   }
 
+  /** Fuente de miniaturas 3D (BuildMode la crea con `thumbs.ts`). */
+  setThumbSource(src: ThumbSource | null): void {
+    this.thumbSource = src;
+    this.refreshThumbs();
+  }
+
+  /** Pone las miniaturas que ya estén hechas en sus huecos (sin repintar las piezas). */
+  refreshThumbs(): void {
+    const src = this.thumbSource;
+    if (!src) return;
+    for (const slot of Array.from(this.root.querySelectorAll<HTMLElement>('[data-thumb]:not(.has-img)'))) {
+      const url = src(slot.dataset.thumb ?? '');
+      if (!url) continue;
+      slot.classList.add('has-img');
+      slot.innerHTML = `<img class="bm-thumb-img" src="${url}" alt="" draggable="false">`;
+    }
+  }
+
+  private hoverSfx(): void {
+    const now = performance.now();
+    if (now - this.lastHoverSfx < HOVER_SFX_GAP) return;
+    this.lastHoverSfx = now;
+    this.actions.sfx?.('ui_hover');
+  }
+
   get visible(): boolean {
-    return this.root.style.display !== 'none';
+    return this.root.style.display !== 'none' && !this.root.classList.contains('bm-leaving');
   }
 
   show(): void {
+    if (this.leaveTimer) clearTimeout(this.leaveTimer);
+    this.leaveTimer = null;
+    this.root.classList.remove('bm-leaving');
     this.root.style.display = '';
     this.updateScale();
   }
 
   hide(): void {
-    this.root.style.display = 'none';
     this.hideConfirm();
     this.setTip(null, 0, 0);
     this.setInfo(null, 0, 0);
+    this.hoverTile = null;
+    this.updateFicha();
     this.pointerOverUi = false;
+    if (this.root.style.display === 'none' || this.root.classList.contains('bm-leaving')) return;
+    // Salida: la barra baja y los paneles se van a los lados; luego se oculta.
+    this.root.classList.add('bm-leaving');
+    this.leaveTimer = setTimeout(() => {
+      this.leaveTimer = null;
+      this.root.classList.remove('bm-leaving');
+      this.root.style.display = 'none';
+    }, 240);
   }
 
   dispose(): void {
+    if (this.leaveTimer) clearTimeout(this.leaveTimer);
+    if (this.enterTimer) clearTimeout(this.enterTimer);
     this.root.remove();
   }
 
@@ -329,6 +651,10 @@ export class BuildHud {
       if (e.target === this.modal) this.actions.cancel();
       return;
     }
+    // Aplastamiento al pulsar (se relanza en cada clic).
+    t.classList.remove('bm-press');
+    void t.offsetWidth;
+    t.classList.add('bm-press');
     const v = t.dataset.v ?? '';
     switch (t.dataset.act) {
       case 'cat':
@@ -369,6 +695,7 @@ export class BuildHud {
         break;
       case 'keys':
         this.toggleKeys();
+        this.actions.sfx?.('ui_clic');
         break;
     }
   }
@@ -376,109 +703,104 @@ export class BuildHud {
   /* ---------------- Selector de nivel ---------------- */
 
   renderLevels(levels: number, current: number, allowed: (l: number) => boolean | null): void {
-    let html = `<div class="bm-levels-title">Nivel</div>`;
-    for (let l = levels - 1; l >= 0; l--) {
-      const ok = allowed(l);
-      const cls = ['bm-level', l === current ? 'on' : '', ok === false ? 'na' : ''].filter(Boolean).join(' ');
-      const title = ok === false ? 'La pieza seleccionada no se puede construir en este nivel' : `Ver y construir en: ${levelName(l)}`;
-      html += `<button type="button" class="${cls}" data-act="level" data-v="${l}" title="${esc(title)}"><span class="bm-level-n">${l}</span>${esc(levelName(l))}</button>`;
-    }
-    html += `<div class="bm-levels-keys">${kbd('Re Pág')}${kbd('Av Pág')}</div>`;
-    setHtml(this.levels, html);
+    setHtml(this.levels, levelsHtml(levels, current, allowed));
   }
 
   /* ---------------- Paleta ---------------- */
 
   renderPalette(m: PaletteModel, rotateEnabled: boolean): void {
-    // Pestañas
-    const tabs = CATEGORIES.map((c) => {
-      const on = c.id === m.category && !m.demolish && !m.upgrade;
-      return `<button type="button" class="bm-tab${on ? ' on' : ''}" data-act="cat" data-v="${c.id}" title="${esc(`${c.label} (Tab para pasar de categoría)`)}">${gl(c.glyph)}<span>${esc(c.label)}</span></button>`;
-    }).join('');
-    setHtml(this.tabs, tabs);
+    const tool: PaletteTool = m.upgrade ? 'upgrade' : m.demolish ? 'demolish' : 'build';
+    setHtml(this.tabs, tabsHtml(m.category, tool));
+    setHtml(this.tools, toolsHtml(tool, rotateEnabled));
 
-    // Herramientas
-    const tools =
-      `<button type="button" class="bm-toolbtn${rotateEnabled ? '' : ' off'}" data-act="rotate" title="Girar la pieza (R)">${gl('swap')}<span>Girar</span>${kbd('R')}</button>` +
-      `<button type="button" class="bm-toolbtn upgrade${m.upgrade ? ' on' : ''}" data-act="upgrade" title="Mejorar las instalaciones del barco (U)">${gl('star')}<span>Mejorar</span>${kbd('U')}</button>` +
-      `<button type="button" class="bm-toolbtn demolish${m.demolish ? ' on' : ''}" data-act="demolish" title="Desmontar módulos y cancelar obras (X)">${gl('trash')}<span>Demoler</span>${kbd('X')}</button>` +
-      `<button type="button" class="bm-toolbtn" data-act="recenter" title="Centrar la vista (F)">${gl('eye')}<span>Vista</span>${kbd('F')}</button>` +
-      `<button type="button" class="bm-toolbtn exit" data-act="exit" title="Volver al barco (B o Esc)">${gl('exit')}<span>Salir</span>${kbd('B')}</button>`;
-    setHtml(this.tools, tools);
-
-    // Fichas
+    // Piezas (y los datos de su ficha flotante).
+    const fichas = new Map<string, FichaData>();
     let html = '';
     if (m.upgrade && m.upgrades) {
-      html = this.upgradeHelpHtml(m.upgrades.length > 0);
       m.upgrades.forEach((u, i) => {
-        html += this.upgradeCardHtml(u, i);
+        html += upgradeTileHtml(u, i);
+        fichas.set(`u:${u.id}`, { kind: 'u', u });
       });
+      if (!m.upgrades.length) html = `<div class="bm-empty">${gl('star', 'bm-gl bm-empty-gl')}<span>Nada que mejorar aún</span></div>`;
     } else {
       m.cards.forEach((c, i) => {
-        html += this.cardHtml(c, i, m.selected === c.def.id && !m.demolish);
+        html += moduleTileHtml(c, i, m.selected === c.def.id && !m.demolish);
+        fichas.set(`m:${c.def.id}`, { kind: 'mod', card: c });
       });
-      if (m.expansion) html += this.expansionHtml(m.expansion);
-      if (!html) html = `<div class="bm-empty">No hay piezas en esta categoría.</div>`;
+      if (m.expansion) {
+        html += expansionTileHtml(m.expansion, m.cards.length);
+        fichas.set('x', { kind: 'x', x: m.expansion });
+      }
+      if (!html) html = `<div class="bm-empty">No hay piezas aquí</div>`;
     }
-    setHtml(this.cards, html);
+    this.fichas = fichas;
+    // Lista nueva (otra categoría o herramienta): las piezas entran escalonadas, con rebote.
+    const listKey = `${tool}|${tool === 'build' ? m.category : ''}`;
+    if (listKey !== this.listKey) {
+      const first = this.listKey === '';
+      this.listKey = listKey;
+      if (!first) this.cards.scrollLeft = 0;
+      this.cards.classList.add('bm-enter');
+      if (this.enterTimer) clearTimeout(this.enterTimer);
+      this.enterTimer = setTimeout(() => {
+        this.enterTimer = null;
+        this.cards.classList.remove('bm-enter');
+      }, 900);
+    }
+    if (setHtml(this.cards, html)) this.refreshThumbs();
     if (m.upgrade && m.upgrades) this.patchUpgradeProgress(m.upgrades);
     this.palette.classList.toggle('demolishing', m.demolish);
     this.palette.classList.toggle('upgrading', m.upgrade);
+    this.selectedTile = m.selected && !m.demolish && !m.upgrade ? `m:${m.selected}` : null;
+    this.updateFicha();
     this.measurePalette();
   }
 
-  /** Primera ficha de la lista de mejoras: qué hace la herramienta. */
-  private upgradeHelpHtml(any: boolean): string {
-    const text = any ? 'Señala un módulo o elige de la lista' : 'Nada que mejorar aún';
-    const tip = any
-      ? 'La mejora se paga al empezar y, mientras dura la obra, el módulo se sigue usando.'
-      : 'Ningún módulo del barco admite mejoras todavía: construye almacenes, depósitos, generadores, camarotes, cocinas…';
-    return (
-      `<div class="bm-card bm-uphelp" title="${esc(tip)}">` +
-      `<div class="bm-card-head"><span class="bm-card-ico">${gl('star', 'bm-gl big')}</span><span class="bm-card-name">Mejorar</span></div>` +
-      `<div class="bm-card-desc">${esc(text)}</div>` +
-      `<div class="bm-card-foot">${kbd('Clic')} o ${kbd('1–9')} mejorar · en obras, cancelar</div>` +
-      `</div>`
-    );
-  }
+  /* ---------------- Ficha flotante ---------------- */
 
-  /** Ficha de un módulo del barco en la lista de mejoras (`index`: su atajo 1-9). */
-  private upgradeCardHtml(u: UpgradePreview, index: number): string {
-    const glyphName = MODULE_GLYPH[u.type] ?? 'box';
-    const busy = u.state === 'busy';
-    const cls = ['bm-card', 'bm-upcard', `up-${u.state}`, busy && u.paused ? 'paused' : ''].filter(Boolean).join(' ');
-    const keyHint = index < 9 ? `<span class="bm-card-key">${index + 1}</span>` : '';
-    const head =
-      `<div class="bm-card-head"><span class="bm-card-ico">${gl(glyphName, 'bm-gl big')}</span>` +
-      `<span class="bm-card-name">${esc(u.name)}</span>${tierPips(u.tier, u.maxTier, busy && !u.paused)}${keyHint}</div>`;
-    let body = '';
-    let foot = '';
-    const where = esc(levelName(u.level));
-    if (u.state === 'max') {
-      body = `<div class="bm-card-desc">${gl('check')} Nivel máximo</div>`;
-      foot = `<div class="bm-card-foot">${gl('check')}${where}</div>`;
-    } else if (busy) {
-      body =
-        `<div class="bm-card-prog"><span>Mejorando a <b>${esc(u.nextName ?? '')}</b></span>` +
-        `<span class="bm-up-prog" data-up-text="${u.id}"></span><div class="bm-bar ${u.paused ? 'bad' : 'work'}"><i data-up-bar="${u.id}" style="width:0%"></i></div></div>`;
-      foot = u.paused
-        ? `<div class="bm-card-lock bad" title="${esc(u.hint ?? '')}">${gl('fire')}<span>Parada mientras arde. Clic: cancelarla</span></div>`
-        : `<div class="bm-card-lock warn">${gl('trash')}<span>Clic: cancelar la mejora (recuperas todo)</span></div>`;
-    } else {
-      body =
-        `<div class="bm-up-next" title="${esc(`Nivel ${u.toTier ?? u.tier + 1}: ${u.nextName ?? ''}. ${u.desc ?? ''}`)}">${gl('arrow')}<span>${esc(u.nextName ?? '')}</span></div>` +
-        `<div class="bm-card-stats">${u.effects.map(statHtml).join('')}</div>` +
-        `<div class="bm-card-cost">${u.cost.map(costHtml).join('')}</div>`;
-      foot =
-        u.state === 'blocked'
-          ? `<div class="bm-card-lock" title="${esc([u.reason, u.hint].filter(Boolean).join('. '))}">${gl('lock')}<span>${esc(u.reason ?? 'No se puede mejorar')}</span></div>`
-          : `<div class="bm-card-foot">${gl('clock')}${esc(u.timeText ?? '')} · ${where}</div>`;
+  private updateFicha(): void {
+    const key = this.hoverTile ?? this.selectedTile;
+    const data = key ? this.fichas.get(key) : undefined;
+    if (!key || !data || !this.visible) {
+      if (this.fichaKey) {
+        this.ficha.classList.remove('show');
+        this.fichaKey = '';
+      }
+      return;
     }
-    const title = u.state === 'blocked' || u.state === 'max' ? (u.reason ?? '') : busy ? (u.paused ? `Obra parada mientras arde. ${u.hint ?? ''} Clic para cancelar la mejora` : 'Clic para cancelar la mejora') : (u.desc ?? '');
-    return `<div class="${cls}" role="button" data-act="upmod" data-v="${u.id}" data-upid="${u.id}" title="${esc(title)}">${head}${body}${foot}</div>`;
+    const html = data.kind === 'mod' ? moduleFichaHtml(data.card) : data.kind === 'x' ? expansionFichaHtml(data.x) : upgradeFichaHtml(data.u);
+    setHtml(this.ficha, html);
+    this.ficha.classList.toggle('sel', key === this.selectedTile);
+    if (key !== this.fichaKey) {
+      // Otra pieza: la ficha vuelve a saltar.
+      this.fichaKey = key;
+      this.ficha.classList.remove('show');
+      void this.ficha.offsetWidth;
+      this.ficha.classList.add('show');
+    }
+    this.placeFicha();
   }
 
-  /** Progreso de las mejoras en obras (sin repintar las fichas: no se pierde el clic). */
+  /** Coloca la ficha encima de su pieza, sin salirse de la pantalla. */
+  private placeFicha(): void {
+    if (!this.fichaKey) return;
+    const tile = this.cards.querySelector<HTMLElement>(`[data-tile="${CSS.escape(this.fichaKey)}"]`);
+    if (!tile) return;
+    const s = this.scale;
+    const r = tile.getBoundingClientRect();
+    const pr = this.palette.getBoundingClientRect();
+    const w = this.ficha.getBoundingClientRect().width || 260 * s;
+    const vw = window.innerWidth;
+    let left = r.left + r.width / 2 - w / 2;
+    left = Math.max(8, Math.min(vw - w - 8, left));
+    this.ficha.style.left = `${left / s}px`;
+    this.ficha.style.bottom = `${(window.innerHeight - pr.top) / s + 10}px`;
+    // Pico de la ficha apuntando a la pieza.
+    const arrow = Math.max(18, Math.min(w - 18, r.left + r.width / 2 - left));
+    this.ficha.style.setProperty('--arrow', `${arrow / s}px`);
+  }
+
+  /** Progreso de las mejoras en obras (sin repintar las piezas: no se pierde el clic). */
   private patchUpgradeProgress(list: UpgradePreview[]): void {
     for (const u of list) {
       if (u.state !== 'busy') continue;
@@ -487,58 +809,10 @@ export class BuildHud {
       const txt = this.cards.querySelector<HTMLElement>(`[data-up-text="${u.id}"]`);
       if (bar) bar.style.width = `${pct}%`;
       if (txt) {
-        const t = upgradeProgressText(u, true);
+        const t = `${pct} %`;
         if (txt.textContent !== t) txt.textContent = t;
       }
     }
-  }
-
-  private cardHtml(c: CardInfo, index: number, selected: boolean): string {
-    const d = c.def;
-    const cls = ['bm-card', selected ? 'sel' : '', c.locked ? 'locked' : '', !c.locked && !c.affordable ? 'poor' : ''].filter(Boolean).join(' ');
-    const glyphName = MODULE_GLYPH[d.id] ?? 'box';
-    const cost = c.cost.length ? c.cost.map(costHtml).join('') : `<span class="bm-free">Sin coste</span>`;
-    const stats = c.stats.map(statHtml).join('');
-    const lock = c.locked ? `<div class="bm-card-lock" title="${esc(c.lockReason ?? 'Bloqueado')}">${gl('lock')}<span>${esc(c.lockShort ?? 'Bloqueado')}</span></div>` : '';
-    const keyHint = index < 9 ? `<span class="bm-card-key">${index + 1}</span>` : '';
-    // Mejorable: hasta qué nivel (las placas de latón de los muebles dicen II y III).
-    const upBadge = c.maxTier > 1 ? `<span class="bm-card-up" title="${esc(c.upgradesText ?? '')}">${gl('star')}${tierRoman(c.maxTier)}</span>` : '';
-    return (
-      `<div class="${cls}" role="button" data-act="mod" data-v="${d.id}" title="${esc(d.desc)}">` +
-      `<div class="bm-card-head"><span class="bm-card-ico">${gl(glyphName, 'bm-gl big')}</span><span class="bm-card-name">${esc(d.name)}</span>${upBadge}${keyHint}</div>` +
-      // Sin frase descriptiva: coste con iconos, tiempo y efecto; la descripción, al pasar el ratón.
-      `<div class="bm-card-cost">${cost}</div>` +
-      `<div class="bm-card-stats">${stats}</div>` +
-      // Bloqueada: el motivo ocupa el lugar del pie (tamaño), que ya no importa.
-      (lock || `<div class="bm-card-foot" title="${esc(c.levelsText)}">${gl('map')}${esc(c.sizeText)}</div>`) +
-      `</div>`
-    );
-  }
-
-  private expansionHtml(x: ExpansionInfo): string {
-    const busy = x.progress !== null;
-    const poor = !x.locked && !busy && x.cost.some((c) => !c.ok);
-    const cls = ['bm-card', 'bm-expand', x.locked ? 'locked' : '', poor ? 'poor' : '', busy ? 'busy' : '', !x.ok && !x.locked && !poor && !busy ? 'na' : ''].filter(Boolean).join(' ');
-    const cost = x.cost.map(costHtml).join('');
-    const stats =
-      statHtml({ glyph: 'clock', text: x.timeText, tone: 'dim', title: 'Tiempo de obra (más rápido si ayudas en la proa)' }) +
-      statHtml({ glyph: 'ship', text: x.atMax ? `${x.lengthNowM} m (máx.)` : `${x.lengthNowM} → ${x.lengthAfterM} m`, tone: 'good', title: 'Eslora del barco' });
-    let foot = '';
-    let desc = '';
-    if (busy) {
-      const p = Math.floor((x.progress ?? 0) * 100);
-      desc = `<div class="bm-card-prog"><span>En obras · <b data-prog-text="expansion">${p} %</b>${x.etaMin !== null ? ` · faltan ${esc(durationText(x.etaMin))}` : ''}</span><div class="bm-bar work"><i data-prog="expansion" style="width:${p}%"></i></div></div>`;
-    } else if (x.locked) foot = `<div class="bm-card-lock" title="${esc(x.reason ?? 'Bloqueado')}">${gl('lock')}<span>${esc(x.lockShort ?? 'Bloqueado')}</span></div>`;
-    else if (!x.ok && !poor && x.reason) foot = `<div class="bm-card-lock warn">${gl('alert')}${esc(x.reason)}</div>`;
-    return (
-      `<div class="${cls}" role="button" data-act="expand" data-hover="expand" title="Alarga el barco dos secciones por la proa: más cubierta y más bodega.">` +
-      `<div class="bm-card-head"><span class="bm-card-ico">${gl('ship', 'bm-gl big')}</span><span class="bm-card-name">Ampliar el casco</span></div>` +
-      desc +
-      `<div class="bm-card-cost">${cost}</div>` +
-      `<div class="bm-card-stats">${stats}</div>` +
-      foot +
-      `</div>`
-    );
   }
 
   /** Actualiza solo la barra de progreso de la ampliación (cambia cada frame). */
@@ -553,53 +827,31 @@ export class BuildHud {
   /* ---------------- Resumen del barco ---------------- */
 
   renderSummary(s: ShipSummary): void {
-    const bar = (v01: number, cls: string) => `<div class="bm-bar ${cls}"><i style="width:${Math.round(Math.max(0, Math.min(1, v01)) * 100)}%"></i></div>`;
-    const short = s.demandKW > s.genKW + 0.05 && s.batteryKWh < 0.5;
-    let html = `<div class="bm-sum-title">${gl('hammer')}Modo construcción</div>`;
-    html += `<div class="bm-row" title="Generación / demanda eléctrica ahora">${gl('power')}<span class="lbl">Energía</span><span class="val${short ? ' bad' : ''}">${signedKw(s.genKW, '+')} / ${signedKw(s.demandKW, '−')} kW</span></div>`;
-    if (s.batteryCapKWh > 0) {
-      html += `<div class="bm-row sub" title="Carga de las baterías">${gl('battery')}<span class="lbl">Batería</span><span class="val">${fmtNum(s.batteryKWh, 0)} / ${fmtNum(s.batteryCapKWh, 0)} kWh</span></div>`;
-      html += bar(s.batteryKWh / s.batteryCapKWh, 'energy');
-    } else {
-      html += `<div class="bm-row sub dim">${gl('battery')}<span class="lbl">Sin baterías</span></div>`;
-    }
-    const net = s.waterInPerHour - s.waterOutPerHour;
-    const netTxt = Math.abs(net) >= 0.05 ? ` <span class="${net >= 0 ? 'good' : 'bad'}">${net >= 0 ? '+' : '−'}${fmtNum(Math.abs(net))} L/h</span>` : '';
-    html += `<div class="bm-row" title="Agua potable en los depósitos">${gl('drop')}<span class="lbl">Agua</span><span class="val">${fmtNum(s.waterL, 0)} / ${fmtNum(s.waterCapL, 0)} L${netTxt}</span></div>`;
-    html += bar(s.waterCapL > 0 ? s.waterL / s.waterCapL : 0, 'water');
-    const bedsShort = s.beds < s.inhabitants;
-    html += `<div class="bm-row" title="Camas para vivir / personas a bordo">${gl('bed')}<span class="lbl">Camas</span><span class="val${bedsShort ? ' bad' : ''}">${s.beds} · ${s.inhabitants} a bordo</span></div>`;
-    if (s.healingBeds) html += `<div class="bm-row sub">${gl('medical')}<span class="lbl">Camillas</span><span class="val">${s.healingBeds}</span></div>`;
-    html += `<div class="bm-row" title="Eslora actual / máxima">${gl('ship')}<span class="lbl">Eslora</span><span class="val">${s.lengthM} m <span class="dim">/ ${s.maxLengthM} m</span></span></div>`;
-    if (s.works) html += `<div class="bm-row">${gl('hammer')}<span class="lbl">Obras</span><span class="val warn">${s.works} en curso</span></div>`;
-    if (s.upgrades) html += `<div class="bm-row" title="Mejoras en obras: los módulos se siguen usando mientras tanto">${gl('star')}<span class="lbl">Mejoras</span><span class="val warn">${s.upgrades} en obras</span></div>`;
-    if (s.expansion) {
-      html += `<div class="bm-row">${gl('ship')}<span class="lbl">Ampliación</span><span class="val warn">${Math.floor(s.expansion.progress * 100)} % · ${esc(durationText(s.expansion.etaMin))}</span></div>`;
-      html += bar(s.expansion.progress, 'work');
-    }
-    setHtml(this.summary, html);
+    setHtml(this.summary, summaryHtml(s));
   }
 
   /* ---------------- Atajos ---------------- */
 
   renderKeys(mode: 'inspect' | 'place' | 'demolish' | 'upgrade'): void {
     if (this.keysCollapsed) {
-      setHtml(this.keys, `<button type="button" class="bm-keys-toggle" data-act="keys">${gl('keyboard')}Atajos ${kbd('H')}</button>`);
+      setHtml(this.keys, `<button type="button" class="bm-keys-toggle" data-act="keys" aria-label="Atajos de teclado (H)">${gl('keyboard')}${kbd('H')}</button>`);
+      this.keys.classList.remove('open');
       return;
     }
+    this.keys.classList.add('open');
     const rows: [string, string][] = [];
     if (mode === 'place') {
-      rows.push(['Clic', 'Construir aquí'], ['R', 'Girar la pieza'], ['Clic der. · Esc', 'Soltar la pieza']);
+      rows.push(['Clic', 'Construir'], ['R', 'Girar'], ['Clic der. · Esc', 'Soltar']);
     } else if (mode === 'demolish') {
       rows.push(['Clic', 'Desmontar'], ['Clic der. · Esc', 'Dejar de demoler']);
     } else if (mode === 'upgrade') {
-      rows.push(['Clic', 'Mejorar (o cancelar la mejora en obras)'], ['1–9', 'Elegir de la lista'], ['Clic der. · Esc · U', 'Dejar de mejorar']);
+      rows.push(['Clic · 1–9', 'Mejorar'], ['Clic der. · Esc · U', 'Dejar de mejorar']);
     } else {
-      rows.push(['1–9', 'Elegir pieza'], ['Tab', 'Siguiente categoría'], ['U', 'Mejorar'], ['X', 'Demoler']);
+      rows.push(['1–9', 'Elegir pieza'], ['Tab · ⇧Tab', 'Categoría'], ['U', 'Mejorar'], ['X', 'Demoler']);
     }
-    rows.push(['Arrastre der. · Q E', 'Girar la vista'], ['Rueda', 'Acercar / alejar'], ['WASD · Arrastre central', 'Desplazar'], ['Re Pág · Av Pág', 'Cambiar de nivel'], ['B · Esc', 'Volver al barco']);
+    rows.push(['Q E · Arrastre der.', 'Girar vista'], ['Rueda', 'Zoom'], ['WASD', 'Mover'], ['Re Pág · Av Pág', 'Nivel'], ['B · Esc', 'Salir']);
     const body = rows.map(([k, t]) => `<div class="bm-key"><span class="k">${k.split(' · ').map(kbd).join('')}</span><span class="t">${esc(t)}</span></div>`).join('');
-    setHtml(this.keys, `<div class="bm-keys-title">${gl('keyboard')}Atajos<button type="button" class="bm-keys-hide" data-act="keys" title="Ocultar (H)">${kbd('H')}</button></div>${body}`);
+    setHtml(this.keys, `<div class="bm-keys-title">${gl('keyboard')}Atajos<button type="button" class="bm-keys-hide" data-act="keys" aria-label="Ocultar atajos (H)">${kbd('H')}</button></div>${body}`);
   }
 
   toggleKeys(): void {

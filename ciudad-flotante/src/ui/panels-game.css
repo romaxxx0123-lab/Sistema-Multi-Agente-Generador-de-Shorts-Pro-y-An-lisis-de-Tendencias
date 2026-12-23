@@ -1,1 +1,681 @@
-/* panels-game.css — ronda «interfaz de juego». */
+/* panels-game.css — ronda «interfaz de juego»: paneles de consola acoplados a la derecha.
+ *
+ * El mundo sigue a la vista: el panel se acopla al lado derecho (el 40 % izquierdo queda libre para
+ * que la cámara encuadre el objeto o al gatito) y solo un degradado suave oscurece su lado. Marco de
+ * madera con remaches de latón, placa con el título, lengüetas de cuaderno con Q/E, cursor de latón
+ * que salta entre opciones, entradas con muelle y materiales por panel (lona, papel, corcho,
+ * cajones y mostrador).
+ */
+
+/* ================================================================== */
+/* Marco                                                               */
+/* ================================================================== */
+
+.ui-panels .pn-wrap {
+  padding: 20px 24px;
+}
+
+@media (min-width: 1000px) {
+  .ui-panels .pn-wrap {
+    justify-content: flex-end;
+    align-items: stretch;
+    padding: 22px 24px 22px 0;
+  }
+
+  .ui-panels .pn,
+  .ui-panels .pn.pn-mid,
+  .ui-panels .pn.pn-auto,
+  .ui-panels .pn.pn-narrow {
+    width: min(60%, 880px);
+    height: auto;
+    max-height: none;
+  }
+
+  /* Paneles pequeños (obra, depósitos…): algo más estrechos, también a la derecha. */
+  .ui-panels .pn.pn-narrow {
+    width: min(46%, 600px);
+  }
+}
+
+/* Sin velo de pantalla completa: solo un degradado del lado del panel para leer bien. */
+.ui-panels .pn-backdrop {
+  background:
+    linear-gradient(90deg, rgba(4, 14, 30, 0) 30%, rgba(4, 14, 30, 0.26) 52%, rgba(4, 14, 30, 0.5)),
+    radial-gradient(120% 90% at 100% 50%, rgba(4, 14, 30, 0.2), rgba(4, 14, 30, 0) 60%);
+  animation: pg-fade 0.3s ease-out both;
+}
+
+@media (max-width: 999px) {
+  .ui-panels .pn-backdrop {
+    background: radial-gradient(ellipse at center, rgba(4, 14, 30, 0.25), rgba(4, 14, 30, 0.5));
+  }
+}
+
+@keyframes pg-fade {
+  from {
+    opacity: 0;
+  }
+}
+
+/* Marco de madera pintada (border-box) con remaches de latón y tablones azules dentro. */
+.ui-panels .pn {
+  border: 10px solid transparent;
+  border-radius: 30px;
+  overflow: visible;
+  background:
+    radial-gradient(circle at 15px 15px, var(--brass-hi) 0 2.5px, var(--brass-lo) 3.5px, var(--line) 4.5px 5.5px, transparent 6px) border-box,
+    radial-gradient(circle at calc(100% - 15px) 15px, var(--brass-hi) 0 2.5px, var(--brass-lo) 3.5px, var(--line) 4.5px 5.5px, transparent 6px) border-box,
+    radial-gradient(circle at 15px calc(100% - 15px), var(--brass-hi) 0 2.5px, var(--brass-lo) 3.5px, var(--line) 4.5px 5.5px, transparent 6px) border-box,
+    radial-gradient(circle at calc(100% - 15px) calc(100% - 15px), var(--brass-hi) 0 2.5px, var(--brass-lo) 3.5px, var(--line) 4.5px 5.5px, transparent 6px) border-box,
+    linear-gradient(180deg, rgba(255, 255, 255, 0.07), rgba(0, 0, 0, 0.14)) padding-box,
+    repeating-linear-gradient(90deg, rgba(0, 0, 0, 0) 0 96px, rgba(6, 22, 44, 0.22) 96px 98px, rgba(255, 255, 255, 0.04) 98px 100px) padding-box,
+    radial-gradient(130% 90% at 20% 0%, #3274ad, #225888 48%, #173f69) padding-box,
+    repeating-linear-gradient(97deg, rgba(255, 255, 255, 0.09) 0 5px, rgba(0, 0, 0, 0.07) 5px 12px, rgba(255, 255, 255, 0) 12px 19px) border-box,
+    linear-gradient(180deg, var(--wood-hi), var(--wood) 52%, var(--wood-lo)) border-box;
+  box-shadow:
+    0 0 0 3px var(--line),
+    inset 0 0 0 3px var(--line),
+    inset 0 6px 0 3px rgba(4, 16, 32, 0.28),
+    0 12px 0 2px rgba(6, 18, 36, 0.45),
+    0 28px 56px rgba(0, 0, 0, 0.42);
+  animation: pg-dock-in 0.56s cubic-bezier(0.25, 1, 0.4, 1) both;
+}
+
+@keyframes pg-dock-in {
+  0% {
+    transform: translateX(calc(100% + 80px)) rotate(4deg);
+  }
+  55% {
+    transform: translateX(-16px) rotate(-1.2deg);
+  }
+  78% {
+    transform: translateX(5px) rotate(0.4deg);
+  }
+  100% {
+    transform: none;
+  }
+}
+
+@keyframes pg-dock-out {
+  to {
+    transform: translateX(calc(100% + 80px)) rotate(3deg);
+  }
+}
+
+/* Salida rápida (capa aparte, sin ratón). */
+.ui-panels-out,
+.ui-panels-out * {
+  pointer-events: none !important;
+}
+
+.ui-panels-out .pn-leaving .pn {
+  animation: pg-dock-out 0.18s cubic-bezier(0.55, 0, 0.9, 0.4) both !important;
+}
+
+.ui-panels-out .pn-leaving .pn-backdrop {
+  animation: pg-fade-out 0.18s ease-in both;
+}
+
+@keyframes pg-fade-out {
+  to {
+    opacity: 0;
+  }
+}
+
+/* Cambio de lengüeta: el contenido se desliza hacia el lado de la nueva. */
+.ui-panels .pn.pn-swap {
+  animation: none;
+}
+
+.ui-panels .pn.pn-swap[data-dir='next'] .pn-body {
+  animation: pg-slide-next 0.34s cubic-bezier(0.25, 1, 0.4, 1) both;
+}
+
+.ui-panels .pn.pn-swap[data-dir='prev'] .pn-body {
+  animation: pg-slide-prev 0.34s cubic-bezier(0.25, 1, 0.4, 1) both;
+}
+
+@keyframes pg-slide-next {
+  from {
+    opacity: 0;
+    transform: translateX(70px);
+  }
+}
+
+@keyframes pg-slide-prev {
+  from {
+    opacity: 0;
+    transform: translateX(-70px);
+  }
+}
+
+/* ---------- Cabecera: medallón de latón y placa de madera con el título ---------- */
+
+.ui-panels .pn-head {
+  position: relative;
+  z-index: 2;
+  gap: 12px;
+  min-height: 0;
+  padding: 10px 12px 4px 16px;
+  border: 0;
+  background: none;
+  box-shadow: none;
+}
+
+.ui-panels .pn-glyph {
+  flex: none;
+  width: 62px !important;
+  height: 62px !important;
+  margin: -30px -18px -14px -30px;
+  padding: 11px;
+  border: 4px solid var(--line);
+  border-radius: 50%;
+  background:
+    radial-gradient(circle at 36% 30%, #fff6c4 0 12%, rgba(255, 246, 196, 0) 30%),
+    radial-gradient(circle at 50% 50%, var(--brass-hi), var(--brass) 58%, var(--brass-lo));
+  color: var(--line) !important;
+  box-shadow: inset 0 -4px 0 rgba(120, 70, 0, 0.35), inset 0 0 0 3px rgba(255, 255, 255, 0.35), 0 5px 0 var(--line);
+  position: relative;
+  z-index: 3;
+  animation: pg-medal-in 0.7s cubic-bezier(0.3, 1.6, 0.5, 1) 0.18s both;
+}
+
+@keyframes pg-medal-in {
+  0% {
+    transform: scale(0) rotate(-120deg);
+  }
+  100% {
+    transform: none;
+  }
+}
+
+.ui-panels .pn-titles {
+  flex: 0 1 auto;
+  min-width: 0;
+  padding: 5px 22px 7px 28px;
+  border: 3px solid var(--line);
+  border-radius: 12px 16px 16px 12px;
+  background:
+    radial-gradient(circle at 12px 50%, var(--brass-hi) 0 2px, var(--brass-lo) 3px, var(--line) 4px 5px, transparent 5.5px),
+    radial-gradient(circle at calc(100% - 11px) 50%, var(--brass-hi) 0 2px, var(--brass-lo) 3px, var(--line) 4px 5px, transparent 5.5px),
+    repeating-linear-gradient(180deg, rgba(255, 255, 255, 0.08) 0 3px, rgba(0, 0, 0, 0.05) 3px 7px),
+    linear-gradient(180deg, var(--wood-hi), var(--wood) 60%, var(--wood-lo));
+  box-shadow: inset 0 3px 0 rgba(255, 255, 255, 0.32), inset 0 -3px 0 rgba(0, 0, 0, 0.2), 0 4px 0 var(--line);
+  transform: rotate(-1.2deg);
+  animation: pg-plate-in 0.55s cubic-bezier(0.3, 1.5, 0.5, 1) 0.1s both;
+}
+
+@keyframes pg-plate-in {
+  0% {
+    transform: translateY(-30px) rotate(-8deg);
+    opacity: 0;
+  }
+  100% {
+    transform: rotate(-1.2deg);
+  }
+}
+
+.ui-panels .pn-title {
+  font-size: 27px;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.ui-panels .pn-head > .pn-chips {
+  margin-left: auto;
+}
+
+/* Cierre discreto: la tecla Esc y una cruz pequeña. */
+.ui-panels .pn-close {
+  margin-left: auto;
+  align-self: flex-start;
+  padding: 3px 6px 3px 4px;
+  border: 0;
+  border-radius: 10px;
+  background: rgba(6, 20, 40, 0.35);
+  color: var(--ink-dim);
+  box-shadow: none;
+  transform: none;
+  opacity: 0.85;
+}
+
+.ui-panels .pn-head > .pn-chips + .pn-close {
+  margin-left: 8px;
+}
+
+.ui-panels .pn-close:hover {
+  background: rgba(255, 106, 85, 0.85);
+  color: #fff;
+  opacity: 1;
+  transform: scale(1.06);
+}
+
+.ui-panels .pn-close:active {
+  transform: scale(0.94);
+}
+
+.ui-panels .pn-close .kbd {
+  font-size: 11px;
+}
+
+.ui-panels .pn-close .gl {
+  width: 14px;
+  height: 14px;
+  filter: none;
+}
+
+/* ---------- Lengüetas de cuaderno con Q/E ---------- */
+
+.ui-panels .pn-tabbar {
+  position: relative;
+  z-index: 1;
+  display: flex;
+  align-items: flex-end;
+  gap: 8px;
+  padding: 6px 18px 0;
+  margin-bottom: -4px;
+}
+
+.ui-panels .pn-tabkey {
+  flex: none;
+  align-self: center;
+  margin-top: 4px;
+  opacity: 0.9;
+}
+
+.ui-panels .pn-tabkey .kbd {
+  font-size: 12px;
+  min-width: 22px;
+  text-align: center;
+}
+
+.ui-panels .pn-tabbar > .pn-tabs {
+  flex: 0 1 auto;
+  display: flex;
+  gap: 6px;
+  padding: 0;
+  border: 0;
+  background: none;
+  min-width: 0;
+}
+
+.ui-panels .pn-tabs .tab {
+  --tab-c: #e9cf8f;
+  position: relative;
+  bottom: 0;
+  padding: 8px 15px 12px;
+  border: 3px solid var(--line);
+  border-bottom: 0;
+  border-radius: 14px 14px 0 0;
+  background:
+    linear-gradient(180deg, rgba(255, 255, 255, 0.5) 0 4px, rgba(255, 255, 255, 0) 4px),
+    linear-gradient(180deg, var(--tab-c), color-mix(in srgb, var(--tab-c) 78%, #5a3410));
+  color: #3a2410;
+  font-size: 15.5px;
+  text-shadow: 0 1px 0 rgba(255, 255, 255, 0.45);
+  transform: translateY(7px);
+  filter: brightness(0.82) saturate(0.85);
+  box-shadow: inset 0 -6px 8px rgba(0, 0, 0, 0.18);
+  transition: transform 0.24s cubic-bezier(0.3, 1.6, 0.5, 1), filter 0.15s;
+}
+
+.ui-panels .pn-tabs .tab:nth-child(2) {
+  --tab-c: #f6efd9;
+}
+
+.ui-panels .pn-tabs .tab:nth-child(3) {
+  --tab-c: #9fd88a;
+}
+
+.ui-panels .pn-tabs .tab:nth-child(4) {
+  --tab-c: #8cc4ee;
+}
+
+.ui-panels .pn-tabs .tab .gl {
+  color: #3a2410;
+}
+
+.ui-panels .pn-tabs .tab:hover {
+  background:
+    linear-gradient(180deg, rgba(255, 255, 255, 0.5) 0 4px, rgba(255, 255, 255, 0) 4px),
+    linear-gradient(180deg, var(--tab-c), color-mix(in srgb, var(--tab-c) 78%, #5a3410));
+  color: #3a2410;
+  filter: brightness(0.95);
+  transform: translateY(2px) rotate(-1.5deg);
+}
+
+.ui-panels .pn-tabs .tab.active {
+  z-index: 2;
+  color: #2a1606;
+  filter: none;
+  transform: translateY(0);
+  box-shadow: inset 0 3px 0 rgba(255, 255, 255, 0.6), 0 -3px 0 rgba(255, 226, 140, 0.35);
+  animation: pg-tab-up 0.4s cubic-bezier(0.3, 1.7, 0.5, 1);
+}
+
+.ui-panels .pn-tabs .tab.active .gl {
+  color: #2a1606;
+}
+
+@keyframes pg-tab-up {
+  0% {
+    transform: translateY(8px);
+  }
+  60% {
+    transform: translateY(-5px) scale(1.04);
+  }
+  100% {
+    transform: translateY(0);
+  }
+}
+
+/* Las teclas propias de cada lengüeta (Tab, C, J) siguen funcionando; a la vista solo Q/E. */
+.ui-panels .pn-tabs .tab .kbd {
+  display: none;
+}
+
+/* ---------- Cuerpo y pie ---------- */
+
+.ui-panels .pn-body {
+  position: relative;
+  padding: 16px 18px 16px;
+  border-top: 3px solid var(--line);
+  box-shadow: inset 0 5px 0 rgba(4, 16, 32, 0.2);
+}
+
+.ui-panels .pn-foot {
+  border-top: 3px solid var(--line);
+  border-radius: 0 0 20px 20px;
+  background: rgba(4, 16, 32, 0.32);
+}
+
+/* ================================================================== */
+/* Cursor de selección (aro de latón) y respuesta a la pulsación       */
+/* ================================================================== */
+
+.pn-cursor {
+  position: absolute;
+  left: 0;
+  top: 0;
+  width: 0;
+  height: 0;
+  z-index: 30;
+  pointer-events: none;
+  opacity: 0;
+  transition:
+    transform 0.2s cubic-bezier(0.3, 1.45, 0.5, 1),
+    width 0.2s cubic-bezier(0.3, 1.45, 0.5, 1),
+    height 0.2s cubic-bezier(0.3, 1.45, 0.5, 1),
+    opacity 0.15s;
+}
+
+.pn-cursor.on {
+  opacity: 1;
+}
+
+.pn-cursor .pc-ring {
+  position: absolute;
+  inset: 0;
+  border: 4px solid var(--brass);
+  border-radius: 18px;
+  box-shadow: 0 0 0 2.5px var(--line), inset 0 0 0 2px var(--line), 0 0 16px rgba(255, 214, 90, 0.55);
+  animation: pc-breathe 1.2s ease-in-out infinite;
+}
+
+.pn-cursor[data-shape='row'] .pc-ring {
+  border-radius: 16px;
+}
+
+.pn-cursor[data-shape='btn'] .pc-ring {
+  border-radius: 20px;
+}
+
+/* Flechita de latón que bota sobre lo elegido. */
+.pn-cursor .pc-paw {
+  position: absolute;
+  left: 50%;
+  top: -15px;
+  width: 18px;
+  height: 14px;
+  margin-left: -9px;
+  background: linear-gradient(180deg, var(--brass-hi), var(--brass) 60%, var(--brass-lo));
+  clip-path: polygon(0 0, 100% 0, 50% 100%);
+  filter: drop-shadow(0 2px 0 var(--line));
+  animation: pc-bob 0.7s ease-in-out infinite alternate;
+}
+
+.pn-cursor[data-shape='row'] .pc-paw,
+.pn-cursor[data-shape='btn'] .pc-paw {
+  left: -16px;
+  top: 50%;
+  margin: -7px 0 0;
+  width: 14px;
+  height: 16px;
+  clip-path: polygon(0 0, 100% 50%, 0 100%);
+  animation-name: pc-bob-x;
+}
+
+.pn-cursor.hop .pc-ring {
+  animation: pc-hop 0.3s cubic-bezier(0.3, 1.6, 0.5, 1), pc-breathe 1.2s ease-in-out 0.3s infinite;
+}
+
+.pn-cursor.bump .pc-ring {
+  animation: pc-bump 0.28s ease-out;
+}
+
+@keyframes pc-breathe {
+  50% {
+    transform: scale(1.035);
+    box-shadow: 0 0 0 2.5px var(--line), inset 0 0 0 2px var(--line), 0 0 22px rgba(255, 214, 90, 0.75);
+  }
+}
+
+@keyframes pc-hop {
+  0% {
+    transform: scale(1.3);
+    opacity: 0.4;
+  }
+  100% {
+    transform: none;
+    opacity: 1;
+  }
+}
+
+@keyframes pc-bump {
+  30% {
+    transform: scale(0.92, 1.08);
+  }
+  60% {
+    transform: scale(1.05, 0.96);
+  }
+}
+
+@keyframes pc-bob {
+  to {
+    transform: translateY(-5px);
+  }
+}
+
+@keyframes pc-bob-x {
+  to {
+    transform: translateX(-5px);
+  }
+}
+
+/* Pulsación con el teclado (Intro/Espacio): aplastamiento; si no se puede, meneo. */
+.ui-panels .nav-press {
+  animation: pg-squash 0.26s ease-out;
+}
+
+.ui-panels .nav-deny {
+  animation: pg-shake 0.28s ease;
+}
+
+@keyframes pg-squash {
+  30% {
+    transform: scale(1.12, 0.84);
+  }
+  65% {
+    transform: scale(0.95, 1.07);
+  }
+}
+
+@keyframes pg-shake {
+  20% {
+    transform: translateX(-6px) rotate(-3deg);
+  }
+  50% {
+    transform: translateX(6px) rotate(3deg);
+  }
+  80% {
+    transform: translateX(-3px);
+  }
+}
+
+/* Botones de los paneles: meneo al pasar por encima, aplastados al pulsar. */
+.ui-panels .pn .btn:hover:not(:disabled) {
+  animation: pg-wiggle 0.42s ease;
+}
+
+.ui-panels .pn .btn:active:not(:disabled) {
+  transform: translateY(2px) scale(1.1, 0.84);
+}
+
+@keyframes pg-wiggle {
+  25% {
+    rotate: -3deg;
+  }
+  60% {
+    rotate: 2deg;
+  }
+}
+
+/* ================================================================== */
+/* Escalonado del contenido al montar (solo al crearse los elementos)  */
+/* ================================================================== */
+
+.ui-panels .pn-body > * > * {
+  animation: pg-rise 0.46s cubic-bezier(0.3, 1.45, 0.5, 1) both;
+}
+
+.ui-panels .pn-body > * > :nth-child(2) {
+  animation-delay: 0.05s;
+}
+
+.ui-panels .pn-body > * > :nth-child(3) {
+  animation-delay: 0.1s;
+}
+
+.ui-panels .pn-body > * > :nth-child(4) {
+  animation-delay: 0.15s;
+}
+
+.ui-panels .pn-body > * > :nth-child(n + 5) {
+  animation-delay: 0.2s;
+}
+
+@keyframes pg-rise {
+  from {
+    opacity: 0;
+    transform: translateY(16px) scale(0.97);
+  }
+}
+
+/* Ranuras: aparecen una tras otra al montar; el objeto hace «pop» al llegar y la cifra rebota. */
+.ui-panels .slot-grid > .inv-slot {
+  animation: pg-slot-in 0.36s cubic-bezier(0.3, 1.6, 0.5, 1) both;
+  animation-delay: calc(var(--i, 0) * 16ms + 60ms);
+}
+
+@keyframes pg-slot-in {
+  from {
+    opacity: 0;
+    transform: scale(0.4);
+  }
+}
+
+.ui-panels .inv-slot > .ico {
+  animation: pg-pop 0.38s cubic-bezier(0.3, 1.8, 0.5, 1);
+}
+
+.ui-panels .inv-slot > .qty {
+  animation: pg-count 0.4s cubic-bezier(0.3, 1.8, 0.5, 1);
+}
+
+@keyframes pg-pop {
+  0% {
+    transform: scale(0.2) rotate(-25deg);
+  }
+  70% {
+    transform: scale(1.18) rotate(6deg);
+  }
+  100% {
+    transform: none;
+  }
+}
+
+@keyframes pg-count {
+  0% {
+    transform: scale(1.9);
+  }
+  100% {
+    transform: none;
+  }
+}
+
+/* Fantasma de arrastre: pegado al cursor, inclinado, con sombra y un balanceo. */
+.ui-drag-ghost {
+  width: 60px;
+  height: 60px;
+  padding: 4px;
+  border: 3px solid var(--line);
+  border-radius: 16px;
+  background: radial-gradient(circle at 50% 30%, #fff0b0, var(--brass) 70%, var(--brass-lo));
+  transform: translate(-50%, -60%) rotate(-10deg) scale(1.12);
+  filter: drop-shadow(0 14px 10px rgba(0, 0, 0, 0.45));
+  animation: pg-ghost 0.6s ease-in-out infinite alternate;
+}
+
+.ui-drag-ghost .qty {
+  right: 2px;
+  bottom: 0;
+  font-family: var(--font-game);
+  font-size: 15px;
+  color: #fff;
+  text-shadow: var(--stroke-2);
+}
+
+@keyframes pg-ghost {
+  to {
+    transform: translate(-50%, -64%) rotate(-4deg) scale(1.15);
+  }
+}
+
+/* Icono que vuela al inventario o a la cola tras fabricar. */
+.pg-fly {
+  position: absolute;
+  left: 0;
+  top: 0;
+  width: 56px;
+  height: 56px;
+  z-index: 60;
+  pointer-events: none;
+  filter: drop-shadow(0 6px 4px rgba(0, 0, 0, 0.4));
+}
+
+.pg-fly svg {
+  width: 100%;
+  height: 100%;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .ui-panels .pn,
+  .ui-panels .pn-body > * > *,
+  .ui-panels .slot-grid > .inv-slot,
+  .ui-panels .inv-slot > .ico,
+  .pn-cursor .pc-ring,
+  .pn-cursor .pc-paw {
+    animation: none !important;
+  }
+}
