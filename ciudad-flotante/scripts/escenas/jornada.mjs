@@ -126,10 +126,30 @@ export default async (page, h) => {
   await h.step(2);
   await page.keyboard.press('KeyE');
   await stepUntil(page, 'false', 40);
-  const talk = await ev(() => __game.ctx.ui.currentPanel?.kind);
+  let talk = await ev(() => __game.ctx.ui.currentPanel?.kind);
   check('E sobre el gatito abre la charla', talk === 'npc', String(talk));
   await stepUntil(page, 'false', 30);
   await sh('07-dialogo.png');
+  // La primera charla con Marina es su bienvenida (una sola opción, «¡A la orden!»): se acepta y se
+  // vuelve a hablar para ver las opciones de siempre.
+  if (talk === 'npc' && (await ev(() => !!document.querySelector('.dlg-opts.welcome')))) {
+    for (let i = 0; i < 6 && (await ev(() => !!document.querySelector('.dlg-opts.welcome'))); i++) {
+      await page.keyboard.press('Digit1');
+      await stepUntil(page, 'false', 20);
+    }
+    if (await ev(() => __game.ctx.ui.currentPanel?.kind === 'npc')) await page.keyboard.press('Escape');
+    await stepUntil(page, 'false', 20);
+    const m3 = await ev((id) => {
+      const n = __game.state.npcs.find((x) => x.id === id);
+      return { x: n.pos.x, y: n.pos.y, z: n.pos.z };
+    }, m.id);
+    await aim(page, h, m3.x, m3.y + 1.0, m3.z);
+    await h.step(2);
+    await page.keyboard.press('KeyE');
+    await stepUntil(page, 'false', 40);
+    talk = await ev(() => __game.ctx.ui.currentPanel?.kind);
+    await stepUntil(page, 'false', 30);
+  }
   if (talk === 'npc') {
     await page.keyboard.press('Digit2');
     await h.step(10);

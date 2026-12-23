@@ -37,6 +37,7 @@ import { moduleTier } from '../sim/moduleStats';
 import { cellMin, getCell, levelOfY, levelY, moduleCells, pointToCell, type CellKind, type PropInstance, type ShipLayout } from '../sim/ship';
 import { daylight } from '../sim/time';
 import type { GameState, ModuleInstance } from '../sim/types';
+import { onProgressEvent, type ProgressEvent } from '../sim/progress';
 import { OUTLINE, outlineMaterial, outlinesOn } from './outline';
 import { ShipHalos } from './ship/halos';
 import { sceneGlow } from './world/glow';
@@ -50,6 +51,7 @@ import { LightPool, type LightCandidate } from './ship/lights';
 import { ShipMaterials } from './ship/materials';
 import { ShipOutfit } from './ship/outfit';
 import { Particles } from './ship/particles';
+import { RankDecorView, decorForRank } from './ship/rankDecor';
 import { crate as crateModel, localDims, propModel, propTier, type PropModel } from './ship/props';
 import { buildExpansionScaffold, buildSite, buildUpgradeSite, setProgress, siteProgress, type SiteEntry, type UpgradeSiteEntry } from './ship/sites';
 import { buildStructure, chunkOfX, makeLevelBuilders, type LevelBuilders, type LightSpot } from './ship/structure';
@@ -245,6 +247,17 @@ export class ShipView {
   private crateGeo: THREE.BufferGeometry;
   private expansion: { object: THREE.Group; bars: THREE.Mesh[] } | null = null;
   private flags: Flag[] = [];
+  /**
+   * Adornos de rango (ship/rankDecor.ts): banderines, farolillos, gallardete, escudo y corona, según
+   * el rango de la ciudad (`state.progress.rank`, lo mismo que `sim.rank().decor`).
+   */
+  readonly rankDecor = new RankDecorView();
+  /** Rango cuyos adornos están puestos (null: partida recién cargada, se ponen sin animación). */
+  private decorRank: number | null = null;
+  /** Adornos que celebrar (evento 'rango' del bus) en el próximo frame. */
+  private decorCheer = new Set<string>();
+  private progressUnhook: (() => void) | null = null;
+  private progressHooked = false;
   private radar: THREE.Mesh | null = null;
   private radarSpin = 0;
   private chimneyTop: THREE.Vector3 | null = null;
@@ -360,6 +373,30 @@ export class ShipView {
     this.crates.clear();
     this.particles.clear();
     this.emitAcc.clear();
+    // otra partida: sus adornos se ponen tal cual (sin celebrar) y se quitan los que sobren
+    this.decorRank = null;
+    this.decorCheer.clear();
+  }
+
+  /**
+   * Evento de progresión del bus (`onProgressEvent`): al subir de rango, su adorno aparece con
+   * rebote y confeti. La vista se engancha sola al bus del juego (`hookProgress`); se puede llamar
+   * también a mano (repetido no duplica nada).
+   */
+  onProgress(e: ProgressEvent): void {
+    if (e.kind === 'rango' && e.decor) this.decorCheer.add(e.decor);
+  }
+
+  /**
+   * Puente con el bus de la partida, como el de los sonidos del Renderer: el juego publica su
+   * contexto en `window.__game` (siempre existe) y el bus sobrevive a cargar o empezar partida.
+   */
+  private hookProgress(): void {
+    if (this.progressHooked || typeof window === 'undefined') return;
+    const bus = (window as unknown as { __game?: { ctx?: { bus?: unknown } } }).__game?.ctx?.bus;
+    if (!bus || typeof (bus as { on?: unknown }).on !== 'function') return;
+    this.progressHooked = true;
+    this.progressUnhook = onProgressEvent(bus, (e) => this.onProgress(e));
   }
 
   /* ================================================================== */
@@ -466,6 +503,7 @@ export class ShipView {
     const windStrength = Math.min(1, wind.length() / 6);
     const windYaw = Math.atan2(-wind.z, wind.x);
     for (const f of this.flags) f.update(this.t, windStrength, windYaw);
+    this.syncRankDecor(state, dt, night, wind);
     // La antena del mástil del puente solo gira con un radar y radio en marcha (como el módulo).
     if (this.radar) {
       const on = state.ship.modules.some((m) => radarActive(m));
@@ -514,6 +552,19 @@ export class ShipView {
 
     // --- Resaltado ---
     this.updateHighlight(state, layout, opts.highlight, maxLevel);
+  }
+
+  /** Adornos del rango actual: los nuevos aparecen con rebote; al cargar, se ponen sin más. */
+  private syncRankDecor(state: GameState, dt: number, night: number, wind: THREE.Vector3): void {
+    this.hookProgress();
+    const rank = state.progress?.rank ?? 0;
+    if (rank !== this.decorRank) {
+      this.rankDecor.set(decorForRank(rank), this.decorRank !== null && rank > this.decorRank);
+      this.decorRank = rank;
+    }
+    for (const id of this.decorCheer) this.rankDecor.celebrate(id);
+    this.decorCheer.clear();
+    this.rankDecor.update(dt, night, wind, this.particles);
   }
 
   /** Nivel visible máximo según las opciones (corte y ocultación). */
@@ -624,6 +675,9 @@ export class ShipView {
     this.levelGroup(1).add(mast.mesh);
     this.flags.push(stern, mast);
     this.hullObjs.push(stern.mesh, mast.mesh);
+    // adornos de rango sobre el palo y la proa (se recolocan con la eslora)
+    this.rankDecor.setFrame({ length: layout.length, width: layout.width, mastTop: h.anchors.mastTop, bowTip: h.anchors.bowTip });
+    this.levelGroup(1).add(this.rankDecor.group);
     this.stats.hullRebuilds++;
   }
 
@@ -1580,6 +1634,9 @@ export class ShipView {
     for (const s of this.sites.values()) disposeObject(s.group);
     for (const u of this.upgrades.values()) disposeObject(u.group);
     for (const f of this.flags) f.dispose();
+    this.rankDecor.dispose();
+    this.progressUnhook?.();
+    this.progressUnhook = null;
     this.outfit.dispose();
     this.halos.dispose();
     this.particles.dispose();

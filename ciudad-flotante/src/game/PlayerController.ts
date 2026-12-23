@@ -115,6 +115,15 @@ const _v = new THREE.Vector3();
 
 /** Segundos tras despertar sin avisos desactivados en el HUD. */
 export const WAKE_QUIET = 4;
+
+/** Teclas que, pulsadas (o de movimiento, mantenidas), cortan un momento de recompensa. */
+const REWARD_CUT_PRESS = ['Mouse0', 'Mouse2', 'KeyE', 'KeyF', 'KeyQ', 'KeyR', 'KeyG', 'KeyB', 'KeyV', 'Space', 'Tab', 'KeyI', 'KeyC', 'KeyJ', 'Escape', 'Digit1', 'Digit2', 'Digit3', 'Digit4', 'Digit5', 'Digit6', 'Digit7', 'Digit8'];
+const REWARD_CUT_HOLD = ['KeyW', 'KeyA', 'KeyS', 'KeyD', 'ArrowUp', 'ArrowDown', 'ArrowLeft', 'ArrowRight'];
+
+/** ¿El jugador quiere seguir jugando? (anda o pulsa una acción): el momento de recompensa se corta. */
+export function rewardInterrupted(input: { pressed(code: string): boolean; down(code: string): boolean }): boolean {
+  return REWARD_CUT_PRESS.some((c) => input.pressed(c)) || REWARD_CUT_HOLD.some((c) => input.down(c));
+}
 /** Segundos jugando en primera persona antes del consejo de la tecla V. */
 export const V_TIP_AFTER = 30;
 const V_TIP_KEY = 'cf-consejo-v';
@@ -294,7 +303,8 @@ export class PlayerController {
 
   /**
    * Momentos de recompensa: mira si hay algo nuevo que celebrar, y empieza o termina el momento
-   * cuando toca (solo jugando, sin panel, menú, transición ni sueño). Un clic, E o Espacio lo acortan.
+   * cuando toca (solo jugando, sin panel, menú, transición ni sueño). Nunca roba el control: andar
+   * o cualquier acción lo corta al momento y la tecla hace lo suyo (el clic solo lo cierra).
    */
   private updateRewards(dt: number): void {
     const ctx = this.ctx;
@@ -305,12 +315,10 @@ export class PlayerController {
     // es una transición y no debe cortarlo); para empezar, además, sin transición en curso.
     const keep = ctx.mode === 'play' && !ctx.paused && st.alive && !st.sleeping && !ui?.panelOpen && !ui?.menuOpen && !ui?.introPlaying;
     const free = keep && !ui?.transitioning;
-    if (this.rewards.active && ctx.input.enabled && (ctx.input.pressed('Mouse0') || ctx.input.pressed('KeyE') || ctx.input.pressed('Space'))) {
-      if (this.rewards.skip()) {
-        ctx.input.consume('Mouse0');
-        ctx.input.consume('KeyE');
-        ctx.input.consume('Space');
-      }
+    if (this.rewards.active && ctx.input.enabled && rewardInterrupted(ctx.input)) {
+      // El clic que lo cierra no lanza además la caña o el gancho; las teclas sí hacen lo suyo.
+      if (ctx.input.pressed('Mouse0')) ctx.input.consume('Mouse0');
+      this.rewards.cut();
     }
     const ev = this.rewards.update(dt, free, keep);
     // Partida nueva o cargada a mitad de un momento (el director se vacía sin 'end'): el gatito
@@ -637,6 +645,9 @@ export class PlayerController {
       } catch {
         shot = null;
       }
+      // Sin sitio para ponerse delante (rincón estrecho) y en primera persona no se vería al gatito:
+      // queda la fanfarria y las chispas, sin dejar al jugador quieto.
+      if (!shot && this.firstPersonView) this.rewards.cut();
     }
     if (shot) this.rewardFocus = !!shot.reward;
     else if (this.focus.t <= 0) this.rewardFocus = false;

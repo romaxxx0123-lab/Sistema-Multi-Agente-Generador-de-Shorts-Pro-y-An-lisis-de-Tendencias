@@ -211,6 +211,30 @@ export class Particles {
     });
   }
 
+  /**
+   * Confeti de celebración (adornos de rango, ship/rankDecor.ts): papelitos de color que saltan y
+   * caen despacio hasta `floorY`. Usa el mismo InstancedMesh que las chispas (sin dibujos extra).
+   */
+  emitConfetti(x: number, y: number, z: number, level: number, color: THREE.Color, floorY: number): void {
+    if (this.sparks.length >= MAX_SPARKS) this.sparks.shift();
+    const r = (): number => this.rnd() - 0.5;
+    this.sparks.push({
+      x: x + r() * 0.4,
+      y: y + r() * 0.3,
+      z: z + r() * 0.4,
+      vx: r() * 4.2,
+      vy: 1.6 + this.rnd() * 2.6,
+      vz: r() * 4.2,
+      age: 0,
+      life: 1.6 + this.rnd() * 1.2,
+      size: 0.075 + this.rnd() * 0.04,
+      level,
+      color,
+      gravity: 2.4,
+      floorY,
+    });
+  }
+
   /** Avanza y dibuja. `wind` = viento aparente (m/s) en coordenadas del barco. */
   update(dt: number, wind: THREE.Vector3, maxLevel: number): void {
     // Bocanadas

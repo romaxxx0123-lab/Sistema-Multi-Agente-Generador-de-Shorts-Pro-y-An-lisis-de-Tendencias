@@ -133,6 +133,11 @@ export class RewardDirector {
     return true;
   }
 
+  /** Lo acaba ya, sin espera (no hay sitio para la cámara y en primera persona no se vería). */
+  cut(): void {
+    if (this.cur) this.cur.t = REWARD_TIME;
+  }
+
   reset(): void {
     this.queue = [];
     this.cur = null;
@@ -185,7 +190,24 @@ export interface RewardWatchCtx {
 export class RewardWatch {
   private fish: Map<string, { n: number; best: number }> | null = null;
   private seen = new Set<string>();
+  /** Hay que apuntar lo que el jugador ya tenía (al empezar o cargar una partida). */
+  private needSeed = true;
   private offs: (() => void)[] = [];
+
+  /**
+   * Las herramientas que el jugador ya tiene (mochila, almacenes, bandejas y cajas) no se celebran:
+   * sacar del almacén el gancho de siempre no es un logro. Lo fabricado después, sí.
+   */
+  private seed(): void {
+    this.needSeed = false;
+    const st = this.ctx.sim.state as Partial<GameState>;
+    const add = (inv: { slots?: readonly ({ id: string } | null)[] } | null | undefined): void => {
+      for (const s of inv?.slots ?? []) if (s && rewardWorthy(s.id)) this.seen.add(s.id);
+    };
+    add(st.player?.inventory);
+    for (const m of st.ship?.modules ?? []) add(m.inventory);
+    for (const c of st.crates ?? []) add(c.inventory);
+  }
 
   constructor(
     private readonly ctx: RewardWatchCtx,
@@ -196,6 +218,7 @@ export class RewardWatch {
     this.offs.push(
       bus.on('itemGained', (p) => {
         const e = p as { id?: string; qty?: number } | null;
+        if (this.needSeed) this.seed();
         if (!e?.id || !rewardWorthy(e.id) || this.seen.has(e.id)) return;
         // Solo la primera de su tipo (antes no había ninguna en la mochila).
         const have = countItem(this.ctx.sim.state.player.inventory, e.id);
@@ -208,6 +231,7 @@ export class RewardWatch {
       bus.on('simReplaced', () => {
         this.fish = null;
         this.seen.clear();
+        this.needSeed = true;
         this.director.reset();
       }),
     );
@@ -231,6 +255,7 @@ export class RewardWatch {
 
   /** Compara la Pecera con la del frame anterior. */
   update(): void {
+    if (this.needSeed) this.seed();
     const st = this.ctx.sim.state;
     const now = fishSnapshot(st);
     if (this.fish) {

@@ -2143,6 +2143,13 @@ describe('[ola2 cámara] asomarse a la borda, recompensa, gatitos que te miran, 
     old.push({ kind: 'pez', item: 'a', key: 'a' });
     for (let t = 0; t < reward.REWARD_MAX_WAIT + 1; t += 0.25) old.update(0.25, false);
     expect(old.pending).toBe(0);
+    // Sin sitio para la cámara se corta enseguida (sin dejar quieto al jugador).
+    const c = new reward.RewardDirector();
+    c.push({ kind: 'objeto', item: 'cana', key: 'c' });
+    for (let i = 0; i < 4 && !c.active; i++) c.update(0.25, true);
+    expect(c.active).toBe(true);
+    c.cut();
+    expect(c.update(1 / 60, true)).toBe('end');
     // Desactivado (escenas): no acepta nada.
     const off = new reward.RewardDirector();
     off.enabled = false;
@@ -2161,9 +2168,15 @@ describe('[ola2 cámara] asomarse a la borda, recompensa, gatitos que te miran, 
     // La escucha del bus: itemGained de una herramienta nueva empuja un momento; repetida, no.
     const sim = newSim();
     const d = new reward.RewardDirector();
-    const w = new reward.RewardWatch({ sim, bus: sim.bus }, d);
     const inv = sim.state.player.inventory;
     for (let i = 0; i < inv.slots.length; i++) if (inv.slots[i]?.id === 'cana') inv.slots[i] = null;
+    const w = new reward.RewardWatch({ sim, bus: sim.bus }, d);
+    // Apunta lo que ya se tenía: sacar del almacén el martillo de siempre no se celebra.
+    w.update();
+    const hadHammer = countItem(inv, 'martillo') > 0;
+    sim.bus.emit('itemGained', { id: 'martillo', qty: 1 });
+    if (hadHammer) expect(d.pending).toBe(0);
+    d.reset();
     addItem(inv, 'cana', 1);
     sim.bus.emit('itemGained', { id: 'cana', qty: 1 });
     expect(d.pending).toBe(1);
@@ -2175,6 +2188,7 @@ describe('[ola2 cámara] asomarse a la borda, recompensa, gatitos que te miran, 
     sim.state.collection = { fish: { caballa: { n: 1, best: 30, first: 0 } }, seq: 0 };
     w.update();
     expect(d.pending).toBe(2);
+    expect(hadHammer).toBe(true);
     w.dispose();
   });
 
@@ -2364,5 +2378,18 @@ describe('[ola2 cámara] el gatito que nota que le miras da un saltito', async (
     expect(mid[2]).toBeGreaterThan(0.03);
     expect(noticeHop(NPC_NOTICE_TIME)).toEqual([1, 1, 0]);
     expect(noticeHop(Number.NaN)).toEqual([1, 1, 0]);
+  });
+});
+
+describe('[ola2 cámara] el momento de recompensa nunca roba el control', async () => {
+  const { rewardInterrupted } = await import('../src/game/PlayerController');
+  const fake = (pressed: string[], down: string[]) => ({ pressed: (c: string) => pressed.includes(c), down: (c: string) => down.includes(c) });
+  it('andar o pulsar una acción lo corta; quedarse quieto (o mantener el clic) no', () => {
+    expect(rewardInterrupted(fake([], []))).toBe(false);
+    expect(rewardInterrupted(fake([], ['Mouse0']))).toBe(false);
+    expect(rewardInterrupted(fake([], ['ShiftLeft']))).toBe(false);
+    expect(rewardInterrupted(fake([], ['KeyW']))).toBe(true);
+    expect(rewardInterrupted(fake([], ['ArrowLeft']))).toBe(true);
+    for (const k of ['Mouse0', 'KeyE', 'KeyF', 'Space', 'Escape', 'Digit3', 'Tab']) expect(rewardInterrupted(fake([k], [])), k).toBe(true);
   });
 });
