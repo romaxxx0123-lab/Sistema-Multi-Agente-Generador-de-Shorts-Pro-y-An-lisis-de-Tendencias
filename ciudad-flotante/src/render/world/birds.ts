@@ -25,7 +25,8 @@ interface Bird {
 
 const MAX = 12;
 
-function birdGeometry(): THREE.BufferGeometry {
+/** Geometría de una gaviota con las alas abiertas (x adelante); también la usa ship/deckLife.ts. */
+export function birdGeometry(): THREE.BufferGeometry {
   const k = new Kit(77, 0.04);
   // Cuerpo: octaedro alargado (x = adelante).
   k.add(new THREE.OctahedronGeometry(0.22, 0), '#f4f1ea', { s: [2.2, 0.85, 0.85] });

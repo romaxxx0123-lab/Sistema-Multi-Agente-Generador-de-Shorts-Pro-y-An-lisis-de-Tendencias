@@ -54,6 +54,7 @@ import { LightPool, type LightCandidate } from './ship/lights';
 import { ShipMaterials } from './ship/materials';
 import { ShipOutfit } from './ship/outfit';
 import { Particles } from './ship/particles';
+import { DeckLifeView } from './ship/deckLife';
 import { RankDecorView, decorForRank } from './ship/rankDecor';
 import { crate as crateModel, localDims, propModel, propTier, type PropModel } from './ship/props';
 import { buildExpansionScaffold, buildSite, buildUpgradeSite, setProgress, siteProgress, type SiteEntry, type UpgradeSiteEntry } from './ship/sites';
@@ -255,6 +256,14 @@ export class ShipView {
    * el rango de la ciudad (`state.progress.rank`, lo mismo que `sim.rank().decor`).
    */
   readonly rankDecor = new RankDecorView();
+  /**
+   * Vida en cubierta (ship/deckLife.ts): gaviotas posadas que se espantan con el jugador o con un
+   * chapoteo, rollos de cuerda planos, redes por fuera del casco, macetas en los techos y un
+   * salvavidas y un cubo colgados altos. Solo visual; se recoloca cuando cambia el barco.
+   */
+  readonly deckLife = new DeckLifeView();
+  private deckLifeKey = '';
+  private sfxHooked = false;
   /** Rango cuyos adornos están puestos (null: partida recién cargada, se ponen sin animación). */
   private decorRank: number | null = null;
   /** Adornos que celebrar (evento 'rango' del bus) en el próximo frame. */
@@ -400,6 +409,7 @@ export class ShipView {
     if (!bus || typeof (bus as { on?: unknown }).on !== 'function') return;
     this.progressHooked = true;
     this.progressUnhook = onProgressEvent(bus, (e) => this.onProgress(e));
+    this.hookSplash(bus);
   }
 
   /* ================================================================== */
@@ -460,6 +470,8 @@ export class ShipView {
     this.syncCrates(state);
     // el aparejo exterior cambia a la vez que los niveles (no antes: no flota sobre un techo aún sin construir)
     if (!this.planned.size) this.outfit.sync(layout, state.ship.modules);
+    // la vida de cubierta, igual: se recoloca cuando la estructura nueva ya está puesta
+    if (!this.planned.size) this.syncDeckLife(layout);
 
     // --- Contornos de tinta de los muebles (según la calidad) ---
     const olOn = outlinesOn();
@@ -507,6 +519,7 @@ export class ShipView {
     const windYaw = Math.atan2(-wind.z, wind.x);
     for (const f of this.flags) f.update(this.t, windStrength, windYaw);
     this.syncRankDecor(state, dt, night, wind);
+    this.deckLife.update(dt, state.player.alive ? state.player.pos : null, maxLevel);
     // La antena del mástil del puente solo gira con un radar y radio en marcha (como el módulo).
     if (this.radar) {
       const on = state.ship.modules.some((m) => radarActive(m));
@@ -555,6 +568,29 @@ export class ShipView {
 
     // --- Resaltado ---
     this.updateHighlight(state, layout, opts.highlight, maxLevel);
+  }
+
+  /** Recoloca la vida de cubierta si el barco ha cambiado (casco, módulos, niveles). */
+  private syncDeckLife(layout: ShipLayout): void {
+    if (!this.hull) return;
+    const key = `${layout.revision}|${layout.length}|${layout.width}|${layout.levels}|${this.stats.hullRebuilds}`;
+    if (key === this.deckLifeKey) return;
+    this.deckLifeKey = key;
+    this.deckLife.build(layout, { mastTop: this.hull.anchors.mastTop });
+    for (const [l, g] of this.deckLife.groups) this.levelGroup(l).add(g);
+  }
+
+  /** Los chapoteos del bus de sonidos espantan a las gaviotas posadas cerca. */
+  private hookSplash(bus: unknown): void {
+    if (this.sfxHooked) return;
+    const on = (bus as { on?: (t: 'sfx', h: (e: { name?: string; x?: number; y?: number; z?: number }) => void) => unknown }).on;
+    if (typeof on !== 'function') return;
+    this.sfxHooked = true;
+    on.call(bus, 'sfx', (e) => {
+      if (!e?.name?.startsWith('chapoteo') || e.x === undefined || e.z === undefined) return;
+      if (!Number.isFinite(e.x) || !Number.isFinite(e.z)) return;
+      this.deckLife.scare(e.x, e.y ?? levelY(1), e.z);
+    });
   }
 
   /** Adornos del rango actual: los nuevos aparecen con rebote; al cargar, se ponen sin más. */
@@ -1638,6 +1674,7 @@ export class ShipView {
     for (const u of this.upgrades.values()) disposeObject(u.group);
     for (const f of this.flags) f.dispose();
     this.rankDecor.dispose();
+    this.deckLife.dispose();
     this.progressUnhook?.();
     this.progressUnhook = null;
     this.outfit.dispose();
