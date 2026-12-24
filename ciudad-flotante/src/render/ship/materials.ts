@@ -62,8 +62,6 @@ export class ShipMaterials {
     polygonOffsetFactor: -2,
     polygonOffsetUnits: -2,
   });
-  /** Contorno del resaltado (caras traseras de una copia algo mayor). */
-  readonly outline = new THREE.MeshBasicMaterial({ color: '#ffd27d', side: THREE.BackSide, transparent: true, opacity: 0.85, depthWrite: false });
   /** Agua del indicador de nivel de los depósitos. */
   readonly water = new THREE.MeshLambertMaterial({ color: '#3fa7d6', emissive: new THREE.Color('#1d6f99'), emissiveIntensity: 0.35, transparent: true, opacity: 0.85 });
   /** Agua de los tanques del vivero: translúcida, deja ver los peces. */
@@ -79,7 +77,7 @@ export class ShipMaterials {
   readonly decals: THREE.Material[] = [];
 
   private all(): THREE.Material[] {
-    return [this.solid, this.hull, this.portIn, this.glassOut, this.glassIn, this.lamp, this.lantern, this.beacon, this.fire, this.ghost, this.highlight, this.outline, this.water, this.aquarium, this.bubble, this.ledGreen, this.ledAmber, this.ledRed, this.ledOff, ...this.decals];
+    return [this.solid, this.hull, this.portIn, this.glassOut, this.glassIn, this.lamp, this.lantern, this.beacon, this.fire, this.ghost, this.highlight, this.water, this.aquarium, this.bubble, this.ledGreen, this.ledAmber, this.ledRed, this.ledOff, ...this.decals];
   }
 
   /**

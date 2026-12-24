@@ -73,6 +73,8 @@ attribute float aSide;
 attribute float aU;
 uniform float uWidth;
 uniform float uViewH;
+uniform float uHead;
+uniform float uTail;
 varying float vU;
 varying float vNear;
 #include <fog_pars_vertex>
@@ -86,7 +88,9 @@ void main() {
   sd = l > 1e-4 ? sd / l : vec3(0.0, 1.0, 0.0);
   // grosor en metros, pero nunca menos de ~3 px (de lejos siguen leyéndose)
   float mPerPx = 2.0 * max(-mvPosition.z, 0.1) / (projectionMatrix[1][1] * max(uViewH, 1.0));
-  mvPosition.xyz += sd * aSide * max(uWidth, 3.0 * mPerPx) * 0.5;
+  // pincelada: se afila hacia la cabeza y hacia la cola (sin puntas cortadas a escuadra)
+  float taper = smoothstep(uTail, uTail + 0.3, aU) * (1.0 - smoothstep(uHead - 0.12, uHead, aU));
+  mvPosition.xyz += sd * aSide * max(uWidth, 3.0 * mPerPx) * 0.5 * taper;
   // nada de líneas pegadas a la cara
   vNear = smoothstep(4.0, 9.0, -mvPosition.z);
   gl_Position = projectionMatrix * mvPosition;

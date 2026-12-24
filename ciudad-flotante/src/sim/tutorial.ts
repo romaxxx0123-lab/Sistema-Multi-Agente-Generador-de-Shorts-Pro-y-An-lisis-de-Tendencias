@@ -910,7 +910,7 @@ export function welcomeSendOff(sim: Simulation, npcId: string): void {
 
 /**
  * Al empezar partida desde el menú (lo pide la interfaz): Marina se acerca andando hasta quedar a un
- * par de pasos delante del jugador, algo a su izquierda, y le espera mirándole hasta que le recibe o
+ * par de pasos delante del jugador, algo a su derecha, y le espera mirándole hasta que le recibe o
  * pasa el rato. Solo con la bienvenida pendiente en los primeros minutos del día 1. true si la trae.
  */
 export function beginWelcome(sim: Simulation): boolean {
@@ -923,9 +923,10 @@ export function beginWelcome(sim: Simulation): boolean {
   const fx = -Math.sin(p.yaw);
   const fz = -Math.cos(p.yaw);
   // Sale de algo más lejos (6 m delante) y se acerca andando hasta quedar a unos 3 m, un poco a la
-  // izquierda del jugador: así se la ve llegar al abrirse el plano.
+  // derecha del jugador: así se la ve llegar al abrirse el plano (en tercera persona la cámara va
+  // sobre el hombro derecho y tu gatito tapa lo que tiene justo delante y a su izquierda).
   const spot = (ahead: number, left: number): { x: number; y: number; z: number } => ({ x: p.pos.x + fx * ahead + fz * left, y: p.pos.y, z: p.pos.z + fz * ahead - fx * left });
-  if (!stageNpcAt(sim, g, spot(6, 1.8), spot(3, 1.1))) return false;
+  if (!stageNpcAt(sim, g, spot(6, -1.9), spot(3, -1.15))) return false;
   staged.add(sim);
   return true;
 }

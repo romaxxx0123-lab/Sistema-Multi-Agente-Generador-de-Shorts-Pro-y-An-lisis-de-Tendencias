@@ -340,7 +340,7 @@ export function computeAtmosphere(time: number, region: RegionColors, w: Weather
   // al ocaso el mar refleja el horizonte rosado: el rebote tiñe de malva las caras a contraluz
   out.hemiGround.lerp(out.horizon, 0.45 * dusk).lerp(C.goldAmbient, 0.25 * dusk);
   // Relleno ambiente alto: en cartoon la cara en sombra queda a medio camino, no a oscuras.
-  out.hemiIntensity = (1.1 + 0.75 * day + 1.3 * dusk) * (1 - 0.2 * storm) + out.flash * 1.4;
+  out.hemiIntensity = (1.6 + 0.25 * day + 1.3 * dusk) * (1 - 0.2 * storm) + out.flash * 1.4;
   out.hemiWater = (0.95 + 0.4 * day) * (1 - 0.2 * storm) + out.flash * 1.4;
 
   // --- Agua ---

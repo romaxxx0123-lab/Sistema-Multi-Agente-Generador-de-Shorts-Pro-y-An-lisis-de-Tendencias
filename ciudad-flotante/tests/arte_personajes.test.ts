@@ -18,6 +18,7 @@ import { RUN_SPEED, WALK_SPEED } from '../src/game/PlayerController';
 import { modelObject, preloadModels } from '../src/render/assets';
 import { CharacterRig, characterModelsActive, lookFromAppearance, setCharacterModels, type CharacterLook, type RigPose, type RigState } from '../src/render/ship/character';
 import { CHARACTER_MODEL, CLIP_FADE, FURS, POSE_CLIP, REQUIRED_CLIPS, RUN_BLEND, STRIDE, cadence, characterTemplate, furFor, piecesFor } from '../src/render/ship/characterModel';
+import { EYE_ZONE } from '../src/render/ship/catPaint';
 import { PALETTE } from '../src/render/palette';
 import { NPC_WALK_SPEED } from '../src/sim/npc';
 
@@ -51,7 +52,9 @@ function skinnedBox(rig: CharacterRig): THREE.Box3 {
   const box = new THREE.Box3();
   const v = new THREE.Vector3();
   const idx = mesh.geometry.getIndex()!;
-  for (let i = 0; i < rig.model!.indexCount; i++) box.expandByPoint(mesh.getVertexPosition(idx.getX(i), v).applyMatrix4(mesh.matrixWorld));
+  // cada vértice una sola vez (el índice lo repite unas seis)
+  const used = new Set((idx.array as Uint16Array).subarray(0, rig.model!.indexCount));
+  for (const i of used) box.expandByPoint(mesh.getVertexPosition(i, v).applyMatrix4(mesh.matrixWorld));
   return box;
 }
 
@@ -79,7 +82,7 @@ describe('modelo de la persona (Blender)', () => {
   it('está en el manifiesto con su presupuesto de triángulos y trae un clip por pose', () => {
     const entry = manifest['personas']!;
     expect(entry.animations).toBe(true);
-    expect(entry.models[CHARACTER_MODEL]!.tris).toBeLessThanOrEqual(5000);
+    expect(entry.models[CHARACTER_MODEL]!.tris).toBeLessThanOrEqual(14000);
     const tpl = characterTemplate();
     expect(tpl).not.toBeNull();
     for (const name of REQUIRED_CLIPS) expect(tpl!.clips.has(name), name).toBe(true);
@@ -549,7 +552,7 @@ describe('CharacterRig con el modelo', () => {
     rig.dispose();
   });
 
-  it('pelajes variados: cada aspecto es un tipo de gato, con su pelaje pintado por vértice', () => {
+  it('pelajes variados: cada aspecto es un tipo de gato, con su pelaje pintado', () => {
     // la tripulación sale variada: con las combinaciones de la paleta aparecen todos los tipos
     const kinds = new Set<string>();
     for (let s = 0; s < PALETTE.skins.length; s++) for (let h = 0; h < PALETTE.hair.length; h++) kinds.add(furFor(lookFromAppearance({ skin: s, shirt: 0, pants: 0, hair: h, hat: false, height: 1 }, 1)).name);
@@ -565,7 +568,12 @@ describe('CharacterRig con el modelo', () => {
         }
       throw new Error(name);
     };
-    const lum = (v: number): number => colors.getX(v) * 0.3 + colors.getY(v) * 0.59 + colors.getZ(v) * 0.11;
+    // color final de cada vértice: el pelaje lo pinta el sombreador (catPaint.ts) con la misma cuenta
+    const pc = new THREE.Color();
+    const lum = (v: number): number => {
+      rig.model!.paintedColor(v, pc);
+      return pc.r * 0.3 + pc.g * 0.59 + pc.b * 0.11;
+    };
     const fur = [...tpl.pieces.get('cuerpo')!].filter((v) => tpl.slots[tpl.slotOf[v]!] === 'skin');
     const spread = (): number => {
       const l = fur.map(lum);
@@ -583,8 +591,9 @@ describe('CharacterRig con el modelo', () => {
     rig.applyLook(furOf('siamés'));
     const ear = fur.filter((v) => tpl.zone[v] === 2);
     expect(Math.max(...ear.map(lum))).toBeLessThan(0.25);
-    // los párpados son pelo pintado igual que la cara
-    const lids = [...tpl.pieces.get('parpados')!];
+    // los párpados son pelo pintado igual que la cara (menos la línea del ojo cerrado)
+    const lids = [...tpl.pieces.get('parpados')!].filter((v) => !tpl.lash[v]);
+    expect(lids.every((v) => tpl.pelo.getW(v) === 1), 'párpados con el pelaje de la cabeza').toBe(true);
     expect(lids.length).toBeGreaterThan(0);
     expect(tpl.slots[tpl.slotOf[lids[0]!]!]).toBe('parpado');
     // enfermo: el mismo gato, con el pelo algo verdoso
@@ -594,6 +603,29 @@ describe('CharacterRig con el modelo', () => {
     expect(furFor({ ...siam, sick: true }).name).toBe('siamés');
     expect(colors.getX(fur[0]!)).not.toBeCloseTo(healthy, 3);
     rig.dispose();
+  });
+
+  it('ojos y cabeza lisos: óvalos pintados en el sombreador y silueta redonda', () => {
+    const tpl = characterTemplate()!;
+    const eyes = new Set([...tpl.pieces.get('cuerpo')!].filter((v) => tpl.slots[tpl.slotOf[v]!] === 'eyes'));
+    const box = [new THREE.Box2(), new THREE.Box2()];
+    for (const v of eyes) {
+      expect(tpl.pelo.getW(v)).toBe(EYE_ZONE);
+      const x = tpl.pelo.getX(v);
+      const y = tpl.pelo.getY(v);
+      expect(Math.hypot(x, y), 'dentro del óvalo').toBeLessThan(1.06);
+      box[tpl.pelo.getZ(v) > 0 ? 1 : 0]!.expandByPoint(new THREE.Vector2(x, y));
+    }
+    for (const b of box) {
+      expect(b.min.x).toBeCloseTo(-1, 3);
+      expect(b.max.x).toBeCloseTo(1, 3);
+      expect(b.min.y).toBeCloseTo(-1, 3);
+      expect(b.max.y).toBeCloseTo(1, 3);
+    }
+    // la cabeza, a la altura de los mofletes, tiene al menos 40 lados
+    const head = new Set([...tpl.pieces.get('cuerpo')!].filter((v) => tpl.slots[tpl.slotOf[v]!] === 'skin' && tpl.zone[v] === 1));
+    const sides = new Set([...head].filter((v) => Math.abs(tpl.rest[v * 3 + 1]! - 0.84) < 0.022 && Math.hypot(tpl.rest[v * 3]!, tpl.rest[v * 3 + 2]!) > 0.2).map((v) => Math.round(Math.atan2(tpl.rest[v * 3]!, tpl.rest[v * 3 + 2]!) * 50)));
+    expect(sides.size).toBeGreaterThanOrEqual(38);
   });
 
   it('resaltado sin multiplicar materiales', () => {

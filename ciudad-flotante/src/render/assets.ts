@@ -18,6 +18,24 @@ import * as THREE from 'three';
 import { GLTFLoader, type GLTF } from 'three/examples/jsm/loaders/GLTFLoader.js';
 import { MeshoptDecoder } from 'three/examples/jsm/libs/meshopt_decoder.module.js';
 import { clone as cloneSkinned } from 'three/examples/jsm/utils/SkeletonUtils.js';
+import { CREASE_DEG, MATTE_NORMAL, smoothByCrease } from './smooth';
+
+/**
+ * Ángulo de arista (grados) por modelo, por prefijo del nombre: por debajo, la arista se alisa (ver
+ * render/smooth.ts). Rocas y lomas, redondeadas; el hielo, tallado; el resto usa el ángulo por defecto.
+ */
+const CREASE_BY_PREFIX: readonly (readonly [string, number])[] = [
+  ['mundo_roca', 60],
+  ['mundo_iceberg', 24],
+  // lomas de hierba, con pocas caras: lisas
+  ['mundo_colinas', 70],
+];
+
+/** Ángulo de arista con el que se alisa un modelo. */
+export function modelCrease(name: string): number {
+  for (const [prefix, deg] of CREASE_BY_PREFIX) if (name.startsWith(prefix)) return deg;
+  return CREASE_DEG;
+}
 
 const SOURCES = import.meta.glob('../assets/models/*.glb', { query: '?inline', import: 'default', eager: true });
 
@@ -104,6 +122,8 @@ export function modelGeometry(name: string): THREE.BufferGeometry | null {
   if (e.geometry !== undefined) return e.geometry;
   const pos: number[] = [];
   const clr: number[] = [];
+  /** Vértices de piezas mates (telas): alfa 0 en el color por vértice (cf.mate en Blender). */
+  const matte: number[] = [];
   const v = new THREE.Vector3();
   // Las raíces se exportan en el origen (cf.finish lleva su transformación a los vértices); la
   // matriz de cada malla solo trae la descuantización y las piezas hijas.
@@ -123,6 +143,7 @@ export function modelGeometry(name: string): THREE.BufferGeometry | null {
       pos.push(v.x, v.y, v.z);
       if (c) clr.push(c.getX(vi), c.getY(vi), c.getZ(vi));
       else clr.push(1, 1, 1);
+      if (c && c.itemSize > 3 && c.getW(vi) < 0.5) matte.push(pos.length / 3 - 1);
     }
   });
   if (pos.length === 0) {
@@ -132,7 +153,9 @@ export function modelGeometry(name: string): THREE.BufferGeometry | null {
   const geo = new THREE.BufferGeometry();
   geo.setAttribute('position', new THREE.Float32BufferAttribute(pos, 3));
   geo.setAttribute('color', new THREE.Float32BufferAttribute(clr, 3));
-  geo.computeVertexNormals();
+  smoothByCrease(geo, modelCrease(name));
+  const nrm = geo.getAttribute('normal');
+  for (const i of matte) nrm.setXYZ(i, nrm.getX(i) * MATTE_NORMAL, nrm.getY(i) * MATTE_NORMAL, nrm.getZ(i) * MATTE_NORMAL);
   geo.computeBoundingBox();
   geo.computeBoundingSphere();
   e.geometry = geo;
@@ -141,7 +164,7 @@ export function modelGeometry(name: string): THREE.BufferGeometry | null {
 
 /**
  * Copia independiente del modelo (con su esqueleto si lo tiene) dentro de un grupo con el origen
- * en su base. Las mallas sin normales reciben normales planas; las de solo color por vértice, el
+ * en su base. Las mallas sin normales reciben normales lisas por ángulo de arista; las de solo color por vértice, el
  * material mate compartido (el material por defecto de glTF es metálico y se vería negro).
  */
 export function modelObject(name: string): THREE.Group | null {
@@ -156,7 +179,7 @@ export function modelObject(name: string): THREE.Group | null {
     if (!mesh.isMesh) return;
     if (!mesh.geometry.getAttribute('normal')) {
       mesh.geometry = mesh.geometry.index ? mesh.geometry.toNonIndexed() : mesh.geometry.clone();
-      mesh.geometry.computeVertexNormals();
+      smoothByCrease(mesh.geometry, modelCrease(name));
     }
     if (!e.materials) mesh.material = sharedMaterial();
     mesh.castShadow = true;

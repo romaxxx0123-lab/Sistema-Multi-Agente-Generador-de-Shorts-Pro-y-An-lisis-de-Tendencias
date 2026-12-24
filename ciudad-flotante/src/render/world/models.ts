@@ -8,7 +8,7 @@
  * y, si tiene luces nocturnas, la geometría "luminosa" aparte (ventanas, faroles, linternas).
  *
  * MODELOS DE BLENDER (scripts/blender/models/mundo.py y restos.py): el casco partido del naufragio,
- * las palmeras, las rocas facetadas y la cabaña de las islas, el islote del faro y la balsa lejana
+ * las palmeras, las rocas y la cabaña de las islas, el islote del faro y la balsa lejana
  * (el mismo modelo que la balsa de rescate). Se funden con la geometría del Kit en la misma malla
  * (una llamada de dibujo por modelo, como antes); si un modelo falta, se dibuja la pieza
  * procedimental de siempre.
@@ -40,12 +40,14 @@ const _v = new THREE.Vector3();
 
 /**
  * Piezas de Blender (`modelGeometry`) colocadas con su color por vértice; `merge` las funde con la
- * geometría de un Kit en una sola (no indexada, normales planas). `base` es la transformación común
+ * geometría de un Kit en una sola (no indexada; cada una con sus normales lisas). `base` es la transformación común
  * (p. ej. la escala del modelo).
  */
 export class Pieces {
   private pos: number[] = [];
   private col: number[] = [];
+  private nrm: number[] = [];
+  private readonly nm = new THREE.Matrix3();
   private readonly m = new THREE.Matrix4();
 
   constructor(private readonly base: THREE.Matrix4 = new THREE.Matrix4()) {}
@@ -62,6 +64,8 @@ export class Pieces {
     if (lift) this.m.multiply(_lift.makeTranslation(0, -lift, 0));
     const p = g.getAttribute('position');
     const c = g.getAttribute('color');
+    const nr = g.getAttribute('normal');
+    this.nm.getNormalMatrix(this.m);
     const index = g.getIndex();
     const n = index ? index.count : p.count;
     const flip = this.m.determinant() < 0;
@@ -70,6 +74,8 @@ export class Pieces {
         const vi = index ? index.getX(k) : k;
         _v.fromBufferAttribute(p, vi).applyMatrix4(this.m);
         this.pos.push(_v.x, _v.y, _v.z);
+        _v.fromBufferAttribute(nr, vi).applyMatrix3(this.nm).normalize();
+        this.nrm.push(_v.x, _v.y, _v.z);
         if (c) this.col.push(c.getX(vi), c.getY(vi), c.getZ(vi));
         else this.col.push(1, 1, 1);
       }
@@ -93,10 +99,11 @@ export class Pieces {
     out.setAttribute('color', join(geo.getAttribute('color'), this.col));
     const emit = geo.getAttribute('aEmit');
     if (emit) out.setAttribute('aEmit', join(emit, null));
-    out.computeVertexNormals();
+    out.setAttribute('normal', join(geo.getAttribute('normal'), this.nrm));
     out.computeBoundingSphere();
     out.computeBoundingBox();
     geo.dispose();
+    this.nrm = [];
     this.pos = [];
     this.col = [];
     return out;
@@ -367,7 +374,7 @@ export function islandModel(seed: number, scale = 1, hut = true): WorldModel {
   kit.cyl(30, 40, 6, 18, COL.sandWet, { p: [0, -3.4, 0] });
   kit.cyl(25, 30.5, 1.6, 18, COL.sand, { p: [0, 0.6, 0] });
   // Rompiente: anillo de espuma a ras de agua
-  kit.add(new THREE.TorusGeometry(31.5, 0.7, 4, 28), COL.foam, { p: [0, 0.05, 0], r: [Math.PI / 2, 0, 0], s: [1, 1, 0.45] }, 0.02);
+  kit.add(new THREE.TorusGeometry(31.5, 0.7, 4, 72), COL.foam, { p: [0, 0.05, 0], r: [Math.PI / 2, 0, 0], s: [1, 1, 0.45] }, 0.02, 4 * 28 * 2);
   // Colinas: el núcleo facetado de Blender (con sus matas y la cumbre) sobre la playa, o las
   // procedimentales.
   const hills = pieces.add(`mundo_colinas_${seed % 2}`, { p: [0, 1.3, 0], r: [0, (seed % 7) * 0.9, 0] });
@@ -548,7 +555,7 @@ export function marketBargeModel(seed: number): WorldModel {
       const x = a[0] + (b[0] - a[0]) * t;
       const y = a[1] + (b[1] - a[1]) * t - 1.4 * 4 * t * (1 - t);
       const z = side * 4.6 * Math.sin(Math.PI * t);
-      glow.add(new THREE.OctahedronGeometry(0.2, 0), lanternCols[(i + (side > 0 ? 1 : 0)) % lanternCols.length]!, { p: [x, y, z], s: [1, 1.3, 1] });
+      glow.ball(0.2, lanternCols[(i + (side > 0 ? 1 : 0)) % lanternCols.length]!, { p: [x, y, z], s: [1, 1.3, 1] });
       if (i % 2) kit.poly([[x, y + 0.1, z], [x + 0.6, y + 0.1, z], [x + 0.3, y - 0.5, z]], awnings[i % awnings.length]![0]);
     }
   }
@@ -702,7 +709,7 @@ export function signalTowerModel(seed: number): WorldModel {
   }
   // Antenas y parábola
   kit.cyl(0.08, 0.1, 6, 5, COL.steel, { p: [0, 2.4 + H + 3, 0] });
-  kit.add(new THREE.CylinderGeometry(1.4, 0.2, 0.6, 10, 1, true), COL.white, { p: [0.9, 2.4 + H * 0.7, 0.9], r: [0, 0, Math.PI / 2] });
+  kit.add(new THREE.CylinderGeometry(1.4, 0.2, 0.6, 20, 1, true), COL.white, { p: [0.9, 2.4 + H * 0.7, 0.9], r: [0, 0, Math.PI / 2] }, undefined, 20);
   kit.box(0.1, 3, 1.4, COL.steel, { p: [-1.2, 2.4 + H * 0.85, 0] });
   glow.rock(0.4, 0, COL.lampRed, { p: [0, 2.4 + H + 6.2, 0] }, 0);
   glow.rock(0.3, 0, COL.lampRed, { p: [1.0, 2.4 + H * 0.5, 1.0] }, 0);
@@ -731,7 +738,7 @@ export function weatherStationModel(seed: number): WorldModel {
   // Mástil con anemómetro y veleta
   kit.cyl(0.12, 0.15, 9, 6, COL.steel, { p: [1, 5.7, -0.5] });
   kit.cyl(0.05, 0.05, 1.6, 4, COL.steel, { p: [1, 10.2, -0.5], r: [0, 0, Math.PI / 2] });
-  for (const sx of [-0.8, 0.8]) kit.add(new THREE.SphereGeometry(0.22, 6, 4, 0, Math.PI * 2, 0, Math.PI / 2), COL.white, { p: [1 + sx, 10.2, -0.5], r: [Math.PI / 2, 0, 0] });
+  for (const sx of [-0.8, 0.8]) kit.add(new THREE.SphereGeometry(0.22, 12, 6, 0, Math.PI * 2, 0, Math.PI / 2), COL.white, { p: [1 + sx, 10.2, -0.5], r: [Math.PI / 2, 0, 0] }, undefined, 42);
   kit.poly(
     [
       [1, 9.4, -0.5],

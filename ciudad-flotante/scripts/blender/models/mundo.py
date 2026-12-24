@@ -328,7 +328,7 @@ def wreck():
 
 # ---------------------------------------------------------------- palmeras
 
-def trunk(points, r0, r1, sides=5, name='tronco'):
+def trunk(points, r0, r1, sides=9, name='tronco'):
     """Tronco anillado: anillos de `sides` vértices a lo largo de `points`, radio de r0 a r1."""
     verts, faces = [], []
     n = len(points)
@@ -362,7 +362,7 @@ def frond(top, yaw, length, rise, width, color, seed, droop=1.15):
     d = Vector((math.cos(yaw), math.sin(yaw), 0))
     side = Vector((-d.y, d.x, 0))
     verts, faces = [], []
-    ns = 3
+    ns = 6
     for i in range(ns + 1):
         s = i / ns
         spine = Vector(top) + d * length * s + Vector((0, 0, length * (rise * s - droop * s * s)))
@@ -389,7 +389,7 @@ def frond(top, yaw, length, rise, width, color, seed, droop=1.15):
 
 
 def coconut(at, r=0.17):
-    return cf.lathe([(0.0, -r), (r * 0.9, -r * 0.4), (r * 0.9, r * 0.4), (0.0, r)], seg=5, at=at, color=COCO)
+    return cf.lathe([(0.0, -r), (r * 0.6, -r * 0.8), (r, 0.0), (r * 0.6, r * 0.8), (0.0, r)], seg=9, at=at, color=COCO)
 
 
 def palm(name, h, lean, seed, n_leaves=7, dry=1):
@@ -413,6 +413,14 @@ def palm(name, h, lean, seed, n_leaves=7, dry=1):
 
 # ---------------------------------------------------------------- rocas
 
+def round_off(bm, passes=1):
+    """Redondea una envolvente convexa (canto rodado de juguete): subdivide hinchando y suaviza."""
+    for _ in range(passes):
+        bmesh.ops.subdivide_edges(bm, edges=list(bm.edges), cuts=1, use_grid_fill=True, smooth=0.9)
+        bmesh.ops.smooth_vert(bm, verts=list(bm.verts), factor=0.5, use_axis_x=True, use_axis_y=True, use_axis_z=True)
+    bmesh.ops.triangulate(bm, faces=list(bm.faces))
+
+
 def rock(name, seed, sx=1.0, sy=1.0, sz=0.7, n=16, sink=0.15):
     """Roca facetada: envolvente convexa de puntos al azar; arriba clara, pie oscuro y mojado."""
     r = cf.rng(seed)
@@ -427,6 +435,7 @@ def rock(name, seed, sx=1.0, sy=1.0, sz=0.7, n=16, sink=0.15):
     bmesh.ops.delete(bm, geom=[g for g in res['geom_interior'] if isinstance(g, bmesh.types.BMVert)], context='VERTS')
     loose = [v for v in bm.verts if not v.link_faces]
     bmesh.ops.delete(bm, geom=loose, context='VERTS')
+    round_off(bm)
     bmesh.ops.recalc_face_normals(bm, faces=list(bm.faces))
     zmin = min(v.co.z for v in bm.verts)
     for v in bm.verts:
@@ -449,7 +458,7 @@ JUNGLE = '#3f7d3a'
 SAND_GRASS = '#b9b06e'
 
 
-def hills(name, seed, R=17.5, H=13.0, peak=(4.0, 3.0), rings=7, seg=18):
+def hills(name, seed, R=17.5, H=13.0, peak=(4.0, 3.0), rings=14, seg=40):
     """
     Núcleo de una isla: colinas facetadas en una malla polar (radio R, base en z = 0), verdes con
     manchas de selva, roca en las laderas empinadas y en la cumbre, y matas de vegetación.
@@ -537,6 +546,7 @@ def rock_mesh(seed, sx, sy, sz, n=14):
     res = bmesh.ops.convex_hull(bm, input=list(bm.verts))
     bmesh.ops.delete(bm, geom=[g for g in res['geom_interior'] if isinstance(g, bmesh.types.BMVert)], context='VERTS')
     bmesh.ops.delete(bm, geom=[v for v in bm.verts if not v.link_faces], context='VERTS')
+    round_off(bm)
     bmesh.ops.recalc_face_normals(bm, faces=list(bm.faces))
     return cf._link('mata', bm)
 

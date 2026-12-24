@@ -21,7 +21,7 @@
  * cambia el modelo de los props de los módulos que tienen esa mejora (`propTier`).
  * Los modelos se cachean por tipo + medidas + variante.
  *
- * MODELOS DE BLENDER (scripts/blender/models/muebles.py y maquinas.py; docs/ARQUITECTURA.md §8):
+ * MODELOS DE BLENDER (scripts/blender/models/muebles.py, maquinas.py y taller.py; docs/ARQUITECTURA.md §8):
  * - `prop_<kind>` sustituye SOLO la geometría sólida «base» del procedimental, ajustada a las
  *   medidas del layout (`fitToDims`: se modela con las del colisionador de data/modules.ts).
  *   Anclajes, cristal, luces, contenido, piezas y placa siguen saliendo del procedimental, que se
@@ -161,6 +161,9 @@ export function crate(g: GeoBuilder, cx: number, y0: number, cz: number, sx: num
   g.translate(cx, y0, cz);
   if (yaw) g.rotateY(yaw);
   g.box(-sx / 2, 0, -sz / 2, sx / 2, sy, sz / 2, base);
+  // solo la caja lleva el canto redondeado: los listones son finos y hay muchas cajas
+  const bevel = g.bevel;
+  g.bevel = 0;
   const band = shade(base, 0.72);
   const t = 0.02;
   // listones horizontales arriba y abajo en las cuatro caras
@@ -170,20 +173,26 @@ export function crate(g: GeoBuilder, cx: number, y0: number, cz: number, sx: num
   // cruz en el frente y laterales
   g.box(-0.04, 0.1, -sz / 2 - t, 0.04, sy - 0.1, -sz / 2, band);
   g.box(-0.04, 0.1, sz / 2, 0.04, sy - 0.1, sz / 2 + t, band);
+  g.bevel = bevel;
   g.pop();
 }
 
-/** Saco de arpillera. */
+/** Saco de arpillera: panza redonda, cuello atado con cuerda y la boca abierta en volante. */
 function sack(g: GeoBuilder, cx: number, y0: number, cz: number, s: number, color: ColorLike = '#b89b6a'): void {
-  g.frustum(cx, y0, cz, s, s * 0.8, s * 0.75, s * 0.6, s * 0.95, color);
-  g.frustum(cx, y0 + s * 0.95, cz, s * 0.75, s * 0.6, s * 0.25, s * 0.2, s * 0.22, shade(color, 0.9));
-  g.box(cx - s * 0.14, y0 + s * 1.1, cz - s * 0.12, cx + s * 0.14, y0 + s * 1.18, cz + s * 0.12, shade(color, 0.7));
+  const w = s * 0.5;
+  const neck = shade(color, 0.92);
+  g.push();
+  g.translate(cx, y0, cz);
+  g.scale(1, 1, 0.84);
+  g.lathe(0, 0, 0, [[w * 0.84, 0], [w, s * 0.12], [w, s * 0.4], [w * 0.8, s * 0.74], [w * 0.28, s], [w * 0.44, s * 1.13], [0, s * 1.04]], 10, [color, color, color, color, neck, shade(color, 0.6)], { crease: 75, exact: true });
+  g.lathe(0, s * 0.965, 0, [[w * 0.3, 0], [w * 0.4, s * 0.035], [w * 0.3, s * 0.07]], 8, '#8a5a33', { crease: 100, exact: true });
+  g.pop();
 }
 
-/** Tarro con tapa. */
+/** Tarro con hombro y tapa de rosca. */
 function jar(g: GeoBuilder, cx: number, y0: number, cz: number, r: number, h: number, color: ColorLike): void {
-  g.cylinder(cx, y0, cz, r, r, h, 6, color);
-  g.cylinder(cx, y0 + h, cz, r * 0.85, r * 0.85, h * 0.18, 6, '#c8553d');
+  const lid = '#c8553d';
+  g.lathe(cx, y0, cz, [[r * 0.94, 0], [r, h * 0.8], [r * 0.84, h], [r * 0.88, h * 1.16], [0, h * 1.18]], 8, [color, color, lid, lid], { exact: true });
 }
 
 /** Lata. */
@@ -193,11 +202,10 @@ function can(g: GeoBuilder, cx: number, y0: number, cz: number, r: number, h: nu
   g.cylinder(cx, y0 + h * 0.85, cz, r, r, h * 0.15, 6, '#adb5bd', { capBottom: false });
 }
 
-/** Botella. */
+/** Botella con hombros redondos, etiqueta y tapón. */
 function bottle(g: GeoBuilder, cx: number, y0: number, cz: number, h: number, color: ColorLike): void {
-  g.cylinder(cx, y0, cz, 0.045, 0.045, h * 0.62, 6, color);
-  g.cylinder(cx, y0 + h * 0.62, cz, 0.045, 0.018, h * 0.18, 6, color, { capBottom: false });
-  g.cylinder(cx, y0 + h * 0.8, cz, 0.018, 0.018, h * 0.2, 4, shade(color, 0.7));
+  const cap = shade(color, 0.7);
+  g.lathe(cx, y0, cz, [[0.045, 0], [0.046, h * 0.18], [0.046, h * 0.46], [0.044, h * 0.6], [0.018, h * 0.82], [0.021, h], [0, h]], 8, [color, '#f3ead6', color, color, cap, cap], { exact: true, crease: 55 });
 }
 
 /** Patas de mueble en las esquinas. */
@@ -245,6 +253,22 @@ function lockers(g: GeoBuilder, hx: number, hz: number, h: number): void {
     g.box(x1 - 0.1, h * 0.48, -hz - 0.035, x1 - 0.06, h * 0.48 + 0.12, -hz - 0.012, STEEL);
     g.boxC(x1 - 0.08, h * 0.48 - 0.04, -hz - 0.04, 0.04, 0.05, 0.02, BRASS);
   }
+}
+
+/**
+ * Objeto suelto modelado en Blender (jarra, tazas, tornillo de banco…) sobre un mueble. Vale con y
+ * sin `setBlenderProps`; false si el modelo no está cargado: el builder pone entonces el suyo.
+ */
+function piece(g: GeoBuilder, name: string, x: number, y: number, z: number, yaw = 0): boolean {
+  const geo = modelGeometry(name);
+  if (!geo) return false;
+  g.appendGeometry(geo, new THREE.Matrix4().makeRotationY(yaw).setPosition(x, y, z));
+  return true;
+}
+
+/** Cristal de un bote de tornillería: paredes con hombro (el contenido y la tapa van en el sólido). */
+function glassJar(glass: GeoBuilder, x: number, y: number, z: number, r: number, h: number): void {
+  glass.lathe(x, 0, z, [[0, y + 0.002], [r * 0.9, y + 0.002], [r, y + h * 0.1], [r, y + h * 0.78], [r * 0.84, y + h]], 14, '#ffffff');
 }
 
 /** Placa de latón por defecto: en el frente del prop, a media altura. */
@@ -328,7 +352,7 @@ const BUILDERS: Record<PropKind, Builder> = {
     }
   },
 
-  mesita: ({ g, glow, tier }, d) => {
+  mesita: ({ g, glass, glow, tier, extras }, d) => {
     const { hx, hz, h } = d;
     const top = Math.min(h, 0.58);
     g.box(-hx, 0.05, -hz, hx, top - 0.03, hz, WOOD);
@@ -338,10 +362,12 @@ const BUILDERS: Record<PropKind, Builder> = {
     legs(g, hx, hz, 0.05, 0.05, WOOD_DARK, 0.02);
     // lámpara de aceite y libro
     g.cylinder(-0.06, top, 0.02, 0.06, 0.05, 0.05, 6, BRASS);
-    glow.cylinder(-0.06, top + 0.05, 0.02, 0.045, 0.05, 0.11, 6, '#ffffff');
+    glow.lathe(-0.06, 0, 0.02, [[0, top + 0.055], [0.013, top + 0.06], [0.019, top + 0.078], [0.012, top + 0.105], [0, top + 0.128]], 8, '#ffffff');
+    glass.lathe(-0.06, 0, 0.02, [[0.044, top + 0.052], [0.058, top + 0.085], [0.054, top + 0.125], [0.042, top + 0.157]], 14, '#ffffff');
     g.cylinder(-0.06, top + 0.16, 0.02, 0.03, 0.02, 0.03, 6, BRASS);
     g.box(0.02, top, -0.12, 0.2, top + 0.04, 0.02, '#457b9d');
     g.box(0.03, top + 0.04, -0.1, 0.18, top + 0.065, 0.0, '#bc4749');
+    extras();
     if (tier >= 2) {
       // jarrón con flores
       g.cylinder(0.12, top, 0.12, 0.04, 0.05, 0.14, 6, '#3d7a8a');
@@ -535,6 +561,7 @@ const BUILDERS: Record<PropKind, Builder> = {
       glow.box(-0.05, top + 0.04, -0.05, 0.05, top + 0.22, 0.05, '#ffffff');
       // platos, vasos y cubiertos para cuatro
       for (const [x, z] of [[-hx * 0.5, -hz * 0.55], [hx * 0.5, -hz * 0.55], [-hx * 0.5, hz * 0.55], [hx * 0.5, hz * 0.55]] as const) {
+        if (piece(g, 'prop_mesa_cubierto', x, top + 0.01, z, z > 0 ? Math.PI : 0)) continue;
         g.cylinder(x, top + 0.01, z, 0.12, 0.13, 0.015, 9, '#ffffff');
         g.cylinder(x, top + 0.025, z, 0.08, 0.08, 0.004, 9, '#e9efe9');
         g.cylinder(x + 0.17, top + 0.01, z, 0.03, 0.035, 0.09, 6, '#cfeef5');
@@ -542,7 +569,8 @@ const BUILDERS: Record<PropKind, Builder> = {
       }
       return;
     }
-    // camino de mesa, jarra y vasos
+    // camino de mesa, jarra, tazas y plato de galletas
+    if (piece(g, 'prop_mesa_servicio', 0, top, 0)) return;
     g.box(-hx * 0.7, top, -0.16, hx * 0.7, top + 0.006, 0.16, '#e9c46a');
     g.cylinder(0, top, 0, 0.08, 0.07, 0.2, 7, '#3d7a8a');
     g.cylinderBetween(0.07, top + 0.16, 0, 0.12, top + 0.08, 0, 0.015, 4, '#3d7a8a');
@@ -639,7 +667,7 @@ const BUILDERS: Record<PropKind, Builder> = {
     } else g.box(-hx * 0.4, h * 0.95, -hz * 0.35, hx * 0.4, h * 0.95 + 0.04, hz * 0.35, PALETTE.canvas);
   },
 
-  banco: ({ g, glow, anchors, tier }, d) => {
+  banco: ({ g, glass, glow, anchors, tier, extras }, d) => {
     const { hx, hz, h } = d;
     g.box(-hx, h - 0.09, -hz, hx, h, hz, WOOD_LIGHT);
     g.box(-hx, h - 0.09, -hz - 0.01, hx, h - 0.03, -hz, shade(WOOD_LIGHT, 0.8));
@@ -660,14 +688,19 @@ const BUILDERS: Record<PropKind, Builder> = {
     g.box(-hx * 0.9, h, 0.15, -hx * 0.6, h + 0.1, 0.35, '#8a9399');
     // virutas
     for (let k = 0; k < 5; k++) g.boxC(hx * 0.3 + k * 0.06, h + 0.008, -0.15 + (k % 2) * 0.05, 0.05, 0.016, 0.02, '#e8cf9c');
+    // botes de cristal de la tornillería (su contenido y sus tapas van en prop_banco)
+    for (const [x, z] of [[-0.84, 0.24], [-0.68, 0.3], [-0.8, 0.08]] as const) glassJar(glass, x, h, z, 0.062, 0.13);
+    extras();
     if (tier >= 2) {
-      // Banco mejorado: tornillo de banco de hierro colado, flexo articulado y portaherramientas.
-      const cast = '#3d5a80';
-      g.box(-hx + 0.04, h, -hz - 0.02, -hx + 0.34, h + 0.12, -hz + 0.2, cast);
-      g.box(-hx + 0.06, h + 0.12, -hz - 0.02, -hx + 0.32, h + 0.26, -hz + 0.05, cast);
-      g.box(-hx + 0.06, h + 0.12, -hz + 0.09, -hx + 0.32, h + 0.26, -hz + 0.16, cast);
-      g.cylinderZ(-hx + 0.19, h + 0.18, -hz - 0.12, 0.018, 0.24, 5, STEEL);
-      g.cylinderX(-hx + 0.19, h + 0.18, -hz - 0.24, 0.012, 0.22, 4, STEEL);
+      // Banco mejorado: un segundo tornillo de banco, flexo articulado y portaherramientas.
+      if (!piece(g, 'prop_banco_tornillo', -hx + 0.21, h, -hz + 0.14)) {
+        const cast = '#3d5a80';
+        g.box(-hx + 0.04, h, -hz - 0.02, -hx + 0.34, h + 0.12, -hz + 0.2, cast);
+        g.box(-hx + 0.06, h + 0.12, -hz - 0.02, -hx + 0.32, h + 0.26, -hz + 0.05, cast);
+        g.box(-hx + 0.06, h + 0.12, -hz + 0.09, -hx + 0.32, h + 0.26, -hz + 0.16, cast);
+        g.cylinderZ(-hx + 0.19, h + 0.18, -hz - 0.12, 0.018, 0.24, 5, STEEL);
+        g.cylinderX(-hx + 0.19, h + 0.18, -hz - 0.24, 0.012, 0.22, 4, STEEL);
+      }
       g.box(hx - 0.12, h, hz - 0.2, hx - 0.02, h + 0.05, hz - 0.1, '#2b2f33');
       g.cylinderBetween(hx - 0.07, h + 0.05, hz - 0.15, hx - 0.15, h + 0.55, hz - 0.12, 0.014, 4, '#2b2f33');
       g.cylinderBetween(hx - 0.15, h + 0.55, hz - 0.12, hx - 0.38, h + 0.62, hz - 0.2, 0.014, 4, '#2b2f33');
@@ -679,7 +712,7 @@ const BUILDERS: Record<PropKind, Builder> = {
     anchors.plaque = new THREE.Vector3(0, h - 0.06, -hz - 0.02);
   },
 
-  herramientas: ({ g, tier }, d) => {
+  herramientas: ({ g, glass, tier, extras }, d) => {
     const { hx, hz, h } = d;
     const zb = hz;
     // mueble bajo con cajones
@@ -708,6 +741,8 @@ const BUILDERS: Record<PropKind, Builder> = {
     g.pop();
     g.box(-hx * 0.2, 1.05, zf - 0.08, hx * 0.2, 1.08, zf, WOOD_DARK);
     for (let k = 0; k < 4; k++) can(g, -hx * 0.15 + k * 0.1, 1.08, zf - 0.04, 0.035, 0.09, ['#c8553d', '#2a9d8f', '#e9c46a', '#adb5bd'][k]!);
+    for (let k = 0; k < 4; k++) glassJar(glass, -0.171 + k * 0.114, 1.085, hz - 0.107, 0.045, 0.1);
+    extras();
     if (tier >= 2) {
       // fila de destornilladores, nivel de burbuja y taladro colgado
       for (let k = 0; k < 6; k++) {
@@ -815,7 +850,7 @@ const BUILDERS: Record<PropKind, Builder> = {
     const t = 0.09;
     const wc = WOOD;
     // Nivel 3 (huerto abonado): tierra nueva, oscura, con compost de algas.
-    const soil = tier >= 3 ? '#3b2a1e' : PALETTE.soil;
+    const soil = tier >= 3 ? '#5a3c26' : PALETTE.soil;
     g.box(-hx, 0, -hz, hx, h, -hz + t, wc);
     g.box(-hx, 0, hz - t, hx, h, hz, wc);
     g.box(-hx, 0, -hz + t, -hx + t, h, hz - t, wc);
@@ -2013,8 +2048,9 @@ function tail(geo: THREE.BufferGeometry, from: number): THREE.BufferGeometry | n
   const p = geo.getAttribute('position');
   if (from >= p.count) return null;
   const out = new THREE.BufferGeometry();
-  for (const name of ['position', 'color'] as const) {
-    const a = geo.getAttribute(name) as THREE.BufferAttribute;
+  for (const name of ['position', 'normal', 'color'] as const) {
+    const a = geo.getAttribute(name) as THREE.BufferAttribute | undefined;
+    if (!a) continue;
     out.setAttribute(name, new THREE.BufferAttribute((a.array as Float32Array).slice(from * 3), 3));
   }
   return out;
@@ -2076,13 +2112,19 @@ export function propModel(kind: PropKind, d: PropDims, tier = 1, moduleType = ''
     tier: t,
     part: (name) => {
       let b = parts.get(name);
-      if (!b) parts.set(name, (b = new GeoBuilder()));
+      if (!b) {
+        parts.set(name, (b = new GeoBuilder()));
+        b.bevel = 0.012;
+      }
       return b;
     },
     extras: () => {
       mark = { solid: ctx.g.vertexCount, moving: ctx.moving.vertexCount };
     },
   };
+  // cantos redondeados en todo lo que se hace por código (el contenido de los estantes, no: son
+  // decenas de objetos pequeños)
+  ctx.g.bevel = ctx.moving.bevel = 0.012;
   const b = BUILDERS[kind];
   b(ctx, d);
   const anchors = ctx.anchors;

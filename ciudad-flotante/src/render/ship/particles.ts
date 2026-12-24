@@ -1,13 +1,18 @@
 /**
- * Partículas low-poly del barco: humo (chimenea, generador, averías, incendios), vapor de la
- * cocina, chispas de averías y goteo de fugas. Dos InstancedMesh (bocanadas y chispas), con
- * un número fijo de instancias: coste constante y una sola llamada de dibujo cada una.
+ * Partículas del barco: humo (chimenea, generador, averías, incendios), vapor de la cocina, chispas
+ * de averías y goteo de fugas. Dos InstancedMesh (bocanadas y chispas), con un número fijo de
+ * instancias: coste constante y una sola llamada de dibujo cada una.
+ *
+ * Las bocanadas son nubecitas lisas de dibujo animado (un bulto con lóbulos, sin facetas) con el
+ * borde difuminado: nacen pequeñas, crecen y se deshacen por transparencia. Las chispas son rayitas
+ * en la dirección en que vuelan, las gotas son bolitas y el confeti, redondeles de papel.
  *
  * Las partículas viven en coordenadas locales del barco y las arrastra el viento aparente
  * (viento real + avance del barco). Las que están en niveles ocultos no se dibujan.
  */
 import * as THREE from 'three';
 import { LEVEL_H, WALL_H } from '../../sim/constants';
+import { smoothByCrease } from '../smooth';
 
 export type PuffKind = 'smoke' | 'darkSmoke' | 'steam' | 'exhaust' | 'dust';
 export type SparkKind = 'spark' | 'ember' | 'drip';
@@ -48,6 +53,8 @@ interface Spark {
   color: THREE.Color;
   gravity: number;
   floorY: number;
+  /** Rayita (chispas y pavesas), bolita (gotas) o redondel de papel (confeti). */
+  shape: 'raya' | 'bola' | 'papel';
 }
 
 const PUFF_COLORS: Record<PuffKind, THREE.Color> = {
@@ -111,11 +118,66 @@ function dustMaterial(): THREE.MeshBasicMaterial {
   return mat;
 }
 
+/** Opacidad de una bocanada recién salida (se apaga hasta 0 al deshacerse). */
+export const PUFF_ALPHA = 0.88;
+
+/** Lóbulos de la bocanada: centro y radio (el conjunto cabe más o menos en una esfera de radio 1). */
+const LOBES: readonly (readonly [number, number, number, number])[] = [
+  [0, -0.05, 0, 0.72],
+  [0.42, 0.1, 0.18, 0.5],
+  [-0.4, 0.02, 0.24, 0.52],
+  [0.05, 0.42, -0.08, 0.52],
+  [-0.12, 0.05, -0.45, 0.48],
+  [0.3, -0.22, -0.32, 0.45],
+];
+
+/**
+ * Nubecita: la envolvente de varias bolas vista desde el centro (en cada dirección, la que llega más
+ * lejos, con las juntas redondeadas) sobre un icosaedro dividido. Una sola superficie: al ser
+ * transparente no se ven las bolas de dentro.
+ */
+export function smokePuffGeometry(detail = 3): THREE.BufferGeometry {
+  const g = new THREE.IcosahedronGeometry(1, detail);
+  const p = g.getAttribute('position') as THREE.BufferAttribute;
+  const d = new THREE.Vector3();
+  for (let i = 0; i < p.count; i++) {
+    d.fromBufferAttribute(p, i).normalize();
+    let sum = 0;
+    for (const [x, y, z, r] of LOBES) {
+      // corte más lejano del rayo desde el centro con la bola
+      const b = d.x * x + d.y * y + d.z * z;
+      const disc = b * b - (x * x + y * y + z * z - r * r);
+      if (disc > 0) sum += Math.exp(14 * (b + Math.sqrt(disc)));
+    }
+    d.multiplyScalar(Math.log(Math.max(sum, 1.01)) / 14);
+    p.setXYZ(i, d.x, d.y, d.z);
+  }
+  return smoothByCrease(g, 80);
+}
+
+/** Humo: sombreado cartoon mate, opacidad por instancia (`aAlpha`) y borde que se funde con el aire. */
+function puffMaterial(): THREE.MeshLambertMaterial {
+  const mat = new THREE.MeshLambertMaterial({ color: '#ffffff', transparent: true, depthWrite: false });
+  mat.defines = { ...mat.defines, TOON_MATE: '' };
+  mat.onBeforeCompile = (sh) => {
+    sh.vertexShader = sh.vertexShader
+      .replace('#include <common>', '#include <common>\nattribute float aAlpha;\nvarying float vPuffAlpha;')
+      .replace('#include <begin_vertex>', '#include <begin_vertex>\nvPuffAlpha = aAlpha;');
+    sh.fragmentShader = sh.fragmentShader
+      .replace('#include <common>', '#include <common>\nvarying float vPuffAlpha;')
+      .replace('#include <normal_fragment_maps>', '#include <normal_fragment_maps>\ndiffuseColor.a *= vPuffAlpha * smoothstep(0.02, 0.55, abs(dot(normal, normalize(vViewPosition))));');
+  };
+  mat.customProgramCacheKey = () => 'bocanada-humo';
+  return mat;
+}
+
 const _m = new THREE.Matrix4();
 const _q = new THREE.Quaternion();
 const _e = new THREE.Euler();
 const _p = new THREE.Vector3();
 const _s = new THREE.Vector3();
+const _v = new THREE.Vector3();
+const _x = new THREE.Vector3(1, 0, 0);
 
 export class Particles {
   readonly puffMesh: THREE.InstancedMesh;
@@ -123,22 +185,25 @@ export class Particles {
   /** Polvillo: bocanadas suaves (esfera, sin luz, beis claro) que crecen y se apagan. */
   readonly dustMesh: THREE.InstancedMesh;
   private readonly dustAlpha: THREE.InstancedBufferAttribute;
+  private readonly puffAlpha: THREE.InstancedBufferAttribute;
   private puffs: Puff[] = [];
   private sparks: Spark[] = [];
   /** Semilla para variaciones (no se usa Math.random fuera de la simulación por coherencia visual). */
   private seed = 1;
 
   constructor(parent: THREE.Object3D) {
-    const puffGeo = new THREE.IcosahedronGeometry(1, 0);
-    const puffMat = new THREE.MeshLambertMaterial({ color: '#ffffff', transparent: true, opacity: 0.82, depthWrite: false });
-    this.puffMesh = new THREE.InstancedMesh(puffGeo, puffMat, MAX_PUFFS);
+    const puffGeo = smokePuffGeometry();
+    this.puffAlpha = new THREE.InstancedBufferAttribute(new Float32Array(MAX_PUFFS), 1);
+    this.puffAlpha.setUsage(THREE.DynamicDrawUsage);
+    puffGeo.setAttribute('aAlpha', this.puffAlpha);
+    this.puffMesh = new THREE.InstancedMesh(puffGeo, puffMaterial(), MAX_PUFFS);
     this.puffMesh.instanceMatrix.setUsage(THREE.DynamicDrawUsage);
     this.puffMesh.instanceColor = new THREE.InstancedBufferAttribute(new Float32Array(MAX_PUFFS * 3), 3);
     this.puffMesh.count = 0;
     this.puffMesh.frustumCulled = false;
     this.puffMesh.renderOrder = 2;
     this.puffMesh.name = 'particulas-humo';
-    const sparkGeo = new THREE.TetrahedronGeometry(1, 0);
+    const sparkGeo = new THREE.IcosahedronGeometry(1, 1);
     const sparkMat = new THREE.MeshBasicMaterial({ color: '#ffffff' });
     this.sparkMesh = new THREE.InstancedMesh(sparkGeo, sparkMat, MAX_SPARKS);
     this.sparkMesh.instanceMatrix.setUsage(THREE.DynamicDrawUsage);
@@ -273,6 +338,7 @@ export class Particles {
       color: SPARK_COLORS[kind],
       gravity: drip ? 9 : kind === 'ember' ? -0.6 : 7,
       floorY,
+      shape: drip ? 'bola' : 'raya',
     });
   }
 
@@ -297,6 +363,7 @@ export class Particles {
       color,
       gravity: 2.4,
       floorY,
+      shape: 'papel',
     });
   }
 
@@ -350,12 +417,13 @@ export class Particles {
         continue;
       }
       const t = p.age / p.life;
-      const grow = p.s0 + (p.s1 - p.s0) * Math.sqrt(t);
-      const fade = t > 0.7 ? 1 - (t - 0.7) / 0.3 : 1;
-      const s = grow * fade;
+      // Crece todo el rato y se deshace: sale de golpe, y desde media vida se transparenta.
+      const s = p.s0 + (p.s1 - p.s0) * Math.sqrt(t);
+      const fade = t > 0.35 ? 1 - (t - 0.35) / 0.65 : 1;
+      this.puffAlpha.setX(n, PUFF_ALPHA * fade * fade * Math.min(1, p.age / 0.12));
       _p.set(p.x, p.y, p.z);
-      _q.setFromEuler(_e.set(p.rot, p.rot * 0.7, 0));
-      _s.set(s, s * 0.85, s);
+      _q.setFromEuler(_e.set(0, p.rot, Math.sin(p.rot) * 0.4));
+      _s.set(s, s * 0.9, s);
       _m.compose(_p, _q, _s);
       this.puffMesh.setMatrixAt(n, _m);
       this.puffMesh.setColorAt(n, p.color);
@@ -364,6 +432,7 @@ export class Particles {
     this.puffs = alive;
     this.puffMesh.count = n;
     this.puffMesh.instanceMatrix.needsUpdate = true;
+    this.puffAlpha.needsUpdate = true;
     if (this.puffMesh.instanceColor) this.puffMesh.instanceColor.needsUpdate = true;
     this.dustMesh.count = nd;
     this.dustMesh.instanceMatrix.needsUpdate = true;
@@ -390,8 +459,18 @@ export class Particles {
       if (s.level > maxLevel) continue;
       const k = 1 - s.age / s.life;
       _p.set(s.x, s.y, s.z);
-      _q.setFromEuler(_e.set(s.age * 9, s.age * 7, 0));
-      _s.setScalar(s.size * (0.4 + 0.6 * k));
+      const sz = s.size * (0.4 + 0.6 * k);
+      if (s.shape === 'raya') {
+        // estirada en la dirección del vuelo (más cuanto más corre)
+        const sp = _v.set(s.vx, s.vy, s.vz).length();
+        if (sp > 1e-3) _q.setFromUnitVectors(_x, _v.multiplyScalar(1 / sp));
+        else _q.identity();
+        _s.set(sz * (0.8 + Math.min(2.2, sp * 0.7)), sz * 0.55, sz * 0.55);
+      } else {
+        _q.setFromEuler(_e.set(s.age * 9, s.age * 7, 0));
+        if (s.shape === 'papel') _s.set(sz, sz, sz * 0.12);
+        else _s.setScalar(sz * 0.8);
+      }
       _m.compose(_p, _q, _s);
       this.sparkMesh.setMatrixAt(m, _m);
       this.sparkMesh.setColorAt(m, s.color);

@@ -17,6 +17,8 @@
  * suavemente los ángulos de las articulaciones (o los clips) hacia la pose objetivo.
  */
 import * as THREE from 'three';
+import { rigToolGeometry } from '../heldItem';
+import { outlineMaterial, outlinesOn } from '../outline';
 import { PALETTE } from '../palette';
 import { CharacterModel, cadence, characterTemplate, runWeight } from './characterModel';
 import { GeoBuilder, hash01, shade } from './geo';
@@ -194,6 +196,9 @@ const toolCache = new Map<string, THREE.BufferGeometry>();
 
 /** Geometría (colores por vértice) de una herramienta: empuñadura en el origen, mango hacia -y. */
 export function toolGeometry(tool: Exclude<RigTool, null>): THREE.BufferGeometry {
+  // Los mismos modelos que lleva tu gatito y que los iconos; lo que sigue es el respaldo sin Blender.
+  const model = rigToolGeometry(tool);
+  if (model) return model;
   let g = toolCache.get(tool);
   if (g) return g;
   const b = new GeoBuilder();
@@ -277,15 +282,49 @@ export function toolGeometry(tool: Exclude<RigTool, null>): THREE.BufferGeometry
 
 let chibiBlanketCache: THREE.BufferGeometry | null = null;
 /**
- * Manta del gatito chibi (en el marco de la raíz, que se tumba): medio cilindro a lo largo del
+ * Manta del gatito chibi (en el marco de la raíz, que se tumba): edredón mullido a lo largo del
  * cuerpo, de los pies de la cama al cuello, con la base sobre el colchón (+z, la espalda) y la
- * cúpula sobre la barriguita redonda (−z): un bulto mullido en vez de una caja.
+ * cúpula sobre la barriguita redonda (−z). Acolchado en cuadros con pespuntes hondos, los pies
+ * redondeados y el borde del cuello en rollo. Color por vértice: multiplica al de la cama.
  */
 function chibiBlanketGeo(): THREE.BufferGeometry {
   if (!chibiBlanketCache) {
-    const g = new THREE.CylinderGeometry(1, 1, 1.04, 14, 1, false, Math.PI / 2, Math.PI);
-    g.scale(0.4, 1, 0.46);
-    g.translate(0, -0.44 + 0.52, 0.2);
+    const across = 24;
+    const along = 24;
+    const pos: number[] = [];
+    const clr: number[] = [];
+    const idx: number[] = [];
+    for (let j = 0; j <= along; j++) {
+      const v = j / along;
+      // pies redondeados (v = 0) y rollo en el cuello (v = 1)
+      const foot = Math.sqrt(Math.max(0, 1 - Math.pow(Math.max(0, 1 - v / 0.24), 2)));
+      const neck = v > 0.9 ? Math.sin(((v - 0.9) / 0.1) * Math.PI) : 0;
+      const hem = v > 0.9;
+      for (let i = 0; i <= across; i++) {
+        const a = (i / across) * Math.PI;
+        const seam = !hem && (i % 6 === 0 || j % 6 === 0);
+        const puff = hem ? 0.03 * neck : 0.03 * Math.pow(Math.abs(Math.sin((i / 6) * Math.PI) * Math.sin((j / 6) * Math.PI)), 0.6);
+        const k = 0.25 + 0.75 * foot;
+        const tuck = v === 1 ? 0.95 : 1;
+        pos.push(Math.cos(a) * (0.385 * k + puff) * tuck, -0.44 + 1.04 * v, 0.2 - Math.sin(a) * (0.445 * k * (0.35 + 0.65 * foot) + puff) * tuck);
+        const c = hem ? 1.45 : seam ? 0.62 : 1;
+        clr.push(c, c, c);
+        if (i < across && j < along) {
+          const p = j * (across + 1) + i;
+          idx.push(p, p + 1, p + across + 1, p + 1, p + across + 2, p + across + 1);
+        }
+      }
+    }
+    // tapa de los pies
+    const c0 = pos.length / 3;
+    pos.push(0, -0.44, 0.2);
+    clr.push(0.7, 0.7, 0.7);
+    for (let i = 0; i < across; i++) idx.push(c0, i + 1, i);
+    const g = new THREE.BufferGeometry();
+    g.setAttribute('position', new THREE.Float32BufferAttribute(pos, 3));
+    g.setAttribute('color', new THREE.Float32BufferAttribute(clr, 3));
+    g.setIndex(idx);
+    g.computeVertexNormals();
     chibiBlanketCache = g;
   }
   return chibiBlanketCache;
@@ -357,7 +396,9 @@ export class CharacterRig {
   private carryMesh: THREE.Mesh;
   /** Material propio del personaje (para el brillo de resaltado). */
   private mat = new THREE.MeshLambertMaterial({ vertexColors: true });
-  private blanketMat = new THREE.MeshLambertMaterial({ color: '#2a9d8f' });
+  /** Tela: mate, sin el brillo de barniz (render/toon.ts). */
+  private blanketMat = Object.assign(new THREE.MeshLambertMaterial({ color: '#2a9d8f' }), { defines: { TOON_MATE: '' } });
+  private blanketInk: THREE.Mesh | null = null;
   private cur: Joints = { ...ZERO };
   private phase = 0;
   private time = 0;
@@ -440,10 +481,17 @@ export class CharacterRig {
     // Gatito chibi: de los pies de la cama (la raíz se corre hacia la cabecera al tumbarse) hasta el
     // cuello (0,6 m) y más gruesa por la barriguita; el procedimental, la de siempre.
     const geo = chibi ? chibiBlanketGeo() : boxGeo(0.62, 1.22, 0.26, 0.02, -0.06);
+    this.blanketMat.vertexColors = chibi;
     const m = new THREE.Mesh(geo, this.blanketMat);
     m.name = 'manta';
     m.visible = false;
     m.castShadow = true;
+    if (chibi) {
+      // línea de tinta, como el gatito y la cama
+      this.blanketInk = new THREE.Mesh(geo, outlineMaterial());
+      this.blanketInk.name = 'manta-contorno';
+      m.add(this.blanketInk);
+    }
     parent.add(m);
     return m;
   }
@@ -589,6 +637,7 @@ export class CharacterRig {
     this.setTool(st.tool ?? null);
     this.carryMesh.visible = !!st.carry && (st.pose === 'walk' || st.pose === 'stand');
     this.blanket.visible = st.pose === 'lie' && !!st.blanket;
+    if (this.blanketInk) this.blanketInk.visible = outlinesOn();
     if (st.blanket) this.blanketMat.color.set(st.blanket);
     if (this.model) {
       this.model.animate(st, dt);

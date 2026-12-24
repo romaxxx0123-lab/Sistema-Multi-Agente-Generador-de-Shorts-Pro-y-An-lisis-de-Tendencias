@@ -33,7 +33,44 @@ import math
 import bmesh
 import bpy
 
-import cf
+import cf as _cf
+from gj import lod, sides
+
+
+class _Redondo:
+    """El kit cf con los lados que pide cada radio (`gj.sides`): aquí los `seg` escritos son mínimos."""
+
+    def __getattr__(self, name):
+        return getattr(_cf, name)
+
+    @staticmethod
+    def cylinder(r, h, seg=0, **kw):
+        ob = _cf.cylinder(r, h, sides(max(r, kw.get('r2') or 0), seg), **kw)
+        return ob
+
+    @staticmethod
+    def sphere(r, **kw):
+        kw.setdefault('subdiv', 2)
+        return _cf.sphere(r, **kw)
+
+    @staticmethod
+    def lathe(profile, seg=0, **kw):
+        return _cf.lathe(profile, seg=sides(max(p[0] for p in profile), seg), **kw)
+
+    @staticmethod
+    def torus(R, r, seg=0, tube_seg=0, **kw):
+        return _cf.torus(R, r, seg=sides(R, seg), tube_seg=8 if r > 0.01 else 6, **kw)
+
+    @staticmethod
+    def tube(points, r, seg=0, cap=True, **kw):
+        return _cf.sweep(_cf.smooth_path(points, 2) if 2 < len(points) < 7 else points, r, seg=sides(r, seg), caps=cap, **kw)
+
+    @staticmethod
+    def bevel(ob, width=0.012, segments=1, angle=40):
+        return _cf.bevel(ob, max(width, 0.01) if min(ob.dimensions) > 0.03 else width, segments, angle)
+
+
+cf = _Redondo()
 
 # Medidas que comparte src/render/ship/outfit.ts (si cambian aquí, cámbialas allí).
 ESC_H = 2.7          # altura de la escalerilla: de la flotación (y = 1.0) a la tapa de regala (3.7)
@@ -349,7 +386,8 @@ def antena():
 
 def horn(length, bell, at):
     """Trompeta de bocina a lo largo de +Y desde `at`."""
-    t = cf.lathe([(0.0, 0.0), (0.03, 0.0), (0.032, length * 0.5), (0.045, length * 0.78), (bell * 0.7, length * 0.93), (bell, length), (bell - 0.012, length), (0.0, length - 0.03)], seg=10, color=BRASS)
+    t = cf.lathe([(0.0, 0.0), (0.03, 0.0), (0.032, length * 0.5), (0.045, length * 0.78), (bell * 0.7, length * 0.93), (bell, length), (bell - 0.012, length), (bell * 0.55, length * 0.9), (0.03, length * 0.8), (0.0, length * 0.8)], seg=16, color=BRASS)
+    cf.paint(t, '#5a3a16', lambda p: p.center.z > length * 0.79 and math.hypot(p.center.x, p.center.y) < bell * 0.45 and p.normal.z > 0.05)
     t.rotation_euler.x = -math.pi / 2
     t.location = at
     return t
@@ -380,6 +418,7 @@ def bidon(name, color, seed):
 
 
 def build():
+    lod(0.62)   # se ven de lejos y hay muchos
     for v in range(3):
         imbornal(v)
     for v in range(2):

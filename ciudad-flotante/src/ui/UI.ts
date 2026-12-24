@@ -225,6 +225,9 @@ export function nextInDirection<T>(from: Omit<NavBox<T>, 'el'>, dir: { dx: numbe
   return null;
 }
 
+/** Distancia (m) de la cámara a los gatitos de la portada. */
+const TITLE_DIST = 3.3;
+
 export class UI {
   readonly root: HTMLElement;
   private readonly layer: HTMLElement;
@@ -830,8 +833,9 @@ export class UI {
     const dx = tc.dir.x * Math.cos(sway) - tc.dir.z * Math.sin(sway);
     const dz = tc.dir.x * Math.sin(sway) + tc.dir.z * Math.cos(sway);
     const near = {
-      pos: { x: tc.spot.x + dx * 6.4, y: tc.spot.y + 2.2 + Math.sin(this.menuTime * 0.4) * 0.08, z: tc.spot.z + dz * 6.4 },
-      target: { x: tc.spot.x, y: tc.spot.y + 1.85, z: tc.spot.z },
+      // De cerca y a la altura de sus ojos: las caras se ven bien y el logotipo queda sobre el cielo.
+      pos: { x: tc.spot.x + dx * TITLE_DIST, y: tc.spot.y + 1.5 + Math.sin(this.menuTime * 0.4) * 0.05, z: tc.spot.z + dz * TITLE_DIST },
+      target: { x: tc.spot.x, y: tc.spot.y + 1.5, z: tc.spot.z },
       turn: 0,
     };
     const k = b * b * (3 - 2 * b);
@@ -849,6 +853,7 @@ export class UI {
     if (tc && (tc.sim !== sim || (!onTitle && this.titleBlend < 0.01))) {
       if (tc.sim === sim) unstageCats(tc.staged);
       this.titleCats = null;
+      if (this.ctx.npcView) this.ctx.npcView.greeting = false;
       return null;
     }
     if (tc) return tc;
@@ -857,6 +862,8 @@ export class UI {
     if (!g) return null;
     const staged = stageCats(sim, g.spot, { x: g.spot.x + g.dir.x * 6.4, z: g.spot.z + g.dir.z * 6.4 });
     this.titleCats = { sim, staged, spot: g.spot, dir: g.dir };
+    // Te reciben saludando con la pata, por turnos.
+    if (this.ctx.npcView) this.ctx.npcView.greeting = true;
     return this.titleCats;
   }
 

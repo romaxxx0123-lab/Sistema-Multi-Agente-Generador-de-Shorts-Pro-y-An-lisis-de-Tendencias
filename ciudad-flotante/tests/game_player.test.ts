@@ -1959,13 +1959,16 @@ describe('[foco] cámara que encuadra lo que se usa (paneles ligados al mundo)',
     // Ventana estrecha: el panel va centrado y el gatito también.
     const narrow = focus.focusShot({ req: { kind: 'npc', npcId: npc.id }, state: sim.state, layout: sim.layout, eye, fov: 72, aspect: 4 / 3, viewWidth: 900 })!;
     expect(screenX(narrow.pose, narrow.target, 4 / 3)).toBeCloseTo(0.5, 2);
+    // …y más arriba: el diálogo va abajo y no puede taparle la cara.
+    const up = Math.atan2(narrow.target.y - narrow.pose.y, Math.hypot(narrow.target.x - narrow.pose.x, narrow.target.z - narrow.pose.z)) - narrow.pose.pitch;
+    expect(0.5 - Math.tan(up) / Math.tan((narrow.pose.fov * Math.PI) / 360) / 2).toBeCloseTo(focus.TALK_SCREEN_Y_NARROW, 2);
     // Un habitante de expedición no tiene foco.
     npc.awayUntil = sim.state.time + 100;
     npc.activity = 'away';
     expect(focus.focusShot({ req: { kind: 'npc', npcId: npc.id }, state: sim.state, layout: sim.layout, eye, fov: 72, aspect: 16 / 9, viewWidth: 1280 })).toBeNull();
   });
 
-  it('charla con una mesa en medio: la cámara sube y mira por encima de las tazas', () => {
+  it('charla con una mesa en medio: la cámara sube o se aparta para que ninguna taza tape la cara', () => {
     const sim = newSim();
     const mesa = sim.layout.props.find((p) => p.kind === 'mesa')!;
     expect(mesa).toBeTruthy();
@@ -1987,8 +1990,9 @@ describe('[foco] cámara que encuadra lo que se usa (paneles ligados al mundo)',
       const shot = focus.focusShot({ req: { kind: 'npc', npcId: npc.id }, state: sim.state, layout: sim.layout, eye: eyeLooking(sim, face), fov: 72, aspect: 16 / 9, viewWidth: 1280 })!;
       if (!shot || shot.fallback) continue;
       checked++;
+      // Sube por encima de la mesa o se aparta a un lado: la cara se ve y la cámara no pega con el mueble.
       expect(focus.tabletopBetween(sim.layout, shot.pose, face)).toBe(false);
-      expect(shot.pose.pitch).toBeLessThan(-0.2);
+      expect(focus.besideLowProp(sim.layout, shot.pose)).toBe(false);
       expect(free(sim, shot.target, shot.pose)).toBe(true);
     }
     expect(checked).toBeGreaterThan(0);

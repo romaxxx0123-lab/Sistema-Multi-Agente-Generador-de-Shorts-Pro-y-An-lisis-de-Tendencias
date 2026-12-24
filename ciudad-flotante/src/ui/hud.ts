@@ -18,6 +18,7 @@ import { ITEMS } from '../data/items';
 import { MODULE_LIST } from '../data/modules';
 import { RECIPE_LIST } from '../data/recipes';
 import type { GameContext } from '../game/context';
+import { screenY } from '../game/tools/screen';
 import type { PromptInfo } from '../game/types';
 import { eventStatusText } from '../sim/events';
 import { onQuestEvent, QUEST_ACTION_GLYPH, type QuestEvent, type QuestView } from '../sim/quests';
@@ -704,6 +705,15 @@ export class Hud {
       if (this.banners[0]) this.banners[0].born += dt;
       for (const f of this.feed) f.born += dt;
     }
+    // Con un panel abierto, el rótulo de día o región taparía al gatito con el que se habla: si ya se
+    // ha visto un momento se da por visto; si acaba de llegar, espera a que se cierre.
+    const top = this.banners[0];
+    if (opts.panelOpen && !lo.frozen && top?.kind === 'day') {
+      if (now - top.born > 1) {
+        this.banners.shift();
+        if (this.banners[0]) this.banners[0].born = now;
+      } else if (dt > 0) top.born += dt;
+    }
     this.lane.update(dt, now, lo);
     this.feed = this.feed.filter((f) => now - f.born < 3.4);
     if (this.reveal) {
@@ -803,7 +813,7 @@ export class Hud {
     if (ctx.settings.showFps) out.push(h('div', { key: 'fps', class: 'hud-fps' }, `${Math.round(this.fps)} FPS`));
     if (opts.panelOpen && playing && p.alive) {
       // Panel acoplado a la derecha: rótulos y avisos, en una columna bajo el reloj (el 40 % izquierdo).
-      out.push(h('div', { key: 'side', class: 'hud-side' }, held ? null : this.banner(), this.toastsNode(true)));
+      out.push(h('div', { key: 'side', class: 'hud-side' }, held || this.banners[0]?.kind === 'day' ? null : this.banner(), this.toastsNode(true)));
     } else out.push(this.toastsNode(opts.panelOpen));
     return out;
   }
@@ -992,6 +1002,21 @@ export class Hud {
     return tool === 'gancho' || tool === 'cana' || tool === 'cubo';
   }
 
+  /**
+   * Con un gatito en la mira, el aviso va bajo sus patas: bajo la mira le taparía la cara. Undefined:
+   * el sitio de siempre (hud.css).
+   */
+  private promptTop(): string | undefined {
+    const hl = this.ctx.highlight;
+    const cam = this.ctx.player?.camera;
+    if (hl?.kind !== 'npc' || !cam || this.promptAimed()) return undefined;
+    const n = this.ctx.sim.state.npcs.find((o) => o.id === hl.id);
+    const y = n ? screenY(cam, n.pos) : null;
+    if (y === null || !Number.isFinite(y)) return undefined;
+    // Ni por encima del sitio de siempre ni sobre la barra rápida.
+    return `clamp(calc(50% + 30px), calc(${(y * 100).toFixed(1)}% + 10px), calc(100% - 220px))`;
+  }
+
   private promptNode(): VNode {
     const p = this.prompt;
     if (!p || (!p.text && !p.key)) return h('div', { key: 'pr', class: 'hud-prompt hidden' });
@@ -1012,7 +1037,7 @@ export class Hud {
         : null;
     return h(
       'div',
-      { key: 'pr', class: cx('hud-prompt', p.disabled && 'disabled', this.promptAimed() && 'aim') },
+      { key: 'pr', class: cx('hud-prompt', p.disabled && 'disabled', this.promptAimed() && 'aim'), style: { top: this.promptTop() } },
       h(
         'div',
         { class: 'pr-main' },

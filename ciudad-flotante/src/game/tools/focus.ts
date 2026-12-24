@@ -32,6 +32,11 @@ export const FOCUS_TIME = 0.45;
 export const FOCUS_SCREEN_X = 0.2;
 /** Con la ventana más estrecha que esto (px), los paneles van centrados: el objeto también. */
 export const FOCUS_NARROW_PX = 1000;
+/**
+ * En esas ventanas el diálogo ocupa la mitad de abajo: el pecho del gatito con el que se habla se
+ * lleva a esta altura (0 arriba, 1 abajo) para que la cara quede entera por encima del cuadro.
+ */
+export const TALK_SCREEN_Y_NARROW = 0.3;
 /** Distancia mínima aceptable entre la cámara y lo encuadrado (m). */
 export const FOCUS_MIN_DIST = 0.75;
 /** FOV máximo (grados) al abrir el plano del inventario cuando la cámara tiene que acercarse. */
@@ -55,6 +60,10 @@ const TALK_PITCH_OVER = -0.38;
 const TABLETOP_CLEAR = 0.24;
 /** De lo encuadrado (el pecho) a los ojos del gatito (m): lo que no puede quedar tapado es la cara. */
 export const TALK_FACE_UP = 0.2;
+/** Separación (m) de la cámara a un mueble bajo (fogón, mesa, banco) cuando va por debajo de su tablero. */
+export const LOW_CLEAR = 0.42;
+/** Aire (m) sobre el tablero de un mueble bajo a partir del que la cámara puede ir por encima. */
+const LOW_OVER = 0.26;
 
 /** Pose de cámara: posición, orientación y FOV vertical (grados). */
 export interface CamPose {
@@ -341,6 +350,21 @@ export function tabletopBetween(layout: ShipLayout, cam: V3, face: V3): boolean 
 }
 
 /**
+ * ¿Está la cámara pegada a un mueble bajo (fogón, mesa, banco…) y por debajo de su tablero? Esos
+ * muebles no paran el brazo de la cámara (en tercera persona se ve por encima), pero a la altura
+ * de un gatito la pantalla se llenaría con el costado del fogón.
+ */
+export function besideLowProp(layout: ShipLayout, cam: V3): boolean {
+  for (const p of layout.props) {
+    const c = p.collider;
+    if (!c || !(p.height > 0.5 && p.height <= 1.2)) continue;
+    if (cam.y < c.minY - 0.3 || cam.y > c.minY + p.height + LOW_OVER) continue;
+    if (cam.x > c.minX - LOW_CLEAR && cam.x < c.maxX + LOW_CLEAR && cam.z > c.minZ - LOW_CLEAR && cam.z < c.maxZ + LOW_CLEAR) return true;
+  }
+  return false;
+}
+
+/**
  * Encuadre de un panel: pose de cámara que deja el objeto en el 40 % izquierdo de la pantalla sin
  * atravesar paredes ni techos. Null si el panel no tiene foco (o, en el inventario, si no cabe).
  */
@@ -350,10 +374,13 @@ export function focusShot(inp: FocusInput): FocusShot | null {
   const fov = Math.max(36, Math.min(inp.fov, inp.fov * f.fovK));
   const sx = inp.reward || (inp.viewWidth > 0 && inp.viewWidth < FOCUS_NARROW_PX) ? 0.5 : FOCUS_SCREEN_X;
   const P = f.point;
+  const low = inp.req!.kind === 'npc' && sx === 0.5;
   const lookFrom = (c: V3, fv = fov): CamPose => {
     const yaw = yawTo(c, P);
     const hd = Math.hypot(P.x - c.x, P.z - c.z);
-    const pitch = Math.atan2(P.y - c.y, Math.max(1e-3, hd));
+    // Con el diálogo centrado abajo se mira algo más bajo: el gatito sube en pantalla.
+    const drop = low ? Math.atan((1 - 2 * TALK_SCREEN_Y_NARROW) * Math.tan((fv * Math.PI) / 360)) : 0;
+    const pitch = Math.atan2(P.y - c.y, Math.max(1e-3, hd)) - drop;
     return { x: c.x, y: c.y, z: c.z, yaw: wrap(yaw - screenOffsetYaw(fv, inp.aspect, sx)), pitch, fov: fv };
   };
   const furniture = inp.req!.kind === 'station' || inp.req!.kind === 'helm';
@@ -368,8 +395,11 @@ export function focusShot(inp: FocusInput): FocusShot | null {
   const boxes = inp.obstacles && inp.obstacles.length ? [...cameraBoxes(inp.layout), ...inp.obstacles] : cameraBoxes(inp.layout);
   const feetY = inp.state.player.pos.y;
   const minD = Math.max(FOCUS_MIN_DIST, f.strict ? f.minDist ?? 1.2 : 0);
-  const place = (pitch: number): { c: V3; d: number } | null => {
-    let found: { c: V3; d: number } | null = null;
+  // Charla e inventario: mejor un ángulo que no pegue la cámara al costado de un mueble bajo.
+  const roomy = !furniture && inp.req!.kind !== 'crate';
+  const place = (pitch: number): { c: V3; d: number; tight: boolean } | null => {
+    let found: { c: V3; d: number; tight: boolean } | null = null;
+    let squeezed: { c: V3; d: number; tight: boolean } | null = null;
     for (let i = 0; i < f.tries.length; i++) {
       // Ya hay un encuadre de frente o de perfil que cabe: no se gira hasta la espalda del gatito.
       if (f.preferred !== undefined && i >= f.preferred && found && found.d >= minD) break;
@@ -383,16 +413,21 @@ export function focusShot(inp: FocusInput): FocusShot | null {
       const lim = verticalLimits(inp.layout, { x: c.x, y: feetY, z: c.z });
       if (c.y > lim.ceil - 0.05) c.y = lim.ceil - 0.05;
       if (c.y < lim.floor) c.y = lim.floor;
-      if (!found || d > found.d + 0.05) found = { c, d };
+      if (roomy && besideLowProp(inp.layout, c)) {
+        if (!squeezed || d > squeezed.d + 0.05) squeezed = { c, d, tight: true };
+        continue;
+      }
+      if (!found || d > found.d + 0.05) found = { c, d, tight: false };
       if (d >= f.dist * 0.92) break;
     }
-    return found;
+    return found && (found.d >= minD || !squeezed) ? found : squeezed ?? found;
   };
   let best = place(f.pitch);
   // Charla con una mesa en medio: la cámara sube y mira por encima, para que una taza no tape la cara.
-  if (f.npcId && best && best.d >= minD && tabletopBetween(inp.layout, best.c, { x: P.x, y: P.y + TALK_FACE_UP, z: P.z })) {
+  // Lo mismo si no hay ángulo sin un mueble bajo pegado al objetivo.
+  if (f.npcId && best && best.d >= minD && (best.tight || tabletopBetween(inp.layout, best.c, { x: P.x, y: P.y + TALK_FACE_UP, z: P.z }))) {
     const over = place(TALK_PITCH_OVER);
-    if (over && over.d >= minD) best = over;
+    if (over && over.d >= minD && (!over.tight || best.tight)) best = over;
   }
   if (best && best.d >= minD) {
     // Camarote estrecho: la cámara se quedó más cerca de lo ideal; se abre el FOV en proporción para

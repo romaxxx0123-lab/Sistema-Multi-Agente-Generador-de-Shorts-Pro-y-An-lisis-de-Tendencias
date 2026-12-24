@@ -9,8 +9,8 @@ import * as THREE from 'three';
 import type { Quality } from '../../game/types';
 import type { Atmosphere } from './atmosphere';
 
-/** Subdivisión de la esfera de cada bola de nube según la calidad (1 = 80 triángulos, 2 = 180). */
-const PUFF_DETAIL: Record<Quality, number> = { baja: 1, media: 2, alta: 2 };
+/** Subdivisión de la esfera de cada bola de nube según la calidad (1 = 80 triángulos, 2 = 180, 3 = 320). */
+const PUFF_DETAIL: Record<Quality, number> = { baja: 1, media: 2, alta: 3 };
 
 /** Bola de nube: esfera con normales suaves (de esfera) y la base algo aplanada (panza plana). */
 export function puffGeometry(detail: number): THREE.BufferGeometry {
@@ -68,6 +68,7 @@ export class Clouds {
 
   constructor(quality: Quality) {
     this.material = new THREE.MeshLambertMaterial({ color: '#ffffff', emissive: new THREE.Color(0, 0, 0) });
+    this.material.defines = { ...this.material.defines, TOON_MATE: '' };
     this.detail = PUFF_DETAIL[quality];
     this.maxInstances = COUNT.alta * MAX_PUFFS;
     this.mesh = new THREE.InstancedMesh(puffGeometry(this.detail), this.material, this.maxInstances);

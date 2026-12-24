@@ -36,7 +36,7 @@ type Sub = 'settings' | 'controls' | 'load' | 'save' | 'quit' | 'new';
 export type SettingsTab = 'juego' | 'imagen' | 'sonido' | 'controles';
 
 /** Versión que se ve en la esquina del menú principal. */
-export const GAME_VERSION = 'v0.8';
+export const GAME_VERSION = 'v20';
 
 const MANUAL_SLOTS = ['manual', 'manual2', 'manual3'];
 const TABS: { id: SettingsTab; label: string; glyph: string }[] = [

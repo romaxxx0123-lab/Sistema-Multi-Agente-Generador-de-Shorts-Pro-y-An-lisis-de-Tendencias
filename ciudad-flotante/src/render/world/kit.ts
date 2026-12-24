@@ -1,7 +1,6 @@
 /**
  * Kit de modelado low-poly para el mundo (avistamientos, decorado lejano, aves): acumula
- * primitivas transformadas con un color por cara (con una ligera variación aleatoria para dar
- * riqueza al sombreado plano) y las funde en una sola geometría no indexada con colores por
+ * primitivas transformadas con un color por pieza (con una ligera variación aleatoria) y las funde en una sola geometría no indexada con colores por
  * vértice. Un modelo = una geometría = una llamada de dibujo.
  *
  * Canal luminoso opcional (`emit`): lo que se añade mientras hay un color de emisión fijado
@@ -9,6 +8,7 @@
  * puerto (`litMaterial`, glow.ts) lo enciende de noche; los modelos que no lo usan no lo llevan.
  */
 import * as THREE from 'three';
+import { CREASE_DEG, smoothByCrease } from '../smooth';
 
 export type V3 = readonly [number, number, number];
 
@@ -85,6 +85,15 @@ export function placeMatrix(t: Place | undefined, out = new THREE.Matrix4()): TH
   return out.compose(_p, _q, _s);
 }
 
+/**
+ * Lados de lo redondo en el mundo: se ve desde más lejos que el barco (tope 24). Hasta 5 lados, los
+ * pedidos (postes y palos lejanos).
+ */
+function worldSides(r: number, seg: number): number {
+  if (seg <= 5) return seg;
+  return Math.max(seg, r < 0.3 ? 8 : r < 1 ? 12 : r < 3 ? 16 : 24);
+}
+
 export class Kit {
   private pos: number[] = [];
   private col: number[] = [];
@@ -98,7 +107,7 @@ export class Kit {
 
   constructor(
     seed = 1,
-    /** Variación de brillo por cara (0..1). */
+    /** Variación de brillo por pieza (0..1). */
     readonly jitter = 0.07,
   ) {
     this.rnd = makeRng(seed);
@@ -135,11 +144,15 @@ export class Kit {
     return this;
   }
 
-  /** Añade una geometría de three.js (se transforma una copia y la original se libera). */
-  add(geo: THREE.BufferGeometry, color: THREE.ColorRepresentation, t?: Place, jitter = this.jitter): this {
+  /**
+   * Añade una geometría de three.js (se transforma una copia y la original se libera). `draws`:
+   * cuántos números de la serie aleatoria gasta (por defecto, uno por cara): al dar más lados a una
+   * pieza se deja el de antes y todo lo que se coloca después al azar sigue en su sitio.
+   */
+  add(geo: THREE.BufferGeometry, color: THREE.ColorRepresentation, t?: Place, jitter = this.jitter, draws?: number): this {
     const g = geo.index ? geo.toNonIndexed() : geo;
     const src = g.getAttribute('position') as THREE.BufferAttribute;
-    this.addPositions(src.array as ArrayLike<number>, src.count, color, _m.copy(this.stack[this.stack.length - 1]!).multiply(placeMatrix(t)), jitter);
+    this.addPositions(src.array as ArrayLike<number>, src.count, color, _m.copy(this.stack[this.stack.length - 1]!).multiply(placeMatrix(t)), jitter, draws);
     if (g !== geo) g.dispose();
     geo.dispose();
     return this;
@@ -149,7 +162,7 @@ export class Kit {
    * Añade `count` vértices (posiciones x, y, z seguidas, en triángulos) transformados por `m`, con
    * el color de la pieza variado por cara y el de emisión actual.
    */
-  private addPositions(src: ArrayLike<number>, count: number, color: THREE.ColorRepresentation, m: THREE.Matrix4, jitter: number): void {
+  private addPositions(src: ArrayLike<number>, count: number, color: THREE.ColorRepresentation, m: THREE.Matrix4, jitter: number, draws = count / 3): void {
     const e = m.elements;
     const pos = this.pos;
     // Como Vector3.applyMatrix4 con una transformación afín (w = 1).
@@ -161,13 +174,17 @@ export class Kit {
     }
     const c = colorOf(color);
     const col = this.col;
-    for (let f = 0; f < count; f += 3) {
-      const k = 1 + (this.rnd() * 2 - 1) * jitter;
-      const r = c.r * k;
-      const g = c.g * k;
-      const b = c.b * k;
-      col.push(r, g, b, r, g, b, r, g, b);
+    // Variación de brillo por PIEZA entera: por cara dejaba parches sobre lo redondo, que ahora es
+    // liso. La serie aleatoria avanza lo mismo de siempre (`draws`): la colocación no cambia.
+    let k = 1;
+    for (let i = 0; i < draws; i++) {
+      const v = this.rnd() * 2 - 1;
+      if (i === 0) k = 1 + v * jitter * 0.7;
     }
+    const r = c.r * k;
+    const g = c.g * k;
+    const b = c.b * k;
+    for (let i = 0; i < count; i++) col.push(r, g, b);
     const em = this.emitCol;
     if (em) this.emitUsed = true;
     // El canal de emisión se rellena siempre (con ceros) para que vaya alineado con las posiciones.
@@ -179,11 +196,11 @@ export class Kit {
   }
 
   /** Primitiva guardada (por su clave) añadida con la transformación de grupo, `t` y `scale`. */
-  private addPrimitive(key: string, make: () => THREE.BufferGeometry, color: THREE.ColorRepresentation, t: Place | undefined, scale: V3 | null = null): this {
+  private addPrimitive(key: string, make: () => THREE.BufferGeometry, color: THREE.ColorRepresentation, t: Place | undefined, scale: V3 | null = null, draws?: number): this {
     const a = primitive(key, make);
     const m = _m.copy(this.stack[this.stack.length - 1]!).multiply(placeMatrix(t));
     if (scale) m.multiply(_m2.makeScale(scale[0], scale[1], scale[2]));
-    this.addPositions(a, a.length / 3, color, m, this.jitter);
+    this.addPositions(a, a.length / 3, color, m, this.jitter, draws);
     return this;
   }
 
@@ -192,30 +209,80 @@ export class Kit {
     return this.addPrimitive('caja', () => new THREE.BoxGeometry(1, 1, 1), color, t, [w, h, d]);
   }
 
+  /** Cilindro (o tronco de cono). `seg` es el mínimo de lados: suben con el radio (`worldSides`). */
   cyl(rTop: number, rBot: number, h: number, seg: number, color: THREE.ColorRepresentation, t?: Place, open = false): this {
-    return this.addPrimitive(`cil:${rTop}:${rBot}:${h}:${seg}:${open ? 1 : 0}`, () => new THREE.CylinderGeometry(rTop, rBot, h, seg, 1, open), color, t);
+    const n = worldSides(Math.max(rTop, rBot), seg);
+    const draws = seg * ((rTop > 0 ? 1 : 0) + (rBot > 0 ? 1 : 0)) * (open ? 1 : 2);
+    return this.addPrimitive(`cil:${rTop}:${rBot}:${h}:${n}:${open ? 1 : 0}`, () => new THREE.CylinderGeometry(rTop, rBot, h, n, 1, open), color, t, null, draws);
   }
 
   cone(r: number, h: number, seg: number, color: THREE.ColorRepresentation, t?: Place): this {
-    return this.addPrimitive(`cono:${r}:${h}:${seg}`, () => new THREE.ConeGeometry(r, h, seg), color, t);
+    const n = worldSides(r, seg);
+    return this.addPrimitive(`cono:${r}:${h}:${n}`, () => new THREE.ConeGeometry(r, h, n), color, t, null, seg * 2);
   }
 
-  /** Icosaedro con los vértices desplazados al azar (rocas, copas, colinas). */
+  /** Bola lisa (farolillos, boyas, cuerpos de aves). `draws`: ver `add`. */
+  ball(r: number, color: THREE.ColorRepresentation, t?: Place, draws = 8, detail = 1): this {
+    return this.addPrimitive(`bola:${r}:${detail}`, () => new THREE.IcosahedronGeometry(r, detail), color, t, null, draws);
+  }
+
+  /**
+   * Bulto redondeado: icosaedro con los vértices desplazados al azar y repartido en más caras para
+   * que quede suave y gordo (copas, matas, colinas, cantos rodados), no una piedra de facetas.
+   */
   rock(r: number, detail: number, color: THREE.ColorRepresentation, t?: Place, rough = 0.18): this {
-    const g = new THREE.IcosahedronGeometry(r, detail);
+    const g = new THREE.IcosahedronGeometry(1, detail);
     const a = g.getAttribute('position') as THREE.BufferAttribute;
     // Desplazamiento coherente: mismos vértices compartidos → misma perturbación.
     const seen = new Map<string, number>();
+    const ks: number[] = [];
     for (let i = 0; i < a.count; i++) {
-      const key = `${a.getX(i).toFixed(3)},${a.getY(i).toFixed(3)},${a.getZ(i).toFixed(3)}`;
+      const key = `${(a.getX(i) * r).toFixed(3)},${(a.getY(i) * r).toFixed(3)},${(a.getZ(i) * r).toFixed(3)}`;
       let k = seen.get(key);
       if (k === undefined) {
         k = 1 + (this.rnd() * 2 - 1) * rough;
         seen.set(key, k);
       }
-      a.setXYZ(i, a.getX(i) * k, a.getY(i) * k, a.getZ(i) * k);
+      ks.push(k);
     }
-    return this.add(g, color, t);
+    const f = r < 0.15 ? 1 : r < 1 || detail > 0 ? 2 : 3;
+    const out: number[] = [];
+    const A = new THREE.Vector3();
+    const B = new THREE.Vector3();
+    const C = new THREE.Vector3();
+    const smooth = (x: number): number => x * x * (3 - 2 * x);
+    for (let i = 0; i + 2 < a.count; i += 3) {
+      A.fromBufferAttribute(a, i);
+      B.fromBufferAttribute(a, i + 1);
+      C.fromBufferAttribute(a, i + 2);
+      // punto (u, v) de la cara, en pasos de 1/f: dirección en la esfera y desplazamiento suavizado
+      const put = (iu: number, iv: number): void => {
+        const u = iu / f;
+        const v = iv / f;
+        const w = 1 - u - v;
+        _p.set(0, 0, 0).addScaledVector(A, w).addScaledVector(B, u).addScaledVector(C, v).normalize();
+        const wa = smooth(w);
+        const wb = smooth(u);
+        const wc = smooth(v);
+        _p.multiplyScalar((r * (wa * ks[i]! + wb * ks[i + 1]! + wc * ks[i + 2]!)) / (wa + wb + wc));
+        out.push(_p.x, _p.y, _p.z);
+      };
+      for (let u = 0; u < f; u++)
+        for (let v = 0; u + v < f; v++) {
+          put(u, v);
+          put(u + 1, v);
+          put(u, v + 1);
+          if (u + v + 1 < f) {
+            put(u + 1, v);
+            put(u + 1, v + 1);
+            put(u, v + 1);
+          }
+        }
+    }
+    g.dispose();
+    const m = _m.copy(this.stack[this.stack.length - 1]!).multiply(placeMatrix(t));
+    this.addPositions(Float32Array.from(out), out.length / 3, color, m, this.jitter, a.count / 3);
+    return this;
   }
 
   /** Cuadrilátero/triángulos sueltos (velas, banderas, hojas). Puntos en orden. */
@@ -239,15 +306,16 @@ export class Kit {
   }
 
   /**
-   * Funde todo en una geometría con normales planas y colores por vértice (y `aEmit` si alguna
-   * pieza luce, o siempre con `withEmit`).
+   * Funde todo en una geometría con normales lisas por ángulo de arista (`crease` grados: lo redondo
+   * se ve redondo y las aristas siguen vivas) y colores por vértice (y `aEmit` si alguna pieza luce,
+   * o siempre con `withEmit`).
    */
-  build(withEmit = false): THREE.BufferGeometry {
+  build(withEmit = false, crease = CREASE_DEG): THREE.BufferGeometry {
     const g = new THREE.BufferGeometry();
     g.setAttribute('position', new THREE.Float32BufferAttribute(this.pos, 3));
     g.setAttribute('color', new THREE.Float32BufferAttribute(this.col, 3));
     if (this.emitUsed || withEmit) g.setAttribute('aEmit', new THREE.Float32BufferAttribute(this.emi, 3));
-    g.computeVertexNormals();
+    smoothByCrease(g, crease);
     g.computeBoundingSphere();
     g.computeBoundingBox();
     this.pos = [];

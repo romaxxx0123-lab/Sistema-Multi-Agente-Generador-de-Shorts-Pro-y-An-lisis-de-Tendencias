@@ -574,6 +574,9 @@ export function buildStructure(inp: StructureInput): { lights: LightSpot[] } {
 /* Suelos                                                              */
 /* ================================================================== */
 
+/** Ancho (m) de la junta entre tablones del suelo. */
+const PLANK_SEAM = 0.016;
+
 /** Tablones a lo largo de `axis`, con juntas desplazadas y ligeras variaciones de tono. */
 function planks(g: GeoBuilder, x0: number, z0: number, x1: number, z1: number, y: number, axis: 'x' | 'z', n: number, base: ColorLike, seed: number, vari: number): void {
   const across0 = axis === 'x' ? z0 : x0;
@@ -591,9 +594,14 @@ function planks(g: GeoBuilder, x0: number, z0: number, x1: number, z1: number, y
     ] as const) {
       const f = 1 - vari + hash01(seed, i, k) * vari * 2 - (i % 2) * 0.03;
       const c = shade(base, f);
-      if (axis === 'x') g.quadN(p, y, b, q, y, b, q, y, a, p, y, a, c);
-      else g.quadN(a, y, q, b, y, q, b, y, p, a, y, p, c);
+      if (axis === 'x') g.quadN(p, y, b - PLANK_SEAM, q, y, b - PLANK_SEAM, q, y, a, p, y, a, c);
+      else g.quadN(a, y, q, b - PLANK_SEAM, y, q, b - PLANK_SEAM, y, p, a, y, p, c);
     }
+    // junta calafateada entre tablones: en el mismo plano (sin solaparse) y solo algo más oscura,
+    // para que de lejos no parpadee
+    const j = shade(base, 0.62);
+    if (axis === 'x') g.quadN(along0, y, b, along1, y, b, along1, y, b - PLANK_SEAM, along0, y, b - PLANK_SEAM, j);
+    else g.quadN(b - PLANK_SEAM, y, along1, b, y, along1, b, y, along0, b - PLANK_SEAM, y, along0, j);
   }
 }
 
@@ -716,7 +724,9 @@ function flowerBox(g: GeoBuilder, uc: number, w: number, y0: number, h: number):
   for (let i = 0; i < n; i++) {
     const u = a + ((i + 0.5) / n) * (b - a);
     const s = 0.12 + hash01(h, i) * 0.06;
-    g.sphere(u, y0 - 0.08, zo - 0.15, s, i % 2 ? PALETTE.plant : PALETTE.plantDark, 0, 0.8);
+    // mata redonda torneada: solo lo que asoma de la tierra (60 triángulos en vez de una bola de 180)
+    const green = i % 2 ? PALETTE.plant : PALETTE.plantDark;
+    g.lathe(u, y0 - 0.08, zo - 0.15, [[s * 0.9, -s * 0.34], [s, 0], [s * 0.74, s * 0.54], [0, s * 0.8]], 12, green, { exact: true, crease: 80 });
     if (hash01(h, i, 2) < 0.7) g.boxC(u + 0.03, y0 + 0.02, zo - 0.18, 0.07, 0.07, 0.07, flowers[Math.floor(hash01(h, i, 3) * flowers.length)]!);
   }
 }
@@ -791,18 +801,43 @@ function wallDecor(g: GeoBuilder, type: string, uc: number, h: number): void {
       g.box(uc - 0.9, 1.75, z, uc - 0.5, 1.8, z + 0.05, frame);
       g.frustum(uc - 0.7, 1.1, z + 0.08, 0.3, 0.1, 0.36, 0.12, 0.62, '#3a5a40');
       break;
-    case 'cocina':
-      g.box(uc - 0.7, 1.95, z, uc + 0.7, 1.98, z + 0.06, '#5c6770');
-      for (let k = 0; k < 3; k++) {
-        const u = uc - 0.45 + k * 0.45;
-        g.box(u - 0.006, 1.7, z + 0.04, u + 0.006, 1.95, z + 0.05, '#5c6770');
+    case 'cocina': {
+      // cazos y sartén colgados de una barra de latón, con la boca hacia fuera
+      const bar = 1.96;
+      const zb = z + 0.085;
+      g.cylinderBetween(uc - 0.72, bar, zb, uc + 0.72, bar, zb, 0.016, 10, '#d9a441');
+      for (const s of [-1, 1]) {
+        g.sphere(uc + s * 0.72, bar, zb, 0.028, '#d9a441', 1);
+        g.cylinderBetween(uc + s * 0.6, bar, z, uc + s * 0.6, bar, zb, 0.014, 8, '#b9812f');
+      }
+      // [radio, fondo, color por fuera, por dentro, mango, dónde cuelga]
+      const pans = [
+        [0.155, 0.045, '#3f4d5a', '#2c3843', '#7a4a2a', -0.46],
+        [0.125, 0.1, '#d6453d', '#f3ead6', '#3f4d5a', 0.0],
+        [0.14, 0.075, '#c9793f', '#e8b27a', '#8a5a2f', 0.44],
+      ] as const;
+      for (const [r, deep, out, inn, grip, du] of pans) {
+        const u = uc + du;
+        const cy = bar - 0.2 - r;
         g.push();
-        g.translate(u, 1.55 - k * 0.04, z + 0.05);
-        g.cylinderZ(0, 0, 0, 0.13 + k * 0.02, 0.04, 8, k === 1 ? '#c8553d' : '#5c6770');
+        g.translate(u, cy, z + 0.03);
+        g.rotateX(Math.PI / 2);
+        const w = 0.012;
+        g.lathe(0, 0, 0, [[0, 0], [r * 0.78, 0], [r * 0.9, 0.014], [r, deep], [r + 0.008, deep + 0.006], [r - w * 0.4, deep + 0.01], [r - w, deep - 0.004], [r * 0.8, 0.02], [0, 0.016]], 24, [out, out, out, out, inn, inn, inn, inn], { crease: 30 });
+        g.pop();
+        // mango: sale del borde, con su ojal enganchado a la barra
+        const zh = z + 0.03 + deep * 0.75;
+        g.cylinderBetween(u, cy + r * 0.92, zh, u, cy + r + 0.05, zh + 0.012, 0.013, 8, out);
+        g.cylinderBetween(u, cy + r + 0.04, zh + 0.01, u, bar - 0.052, zb, 0.019, 10, grip);
+        g.push();
+        g.translate(u, bar - 0.03, zb);
+        g.rotateY(Math.PI / 2);
+        g.ring(0, 0, 0, 0.03, 0.007, 12, '#d9a441', 6);
         g.pop();
       }
       clock(uc + 1.0, 2.35, 0.15, '#f3ead6', '#c8553d');
       break;
+    }
     case 'puente':
       clock(uc - 0.35, 1.9, 0.16, '#f3ead6', '#c9a35a');
       clock(uc + 0.35, 1.9, 0.16, '#f6efe0', '#c9a35a');
@@ -1050,7 +1085,7 @@ function door(
       g.push();
       g.translate(leafLen / 2, 1.65, z2);
       if (s < 0) g.rotateY(Math.PI);
-      g.ring(0, 0, 0, 0.2, 0.04, 10, '#c9a35a', 4);
+      g.ring(0, 0, 0, 0.2, 0.04, 10, '#c9a35a', 4, true);
       g.pop();
       // tirador: escudo de latón y manilla (un cubito suelto parecía un cubo colgado de la cuerda)
       g.boxC(leafLen - 0.06, 1.03, s * 0.04, 0.05, 0.2, 0.02, '#a8843f');

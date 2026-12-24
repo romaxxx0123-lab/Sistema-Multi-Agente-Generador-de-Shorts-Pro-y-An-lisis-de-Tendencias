@@ -24,7 +24,7 @@ interface ManifestModel {
   max: [number, number, number];
 }
 const manifest = manifestJson as unknown as Record<string, { models: Record<string, ManifestModel> }>;
-const FILES = ['muebles', 'maquinas'];
+const FILES = ['muebles', 'maquinas', 'taller'];
 const MODELS = FILES.flatMap((f) => Object.keys(manifest[f]?.models ?? {}));
 /** Props con modelo base de Blender. */
 const KINDS = MODELS.filter((n) => /^prop_[a-z_]+$/.test(n) && !MODELS.some((o) => o !== n && n.startsWith(o + '_'))).map((n) => n.slice(5) as PropKind);
@@ -72,7 +72,7 @@ describe('arte-muebles: modelos de Blender de los props', () => {
     for (const f of FILES)
       for (const [name, m] of Object.entries(manifest[f]!.models)) {
         expect(hasModel(name), name).toBe(true);
-        expect(m.tris, name).toBeLessThanOrEqual(2500);
+        expect(m.tris, name).toBeLessThanOrEqual(6000);
         expect(name.startsWith('prop_'), name).toBe(true);
       }
     // la rueda del timón es una pieza aparte, exportada con su pivote a PIECE_LIFT
@@ -262,9 +262,9 @@ describe('arte-muebles: modelos de Blender de los props', () => {
     const bl = measure(true);
     expect(bl.meshes).toBe(pr.meshes);
     expect(bl.tris).toBeGreaterThan(pr.tris);
-    // presupuesto: unos 20 000 triángulos más en un barco con todos estos muebles (la escena entera
-    // ronda los 180 000 por frame), sin ninguna malla más
-    expect(bl.tris - pr.tris).toBeLessThan(22000);
+    // presupuesto «juguete pulido» (solo PC): hasta 70 000 triángulos más en un barco con TODOS estos
+    // muebles, sin ninguna malla más
+    expect(bl.tris - pr.tris).toBeLessThan(70000);
     console.log(`[arte-muebles] barco de muestra: ${pr.meshes} mallas estáticas en ambos; ${pr.tris} → ${bl.tris} triángulos (+${(((bl.tris - pr.tris) / pr.tris) * 100).toFixed(1)} %)`);
   });
 });

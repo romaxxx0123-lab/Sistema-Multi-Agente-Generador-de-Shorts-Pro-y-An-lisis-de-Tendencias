@@ -36,19 +36,32 @@ const box = (g: THREE.BufferGeometry): THREE.Box3 => {
 const hasNaN = (g: THREE.BufferGeometry): boolean => Array.from(g.getAttribute('position').array as Float32Array).some((v) => !Number.isFinite(v));
 const manifest = manifestJson as unknown as Record<string, { models: Record<string, { tris: number }> }>;
 
-/** Triángulos del procedimental (los mismos que antes de la ronda de arte). */
-const PROC_DEBRIS_TRIS: Record<DebrisKind, number> = { tablones: 108, barril: 160, caja: 68, restos: 232, red: 344, bidon: 72, cofre: 222, balsa: 334 };
+/** Triángulos del procedimental de cada resto: se anotan antes de cargar los modelos (la referencia). */
+const PROC_DEBRIS_TRIS = {} as Record<DebrisKind, number>;
+
+/** Lo mismo con el mundo: triángulos de [naufragio, isla, faro, balsa] sin modelos de Blender. */
+const PROC_WORLD_TRIS: number[] = [];
+const procWorld = (): number[] => [wreckModel(11), islandModel(23), lighthouseModel(41), raftModel(3)].map((m) => tris(m.solid));
 
 describe('sin modelos cargados: todo procedimental', () => {
   it('los restos usan su versión procedimental de siempre', () => {
-    for (const k of KINDS) for (let v = 0; v < 3; v++) expect(tris(debrisGeometry(k, v)), `${k}/${v}`).toBe(PROC_DEBRIS_TRIS[k]);
+    for (const k of KINDS) {
+      PROC_DEBRIS_TRIS[k] = tris(debrisGeometry(k, 0));
+      expect(PROC_DEBRIS_TRIS[k], k).toBeGreaterThan(60);
+      for (let v = 0; v < 3; v++) {
+        expect(hasModel(debrisModelName(k, v)), `${k}/${v}`).toBe(false);
+        expect(tris(debrisGeometry(k, v)), `${k}/${v}`).toBe(PROC_DEBRIS_TRIS[k]);
+      }
+    }
   });
 
   it('naufragio, isla, faro y balsa lejana son los procedimentales', () => {
-    expect(tris(wreckModel(11).solid)).toBe(448);
-    expect(tris(islandModel(23).solid)).toBe(2972);
-    expect(tris(lighthouseModel(41).solid)).toBe(700);
-    expect(tris(raftModel(3).solid)).toBe(176);
+    PROC_WORLD_TRIS.push(...procWorld());
+    for (const n of PROC_WORLD_TRIS) {
+      expect(n).toBeGreaterThan(150);
+      expect(n).toBeLessThan(9500);
+    }
+    expect(procWorld()).toEqual(PROC_WORLD_TRIS);
   });
 
   it('la fauna usa sus geometrías procedimentales', () => {
@@ -71,8 +84,8 @@ describe('restos de Blender', () => {
       for (let v = 0; v < 3; v++) {
         const name = debrisModelName(k, v);
         expect(hasModel(name), name).toBe(true);
-        expect(restos[name]!.tris, name).toBeLessThanOrEqual(2500);
-        expect(restos[name]!.tris, name).toBeLessThanOrEqual(1200);
+        // «Juguete pulido»: gordos y redondos, hasta 3000 triángulos cada uno.
+        expect(restos[name]!.tris, name).toBeLessThanOrEqual(3000);
       }
     }
     expect(debrisModelName('barril', 7)).toBe('resto_barril_1');
@@ -176,7 +189,8 @@ describe('mundo de Blender', () => {
 
   it('el naufragio es el casco partido de Blender, con el agua a y = 0 y el mismo radio', () => {
     const m = wreckModel(11);
-    check(m, 'naufragio', 4000, -WORLD_LIFT - 0.1);
+    // Los cuatro restos que flotan alrededor son los de pescar (hasta 3000 triángulos cada uno).
+    check(m, 'naufragio', 12000, -WORLD_LIFT - 0.1);
     expect(tris(m.solid)).toBeGreaterThan(1400);
     const b = box(m.solid);
     expect(b.max.y).toBeGreaterThan(5); // proa y tocón del mástil al aire
@@ -189,18 +203,19 @@ describe('mundo de Blender', () => {
 
   it('las islas usan colinas, palmeras, rocas y cabaña de Blender dentro de su presupuesto', () => {
     const isla = islandModel(23);
-    check(isla, 'isla', 6000, -8.1);
+    // rocas, lomas y palmeras redondeadas: hay como mucho una o dos a la vista, en una sola malla
+    check(isla, 'isla', 16000, -8.1);
     expect(isla.radius).toBe(36);
     const islita = islandModel(201, 1.5, false);
-    check(islita, 'islita', 6000 * 1, -8.1 * 1.5);
+    check(islita, 'islita', 16000, -8.1 * 1.5);
     expect(tris(islita.solid)).toBeLessThan(tris(isla.solid));
-    check(bigIslandModel(101), 'isla grande', 2000, -40);
-    check(seaStackModel(501), 'farallón', 1000, -20);
+    check(bigIslandModel(101), 'isla grande', 5600, -40); // colinas y copas redondeadas: más caras
+    check(seaStackModel(501), 'farallón', 4000, -20);
   });
 
   it('el faro deja ver la torre: islote más bajo, misma linterna y haz', () => {
     const m = lighthouseModel(41);
-    check(m, 'faro', 1500, -13);
+    check(m, 'faro', 8000, -13); // islote de cantos rodados de juguete
     expect(m.beamY).toBeGreaterThan(15);
     expect(m.glow).not.toBeNull();
     // Nada del islote (salvo la torre y la casa) por encima de la base de la torre (y = 3).
@@ -212,16 +227,14 @@ describe('mundo de Blender', () => {
 
   it('la balsa lejana es la misma balsa de troncos que se rescata', () => {
     const m = raftModel(3);
-    check(m, 'balsa', 900, -DEBRIS_LIFT * 1.2);
+    check(m, 'balsa', 3000, -DEBRIS_LIFT * 1.2);
     expect(tris(m.solid)).toBe(tris(modelGeometry('resto_balsa_1')!));
   });
 
   it('sin Blender vuelven los procedimentales', () => {
     setBlenderWorldModels(false);
-    expect(tris(wreckModel(11).solid)).toBe(448);
-    expect(tris(islandModel(23).solid)).toBe(2972);
-    expect(tris(lighthouseModel(41).solid)).toBe(700);
-    expect(tris(raftModel(3).solid)).toBe(176);
+    expect(PROC_WORLD_TRIS.length).toBe(4);
+    expect(procWorld()).toEqual(PROC_WORLD_TRIS);
     setBlenderWorldModels(true);
   });
 

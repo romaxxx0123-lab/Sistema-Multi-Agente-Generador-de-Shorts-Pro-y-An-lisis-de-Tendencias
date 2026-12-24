@@ -1358,19 +1358,6 @@
     font-size: 19px;
   }
 
-  .hud .hud-side > .hud-banner.day {
-    padding: 0 0 0 4px;
-    background: none;
-  }
-
-  .hud .hud-side > .hud-banner.day .bn-title {
-    font-size: 34px;
-  }
-
-  .hud .hud-side > .hud-banner.day .bn-name {
-    font-size: 15px;
-  }
-
   /* Lo recogido sube por la izquierda, sobre las necesidades (a la derecha está el panel). */
   .hud.with-panel .hud-feed {
     right: auto;

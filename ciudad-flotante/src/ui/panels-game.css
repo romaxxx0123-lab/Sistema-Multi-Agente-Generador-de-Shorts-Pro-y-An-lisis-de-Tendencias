@@ -49,6 +49,11 @@
   :is(.ui-panels, .ui-panels-out) .pn-backdrop {
     background: radial-gradient(ellipse at center, rgba(4, 14, 30, 0.25), rgba(4, 14, 30, 0.5));
   }
+
+  /* Hablando, solo se oscurece la mitad de abajo (el cuadro): la cara del gatito queda a plena luz. */
+  :is(.ui-panels, .ui-panels-out):has(.pn-dlg) .pn-backdrop {
+    background: linear-gradient(180deg, rgba(4, 14, 30, 0) 34%, rgba(4, 14, 30, 0.42) 78%);
+  }
 }
 
 @keyframes pg-fade {

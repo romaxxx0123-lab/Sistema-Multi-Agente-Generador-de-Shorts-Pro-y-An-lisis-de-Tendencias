@@ -47,18 +47,26 @@ describe('HUD con paneles y menús', () => {
   it('con un panel abierto, rótulos y avisos van en una columna bajo el reloj y las fichas de sucesos se apartan', () => {
     const { hud, root } = mkHud();
     hud.toast('Recuperas 2× Madera', 'good');
-    hud.newDay(2);
+    (hud as unknown as { banners: object[] }).banners.push({ kind: 'unlock', title: '¡Plano aprendido!', name: 'Farol', text: '', itemId: null, born: 0, ttl: 6 });
     const open = root({ panelOpen: true, menuOpen: false });
     const side = vfind(open, hasClass('hud-side'));
     expect(side).toHaveLength(1);
     expect(vfind(side[0], hasClass('hud-toasts'))).toHaveLength(1);
     expect(vfind(side[0], hasClass('hud-banner'))).toHaveLength(1);
-    expect(vtext(side[0])).toContain('Día 2');
+    expect(vtext(side[0])).toContain('Farol');
     expect(vfind(open, hasClass('hud-events'))).toHaveLength(0);
     // Sin panel: cada cosa en su sitio y las fichas de vuelta.
     const closed = root({ panelOpen: false, menuOpen: false });
     expect(vfind(closed, hasClass('hud-side'))).toHaveLength(0);
     expect(vfind(closed, hasClass('hud-events'))).toHaveLength(1);
+  });
+
+  it('el rótulo del día no tapa al gatito con el que se habla: espera a que se cierre el panel', () => {
+    const { hud, root } = mkHud();
+    const panel = { panelOpen: true, menuOpen: false };
+    hud.newDay(2);
+    expect(vtext(root({ panelOpen: false, menuOpen: false }))).toContain('Día 2');
+    expect(vtext(root(panel))).not.toContain('Día 2');
   });
 
   it('con un panel, el único aviso que se ve es el peligro más reciente aunque llegue después un «+1»', () => {

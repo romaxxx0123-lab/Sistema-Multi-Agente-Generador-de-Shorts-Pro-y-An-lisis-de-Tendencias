@@ -1,19 +1,21 @@
 /**
- * OCÉANO low-poly: una malla cuadrada centrada en el barco, con celdas finas cerca (núcleo
+ * OCÉANO de dibujos: una malla cuadrada centrada en el barco, con celdas finas cerca (núcleo
  * uniforme) que crecen geométricamente hacia el horizonte (≈ 3 km), desplazada en el vertex
  * shader con las olas de Gerstner de `waves.ts`.
  *
- * Material: `MeshPhongMaterial` con sombreado plano extendido con `onBeforeCompile`, para heredar
+ * Material: `MeshPhongMaterial` extendido con `onBeforeCompile`, para heredar
  * luces, sombras del barco y niebla de three.js. Añade:
  *  - color por altura (seno = agua profunda, cresta = agua clara) con la paleta de la región,
- *  - espuma por cara (varying `flat`): crestas con viento, costados, ola de proa, brazos de
+ *  - espuma: crestas con viento, costados, ola de proa, brazos de
  *    Kelvin y estela de la hélice; con ruido que viaja con el agua,
+ *  - superficie lisa (normal exacta de la suma de olas, sin baldosas) y pinceladas claras y sueltas
+ *    cerca de la cámara, como el agua de los dibujos,
  *  - reflejo del cielo con Fresnel, contraluz en crestas y manchas de sargazo (región),
  *  - destellos del sol/luna acotados y apagados con el cielo cubierto (`uGlint`),
  *  - máscara: no se dibuja dentro del casco (la bodega está por debajo de la flotación).
  *
  * La malla se traslada en −x con el desplazamiento del agua (módulo una celda): así los vértices
- * cercanos siguen al agua y las facetas "pasan" junto al casco, reforzando la sensación de viaje.
+ * cercanos siguen al agua y las olas "pasan" junto al casco, reforzando la sensación de viaje.
  */
 import * as THREE from 'three';
 import type { Quality } from '../../game/types';
@@ -65,7 +67,7 @@ export function axisCoords(s: GridSpec): number[] {
   return [...outer.map((v) => -v).reverse(), ...pos, ...outer];
 }
 
-/** Rejilla plana (y = 0) con diagonales alternas: facetas más orgánicas. */
+/** Rejilla plana (y = 0) con diagonales alternas (sin una dirección preferente). */
 export function buildOceanGeometry(s: GridSpec): THREE.BufferGeometry {
   const ax = axisCoords(s);
   const n = ax.length;
@@ -127,10 +129,11 @@ uniform float uAmp;     // amplitud total
 uniform float uCrest;   // cantidad de espuma en crestas
 uniform float uAlgae;   // sargazos 0..1
 varying vec3 vOcWorld;
+varying vec3 vOcNrm;
 varying float vWake;
-flat varying float vFoam;
-flat varying float vShade;
-flat varying float vAlgae;
+varying float vFoam;
+varying float vShade;
+varying float vAlgae;
 `;
 
 const VERT_BEGIN = /* glsl */ `
@@ -141,9 +144,18 @@ vec3 dsp = gerstner(gW, hRaw);
 transformed += vec3(dsp.x, dsp.y + wakeBump(gW), dsp.z);
 vOcWorld = (modelMatrix * vec4(transformed, 1.0)).xyz;
 vShade = hRaw / max(uAmp, 0.05);
+{
+  // Normal lisa de la ola (pendiente exacta de la suma de senos): el mar es una lámina, no baldosas.
+  vec2 gr = vec2(0.0);
+  float rr = length(gW);
+  for (int i = 0; i < ${WAVE_COUNT}; i++) {
+    vec4 A = uWaveA[i];
+    gr += A.xy * (A.w * waveFade(i, rr) * A.z * cos(A.z * dot(A.xy, gW) + uWaveB[i].y));
+  }
+  vOcNrm = vec3(-gr.x, 1.0, -gr.y);
+}
 
 vec2 np = vec2(gW.x + uDrift, gW.y);
-float n2 = ocNoise(np / 1.5 + vec2(uNoiseT, 0.0));
 float foam = 0.0;
 float sf = uWake.x;
 float az = abs(gW.y);
@@ -175,9 +187,8 @@ if (dSt > 0.0) {
   foam += exp(-(arm2 * arm2) / (2.0 * sg2 * sg2)) * exp(-dSt / 45.0) * sf * 0.5;
 }
 vWake = foam;
-// Borreguitos: solo en las crestas más altas y con el ruido a favor (facetas sueltas, no mantos).
-float crest = sstep(0.55, 0.98, vShade) * uCrest * (0.1 + 1.3 * n2 * n2);
-vFoam = clamp(crest - 0.42, 0.0, 1.0) * 1.3;
+// Borreguitos: solo en las crestas más altas y con el ruido a favor (sueltos, no mantos).
+vFoam = sstep(0.55, 0.98, vShade) * uCrest; // cresta: la forma de la espuma la da el píxel
 vAlgae = uAlgae * sstep(0.66, 0.74, ocNoise(np / 24.0) * 0.5 + ocNoise(np / 6.0) * 0.5);
 `;
 
@@ -199,12 +210,14 @@ uniform float uReflect;
 uniform float uSSS;
 uniform float uDrift;
 uniform float uGlint;
+uniform float uNoiseT;
 uniform float uAmbScale;
 varying vec3 vOcWorld;
+varying vec3 vOcNrm;
 varying float vWake;
-flat varying float vFoam;
-flat varying float vShade;
-flat varying float vAlgae;
+varying float vFoam;
+varying float vShade;
+varying float vAlgae;
 float ocHullHW(float x) {
   float fi = (x - uHull.x) / (uHull.y - uHull.x) * ${(HULL_SAMPLES - 1).toFixed(1)};
   if (fi < 0.0 || fi > ${(HULL_SAMPLES - 1).toFixed(1)}) return -1.0;
@@ -220,14 +233,21 @@ const FRAG_MASK = /* glsl */ `
   if (ocHw > 0.0 && abs(ocLocal.z) < ocHw) discard;
 }
 // Espuma de la estela por píxel: bordes nítidos y orgánicos que viajan con el agua
-// (estilo "toon"); la de las crestas va por faceta.
-float ocFoam = vFoam;
+// (estilo "toon"); la de las crestas viene de los vértices.
+float ocFoam = 0.0;
+if (vFoam > 0.3) {
+  // Espuma de cresta por píxel: copos de borde limpio. (Antes se interpolaba entre vértices y cerca
+  // de la cámara era una mancha blanca borrosa.)
+  vec2 ocCp = vec2(vOcWorld.x + uDrift, vOcWorld.z);
+  float ocCn = 0.65 * ocNoise(ocCp / vec2(1.9, 1.2) + vec2(uNoiseT, 0.0)) + 0.35 * ocNoise(ocCp / 0.55);
+  ocFoam = smoothstep(0.0, 0.07, vFoam * (0.1 + 1.3 * ocCn * ocCn) - 0.42) * 0.9;
+}
 if (vWake > 0.02) {
   // (el ruido solo se calcula cerca de la estela: la mayor parte del mar se lo ahorra)
   vec2 ocNp = vec2(vOcWorld.x + uDrift, vOcWorld.z);
   float ocN = 0.55 * ocNoise(ocNp / 3.0) + 0.3 * ocNoise(ocNp / 1.2) + 0.15 * ocNoise(ocNp / 0.5);
   float ocW = vWake * (0.2 + 1.25 * ocN);
-  ocFoam = max(ocFoam, smoothstep(0.52, 0.6, ocW) * 0.92 + smoothstep(0.3, 0.52, ocW) * 0.22);
+  ocFoam = max(ocFoam, smoothstep(0.53, 0.57, ocW) * 0.7 + smoothstep(0.36, 0.41, ocW) * 0.22);
 }
 ocFoam = clamp(ocFoam, 0.0, 1.0);
 `;
@@ -238,6 +258,25 @@ const FRAG_COLOR = /* glsl */ `
   vec3 wc = mix(uDeep, uShallow, smoothstep(0.08, 0.95, sh));
   // Banda cartoon en las crestas: agua clara casi aguamarina antes de la espuma.
   wc = mix(wc, mix(uShallow, uFoamCol, 0.3), smoothstep(0.86, 0.94, sh) * 0.3);
+  // Aguas de dibujo: pinceladas claras y sueltas, solo cerca (de lejos serían ruido). Son las curvas
+  // donde se cruzan dos ruidos; el grosor se mide en metros (diferencia entre pendiente), así que
+  // no hay manchurrones donde el ruido se aplana, y se afila hasta desaparecer en las puntas.
+  float ocD = length(cameraPosition - vOcWorld);
+  if (ocD < 70.0) {
+    vec2 rp = vec2(vOcWorld.x + uDrift, vOcWorld.z);
+    float rf = ocNoise(rp / vec2(3.4, 1.8) + vec2(uNoiseT * 0.6, 0.0)) - ocNoise(rp / vec2(2.3, 1.5) + vec2(7.3, uNoiseT * 0.5));
+    vec2 rx = dFdx(rp);
+    vec2 ry = dFdy(rp);
+    float rj = rx.x * ry.y - rx.y * ry.x;
+    float fx = dFdx(rf);
+    float fy = dFdy(rf);
+    float rg = length(vec2(fx * ry.y - fy * rx.y, fy * rx.x - fx * ry.x)) / max(abs(rj), 1e-7);
+    float rw = 0.085 * smoothstep(0.48, 0.74, ocNoise(rp / 2.6 + vec2(3.7, 11.0)));
+    float rl = (1.0 - smoothstep(rw * 0.55, rw + 0.012, abs(rf) / max(rg, 0.05))) * smoothstep(0.06, 0.2, rg) * step(0.004, rw);
+    // De lejos la pincelada mide menos de un píxel: se funde en vez de centellear.
+    rl *= clamp(rw / max(length(rx) + length(ry), 1e-4) * 1.4, 0.0, 1.0);
+    wc = mix(wc, mix(uShallow, uFoamCol, 0.6), rl * 0.42 * (1.0 - smoothstep(20.0, 70.0, ocD)));
+  }
   wc = mix(wc, uAlgaeCol, vAlgae * 0.75);
   wc = mix(wc, uFoamCol, ocFoam);
   diffuseColor.rgb = wc;
@@ -246,8 +285,7 @@ const FRAG_COLOR = /* glsl */ `
 
 const FRAG_REFLECT = /* glsl */ `
 {
-  vec3 ocN = normalize(cross(dFdx(vOcWorld), dFdy(vOcWorld)));
-  if (ocN.y < 0.0) ocN = -ocN;
+  vec3 ocN = normalize(vOcNrm);
   vec3 ocV = normalize(cameraPosition - vOcWorld);
   float ocF = 0.02 + 0.98 * pow(1.0 - clamp(dot(ocN, ocV), 0.0, 1.0), 5.0);
   vec3 ocR = reflect(-ocV, ocN);
@@ -275,7 +313,11 @@ const FRAG_REFLECT = /* glsl */ `
 const FRAG_GLINT = /* glsl */ `
 {
   reflectedLight.indirectDiffuse *= uAmbScale;
+  // Cerca de la cámara el sol no deja una mancha blanca difusa: se parte en chispas de borde limpio.
+  vec2 ocGp = vec2(vOcWorld.x + uDrift, vOcWorld.z);
+  float ocSpark = smoothstep(0.56, 0.62, 0.6 * ocNoise(ocGp / vec2(0.8, 0.42) + vec2(uNoiseT * 3.0, 0.0)) + 0.4 * ocNoise(ocGp / 0.27 - vec2(0.0, uNoiseT * 2.0)));
   reflectedLight.directSpecular *= uGlint;
+  reflectedLight.directSpecular *= mix(ocSpark, 1.0, smoothstep(35.0, 110.0, length(cameraPosition - vOcWorld)));
   float ocM = max(max(reflectedLight.directSpecular.r, reflectedLight.directSpecular.g), reflectedLight.directSpecular.b);
   if (ocM > 1.0) reflectedLight.directSpecular *= (2.0 - 1.0 / ocM) / ocM;
 }
@@ -344,9 +386,8 @@ export class Ocean {
     this.material = new THREE.MeshPhongMaterial({
       color: 0xffffff,
       specular: new THREE.Color('#9fb6bf'),
-      // Brillo muy concentrado: con facetas planas, destellos sueltos en lugar de un reflejo difuso.
-      shininess: 1400,
-      flatShading: true,
+      // Brillo concentrado: destellos sueltos en las olas en lugar de un reflejo difuso.
+      shininess: 900,
     });
     this.material.onBeforeCompile = (shader) => {
       Object.assign(shader.uniforms, this.uniforms);
@@ -358,13 +399,13 @@ export class Ocean {
         .replace('#include <clipping_planes_fragment>', `#include <clipping_planes_fragment>\n${FRAG_MASK}`)
         .replace('#include <color_fragment>', `#include <color_fragment>\n${FRAG_COLOR}`)
         // La espuma flota casi plana: se suaviza su normal para que no se vea a "baldosas" con mar gruesa.
-        .replace('#include <normal_fragment_maps>', '#include <normal_fragment_maps>\nnormal = normalize(mix(normal, normalize((viewMatrix * vec4(0.0, 1.0, 0.0, 0.0)).xyz), ocFoam * 0.8));')
+        .replace('#include <normal_fragment_maps>', '#include <normal_fragment_maps>\nnormal = normalize((viewMatrix * vec4(mix(normalize(vOcNrm), vec3(0.0, 1.0, 0.0), ocFoam * 0.8), 0.0)).xyz);')
         .replace('#include <lights_phong_fragment>', '#include <lights_phong_fragment>\nmaterial.specularStrength = 1.0 - ocFoam * 0.85;')
         .replace('#include <lights_fragment_end>', `#include <lights_fragment_end>\n${FRAG_GLINT}`)
         .replace('#include <opaque_fragment>', `${FRAG_REFLECT}\n#include <opaque_fragment>`)
         .replace('#include <lights_fragment_begin>', withoutPointLights(THREE.ShaderChunk.lights_fragment_begin));
     };
-    this.material.customProgramCacheKey = () => 'ciudad-flotante-oceano-v5';
+    this.material.customProgramCacheKey = () => 'ciudad-flotante-oceano-v12';
     this.mesh = new THREE.Mesh(buildOceanGeometry(this.spec), this.material);
     this.mesh.name = 'oceano';
     // El agua en reposo está a la altura de la línea de flotación: así coincide con

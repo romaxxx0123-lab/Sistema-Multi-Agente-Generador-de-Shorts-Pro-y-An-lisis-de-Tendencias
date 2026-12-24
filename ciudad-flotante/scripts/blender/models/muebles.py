@@ -13,109 +13,16 @@ se crea en Blender en (x, −z, y). Origen en el centro de la planta, a ras de s
 import math
 
 import bmesh
-from mathutils import Vector
+
+from mathutils.kdtree import KDTree
 
 import cf
+from gj import *  # noqa: F401,F403
 
-# Colores del procedimental (props.ts) para que el resto del barco siga casando.
-WOOD = '#9c6b43'
-WOOD_DARK = '#6e4a2e'
-WOOD_LIGHT = '#c8995f'
-IRON = '#3a3f44'
-CAST = '#2b2f33'
-BRASS = '#c9a35a'
-CLOTH_WHITE = '#f1ece0'
-CANVAS = 'canvas'
-STEEL = 'metal'
-STEEL_DARK = 'metalDark'
+MAX_TRIS = 6000
 
-
-# ---------------------------------------------------------------- ayudas en coordenadas del juego
-
-def B(x, y, z):
-    """Punto del juego → Blender."""
-    return (x, -z, y)
-
-
-def gbox(x0, y0, z0, x1, y1, z1, color, bev=0.0, seg=1, name='caja'):
-    ob = cf.box((x1 - x0, z1 - z0, y1 - y0), at=((x0 + x1) / 2, -(z0 + z1) / 2, y0), color=color, name=name)
-    if bev:
-        cf.bevel(ob, bev, seg)
-    return ob
-
-
-def gcyl(x, y0, z, r, h, seg=8, color=STEEL, r2=None):
-    """Cilindro vertical (eje y del juego) desde y0."""
-    return cf.cylinder(r, h, seg, at=(x, -z, y0), color=color, r2=r2)
-
-
-def gcylx(x0, x1, y, z, r, seg=8, color=STEEL):
-    """Cilindro a lo largo del eje x del juego."""
-    return cf.cylinder(r, x1 - x0, seg, at=(x0, -z, y), color=color, rot=(0, 90, 0))
-
-
-def gcylz(x, y, z0, z1, r, seg=8, color=STEEL):
-    """Cilindro a lo largo del eje z del juego (de z0 a z1)."""
-    return cf.cylinder(r, z1 - z0, seg, at=(x, -z0, y), color=color, rot=(90, 0, 0))
-
-
-def glathe(x, y0, z, profile, seg=8, color=WOOD):
-    return cf.lathe(profile, seg=seg, at=(x, -z, y0), color=color)
-
-
-def gsphere(x, y, z, r, color, subdiv=1, scale=None):
-    return cf.sphere(r, at=B(x, y, z), color=color, subdiv=subdiv, scale=scale)
-
-
-def gtube(points, r, seg=6, color=STEEL, cap=True):
-    return cf.tube([B(*p) for p in points], r, seg=seg, color=color, cap=cap)
-
-
-def between(a, b, r, seg=6, color=STEEL):
-    """Cilindro entre dos puntos del juego."""
-    pa, pb = Vector(B(*a)), Vector(B(*b))
-    d = pb - pa
-    ob = cf.cylinder(r, d.length, seg, color=color)
-    q = Vector((0, 0, 1)).rotation_difference(d.normalized())
-    ob.rotation_mode = 'QUATERNION'
-    ob.rotation_quaternion = q
-    ob.location = pa
-    cf.bake_transform(ob)
-    return ob
-
-
-def extrude_x(profile, x0, x1, color, name='perfil'):
-    """
-    Prisma a lo largo del eje x del juego: `profile` [(z, y), …] es la sección en el plano z-y del
-    juego (cualquier sentido), extruida de x0 a x1.
-    """
-    bm = bmesh.new()
-    vs = [bm.verts.new((x0, -z, y)) for z, y in profile]
-    f = bm.faces.new(vs)
-    ext = bmesh.ops.extrude_face_region(bm, geom=[f])
-    top = [e for e in ext['geom'] if isinstance(e, bmesh.types.BMVert)]
-    bmesh.ops.translate(bm, vec=(x1 - x0, 0, 0), verts=top)
-    bmesh.ops.recalc_face_normals(bm, faces=bm.faces)
-    return cf.paint(cf._link(name, bm), color)
-
-
-def soft(ob, bev=0.03, levels=1):
-    """Cojín o almohada: bisel y una subdivisión (bordes blandos, facetado low-poly)."""
-    cf.bevel(ob, bev, 1, angle=30)
-    m = ob.modifiers.new('blando', 'SUBSURF')
-    m.levels = levels
-    m.render_levels = levels
-    return cf.apply_modifiers(ob)
-
-
-def deform(ob, fn):
-    """Desplaza cada vértice: fn(x, y, z) del juego → (x, y, z) del juego."""
-    for v in ob.data.vertices:
-        x, y, z = v.co.x, v.co.z, -v.co.y
-        nx, ny, nz = fn(x, y, z)
-        v.co = (nx, -nz, ny)
-    ob.data.update()
-    return ob
+extrude_x = slab_x
+ORANGE = '#c98445'   # madera barnizada clara (cuarterones, cajones)
 
 
 def turned_leg(x, z, h, r, color=WOOD_DARK, seg=8, light=False):
@@ -140,158 +47,286 @@ def wood_jitter(objs, amount=0.06, seed=1):
 
 # ---------------------------------------------------------------- piezas de cama
 
-def mattress(x0, x1, z0, z1, y0, y1, color=CANVAS):
-    ob = gbox(x0, y0, z0, x1, y1, z1, color)
-    cf.bevel(ob, 0.035, 2, angle=30)
-    # costura: franja algo más oscura a media altura del canto
-    cf.paint(ob, color, lambda p: abs(p.normal.z) < 0.4 and abs(p.center.z - (y0 + y1) / 2) < 0.02, f=0.88)
+def mattress(x0, x1, z0, z1, y0, y1, color=CANVAS, rim=True, seg=3):
+    ob = gbox(x0, y0, z0, x1, y1, z1, color, 0.04, seg)
+    if not rim:
+        return cf.mate(ob)
+    # vivo a media altura del canto
+    ym = (y0 + y1) / 2
+    e = 0.004
+    rim = cf.rounded([(x0 - e, z0 - e), (x1 + e, z0 - e), (x1 + e, z1 + e), (x0 - e, z1 + e)], 0.05, 3, closed=True)
+    return cf.mate(ob, slab_y(rim, ym - 0.007, ym + 0.007, '#d8c9a6', 0.003))
+
+
+def pillow(x0, x1, z0, z1, y0, y1, color=CLOTH_WHITE, piping='#7fb7dd', n=8, m=12, flat=4, k=0.45):
+    """Almohada gordita: esquinas en pico, barriga y vivo de color."""
+    cx, cz, cy = (x0 + x1) / 2, (z0 + z1) / 2, (y0 + y1) / 2 + 0.008
+    hx, hz, hy = (x1 - x0) / 2, (z1 - z0) / 2, (y1 - y0) / 2 + 0.018
+    k_ = k
+    bm = bmesh.new()
+    top, bot = [], []
+    for i in range(n + 1):
+        u = -1 + 2 * i / n
+        ra, rb = [], []
+        for k in range(m + 1):
+            v = -1 + 2 * k / m
+            # los lados se meten un poco entre los picos
+            px = cx + hx * u * (1 - 0.07 * (1 - v * v))
+            pz = cz + hz * v * (1 - 0.05 * (1 - u * u))
+            t = max(0.0, (1 - abs(u) ** flat) * (1 - abs(v) ** flat)) ** k_
+            a = bm.verts.new(B(px, cy + hy * t, pz))
+            ra.append(a)
+            rb.append(a if t == 0.0 else bm.verts.new(B(px, cy - hy * t * 0.8, pz)))
+        top.append(ra)
+        bot.append(rb)
+    for i in range(n):
+        for k in range(m):
+            for g, sgn in ((top, 1), (bot, -1)):
+                f = bm.faces.new((g[i][k], g[i + 1][k], g[i + 1][k + 1], g[i][k + 1]))
+                f.normal_update()
+                if f.normal.z * sgn < 0:
+                    f.normal_flip()
+    if not piping:
+        return cf.mate(cf.paint(cf._link('almohada', bm), color))
+    rim = [top[i][0].co for i in range(n + 1)] + [top[n][k].co for k in range(1, m + 1)] + [top[i][m].co for i in range(n - 1, -1, -1)] + [top[0][k].co for k in range(m - 1, -1, -1)]
+    rim = [tuple(p) for p in rim]
+    ob = cf.paint(cf._link('almohada', bm), color)
+    # vivo de color en la costura
+    return cf.mate(ob, cf.sweep(rim, 0.008, seg=5, color=piping, caps=False, name='vivo'))
+
+
+def loft_x(rows, color, name='tela'):
+    """Superficie que pasa por filas de puntos [(x, y, z), …] del juego (telas)."""
+    bm = bmesh.new()
+    vs = [[bm.verts.new(B(*p)) for p in row] for row in rows]
+    for a, b in zip(vs, vs[1:]):
+        for k in range(len(a) - 1):
+            bm.faces.new((a[k], b[k], b[k + 1], a[k + 1]))
+    bmesh.ops.recalc_face_normals(bm, faces=bm.faces)
+    return cf.paint(cf._link(name, bm), color)
+
+
+def outward(ob, up=True):
+    """Asegura que la tela mira hacia arriba (recalc_face_normals no siempre acierta con una lámina)."""
+    s = sum(p.normal.z * p.area for p in ob.data.polygons)
+    if (s < 0) == up:
+        ob.data.flip_normals()
+        ob.data.update()
     return ob
 
 
-def pillow(x0, x1, z0, z1, y0, y1, color=CLOTH_WHITE):
-    ob = gbox(x0, y0, z0, x1, y1, z1, color)
-    soft(ob, min(0.04, (y1 - y0) * 0.4), 1)
-    # aplasta un poco las esquinas (almohada, no ladrillo)
-    cx, cz = (x0 + x1) / 2, (z0 + z1) / 2
-    hx, hz = (x1 - x0) / 2, (z1 - z0) / 2
-    cy = (y0 + y1) / 2
-
-    def f(x, y, z):
-        k = (abs(x - cx) / hx) ** 2 * (abs(z - cz) / hz) ** 2
-        return x, cy + (y - cy) * (1 - 0.55 * k), z
-    return deform(ob, f)
-
-
-def blanket(xa, xb, half_w, top, drop, color, cuff=CLOTH_WHITE, front_only=True, seed=1):
+def blanket(xa, xb, half_w, top, drop, color, cuff=CLOTH_WHITE, front_only=True, seed=1, fine=4, cell=0.235):
     """
-    Manta sobre el colchón de xa a xb: arriba plana en y = `top`, cae por el frente (z−) hasta y =
-    `drop` con un borde ondulado y, si no es `front_only`, también por detrás. Embozo blanco
-    doblado en xa. Devuelve [manta, embozo].
+    Edredón mullido sobre el colchón de xa a xb: acolchado en rombos anchos (bultos y pespuntes en la
+    forma), cae por el frente (z−) hasta y = `drop` con el borde ondulado y se remete por detrás.
+    Embozo blanco, gordo y doblado, en xa. Devuelve [edredón, embozo].
     """
-    t = 0.022
-    zf = -half_w
-    zb = half_w
+    zf, zb = -half_w, half_w
     back_drop = drop if not front_only else top - 0.08
-    # sección (z, y) por fuera, de detrás a delante
-    prof = [
-        (zb + 0.02, back_drop), (zb + 0.012, top - 0.05), (zb - 0.01, top - 0.005), (zb - 0.06, top),
-        (zf + 0.06, top), (zf + 0.01, top - 0.005), (zf - 0.012, top - 0.05), (zf - 0.018, (top + drop) / 2), (zf - 0.024, drop),
-    ]
-    n = 7
-    bm = bmesh.new()
+    base = top - 0.006
+    prof = cf.rounded([(zb + 0.008, back_drop), (zb + 0.012, base), (zf - 0.014, base), (zf - 0.026, drop)], [0, 0.05, 0.05, 0], 3)
+    # remuestreo uniforme de la sección (unas 20 columnas)
+    L = [0.0]
+    for p, q in zip(prof, prof[1:]):
+        L.append(L[-1] + math.dist(p, q))
+    lanes = max(2, round(L[-1] / cell))
+    m = lanes * fine        # las costuras caen justo en una columna de vértices
+    sec = []
+    for i in range(m + 1):
+        s = L[-1] * i / m
+        j = max(k for k in range(len(L) - 1) if L[k] <= s + 1e-9)
+        t = (s - L[j]) / max(1e-9, L[j + 1] - L[j])
+        p, q = prof[j], prof[j + 1]
+        d = math.dist(p, q) or 1
+        sec.append((p[0] + (q[0] - p[0]) * t, p[1] + (q[1] - p[1]) * t, (q[1] - p[1]) / d, -(q[0] - p[0]) / d, s))
+    cols = max(2, round((xb - xa) / cell))
+    n = cols * fine
     rows = []
     for i in range(n + 1):
-        x = xa + (xb - xa) * i / n
+        f = i / n
+        x = xa + (xb - xa) * f
         row = []
-        for k, (z, y) in enumerate(prof):
-            # borde ondulado: solo los vértices del faldón
-            wave = 0.0
-            if k == len(prof) - 1 or (k == 0 and not front_only):
-                wave = 0.012 * math.sin(x * 5.5 + seed) + 0.006 * math.sin(x * 11.0 + 2 * seed)
-            row.append(bm.verts.new(B(x, y + wave, z - (wave * 0.4 if k == len(prof) - 1 else 0))))
+        for z, y, nz, ny, s in sec:
+            g = s / L[-1]
+            puff = 0.03 * (abs(math.sin(math.pi * cols * f)) ** 0.75) * (abs(math.sin(math.pi * lanes * g)) ** 0.75) * (1 - 0.7 * max(0.0, g - 0.85) / 0.15) - 0.003
+            hem = max(0.0, g - 0.8) / 0.2
+            wave = (0.02 * math.sin(x * 9 + seed) + 0.008 * math.sin(x * 19 + 2 * seed)) * hem
+            row.append((x, y + ny * puff + wave * 0.5, z - abs(nz) * puff - abs(wave) * 0.6))
+        # vuelta del dobladillo
+        lx, ly, lz = row[-1]
+        row.append((lx, ly + 0.004, lz + 0.022))
         rows.append(row)
-    for i in range(n):
-        a, b = rows[i], rows[i + 1]
-        for k in range(len(prof) - 1):
-            bm.faces.new((a[k], b[k], b[k + 1], a[k + 1]))
-    bmesh.ops.recalc_face_normals(bm, faces=bm.faces)
-    ob = cf.paint(cf._link('manta', bm), color)
-    m = ob.modifiers.new('grosor', 'SOLIDIFY')
-    m.thickness = t
-    m.offset = -1
-    cf.apply_modifiers(ob)
-    cf.paint(ob, color)
-    # cuadrícula de pespuntes: caras alternas algo más oscuras
-    cf.paint(ob, color, lambda p: p.normal.z > 0.6 and (int((p.center.x - xa) / ((xb - xa) / n)) % 2 == 0), f=0.92)
-    # embozo: la sábana doblada sobre la manta en la cabecera
-    cprof = [(zb - 0.02, top - 0.03), (zb - 0.02, top + 0.012), (zf + 0.0, top + 0.012), (zf - 0.03, top - 0.02), (zf - 0.035, top - 0.09)]
-    cuff_ob = None
-    bm = bmesh.new()
-    rows = []
-    for x in (xa - 0.13, xa - 0.06, xa + 0.005):
-        rows.append([bm.verts.new(B(x, y + (0.012 if 0 < k < len(cprof) - 1 and x > xa - 0.1 else 0), z)) for k, (z, y) in enumerate(cprof)])
-    for i in range(len(rows) - 1):
-        for k in range(len(cprof) - 1):
-            bm.faces.new((rows[i][k], rows[i + 1][k], rows[i + 1][k + 1], rows[i][k + 1]))
-    bmesh.ops.recalc_face_normals(bm, faces=bm.faces)
-    cuff_ob = cf.paint(cf._link('embozo', bm), cuff)
-    m = cuff_ob.modifiers.new('grosor', 'SOLIDIFY')
-    m.thickness = 0.02
-    m.offset = -1
-    cf.apply_modifiers(cuff_ob)
-    cf.paint(cuff_ob, cuff)
-    return [ob, cuff_ob]
+    x0, x1 = rows[0], rows[-1]
+    rows = [[(x - 0.004, y - 0.03, z + 0.01) for x, y, z in x0], *rows, [(x + 0.012, y - 0.03, z + 0.008) for x, y, z in x1]]
+    quilt = outward(loft_x(rows, color, 'edredon'))
+    # pespuntes hondos y centros claros: la tela es mate y el acolchado se tiene que leer por color
+    wide = len(rows[0])
+    # por posición (la más cercana): cf._link puede reordenar los vértices
+    grid = [(i - 1, j, B(*p)) for i, row in enumerate(rows) for j, p in enumerate(row)]
+    tree = KDTree(len(grid))
+    for k, (_, _, p) in enumerate(grid):
+        tree.insert(p, k)
+    tree.balance()
+    attr = cf._color_layer(quilt.data)
+    for loop in quilt.data.loops:
+        i, j, _ = grid[tree.find(quilt.data.vertices[loop.vertex_index].co)[1]]
+        seam = i % fine == 0 or (j < wide - 1 and j % fine == 0)
+        mid = i % fine == fine // 2 and j % fine == fine // 2
+        q = attr.data[loop.index].color
+        k = 0.6 if seam else 1.12 if mid else 1.0
+        attr.data[loop.index].color = (min(1, q[0] * k), min(1, q[1] * k), min(1, q[2] * k), q[3])
+    # embozo: rollo blando de sábana a lo ancho, con caída por delante
+    cprof = cf.rounded([(zb + 0.004, top - 0.05), (zb + 0.006, top), (zf - 0.02, top), (zf - 0.034, top - 0.13)], [0, 0.04, 0.05, 0], 3)
+    crow = []
+    w = 0.15
+    for i in range(7):
+        a = math.pi * i / 6
+        dx, dy = -w / 2 * math.cos(a), 0.026 * math.sin(a) ** 0.7
+        row = []
+        for z, y in cprof:
+            side = z < zf - 0.012
+            row.append((xa - w / 2 + 0.02 + dx, y + (0 if side else dy) + 0.003 * math.sin(z * 14), z - (dy if side else 0)))
+        crow.append(row)
+    return cf.mate(quilt, outward(loft_x(crow, cuff, 'embozo')))
 
 
-def post(x, z, h, r, color=WOOD_DARK, finial=True, seg=8, subdiv=1):
-    """Poste de cama torneado con remate de bola."""
-    p = [(0.0, 0.0), (r * 1.15, 0.0), (r * 1.15, 0.05), (r * 0.9, 0.08), (r * 0.9, h - 0.12), (r * 1.15, h - 0.09), (r * 1.15, h - 0.05), (r * 0.7, h - 0.03), (0.0, h - 0.03)]
-    parts = [glathe(x, 0, z, p, seg=seg, color=color)]
+def post(x, z, h, r, color=WOOD_DARK, finial=True, seg=12, subdiv=1):
+    """Poste de cama torneado con anillos y remate de bola."""
+    p = [(0.0, 0.0), (r * 1.2, 0.0), (r * 1.25, 0.03), (r * 1.1, 0.07), (r * 0.85, 0.1), (r * 0.95, h * 0.5), (r * 0.85, h - 0.14), (r * 1.2, h - 0.11), (r * 1.25, h - 0.085), (r * 1.15, h - 0.06), (r * 0.6, h - 0.035)]
     if finial:
-        parts.append(gsphere(x, h + 0.02, z, r * 1.25, color, subdiv=subdiv))
-    return parts
+        R = r * 1.3
+        for k in range(1, 7):
+            a = -math.pi / 2 + 0.45 + (math.pi - 0.45) * k / 6
+            p.append((max(0.0, R * math.cos(a)), h + 0.02 + R * math.sin(a)))
+        p[-1] = (0.0, p[-1][1])
+    else:
+        p.append((0.0, h - 0.03))
+    return [glathe(x, 0, z, p, seg=seg, color=color)]
 
 
 # ---------------------------------------------------------------- modelos
 
+def bed_frame(hx, hz, y0, seed):
+    return [
+        *plank(-hx + 0.04, y0, -hz + 0.0, hx - 0.04, y0 + 0.13, -hz + 0.055, WOOD, seed, 0.014, 0.03, 2, 'x', '-z'),
+        gbox(-hx + 0.04, y0, hz - 0.07, hx - 0.04, y0 + 0.12, hz - 0.02, WOOD),
+        gbox(-hx + 0.08, y0 + 0.06, -hz + 0.05, hx - 0.08, y0 + 0.1, hz - 0.07, WOOD_DARK, 0.0),
+    ]
+
+
+def arch(z, y0, side, top, n=12):
+    """Tablero de cabecero (z, y): recto a los lados y con la parte de arriba en arco."""
+    pts = [(-z, y0), (z, y0)]
+    for i in range(n + 1):
+        t = math.pi * i / n
+        pts.append((z * math.cos(t), side + (top - side) * math.sin(t) ** 0.8))
+    return pts
+
+
 def cama():
-    """Cama del camarote (colisionador 1,0 × 0,5 × 0,55; colchón a 0,41; manta a 0,45)."""
+    """Cama del camarote (colisionador 1,0 × 0,5 × 0,55; colchón a 0,41; edredón a 0,45)."""
+    lod(0.85)
     hx, hz = 1.0, 0.5
     y0 = 0.14
-    parts = []
-    # bastidor: largueros y travesaños biselados sobre patas torneadas
-    frame = [
-        gbox(-hx + 0.04, y0, -hz + 0.02, hx - 0.04, y0 + 0.12, -hz + 0.07, WOOD, 0.012),
-        gbox(-hx + 0.04, y0, hz - 0.07, hx - 0.04, y0 + 0.12, hz - 0.02, WOOD, 0.012),
-        gbox(-hx + 0.08, y0 + 0.06, -hz + 0.07, hx - 0.08, y0 + 0.1, hz - 0.07, WOOD_DARK),
-    ]
-    parts += wood_jitter(frame, 0.05, 11)
-    # cabecero en arco con cuarterones y postes torneados (x = −hx), piecero bajo (x = +hx)
-    head = extrude_x([(-hz + 0.04, 0.12), (hz - 0.04, 0.12), (hz - 0.04, 0.8), (hz * 0.55, 0.9), (0, 0.95), (-hz * 0.55, 0.9), (-hz + 0.04, 0.8)], -hx - 0.01, -hx + 0.05, WOOD)
-    cf.bevel(head, 0.01)
-    cf.jitter_colors(head, 0.05, 3)
-    parts.append(head)
-    for zc in (-0.2, 0.2):
-        parts.append(gbox(-hx + 0.05, 0.38, zc - 0.15, -hx + 0.07, 0.74, zc + 0.15, WOOD_DARK, 0.006))
-    foot = extrude_x([(-hz + 0.04, 0.12), (hz - 0.04, 0.12), (hz - 0.04, 0.56), (0, 0.6), (-hz + 0.04, 0.56)], hx - 0.06, hx, WOOD)
-    cf.bevel(foot, 0.01)
-    parts.append(foot)
+    parts = bed_frame(hx, hz, y0, 11)
+    # cabecero en arco con dos cuarterones en relieve y piecero bajo, entre postes torneados
+    head = slab_x(arch(hz - 0.035, 0.12, 0.8, 0.96), -hx - 0.015, -hx + 0.05, WOOD, 0.016, 2)
+    foot = slab_x(arch(hz - 0.035, 0.12, 0.52, 0.61), hx - 0.065, hx, WOOD, 0.016, 2)
+    parts += [head, foot]
+    for zc in (-0.21, 0.21):
+        parts.append(gbox(-hx + 0.045, 0.5, zc - 0.17, -hx + 0.066, 0.77, zc + 0.17, ORANGE, 0.01, 2))
+        parts.append(gbox(hx - 0.012, 0.24, zc - 0.17, hx + 0.012, 0.48, zc + 0.17, ORANGE, 0.01, 2))
     for zc in (-hz + 0.03, hz - 0.03):
-        parts += post(-hx + 0.02, zc, 0.98, 0.04)
-        parts += post(hx - 0.03, zc, 0.62, 0.035)
-    # colchón (arriba en 0,41), manta (0,45) con embozo y almohada mullida
-    parts.append(mattress(-hx + 0.07, hx - 0.07, -hz + 0.05, hz - 0.05, y0 + 0.11, y0 + 0.27))
-    parts += blanket(-hx * 0.25, hx - 0.07, hz - 0.05, y0 + 0.31, y0 + 0.04, '#2a9d8f', seed=1)
-    parts.append(pillow(-hx + 0.1, -hx + 0.5, -hz * 0.62, hz * 0.62, y0 + 0.25, y0 + 0.4))
+        parts += post(-hx + 0.02, zc, 0.98, 0.042)
+        parts += post(hx - 0.03, zc, 0.62, 0.04)
+    # colchón (arriba en 0,41), edredón (0,45) con embozo y almohada gordita
+    parts += mattress(-hx + 0.07, hx - 0.07, -hz + 0.05, hz - 0.05, y0 + 0.11, y0 + 0.27)
+    parts += blanket(-hx * 0.25, hx - 0.075, hz - 0.044, y0 + 0.31, y0 + 0.03, '#23a596', seed=1)
+    parts += (pillow(-hx + 0.09, -hx + 0.5, -hz * 0.72, hz * 0.72, y0 + 0.27, y0 + 0.41))
+    lod(1)
     return cf.model(parts, 'prop_cama')
+
+
+def mesita():
+    """
+    Mesilla (0,25 × 0,25; tablero a 0,58): cajón con pomo, balda con libros, farolillo de latón (la
+    llama la pone props.ts en (−0,06, 0,63, 0,02)) y dos libros encima.
+    """
+    hx, hz, h = 0.25, 0.25, 0.58
+    p = []
+    for sx in (-1, 1):
+        for sz in (-1, 1):
+            x, z = sx * (hx - 0.03), sz * (hz - 0.03)
+            p.append(glathe(x, 0, z, [(0.0, 0.0), (0.018, 0.0), (0.027, 0.03), (0.02, 0.07), (0.026, 0.12), (0.0, 0.12)], seg=12, color=WOOD_DARK))
+            p.append(gbox(x - 0.026, 0.11, z - 0.026, x + 0.026, h - 0.03, z + 0.026, WOOD_DARK, 0.008))
+    p.append(gbox(-hx + 0.02, 0.12, -hz + 0.02, hx - 0.02, 0.15, hz - 0.02, WOOD, 0.008))
+    p.append(gbox(-hx + 0.02, 0.33, -hz + 0.025, hx - 0.02, h - 0.03, hz - 0.01, WOOD, 0.0))
+    p.append(gbox(-hx + 0.03, 0.14, hz - 0.03, hx - 0.03, 0.34, hz - 0.015, WOOD, 0.0))
+    p.append(gbox(-hx + 0.055, 0.35, -hz - 0.012, hx - 0.055, h - 0.05, -hz + 0.03, ORANGE, 0.012, 2))
+    p.append(lathe_along((0, 0.45, -hz - 0.008), (0, 0.45, -hz - 0.055), [(0.0, 0.0), (0.02, 0.0), (0.02, 0.14), (0.01, 0.28), (0.011, 0.45), (0.024, 0.65), (0.022, 0.88), (0.0, 1.0)], seg=12, color=BRASS))
+    p += plank(-hx - 0.015, h - 0.035, -hz - 0.02, hx + 0.015, h, hz + 0.01, WOOD_LIGHT, 71, 0.013, 0.0, 2)
+    # libros de pie en la balda
+    for k, (c, t, ht) in enumerate((('#3f7fc0', 0.045, 0.15), ('#e2b13c', 0.035, 0.135), (RED, 0.05, 0.155))):
+        p += book(-0.16 + k * 0.058, 0.15, -hz + 0.06, t, ht, 0.15, c, True)
+    # libros tumbados y farolillo
+    p += rot_g(book(0.115, h, 0.0, 0.17, 0.04, 0.22, '#3f7fc0'), 'y', 8, (0.115, 0, 0))
+    p += rot_g(book(0.115, h + 0.04, 0.0, 0.15, 0.032, 0.19, RED), 'y', -14, (0.115, 0, 0))
+    lx, lz = -0.06 - 0.0, 0.02
+    p.append(glathe(lx, h, lz, [(0.0, 0.0), (0.066, 0.0), (0.07, 0.012), (0.058, 0.024), (0.05, 0.03), (0.056, 0.045), (0.05, 0.054), (0.0, 0.054)], seg=18, color=BRASS))
+    p.append(glathe(lx, h + 0.155, lz, [(0.0, 0.004), (0.058, 0.0), (0.066, 0.008), (0.045, 0.035), (0.024, 0.045), (0.024, 0.06), (0.03, 0.066), (0.0, 0.074)], seg=18, color=BRASS))
+    for k in range(4):
+        a = math.pi / 4 + k * math.pi / 2
+        c, s_ = math.cos(a), math.sin(a)
+        p.append(gtube([(lx + c * 0.052, h + 0.045, lz + s_ * 0.052), (lx + c * 0.068, h + 0.1, lz + s_ * 0.068), (lx + c * 0.055, h + 0.165, lz + s_ * 0.055)], 0.0045, seg=6, color=BRASS, sub=3))
+    p.append(gtube([(lx - 0.05, h + 0.18, lz), (lx - 0.045, h + 0.235, lz), (lx, h + 0.265, lz), (lx + 0.045, h + 0.235, lz), (lx + 0.05, h + 0.18, lz)], 0.005, seg=6, color=BRASS, sub=3))
+    lod(1)
+    return cf.model(p, 'prop_mesita')
+
+
+def book(cx, y0, cz, w, h, d, color, standing=False):
+    """Libro: tapas con canto redondeado, lomo y páginas crema (lomo hacia −z si está de pie; a −x tumbado)."""
+    x0, x1, z0, z1 = cx - w / 2, cx + w / 2, cz - d / 2, cz + d / 2
+    if standing:
+        z0, z1 = cz - 0.02, cz - 0.02 + d
+        t = 0.007
+        return [
+            gbox(x0, y0, z0, x1, y0 + h, z0 + 0.016, color, 0.006),
+            gbox(x0, y0, z0 + 0.008, x0 + t, y0 + h, z1, color, 0.0),
+            gbox(x1 - t, y0, z0 + 0.008, x1, y0 + h, z1, color, 0.0),
+            gbox(x0 + t, y0 + 0.004, z0 + 0.01, x1 - t, y0 + h - 0.008, z1 - 0.006, CREAM, 0.0),
+            gbox(x0 - 0.001, y0 + h * 0.68, z0 - 0.002, x1 + 0.001, y0 + h * 0.78, z0 + 0.012, CREAM, 0.0),
+        ]
+    t = 0.007
+    return [
+        gbox(x0, y0, z0, x1, y0 + t, z1, color, 0.0),
+        gbox(x0, y0 + h - t, z0, x1, y0 + h, z1, color, 0.0),
+        gbox(x0 - 0.004, y0, z0, x0 + 0.014, y0 + h, z1, color, 0.006),
+        gbox(x0 + 0.01, y0 + t, z0 + 0.006, x1 - 0.006, y0 + h - t, z1 - 0.006, CREAM, 0.0),
+    ]
 
 
 def litera():
     """Litera del dormitorio (1,0 × 0,5 × 1,9; colchones a 0,49 y 1,49)."""
     hx, hz, h = 1.0, 0.5, 1.9
+    lod(0.5)
     parts = []
     # cuatro postes torneados de suelo a remate
     for sx in (-1, 1):
         for sz in (-1, 1):
-            parts += post(sx * (hx - 0.04), sz * (hz - 0.04), h - 0.02, 0.042, seg=6, subdiv=0)
+            parts += post(sx * (hx - 0.04), sz * (hz - 0.04), h - 0.02, 0.042, seg=10)
     for y0, color, seed in ((0.22, '#457b9d', 4), (1.22, '#bc4749', 7)):
-        frame = [
-            gbox(-hx + 0.04, y0, -hz + 0.02, hx - 0.04, y0 + 0.12, -hz + 0.07, WOOD, 0.012),
-            gbox(-hx + 0.04, y0, hz - 0.07, hx - 0.04, y0 + 0.12, hz - 0.02, WOOD, 0.012),
-            gbox(-hx + 0.08, y0 + 0.06, -hz + 0.07, hx - 0.08, y0 + 0.1, hz - 0.07, WOOD_DARK),
-        ]
-        parts += wood_jitter(frame, 0.05, seed)
-        parts.append(mattress(-hx + 0.08, hx - 0.07, -hz + 0.05, hz - 0.05, y0 + 0.11, y0 + 0.27))
-        parts += blanket(-hx * 0.25, hx - 0.07, hz - 0.05, y0 + 0.31, y0 + 0.05, color, seed=seed)
-        parts.append(pillow(-hx + 0.1, -hx + 0.48, -hz * 0.6, hz * 0.6, y0 + 0.25, y0 + 0.39))
+        parts += bed_frame(hx, hz, y0, seed)
+        parts += mattress(-hx + 0.08, hx - 0.07, -hz + 0.05, hz - 0.05, y0 + 0.11, y0 + 0.27, rim=False, seg=1)
+        parts += blanket(-hx * 0.25, hx - 0.07, hz - 0.044, y0 + 0.31, y0 + 0.05, color, seed=seed, fine=3, cell=0.36)
+        parts += (pillow(-hx + 0.1, -hx + 0.48, -hz * 0.6, hz * 0.6, y0 + 0.25, y0 + 0.39, piping=None, n=6, m=8))
         # cabecero de lamas entre los postes (x = −hx)
         for k in range(4):
             zc = -hz + 0.16 + k * (2 * hz - 0.32) / 3
-            parts.append(gbox(-hx + 0.01, y0 + 0.28, zc - 0.05, -hx + 0.05, y0 + 0.5, zc + 0.05, WOOD))
-        parts.append(gbox(-hx + 0.0, y0 + 0.5, -hz + 0.04, -hx + 0.06, y0 + 0.57, hz - 0.04, WOOD_DARK, 0.01))
+            parts.append(gbox(-hx + 0.01, y0 + 0.28, zc - 0.05, -hx + 0.05, y0 + 0.5, zc + 0.05, ORANGE, 0.0))
+        parts.append(gbox(-hx + 0.0, y0 + 0.5, -hz + 0.04, -hx + 0.06, y0 + 0.57, hz - 0.04, WOOD_DARK, 0.01, 1))
     # piecero de la cama alta y barandilla con barrotes
-    parts.append(gbox(hx - 0.06, 1.55, -hz + 0.04, hx, 1.62, hz - 0.04, WOOD_DARK, 0.01))
-    parts.append(gbox(hx - 0.06, 1.74, -hz + 0.04, hx, 1.8, hz - 0.04, WOOD_DARK, 0.01))
+    parts.append(gbox(hx - 0.06, 1.55, -hz + 0.04, hx, 1.62, hz - 0.04, WOOD_DARK, 0.01, 1))
+    parts.append(gbox(hx - 0.06, 1.74, -hz + 0.04, hx, 1.8, hz - 0.04, WOOD_DARK, 0.01, 1))
     parts.append(gcylx(-hx + 0.08, hx * 0.38, 1.71, -hz + 0.015, 0.025, 6, WOOD_DARK))
     for k in range(5):
         x = -hx + 0.25 + k * 0.25
@@ -303,6 +338,7 @@ def litera():
         parts.append(gbox(x - 0.024, 0, -hz - 0.08, x + 0.024, h - 0.1, -hz - 0.03, WOOD_LIGHT, 0.008))
     for k in range(1, 6):
         parts.append(gcylx(lx0, lx1, k * 0.3 + 0.02, -hz - 0.055, 0.018, 6, WOOD_LIGHT))
+    lod(1)
     return cf.model(parts, 'prop_litera')
 
 
@@ -314,16 +350,14 @@ def baul():
     # tres tablas por cara (las juntas se leen gracias al bisel)
     for k in range(3):
         y0 = 0.02 + k * (body - 0.02) / 3
-        b = gbox(-hx + 0.01, y0, -hz + 0.01, hx - 0.01, y0 + (body - 0.02) / 3, hz - 0.01, WOOD, 0.008)
-        cf.jitter_colors(b, 0.07, 20 + k)
-        parts.append(b)
+        parts += plank(-hx + 0.01, y0, -hz + 0.01, hx - 0.01, y0 + (body - 0.02) / 3, hz - 0.01, WOOD, 20 + k, 0.012, 0.07, 2, 'x', '-z')
     parts.append(gbox(-hx + 0.03, 0, -hz + 0.03, hx - 0.03, 0.03, hz - 0.03, WOOD_DARK))
     # tapa en bóveda (media elipse) con testeros más oscuros
-    n = 8
+    n = 14
     rise = h - body - 0.01
     arc = [(hz * math.cos(math.pi * i / n), body + 0.01 + rise * math.sin(math.pi * i / n)) for i in range(n + 1)]
-    lid = extrude_x(arc, -hx + 0.005, hx - 0.005, WOOD)
-    cf.paint(lid, WOOD_DARK, lambda p: abs(p.normal.x) > 0.7)
+    lid = extrude_x(arc, -hx + 0.005, hx - 0.005, WOOD, 0.012, 1)
+    cf.paint(lid, WOOD_DARK, lambda p: abs(p.normal.x) > 0.9)
     cf.jitter_colors(lid, 0.05, 30)
     parts.append(lid)
     parts.append(gbox(-hx, body - 0.01, -hz - 0.005, hx, body + 0.015, hz + 0.005, WOOD_DARK, 0.006))
@@ -337,15 +371,18 @@ def baul():
     for sx in (-1, 1):
         for sz in (-1, 1):
             parts.append(gbox(sx * hx - 0.045 * (sx > 0) - 0.006 * (sx < 0), 0.0, sz * hz - 0.045 * (sz > 0) - 0.006 * (sz < 0), sx * hx + 0.006 * (sx > 0) + 0.045 * (sx < 0), 0.07, sz * hz + 0.006 * (sz > 0) + 0.045 * (sz < 0), BRASS))
+        for k in range(3):
+            parts.append(rivet(x, 0.06 + k * 0.12, -hz - 0.012, 0.012, '-z', STEEL))
     # cerradura con su aldaba y bocallave
     parts.append(gbox(-0.07, body - 0.15, -hz - 0.022, 0.07, body - 0.01, -hz, BRASS, 0.006))
     parts.append(gbox(-0.03, body - 0.04, -hz - 0.03, 0.03, body + 0.06, -hz - 0.012, BRASS, 0.004))
     parts.append(gbox(-0.008, body - 0.12, -hz - 0.024, 0.008, body - 0.07, -hz - 0.02, '#2b2118'))
     # asas laterales
     for sx in (-1, 1):
-        ring = cf.torus(0.05, 0.01, seg=10, tube_seg=4, at=B(sx * (hx + 0.012), 0.24, 0), rot=(0, 90, 0), color=IRON)
+        ring = gring(sx * (hx + 0.012), 0.24, 0, 0.05, 0.011, 'x', color=IRON)
         parts.append(ring)
         parts.append(gbox(sx * hx - 0.004, 0.25, -0.04, sx * hx + 0.012 * sx, 0.31, 0.04, IRON))
+    lod(1)
     return cf.model(parts, 'prop_baul')
 
 
@@ -364,8 +401,8 @@ def sofa():
     for sx in (-1, 1):
         x0 = -hx + 0.21 if sx < 0 else 0.01
         x1 = -0.01 if sx < 0 else hx - 0.21
-        c = gbox(x0, 0.25, -hz + 0.01, x1, 0.45, hz - 0.17, fabric)
-        soft(c, 0.05, 1)
+        c = gbox(x0, 0.25, -hz + 0.01, x1, 0.45, hz - 0.17, fabric, 0.0)
+        soft(c, 0.05, 2)
         parts.append(c)
     # respaldo con rulo superior y dos cojines inclinados
     back = gbox(-hx + 0.04, 0.26, hz - 0.2, hx - 0.04, 0.8, hz, fabric, 0.03, 2)
@@ -378,8 +415,8 @@ def sofa():
     for sx in (-1, 1):
         x0 = -hx + 0.22 if sx < 0 else 0.02
         x1 = -0.02 if sx < 0 else hx - 0.22
-        c = gbox(x0, 0.44, hz - 0.33, x1, 0.8, hz - 0.18, fabric)
-        soft(c, 0.05, 1)
+        c = gbox(x0, 0.44, hz - 0.33, x1, 0.8, hz - 0.18, fabric, 0.0)
+        soft(c, 0.05, 2)
         cf.paint(c, fabric, f=0.94)
         # inclinado hacia atrás
         deform(c, lambda x, y, z: (x, y, z + (y - 0.44) * 0.18))
@@ -404,75 +441,208 @@ def sofa():
     # vivo inferior
     parts.append(gbox(-hx + 0.02, 0.1, -hz + 0.02, hx - 0.02, 0.13, hz + 0.005, fabric))
     cf.paint(parts[-1], fabric, f=0.5)
+    cf.mate(parts[4:])  # todo tapizado menos las cuatro patas
+    lod(1)
     return cf.model(parts, 'prop_sofa')
 
 
 def silla():
     """Silla de cocina y comedor (0,22 × 0,22; asiento a 0,45; respaldo en +z)."""
+    lod(0.75)
     hx = hz = 0.22
     seat = 0.45
     parts = []
     for sx in (-1, 1):
-        parts.append(turned_leg(sx * (hx - 0.035), -hz + 0.035, seat - 0.04, 0.026, WOOD_DARK, seg=6, light=True))
-        # pata trasera que sigue como poste del respaldo, algo echada hacia atrás
-        parts.append(turned_leg(sx * (hx - 0.035), hz - 0.035, seat - 0.04, 0.026, WOOD_DARK, seg=6, light=True))
-        parts.append(between((sx * (hx - 0.035), seat - 0.04, hz - 0.035), (sx * (hx - 0.03), seat + 0.5, hz + 0.02), 0.022, 6, WOOD_DARK))
-        parts.append(gsphere(sx * (hx - 0.03), seat + 0.52, hz + 0.02, 0.026, WOOD_DARK, subdiv=0))
-    # travesaños
+        parts.append(turned_leg(sx * (hx - 0.035), -hz + 0.035, seat - 0.04, 0.028, WOOD_DARK, seg=12, light=True))
+        parts.append(turned_leg(sx * (hx - 0.035), hz - 0.035, seat - 0.04, 0.028, WOOD_DARK, seg=12, light=True))
+        # poste del respaldo: torneado, algo echado hacia atrás y con remate de bola
+        parts.append(lathe_along((sx * (hx - 0.035), seat - 0.04, hz - 0.035), (sx * (hx - 0.03), seat + 0.56, hz + 0.025), [(0.0, 0.0), (0.024, 0.0), (0.022, 0.3), (0.024, 0.6), (0.019, 0.86), (0.013, 0.895), (0.024, 0.925), (0.029, 0.955), (0.024, 0.985), (0.0, 1.0)], seg=12, color=WOOD_DARK))
     for z in (-hz + 0.035, hz - 0.035):
-        parts.append(gcylx(-hx + 0.035, hx - 0.035, 0.14, z, 0.012, 4, WOOD_DARK))
+        parts.append(gcylx(-hx + 0.035, hx - 0.035, 0.14, z, 0.013, 8, WOOD_DARK, bev=0))
     for sx in (-1, 1):
-        parts.append(gcylz(sx * (hx - 0.035), 0.2, -hz + 0.035, hz - 0.035, 0.012, 4, WOOD_DARK))
-    # asiento con el frente redondeado
-    s = gbox(-hx, seat - 0.05, -hz, hx, seat, hz, WOOD, 0.015, 1)
-    cf.jitter_colors(s, 0.05, 41)
-    parts.append(s)
-    # respaldo: travesaño curvo arriba y dos lamas
-    for y0, y1, t in ((seat + 0.36, seat + 0.48, 0.035), (seat + 0.17, seat + 0.24, 0.025)):
-        r = gbox(-hx + 0.02, y0, hz - 0.01, hx - 0.02, y1, hz - 0.01 + t, WOOD)
+        parts.append(gcylz(sx * (hx - 0.035), 0.2, -hz + 0.035, hz - 0.035, 0.013, 8, WOOD_DARK, bev=0))
+    # asiento con las esquinas redondeadas
+    s = cf.rounded([(-hx, -hz), (hx, -hz), (hx - 0.01, hz), (-hx + 0.01, hz)], 0.06, 4, closed=True)
+    parts.append(slab_y(s, seat - 0.05, seat, WOOD, 0.014, 2))
+    # respaldo curvo: travesaño alto con copete y tres barrotes
+    def rail(y0, y1, t, crest=0.0):
+        n = 8
+        out, inn = [], []
+        rows = []
+        for i in range(n + 1):
+            u = -1 + 2 * i / n
+            x = u * (hx - 0.03)
+            z = hz + 0.045 * (1 - u * u) + (y0 - seat) * 0.09 - 0.012
+            yt = y1 + crest * (1 - u * u)
+            b = min(0.012, t * 0.4)
+            rows.append([(x, y0 + b, z), (x, yt - b, z), (x, yt, z + b), (x, yt, z + t - b), (x, yt - b, z + t), (x, y0 + b, z + t), (x, y0, z + t - b), (x, y0, z + b)])
         bm = bmesh.new()
-        bm.from_mesh(r.data)
-        bmesh.ops.subdivide_edges(bm, edges=[e for e in bm.edges if abs(e.verts[0].co.x - e.verts[1].co.x) > 0.1], cuts=3, use_grid_fill=True)
-        bm.to_mesh(r.data)
-        bm.free()
-        cf.paint(r, WOOD)
-        zoff = (y0 - seat) * 0.12
-        deform(r, lambda x, y, z, zoff=zoff: (x, y, z + zoff + 0.04 * (1 - (x / hx) ** 2)))
-        parts.append(r)
-    # cojín rojo atado
-    c = gbox(-hx + 0.03, seat, -hz + 0.03, hx - 0.03, seat + 0.045, hz - 0.06, '#bc4749')
-    cf.bevel(c, 0.018, 2, angle=30)
-    parts.append(c)
+        vs = [[bm.verts.new(B(*q)) for q in r] for r in rows]
+        for a, b in zip(vs, vs[1:]):
+            for k in range(8):
+                j = (k + 1) % 8
+                bm.faces.new((a[k], b[k], b[j], a[j]))
+        bm.faces.new(vs[0])
+        bm.faces.new(list(reversed(vs[-1])))
+        bmesh.ops.recalc_face_normals(bm, faces=bm.faces)
+        return cf.paint(cf._link('travesano', bm), WOOD)
+    parts.append(rail(seat + 0.36, seat + 0.46, 0.034, 0.045))
+    parts.append(rail(seat + 0.13, seat + 0.17, 0.028))
+    for u in (-0.5, 0.0, 0.5):
+        x = u * (hx - 0.03)
+        zz = hz + 0.045 * (1 - u * u)
+        parts.append(lathe_along((x, seat + 0.16, zz + 0.012), (x, seat + 0.37, zz + 0.034), [(0.0, 0.0), (0.011, 0.0), (0.016, 0.5), (0.011, 1.0), (0.0, 1.0)], seg=8, color=ORANGE))
+    # cojín rojo gordito con botón
+    parts += pillow(-hx + 0.022, hx - 0.022, -hz + 0.02, hz - 0.05, seat, seat + 0.036, RED, RED_DARK, 8, 8, 2, 0.62)
+    parts.append(gsphere(0, seat + 0.0525, -0.015, 0.016, RED_DARK, 1, scale=(1, 1, 0.5)))
+    lod(1)
     return cf.model(parts, 'prop_silla')
 
 
 def mesa():
-    """Mesa de cocina y comedor (0,9 × 0,6 × 0,8): tablero de tablas biseladas y patas torneadas."""
+    """Mesa de cocina y comedor (0,9 × 0,6 × 0,8): tablero de tablones gordos y patas torneadas."""
     hx, hz, top = 0.9, 0.6, 0.8
     parts = []
     n = 4
     w = 2 * hz / n
     for k in range(n):
         z0 = -hz + k * w
-        b = gbox(-hx, top - 0.06, z0 + 0.002, hx, top, z0 + w - 0.002, WOOD_LIGHT, 0.008)
-        cf.jitter_colors(b, 0.06, 50 + k)
-        parts.append(b)
-    # cantos del tablero (testeros)
+        parts += plank(-hx + 0.055, top - 0.06, z0 + 0.0015, hx - 0.055, top, z0 + w - 0.0015, WOOD_LIGHT, 50 + k, 0.013, 0.05, 2)
+    # testeros con tacos
     for sx in (-1, 1):
-        parts.append(gbox(sx * hx - 0.03 * (sx > 0), top - 0.065, -hz, sx * hx + 0.03 * (sx < 0), top - 0.005, hz, WOOD_LIGHT, 0.008))
-        cf.paint(parts[-1], WOOD_LIGHT, f=0.9)
-    # faldón
-    parts.append(gbox(-hx + 0.08, top - 0.16, -hz + 0.08, hx - 0.08, top - 0.06, -hz + 0.11, WOOD))
-    parts.append(gbox(-hx + 0.08, top - 0.16, hz - 0.11, hx - 0.08, top - 0.06, hz - 0.08, WOOD))
-    parts.append(gbox(-hx + 0.08, top - 0.16, -hz + 0.11, -hx + 0.11, top - 0.06, hz - 0.11, WOOD))
-    parts.append(gbox(hx - 0.11, top - 0.16, -hz + 0.11, hx - 0.08, top - 0.06, hz - 0.11, WOOD))
+        parts += plank(min(sx * hx, sx * (hx - 0.056)), top - 0.066, -hz - 0.004, max(sx * hx, sx * (hx - 0.056)), top - 0.001, hz + 0.004, WOOD, 56 + sx, 0.014, 0.0, 0, 'z')
+        for z in (-0.45, -0.15, 0.15, 0.45):
+            parts.append(gcyl(sx * (hx - 0.028), top - 0.004, z, 0.013, 0.006, 8, WOOD_DARK, bev=0))
+    # faldón con el canto de abajo redondeado
+    for sz in (-1, 1):
+        parts.append(gbox(-hx + 0.1, top - 0.17, sz * (hz - 0.08) - 0.018, hx - 0.1, top - 0.055, sz * (hz - 0.08) + 0.018, WOOD, 0.01))
+    for sx in (-1, 1):
+        parts.append(gbox(sx * (hx - 0.08) - 0.018, top - 0.17, -hz + 0.1, sx * (hx - 0.08) + 0.018, top - 0.055, hz - 0.1, WOOD, 0.01))
     # patas torneadas con dado cuadrado arriba
     for sx in (-1, 1):
         for sz in (-1, 1):
             x, z = sx * (hx - 0.1), sz * (hz - 0.1)
-            parts.append(turned_leg(x, z, top - 0.17, 0.045, WOOD_DARK, seg=8, light=True))
-            parts.append(gbox(x - 0.045, top - 0.18, z - 0.045, x + 0.045, top - 0.06, z + 0.045, WOOD_DARK))
+            parts.append(turned_leg(x, z, top - 0.17, 0.052, WOOD_DARK, seg=12))
+            parts.append(gbox(x - 0.052, top - 0.185, z - 0.052, x + 0.052, top - 0.055, z + 0.052, WOOD_DARK, 0.012))
+            parts.append(rivet(x, top - 0.115, z + sz * 0.052, 0.014, 'z' if sz > 0 else '-z', WOOD_LIGHT))
+    lod(1)
     return cf.model(parts, 'prop_mesa')
+
+
+def taza(x, y, z, r=0.042, h=0.088, color='#4d93c9', giro=0.0, drink='#5b2f17'):
+    """Taza gorda con asa, borde redondo y bebida dentro."""
+    p = [glathe(x, y, z, [(0.0, 0.0), (r * 0.72, 0.0), (r * 0.9, 0.008), (r, h * 0.35), (r, h - 0.006), (r * 0.94, h), (r * 0.86, h - 0.006), (r * 0.84, h * 0.72), (0.0, h * 0.72)], seg=16, color=color)]
+    cf.paint(p[0], drink, lambda q: q.normal.z > 0.9 and q.center.z > y + h * 0.5 and q.center.z < y + h * 0.8)
+    cf.paint(p[0], CREAM, lambda q: q.center.z > y + h * 0.9)
+    p.append(gtube([(x + r * 0.85, y + h * 0.8, z), (x + r * 1.6, y + h * 0.78, z), (x + r * 1.72, y + h * 0.45, z), (x + r * 1.35, y + h * 0.2, z), (x + r * 0.85, y + h * 0.2, z)], 0.0085, seg=6, color=color, sub=2))
+    return rot_g(p, 'y', giro, (x, 0, z))
+
+
+def plato(x, y, z, r=0.115, color=CREAM, rim='#3f7fc0'):
+    p = glathe(x, y, z, [(0.0, 0.0), (r * 0.62, 0.0), (r * 0.7, 0.004), (r, 0.018), (r, 0.024), (r * 0.94, 0.0245), (r * 0.68, 0.011), (0.0, 0.01)], seg=24, color=color)
+    cf.paint(p, rim, lambda q: q.center.z > y + 0.0215 and q.normal.z > 0.2 and math.hypot(q.center.x - x, -q.center.y - z) > r * 0.9)
+    return p
+
+
+def mesa_servicio():
+    """Lo de encima de la mesa (origen en el tablero): camino con ondas, jarra, dos tazas y un plato de galletas."""
+    lod(0.7)
+    p = []
+    # camino de mesa: ondas suaves, dos franjas rojas y flecos
+    L, W, n = 0.64, 0.17, 20
+    def y(xx, zz):
+        return 0.012 + 0.005 * math.sin(xx * 17) * (0.4 + 0.6 * abs(zz) / W) + 0.0035 * math.sin(xx * 31 + 1)
+    zs = [-W, -W + 0.022, -W + 0.044, -0.06, 0.06, W - 0.044, W - 0.022, W]
+    rows = []
+    for i in range(n + 1):
+        xx = -L + 2 * L * i / n
+        rows.append([(xx, 0.0, -W - 0.002), *[(xx, y(xx, q), q + 0.004 * math.sin(xx * 23 + (1 if q > 0 else 0))) for q in zs], (xx, 0.0, W + 0.002)])
+    cloth = outward(loft_x(rows, '#f3c95a', 'camino'))
+    cf.paint(cloth, RED, lambda q: 0.105 < 0.0 + abs(-q.center.y) and W - 0.045 < abs(q.center.y) < W - 0.02)
+    p += cf.mate(cloth)
+    for s in (-1, 1):
+        for k in range(8):
+            zz = -W + 0.02 + k * (2 * W - 0.04) / 7
+            p.append(gbox(s * L if s > 0 else -L - 0.035, 0.0, zz - 0.007, L + 0.035 if s > 0 else -L, 0.009, zz + 0.007, CREAM, 0.0))
+    # jarra esmaltada con pico, asa y franja crema
+    prof = [(0.0, 0.0), (0.062, 0.0), (0.07, 0.006), (0.086, 0.05), (0.088, 0.085), (0.072, 0.135), (0.052, 0.165), (0.05, 0.19), (0.062, 0.222), (0.056, 0.224), (0.044, 0.19), (0.0, 0.185)]
+    j = glathe(0, 0.004, 0, prof, seg=18, color='#1f9aa8')
+    cf.paint(j, CREAM, lambda q: 0.09 < q.center.z < 0.135 and abs(q.normal.z) < 0.7)
+    def spout(x, yy, z):
+        k = max(0.0, (yy - 0.17) / 0.055)
+        a = math.atan2(z, x)
+        f = max(0.0, math.cos(a - math.pi)) ** 5 * k
+        return x * (1 + 0.62 * f), yy + 0.014 * f, z * (1 - 0.3 * f)
+    p.append(deform(j, spout))
+    p.append(gtube([(0.05, 0.2, 0), (0.1, 0.212, 0), (0.137, 0.165, 0), (0.122, 0.1, 0), (0.078, 0.07, 0)], 0.0125, seg=10, color='#1f9aa8', sub=4))
+    p += taza(-0.4, 0.0, -0.25, color=RED, giro=200)
+    p += taza(0.42, 0.0, 0.24, color='#4d93c9', giro=20)
+    # plato con galletas
+    p.append(plato(0.33, 0.004, -0.06 - 0.22, 0.12))
+    for k, (dx, dz) in enumerate(((-0.035, -0.02), (0.04, -0.03), (0.0, 0.045))):
+        gx, gz, gy = 0.33 + dx, -0.28 + dz, 0.014 + k * 0.004
+        p.append(gcyl(gx, gy, gz, 0.042, 0.02, 14, '#d9923f', bev=0.007))
+        for m in range(4):
+            a = m * 1.9 + k
+            p.append(rivet(gx + math.cos(a) * 0.022, gy + 0.0195, gz + math.sin(a) * 0.022, 0.0075, 'y', '#5b2f17'))
+    lod(1)
+    return cf.model(p, 'prop_mesa_servicio')
+
+
+def mesa_cubierto():
+    """Servicio para uno (origen en el tablero, comensal hacia −z): plato con pescado, tenedor, cuchillo y taza."""
+    p = [plato(0, 0, 0, 0.13)]
+    fish = gsphere(0.006, 0.026, 0, 0.05, '#e08a35', 2, scale=(1.45, 0.62, 0.42))
+    p.append(fish)
+    p.append(slab_y([(-0.06, 0.0), (-0.1, -0.034), (-0.092, 0.0), (-0.1, 0.034)], 0.019, 0.031, '#c06a22', 0.004))
+    p.append(gsphere(0.055, 0.041, -0.012, 0.006, INK, 1))
+    for k in range(3):
+        p.append(gsphere(-0.03 + k * 0.028, 0.02, 0.062 - (k % 2) * 0.012, 0.014, '#6cbf4a', 1))
+    for s, c in ((-1, 'tenedor'), (1, 'cuchillo')):
+        x = s * 0.165
+        p.append(gbox(x - 0.008, 0.001, -0.09, x + 0.008, 0.01, 0.02, STEEL_LIGHT, 0.0))
+        p.append(gbox(x - 0.0135, 0.001, 0.015, x + 0.0135, 0.01, 0.045, STEEL_LIGHT, 0.0))
+        if s < 0:
+            for m in (-1, 0, 1):
+                p.append(gbox(x + m * 0.0095 - 0.0032, 0.001, 0.04, x + m * 0.0095 + 0.0032, 0.01, 0.09, STEEL_LIGHT, 0.0))
+        else:
+            p.append(gbox(x - 0.0135, 0.001, 0.04, x + 0.006, 0.01, 0.1, STEEL_LIGHT, 0.0))
+    p += taza(0.12, 0, 0.17, color='#4d93c9', giro=-30)
+    lod(1)
+    return cf.model(p, 'prop_mesa_cubierto')
+
+
+def barrel_radius(prof, y):
+    for (r0, y0), (r1, y1) in zip(prof, prof[1:]):
+        if y0 <= y <= y1:
+            return r0 + (r1 - r0) * (y - y0) / (y1 - y0)
+    return prof[-1][0]
+
+
+def barrel_staves(prof, n, color, seed):
+    """Duelas de barril, una a una: cada tabla abombada, con su tono y su junta hundida."""
+    pts = [(x, y) for x, y, _ in cf.smooth_path([(r, y, 0) for r, y in prof], 2 if len(prof) < 5 else 1)]
+    out = []
+    for k in range(n):
+        rows = []
+        for r, y in pts:
+            row = []
+            for i, (f, dr) in enumerate(((0.0, -0.012), (0.1, 0.0), (0.5, 0.003), (0.9, 0.0), (1.0, -0.012))):
+                a = 2 * math.pi * (k + f) / n
+                row.append((math.cos(a) * (r + dr), y, math.sin(a) * (r + dr)))
+            rows.append(row)
+        # canto de arriba: vuelve hacia dentro
+        r, y = pts[-1]
+        rows.append([(math.cos(2 * math.pi * (k + f) / n) * (r - 0.035), y, math.sin(2 * math.pi * (k + f) / n) * (r - 0.035)) for f in (0.0, 0.1, 0.5, 0.9, 1.0)])
+        rows.append([(x, y - 0.04, z) for x, y, z in rows[-1]])
+        ob = loft_x(rows, color, 'duela')
+        a = 2 * math.pi * (k + 0.5) / n
+        s = sum((q.normal.x * math.cos(a) - q.normal.y * math.sin(a)) * q.area for q in ob.data.polygons if q.center.z < pts[-1][1] - 0.05)
+        if s < 0:
+            ob.data.flip_normals()
+            ob.data.update()
+        out.append(cf.jitter_colors(ob, 0.12, seed + k))
+    return out
 
 
 def barril():
@@ -480,16 +650,13 @@ def barril():
     r = 0.33
     h = 0.9
     prof = [(0.0, 0.02), (r * 0.82, 0.0), (r * 0.92, h * 0.2), (r, h * 0.5), (r * 0.92, h * 0.8), (r * 0.82, h), (r * 0.74, h), (r * 0.74, h - 0.025), (0.0, h - 0.025)]
-    body = cf.lathe(prof, seg=14, color=WOOD)
-    # duelas alternas algo más oscuras y tapa clara
-    cf.paint(body, WOOD, lambda p: int((math.atan2(p.center.y, p.center.x) + math.pi) / (2 * math.pi / 14)) % 2 == 0, f=0.86)
-    cf.paint(body, WOOD_LIGHT, lambda p: p.normal.z > 0.6)
-    cf.jitter_colors(body, 0.06, 60)
-    parts = [body]
-    for f, w in ((0.1, 0.035), (0.33, 0.045), (0.67, 0.045), (0.9, 0.035)):
+    parts = barrel_staves(prof[1:6], 12, WOOD, 60)
+    parts.append(glathe(0, h - 0.03, 0, [(r * 0.78, 0.0), (r * 0.78, 0.005), (0.0, 0.005)], seg=28, color=WOOD_LIGHT))
+    for f, w in ((0.1, 0.045), (0.33, 0.05), (0.67, 0.05), (0.9, 0.045)):
         y = h * f
-        rr = r * (0.82 + 0.18 * (1 - abs(f - 0.5) * 2) ** 0.6) + 0.006
-        parts.append(cf.lathe([(rr, y - w / 2), (rr + 0.008, y), (rr, y + w / 2)], seg=14, color=STEEL_DARK))
+        rr = barrel_radius(prof[1:6], y) + 0.007
+        parts.append(glathe(0, y - w / 2, 0, [(rr - 0.01, 0.0), (rr + 0.008, 0.005), (rr + 0.008, w - 0.005), (rr - 0.01, w)], seg=24, color=STEEL_DARK))
+        parts.append(rivet(0.0, y, -rr - 0.006, 0.013, '-z', STEEL))
     # juntas de la tapa
     for k in (-1, 1):
         parts.append(gbox(-r * 0.7, h - 0.025, k * 0.09 - 0.006, r * 0.7, h - 0.02, k * 0.09 + 0.006, WOOD_DARK))
@@ -498,6 +665,7 @@ def barril():
     parts.append(gcylz(0, 0.2, -r - 0.07, -r + 0.03, 0.022, 6, BRASS))
     parts.append(gcyl(0, 0.155, -r - 0.065, 0.016, 0.05, 6, BRASS))
     parts.append(gbox(-0.035, 0.235, -r - 0.07, 0.035, 0.25, -r - 0.045, BRASS))
+    lod(1)
     return cf.model(parts, 'prop_barril')
 
 
@@ -505,75 +673,133 @@ def fogon():
     """
     Fogón de la cocina (0,8 × 0,45 × 1,0; encimera a 0,96). Hogar a la izquierda con su puerta en
     x = −0,384 (anclaje firebox), olla en (−0,4, −0,02) y tetera en (0,12, −0,02) como el
-    procedimental; tubo de humos en (0,58, 0,33) hasta el techo.
+    procedimental; tubo de humos en (0,58, 0,33) hasta el techo. Hierro negro azulado, satinado, con
+    herrajes de latón; horno con ventanita y brasas.
     """
+    lod(0.7)
     hx, hz = 0.8, 0.45
     top = 0.9
+    BODY, DARK, TRIM = '#454f5a', '#323a43', '#2a3037'
+    POT, POT2 = '#3f86c4', CREAM
     parts = []
-    # patas curvas de hierro colado
+    # patas torneadas de garra
     for sx in (-1, 1):
         for sz in (-1, 1):
-            x, z = sx * (hx - 0.07), sz * (hz - 0.07)
-            parts.append(glathe(x, 0, z, [(0.0, 0.0), (0.05, 0.0), (0.05, 0.02), (0.03, 0.05), (0.034, 0.1), (0.045, 0.13), (0.0, 0.13)], seg=6, color=CAST))
-    # cuerpo biselado con zócalo y cornisa
-    bodyc = gbox(-hx, 0.12, -hz, hx, top, hz, IRON, 0.02, 2)
-    cf.jitter_colors(bodyc, 0.04, 70)
-    parts.append(bodyc)
-    parts.append(gbox(-hx - 0.015, 0.12, -hz - 0.015, hx + 0.015, 0.17, hz + 0.01, CAST, 0.01))
-    plate = gbox(-hx - 0.04, top, -hz - 0.04, hx + 0.04, top + 0.06, hz + 0.02, CAST, 0.015, 2)
-    parts.append(plate)
-    # barandilla de latón al frente de la encimera
-    parts.append(gcylx(-hx, hx, top - 0.045, -hz - 0.085, 0.014, 6, BRASS))
-    for x in (-hx + 0.02, hx - 0.02):
-        parts.append(gcylz(x, top - 0.045, -hz - 0.09, -hz + 0.005, 0.01, 5, BRASS))
-    # hornillas con aros concéntricos
+            x, z = sx * (hx - 0.08), sz * (hz - 0.08)
+            parts.append(glathe(x, 0, z, [(0.0, 0.0), (0.05, 0.0), (0.06, 0.02), (0.05, 0.04), (0.028, 0.06), (0.032, 0.09), (0.055, 0.13), (0.0, 0.13)], seg=10, color=BRASS))
+    # cuerpo, zócalo y encimera gorda
+    parts.append(gbox(-hx, 0.12, -hz, hx, top, hz, BODY, 0.035, 2))
+    parts.append(gbox(-hx - 0.018, 0.12, -hz - 0.018, hx + 0.018, 0.18, hz + 0.01, TRIM, 0.018, 2))
+    parts.append(gbox(-hx - 0.045, top - 0.005, -hz - 0.045, hx + 0.045, top + 0.06, hz + 0.02, TRIM, 0.02, 2))
+    # barandilla de latón al frente con soportes y bolas
+    yr, zr = top - 0.055, -hz - 0.095
+    parts.append(gcylx(-hx + 0.0, hx - 0.0, yr, zr, 0.0155, 12, BRASS))
+    for s in (-1, 1):
+        parts.append(gsphere(s * hx, yr, zr, 0.026, BRASS, 2))
+        parts.append(gcylz(s * (hx - 0.05), yr, zr, -hz + 0.01, 0.012, 8, BRASS))
+        parts.append(gcylz(s * (hx - 0.05), yr, -hz - 0.012, -hz + 0.01, 0.026, 14, BRASS))
+    # fuegos: plato hundido, aros concéntricos y parrilla en cruz
     for x in (-hx * 0.5, hx * 0.15):
-        parts.append(gcyl(x, top + 0.06, -0.02, 0.2, 0.012, 12, '#4a4f55'))
-        parts.append(cf.torus(0.13, 0.008, seg=12, tube_seg=3, at=B(x, top + 0.072, -0.02), color=CAST))
-    # puerta del hogar: marco, rejilla de tiro con ranuras y tirador
+        parts.append(glathe(x, top + 0.056, -0.02, [(0.205, 0.0), (0.2, 0.012), (0.16, 0.013), (0.15, 0.003), (0.13, 0.003), (0.12, 0.013), (0.0, 0.013)], seg=22, color='#66717c'))
+        cf.paint(parts[-1], DARK, lambda q: q.center.z < top + 0.0605 + 0.004)
+    # puerta del hogar (izquierda): marco, portezuela abombada, rejilla con brasas, bisagras y pestillo
     fx = -hx * 0.48
-    parts.append(gbox(fx - 0.28, 0.27, -hz - 0.025, fx + 0.28, 0.67, -hz, CAST, 0.01))
-    parts.append(gbox(fx - 0.24, 0.31, -hz - 0.035, fx + 0.24, 0.63, -hz - 0.02, '#23272b', 0.008))
-    for k in range(5):
-        parts.append(gbox(fx - 0.2 + k * 0.09, 0.34, -hz - 0.045, fx - 0.16 + k * 0.09, 0.44, -hz - 0.03, '#141618'))
-    parts.append(gcylx(fx + 0.12, fx + 0.22, 0.55, -hz - 0.06, 0.012, 5, BRASS))
-    # puerta del horno con marco moldurado y barra de latón
-    ox0, ox1 = hx * 0.12, hx - 0.08
-    parts.append(gbox(ox0, 0.23, -hz - 0.025, ox1, 0.75, -hz, CAST, 0.01))
-    parts.append(gbox(ox0 + 0.05, 0.3, -hz - 0.035, ox1 - 0.05, 0.66, -hz - 0.02, '#353a3f', 0.01))
-    parts.append(gcylx(ox0 + 0.05, ox1 - 0.05, 0.785, -hz - 0.06, 0.014, 6, BRASS))
-    for x in (ox0 + 0.07, ox1 - 0.07):
-        parts.append(gcylz(x, 0.785, -hz - 0.06, -hz, 0.01, 5, BRASS))
-    # olla con asas y tapa (anclaje pot a 1,26)
-    px = -hx * 0.5
-    pot = glathe(px, top + 0.075, -0.02, [(0.0, 0.0), (0.17, 0.0), (0.19, 0.03), (0.195, 0.2), (0.205, 0.235), (0.18, 0.235), (0.18, 0.05), (0.0, 0.05)], seg=12, color='#5c6770')
-    parts.append(pot)
-    parts.append(glathe(px, top + 0.29, -0.02, [(0.0, 0.0), (0.2, 0.0), (0.2, 0.015), (0.15, 0.04), (0.04, 0.05), (0.035, 0.075), (0.0, 0.08)], seg=12, color='#6c757d'))
-    for sx in (-1, 1):
-        parts.append(cf.torus(0.04, 0.009, seg=8, tube_seg=3, at=B(px + sx * 0.215, top + 0.27, -0.02), rot=(90, 0, 0), color=CAST))
-    # tetera roja abombada con pitorro y asa (anclaje kettle en la punta del pitorro)
-    kx = hx * 0.15
-    parts.append(glathe(kx, top + 0.075, -0.02, [(0.0, 0.0), (0.1, 0.0), (0.125, 0.04), (0.125, 0.09), (0.1, 0.14), (0.05, 0.165), (0.04, 0.18), (0.0, 0.18)], seg=10, color='#c8553d'))
-    parts.append(gtube([(kx + 0.1, top + 0.12, -0.02), (kx + 0.17, top + 0.15, -0.02), (kx + 0.22, top + 0.22, -0.02), (kx + 0.245, top + 0.24, -0.02)], 0.02, seg=5, color='#c8553d'))
-    parts.append(gtube([(kx - 0.07, top + 0.2, -0.02), (kx - 0.05, top + 0.28, -0.02), (kx + 0.05, top + 0.28, -0.02), (kx + 0.07, top + 0.2, -0.02)], 0.011, seg=4, color=CAST))
-    parts.append(gsphere(kx, top + 0.265, -0.02, 0.022, CAST, subdiv=0))
-    # tubo de humos con registro y abrazadera de latón hasta el techo (3 m)
+    parts.append(gbox(fx - 0.285, 0.26, -hz - 0.022, fx + 0.285, 0.7, -hz + 0.01, TRIM, 0.016, 2))
+    parts.append(gbox(fx - 0.245, 0.3, -hz - 0.045, fx + 0.245, 0.66, -hz - 0.01, BODY, 0.016, 2))
+    parts.append(gbox(fx - 0.19, 0.34, -hz - 0.049, fx + 0.19, 0.47, -hz - 0.03, '#ff8a2a', 0.0))
+    for k in range(6):
+        x = fx - 0.19 + k * 0.076
+        parts.append(gbox(x - 0.016, 0.33, -hz - 0.062, x + 0.016, 0.48, -hz - 0.04, DARK, 0.008))
+    for y in (0.325, 0.485):
+        parts.append(gbox(fx - 0.215, y - 0.014, -hz - 0.064, fx + 0.215, y + 0.014, -hz - 0.04, DARK, 0.008))
+    for y in (0.36, 0.6):
+        parts.append(gcyl(fx - 0.258, y - 0.035, -hz - 0.045, 0.016, 0.07, 10, BRASS))
+    parts.append(gtube([(fx + 0.12, 0.585, -hz - 0.03), (fx + 0.12, 0.585, -hz - 0.08), (fx + 0.21, 0.585, -hz - 0.08), (fx + 0.21, 0.585, -hz - 0.03)], 0.012, seg=8, color=BRASS, sub=3))
+    # horno (derecha): marco, puerta y ventanita redondeada con las brasas al fondo
+    ox0, ox1 = hx * 0.12, hx - 0.07
+    oc = (ox0 + ox1) / 2
+    parts.append(gbox(ox0, 0.22, -hz - 0.022, ox1, 0.73, -hz + 0.01, TRIM, 0.016, 2))
+    parts.append(gbox(ox0 + 0.035, 0.255, -hz - 0.045, ox1 - 0.035, 0.695, -hz - 0.01, BODY, 0.018, 2))
+    wx, wy0, wy1 = 0.185, 0.335, 0.555
+    frame = cf.rounded([(oc - wx - 0.03, wy0 - 0.03), (oc + wx + 0.03, wy0 - 0.03), (oc + wx + 0.03, wy1 + 0.03), (oc - wx - 0.03, wy1 + 0.03)], 0.06, 4, closed=True)
+    glass = cf.rounded([(oc - wx, wy0), (oc + wx, wy0), (oc + wx, wy1), (oc - wx, wy1)], 0.045, 4, closed=True)
+    parts.append(slab_z(frame, -hz - 0.062, -hz - 0.04, BRASS, 0.008))
+    parts.append(slab_z(glass, -hz - 0.0645, -hz - 0.055, '#4a1d12'))
+    zg = -hz - 0.0655
+    low = [(oc - wx + 0.012, wy0 + 0.05)] + [(oc - wx + 0.03 + i * 0.054, wy0 + 0.085 + (0.026 if i % 2 else 0.0) - 0.004 * abs(i - 3)) for i in range(7)] + [(oc + wx - 0.012, wy0 + 0.05), (oc + wx - 0.035, wy0 + 0.012), (oc - wx + 0.035, wy0 + 0.012)]
+    parts.append(flat_z(low, zg, '#e8531f'))
+    for i in range(5):
+        bx, r = oc - 0.13 + i * 0.065, 0.03 if i % 2 else 0.036
+        parts.append(flat_z([(bx - r * 0.8, wy0 + 0.02), (bx + r * 0.8, wy0 + 0.02), (bx + r * 0.75, wy0 + 0.045), (bx + 0.004, wy0 + 0.055 + r * 1.35), (bx - r * 0.75, wy0 + 0.045)], zg - 0.0012, '#ffc23d'))
+    parts.append(flat_z([(oc + wx - 0.085, wy1 - 0.018), (oc + wx - 0.055, wy1 - 0.018), (oc + wx - 0.115, wy0 + 0.11), (oc + wx - 0.145, wy0 + 0.11)], zg - 0.0012, '#8a4a34'))
+    # tirador del horno y tres mandos encima
+    yh = 0.635
+    parts.append(gcylx(ox0 + 0.09, ox1 - 0.09, yh, -hz - 0.1, 0.0155, 12, BRASS))
+    for x in (ox0 + 0.12, ox1 - 0.12):
+        parts.append(gcylz(x, yh, -hz - 0.1, -hz - 0.035, 0.011, 8, BRASS))
+    for k in range(3):
+        x = oc - 0.17 + k * 0.17
+        parts.append(gcylz(x, 0.785, -hz - 0.012, -hz + 0.01, 0.044, 18, TRIM))
+        parts.append(gcylz(x, 0.785, -hz - 0.052, -hz - 0.005, 0.034, 16, RED if k == 1 else CREAM, bev=0.01))
+        parts.append(gbox(x - 0.005, 0.79, -hz - 0.056, x + 0.005, 0.816, -hz - 0.045, INK, 0.0))
+    # olla esmaltada azul con borde crema, asas y tapa con pomo (anclaje pot a 1,26)
+    px, py, pz = -hx * 0.5, top + 0.074, -0.02
+    parts.append(glathe(px, py, pz, [(0.0, 0.0), (0.15, 0.0), (0.178, 0.012), (0.19, 0.045), (0.194, 0.19), (0.0, 0.19)], seg=22, color=POT))
+    parts.append(glathe(px, py + 0.186, pz, [(0.0, 0.0), (0.196, 0.0), (0.206, 0.01), (0.206, 0.022), (0.196, 0.032), (0.0, 0.032)], seg=22, color=POT2))
+    parts.append(glathe(px, py + 0.216, pz, [(0.0, 0.0), (0.192, 0.0), (0.194, 0.012), (0.17, 0.034), (0.11, 0.052), (0.04, 0.06), (0.0, 0.061)], seg=22, color=POT))
+    parts.append(glathe(px, py + 0.272, pz, [(0.0, 0.0), (0.02, 0.0), (0.016, 0.014), (0.034, 0.026), (0.036, 0.038), (0.024, 0.05), (0.0, 0.053)], seg=16, color=POT2))
+    for s in (-1, 1):
+        x = px + s * 0.188
+        parts.append(gtube([(x, py + 0.14, pz - 0.05), (x + s * 0.05, py + 0.146, pz - 0.05), (x + s * 0.066, py + 0.15, pz), (x + s * 0.05, py + 0.146, pz + 0.05), (x, py + 0.14, pz + 0.05)], 0.0135, seg=8, color=POT2, sub=2))
+    # tetera roja redonda: panza, tapa con bola, pitorro curvo y asa (anclaje kettle en la punta)
+    kx, ky, kz = hx * 0.15, top + 0.074, -0.02
+    RK = '#d93a2f'
+    parts.append(glathe(kx, ky, kz, [(0.0, 0.0), (0.09, 0.0), (0.118, 0.014), (0.142, 0.048), (0.146, 0.082), (0.13, 0.122), (0.098, 0.152), (0.07, 0.164), (0.0, 0.166)], seg=20, color=RK))
+    parts.append(gring(kx, ky + 0.164, kz, 0.066, 0.007, seg=16, tube_seg=5, color=BRASS))
+    parts.append(glathe(kx, ky + 0.163, kz, [(0.0, 0.0), (0.06, 0.0), (0.05, 0.018), (0.02, 0.028), (0.011, 0.036), (0.0, 0.037)], seg=18, color=RK))
+    parts.append(gsphere(kx, ky + 0.212, kz, 0.02, INK, 2))
+    parts.append(gtube([(kx + 0.105, ky + 0.062, kz), (kx + 0.17, ky + 0.08, kz), (kx + 0.198, ky + 0.135, kz), (kx + 0.24, ky + 0.168, kz)], [0.036, 0.029, 0.021, 0.018], seg=10, color=RK, sub=3))
+    parts.append(gring(kx + 0.238, ky + 0.1665, kz, 0.018, 0.006, seg=10, tube_seg=4, color=BRASS))
+    parts.append(gtube([(kx - 0.095, ky + 0.14, kz), (kx - 0.108, ky + 0.22, kz), (kx - 0.055, ky + 0.282, kz), (kx + 0.03, ky + 0.282, kz), (kx + 0.08, ky + 0.225, kz), (kx + 0.078, ky + 0.15, kz)], 0.0095, seg=8, color=STEEL, sub=3))
+    parts.append(lathe_along((kx - 0.066, ky + 0.284, kz), (kx + 0.044, ky + 0.284, kz), [(0.0, 0.0), (0.017, 0.03), (0.021, 0.3), (0.021, 0.7), (0.017, 0.97), (0.0, 1.0)], seg=12, color=INK))
+    # tubo de humos liso con collarín, abrazaderas de latón y registro (hasta el techo, 3 m)
     fx2, fz2 = hx - 0.22, hz - 0.12
-    parts.append(gcyl(fx2, top + 0.06, fz2, 0.11, 0.08, 10, CAST))
-    parts.append(gcyl(fx2, top + 0.14, fz2, 0.095, 3.0 - top - 0.14, 10, '#2b2f33'))
-    parts.append(gcyl(fx2, top + 0.7, fz2, 0.115, 0.05, 10, BRASS))
-    parts.append(gcyl(fx2, 2.2, fz2, 0.105, 0.04, 10, CAST))
-    parts.append(gcylx(fx2 - 0.16, fx2 + 0.16, top + 0.45, fz2, 0.01, 5, CAST))
-    parts.append(gsphere(fx2 - 0.17, top + 0.45, fz2, 0.025, BRASS, subdiv=0))
-    # trapo colgado de la barandilla
-    cloth = gbox(-0.1, top - 0.3, -hz - 0.1, 0.12, top - 0.04, -hz - 0.085, '#e9c46a')
-    deform(cloth, lambda x, y, z: (x, y, z - 0.01 * math.sin(x * 25)))
-    parts.append(cloth)
+    parts.append(glathe(fx2, top + 0.055, fz2, [(0.0, 0.0), (0.135, 0.0), (0.138, 0.02), (0.112, 0.045), (0.108, 0.09), (0.0, 0.09)], seg=20, color=TRIM))
+    parts.append(cf.lathe([(0.096, top + 0.1), (0.096, 3.0)], seg=20, at=(fx2, -fz2, 0), color=DARK))
+    for y, r in ((top + 0.66, 0.112), (2.2, 0.108)):
+        parts.append(glathe(fx2, y, fz2, [(0.09, 0.0), (r, 0.0), (r + 0.006, 0.03), (r, 0.06), (0.09, 0.06)], seg=20, color=BRASS))
+        parts.append(gbox(fx2 - 0.02, y + 0.008, fz2 - r - 0.03, fx2 + 0.02, y + 0.052, fz2 - r + 0.012, BRASS, 0.007))
+        parts.append(rivet(fx2, y + 0.03, fz2 - r - 0.03, 0.011, '-z', STEEL_DARK))
+    parts.append(gcylx(fx2 - 0.17, fx2 + 0.02, top + 0.45, fz2, 0.0095, 8, BRASS))
+    parts.append(gsphere(fx2 - 0.18, top + 0.45, fz2, 0.026, RED, 2))
+    # paño a cuadros colgado de la barandilla, con pliegues hondos
+    rows = []
+    n = 15
+    for i in range(n + 1):
+        u = i / n
+        x = -0.115 + 0.25 * u
+        fold = math.sin(u * math.pi * 5)
+        row = []
+        for k, (dy, dz) in enumerate(((-0.1, 0.022), (-0.03, 0.021), (0.012, 0.012), (0.0205, 0.0), (0.012, -0.012), (-0.04, -0.022), (-0.1, -0.024), (-0.17, -0.025), (-0.235, -0.025), (-0.275, -0.025), (-0.3, -0.025))):
+            g = max(0.0, (-dy - 0.02) / 0.28) if dz < 0 else 0.0
+            row.append((x + (u - 0.5) * 0.05 * g, yr + dy, zr + dz - (0.012 + 0.012 * fold) * g))
+        rows.append(row)
+    cloth = loft_x(rows, '#f6d257', 'pano')
+    if sum(q.normal.y * q.area for q in cloth.data.polygons if -q.center.y < zr) < 0:
+        cloth.data.flip_normals()
+        cloth.data.update()
+    # franjas rojas junto al borde de abajo
+    cf.paint(cloth, RED, lambda q: yr - 0.236 < q.center.z < yr - 0.17)
+    parts += cf.mate(cloth)
+    lod(1)
     return cf.model(parts, 'prop_fogon')
 
 
 def build():
     cama()
+    mesita()
+    mesa_servicio()
+    mesa_cubierto()
     litera()
     baul()
     sofa()

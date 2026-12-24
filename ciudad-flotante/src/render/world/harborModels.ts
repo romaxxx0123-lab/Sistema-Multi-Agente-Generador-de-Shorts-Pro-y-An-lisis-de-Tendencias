@@ -164,7 +164,7 @@ function lanternString(kit: Kit, lights: GlowSpot[], a: V3, b: V3, n: number, sa
     segment(kit, prev, p, 0.025, HARBOR_COL.woodDark);
     const k = Math.floor(rnd() * LANTERN_PAPER.length);
     kit.emit(LANTERN_GLOW[k]!);
-    kit.add(new THREE.OctahedronGeometry(0.17, 0), LANTERN_PAPER[k]!, { p: [p[0], p[1] - 0.2, p[2]], s: [1, 1.35, 1] });
+    kit.ball(0.17, LANTERN_PAPER[k]!, { p: [p[0], p[1] - 0.2, p[2]], s: [1, 1.35, 1] });
     kit.emit(null);
     light(kit, lights, [p[0], p[1] - 0.2, p[2]], LANTERN_GLOW[k]!, 1.9, 0.55);
     prev = p;
@@ -235,7 +235,7 @@ function laundry(kit: Kit, a: V3, b: V3, rnd: () => number): void {
 
 /** Boya de amarre con su cabo. */
 function mooringBuoy(kit: Kit, x: number, z: number, to: V3): void {
-  kit.add(new THREE.SphereGeometry(0.45, 6, 4), '#e0e0d8', { p: [x, 0.15, z] });
+  kit.ball(0.45, '#e0e0d8', { p: [x, 0.15, z] }, 36, 2);
   kit.cyl(0.47, 0.47, 0.18, 6, HARBOR_COL.red, { p: [x, 0.2, z] });
   segment(kit, [x, 0.5, z], to, 0.03, HARBOR_COL.rope);
 }
@@ -585,7 +585,7 @@ export function* greenTowerSteps(seed: number): ModelSteps {
     const a = (i / 16) * Math.PI * 2;
     kit.box(0.08, 1.0, 0.08, HARBOR_COL.white, { p: [Math.cos(a) * 4.1, top + 1.1, Math.sin(a) * 4.1] });
   }
-  kit.add(new THREE.TorusGeometry(4.1, 0.06, 3, 16), HARBOR_COL.white, { p: [0, top + 1.6, 0], r: [Math.PI / 2, 0, 0] });
+  kit.add(new THREE.TorusGeometry(4.1, 0.06, 5, 28), HARBOR_COL.white, { p: [0, top + 1.6, 0], r: [Math.PI / 2, 0, 0] }, undefined, 96);
   // Linterna verde
   kit.cyl(2.6, 2.6, 0.5, 10, HARBOR_COL.steelDark, { p: [0, top + 0.85, 0] });
   kit.emit(HARBOR_COL.green);
@@ -597,9 +597,9 @@ export function* greenTowerSteps(seed: number): ModelSteps {
   }
   yield;
   // Cúpula de cobre y veleta
-  kit.add(new THREE.SphereGeometry(2.7, 10, 4, 0, Math.PI * 2, 0, Math.PI / 2), HARBOR_COL.copper, { p: [0, top + 5.1, 0] });
+  kit.add(new THREE.SphereGeometry(2.7, 24, 8, 0, Math.PI * 2, 0, Math.PI / 2), HARBOR_COL.copper, { p: [0, top + 5.1, 0] }, undefined, 70);
   kit.cyl(0.06, 0.1, 2.2, 5, HARBOR_COL.steelDark, { p: [0, top + 8.6, 0] });
-  kit.add(new THREE.SphereGeometry(0.3, 6, 4), '#e9c46a', { p: [0, top + 9.7, 0] });
+  kit.ball(0.3, '#e9c46a', { p: [0, top + 9.7, 0] }, 36, 2);
   // Guirnaldas de banderines desde la galería hasta la plaza (fiesta permanente)
   const flagCols = ['#e63946', '#ffb703', '#2a9d8f', '#ffffff', '#ff8fab', '#8ecae6'];
   for (let g = 0; g < 6; g++) {

@@ -6,6 +6,9 @@
 import * as THREE from 'three';
 import type { ToolKind } from '../data/items';
 import { ITEMS } from '../data/items';
+import type { ItemId } from '../sim/types';
+import { heldGeometry, heldRodGeometry, holdOf, itemOfTool, type Hold } from './heldItem';
+import { ensureOutlineNormals, outlineMaterial, outlinesOn } from './outline';
 import { PALETTE } from './palette';
 import { CharacterRig, toolGeometry, type CharacterLook, type RigPose, type RigTool } from './ship/character';
 import { GeoBuilder } from './ship/geo';
@@ -20,6 +23,11 @@ export interface AvatarPose {
   onGround: boolean;
   sleeping: boolean;
   tool: ToolKind | null;
+  /**
+   * Objeto seleccionado en la barra rápida (comida, botella, venda…): se ve en la pata aunque no sea
+   * una herramienta. Si falta, se enseña el de `tool`.
+   */
+  item?: ItemId | null;
   /**
    * Acción en curso para animar brazos: 'idle' | 'use' | 'hammer' | 'cast' | 'reel' | 'throw' |
    * 'drink' | 'work' (y sinónimos: repair, fish, hook, extinguish, pickup, eat, plant, cook…).
@@ -386,11 +394,8 @@ function slerpDir(a: THREE.Vector3, b: THREE.Vector3, s: number, out: THREE.Vect
   return out.copy(a).applyQuaternion(_qs);
 }
 
-/**
- * Caña flexible: la misma silueta que `toolGeometry('cana')` en tramos cortos, con la empuñadura en el
- * origen y la punta en ROD_TIP. `bendRod` la curva dejando fijas la empuñadura y la punta.
- */
-function flexRodGeometry(): { geo: THREE.BufferGeometry; rest: Float32Array; u: Float32Array } {
+/** Caña de tramos (sin el modelo de Blender). */
+function flexRodBlocks(): THREE.BufferGeometry {
   const b = new GeoBuilder();
   const a = new THREE.Vector3(0, -0.05, 0.15);
   const m = new THREE.Vector3(0, 0.1, -1.6);
@@ -408,7 +413,17 @@ function flexRodGeometry(): { geo: THREE.BufferGeometry; rest: Float32Array; u: 
     b.cylinderBetween(p.x, p.y, p.z, q.x, q.y, q.z, 0.009 - 0.002 * i, 4, '#6e4a2e');
   }
   b.cylinder(0.04, -0.03, 0.0, 0.035, 0.035, 0.05, 6, PALETTE.metalDark);
-  const geo = b.build(false);
+  return b.build(false);
+}
+
+/**
+ * Caña flexible: la misma silueta que `toolGeometry('cana')` en tramos cortos, con la empuñadura en el
+ * origen y la punta en ROD_TIP. `bendRod` la curva dejando fijas la empuñadura y la punta.
+ */
+function flexRodGeometry(): { geo: THREE.BufferGeometry; rest: Float32Array; u: Float32Array } {
+  const model = heldRodGeometry();
+  const geo = model ? model.clone() : flexRodBlocks();
+  ensureOutlineNormals(geo);
   geo.name = 'caña-flexible';
   geo.boundingSphere = new THREE.Sphere(new THREE.Vector3(0, 0.1, -0.9), 1.5);
   geo.boundingBox = new THREE.Box3(new THREE.Vector3(-0.8, -0.8, -2.2), new THREE.Vector3(0.8, 1, 0.4));
@@ -803,7 +818,7 @@ export class RodPoser {
   private setFlex(rod: THREE.Mesh, on: boolean): void {
     if (on) {
       if (rod.geometry !== this.flex.geo) rod.geometry = this.flex.geo;
-    } else if (rod.geometry === this.flex.geo) rod.geometry = toolGeometry('cana');
+    } else if (rod.geometry === this.flex.geo) rod.geometry = heldRodGeometry() ?? toolGeometry('cana');
   }
 
   /** Curva la caña: flecha `k` (tangente del ángulo entre el tramo de la empuñadura y la cuerda). */
@@ -858,7 +873,15 @@ export class PlayerAvatar {
   /** Caña al hombro (0..1, suavizado) y la herramienta guardada por la charla. */
   private rodRest = 0;
   private toolObj: THREE.Object3D | null = null;
-  private toolStowed = false;
+  /** Contorno de tinta de lo que lleva en la pata (la misma geometría). */
+  private toolInk: THREE.Mesh | null = null;
+  /** Objeto en la pata y mezcla (0..1) de la postura de llevarlo (sobre el clip) y de tenerlo derecho. */
+  private heldId: ItemId | null = null;
+  private carryW = 0;
+  private uprightW = 0;
+  private stepT = 0;
+  /** Giros del brazo antes de la postura (vuelven a ellos antes del clip siguiente). */
+  private readonly armSaved = new Map<THREE.Object3D, THREE.Quaternion>();
   /** Fundido por tramado (cámara pegada a la cabezota): ver `AvatarPose.fade`. */
   readonly dither: DitherFade;
   /** Pesca en tercera persona: la caña con las dos patas hacia el corcho (ver `RodPoser`). */
@@ -872,6 +895,16 @@ export class PlayerAvatar {
     this.rig.root.name = 'jugador';
     this.object.name = 'avatar-jugador';
     this.object.add(this.rig.root);
+    // Contorno de tinta de lo que lleva en la pata (como el de los iconos y los muebles).
+    const tool = this.rig.root.getObjectByName('herramienta') as THREE.Mesh | undefined;
+    if (tool) {
+      const ink = new THREE.Mesh(tool.geometry, outlineMaterial({ smooth: true }));
+      ink.name = 'contorno-herramienta';
+      ink.castShadow = false;
+      ink.visible = false;
+      tool.add(ink);
+      this.toolInk = ink;
+    }
     root.add(this.object);
     // La sombra redonda (calidad baja) se queda: marca dónde está el gatito aunque se desvanezca.
     this.dither = new DitherFade(this.object, (o) => o === this.rig.shadowBlob);
@@ -943,13 +976,16 @@ export class PlayerAvatar {
     this.rig.root.rotation.y = yaw;
     // La capa de la pesca toca huesos que algunos clips no mueven: vuelven a su reposo antes del clip.
     if (visible) this.rodPoser.restore();
+    for (const [b, q] of this.armSaved) b.quaternion.copy(q);
+    this.armSaved.clear();
     this.restoreGesture();
     if (visible) this.rig.animate({ pose: rp, speed: cheering ? 0 : speed, tool: pose.sleeping || cheering ? null : (pose.tool as RigTool), blanket }, dt);
-    if (visible) this.poseHeldTool(pose, rp, dt);
+    if (visible) this.poseHeldTool(pose, rp, speed, cheering, dt);
     this.rodLookAge += dt;
     if (visible && this.toolObj) {
       const hasRod = pose.tool === 'cana' && !pose.sleeping && !cheering && !pose.stowTool;
       this.rodPoser.apply(hasRod && this.rodLookAge < 0.5 ? this.rodLook : null, this.toolObj as THREE.Mesh, this.object, dt, hasRod);
+      this.syncInk(this.toolObj as THREE.Mesh);
     }
     this.cheerT += dt;
     if (visible && cheering) this.raiseArms(this.cheer);
@@ -969,37 +1005,98 @@ export class PlayerAvatar {
   }
 
   /**
-   * Herramienta en la mano tras animar: en la charla se guarda; la caña, sin apuntar, va al hombro e
-   * inclinada hacia atrás (de pie o andando), en vez de tiesa hacia delante atravesando las mesas.
+   * Lo que lleva en la pata, tras animar: pone su modelo (el de la mochila, a escala de juguete); en la
+   * charla se guarda; de pie o andando lo lleva delante, a la derecha del cuerpo (la pata sube hasta
+   * allí); usándolo, sigue a la pata del clip; la caña, sin apuntar, va al hombro e inclinada hacia
+   * atrás, en vez de tiesa hacia delante atravesando las mesas.
    */
-  private poseHeldTool(pose: AvatarPose, rp: RigPose, dt: number): void {
-    const mesh = this.toolObj ?? (this.toolObj = this.rig.root.getObjectByName('herramienta') ?? null);
+  private poseHeldTool(pose: AvatarPose, rp: RigPose, speed: number, cheering: boolean, dt: number): void {
+    const mesh = (this.toolObj ?? (this.toolObj = this.rig.root.getObjectByName('herramienta') ?? null)) as THREE.Mesh | null;
     if (!mesh) return;
-    if (pose.stowTool && pose.tool) {
-      if (mesh.visible) {
-        mesh.visible = false;
-        this.toolStowed = true;
-      }
+    const hands = !pose.sleeping && !cheering && !pose.stowTool;
+    const id = pose.item ?? itemOfTool(pose.tool);
+    mesh.visible = hands && (!!pose.tool || !!id);
+    if (this.toolInk) this.toolInk.visible = outlinesOn();
+    if (id !== this.heldId) {
+      this.heldId = id;
+      this.uprightW = 0;
+    }
+    if (pose.tool !== 'cana') this.rodRest = 0;
+    if (!mesh.visible || !id || !mesh.parent) {
+      this.carryW = 0;
+      mesh.scale.setScalar(1);
+      mesh.position.set(0, 0, 0);
+      this.syncInk(mesh);
       return;
     }
-    if (this.toolStowed) {
-      this.toolStowed = false;
-      mesh.visible = !!pose.tool && !pose.sleeping;
+    const easy = !pose.aiming && (rp === 'stand' || rp === 'walk' || rp === 'jump');
+    if (pose.tool === 'cana') {
+      mesh.scale.setScalar(1);
+      mesh.position.set(0, 0, 0);
+      const g = heldRodGeometry();
+      // Con la pesca en marcha la geometría es la flexible (RodPoser): no se toca.
+      if (g && mesh.geometry.name !== 'caña-flexible') mesh.geometry = g;
+      this.rodRest += ((easy ? 1 : 0) - this.rodRest) * Math.min(1, dt * 8);
+      this.carryW = 0;
+      if (this.rodRest >= 0.01) {
+        // Al hombro: hacia arriba y atrás (sobre el hombro derecho), algo abierta hacia fuera.
+        this.turnHeld(mesh, _qb.setFromEuler(_eul.set(ROD_REST_PITCH, 0, ROD_REST_ROLL, 'ZYX')), this.rodRest);
+      }
+      this.syncInk(mesh);
+      return;
     }
-    const rest = pose.tool === 'cana' && !pose.aiming && !pose.sleeping && (rp === 'stand' || rp === 'walk' || rp === 'jump') ? 1 : 0;
-    this.rodRest += (rest - this.rodRest) * Math.min(1, dt * 8);
-    if (pose.tool !== 'cana') this.rodRest = 0;
-    if (this.rodRest < 0.01 || !mesh.parent) return;
+    const hold = holdOf(id);
+    mesh.geometry = heldGeometry(id);
+    mesh.scale.setScalar(hold.scale);
+    // Las herramientas de mango usan el giro del clip (el mango del rig va hacia abajo: media vuelta).
+    const handled = pose.tool === 'martillo' || pose.tool === 'llave' || pose.tool === 'gancho';
+    mesh.quaternion.setFromEuler(_eul.set(1.1, 0, Math.PI, 'XYZ'));
+    this.carryW += ((easy ? 1 : 0) - this.carryW) * Math.min(1, dt * 9);
+    this.uprightW = handled ? this.carryW : 1;
+    if (this.carryW > 0.01) this.raisePaw(mesh, hold, speed, dt);
+    if (this.uprightW > 0.01) {
+      // Comiendo o bebiendo, el objeto se inclina hacia la boca.
+      const sip = pose.tool === null && rp === 'drink' ? 0.55 : 0;
+      this.turnHeld(mesh, _qb.setFromEuler(_eul.set(hold.rot[0] + sip, hold.rot[1], hold.rot[2], 'YXZ')), this.uprightW);
+    }
+    mesh.position.set(-hold.at[0], -hold.at[1], -hold.at[2]).multiplyScalar(hold.scale).applyQuaternion(mesh.quaternion);
+    mesh.updateMatrixWorld(true);
+    this.syncInk(mesh);
+  }
+
+  /** Sube la pata derecha hasta donde se lleva el objeto (con un vaivén suave al andar). */
+  private raisePaw(mesh: THREE.Object3D, hold: Hold, speed: number, dt: number): void {
+    const model = this.rig.model;
+    const arm = model?.object.getObjectByName('brazo_d');
+    const fore = model?.object.getObjectByName('antebrazo_d');
+    if (!arm || !fore) return;
+    this.stepT += dt * Math.min(9, 2 + speed * 3);
+    const k = Math.min(1, speed / 2);
+    const root = this.rig.root;
+    root.updateWorldMatrix(true, true);
+    for (const b of [arm, fore]) this.armSaved.set(b, b.quaternion.clone());
+    const sway = Math.sin(this.stepT);
+    const at = root.localToWorld(new THREE.Vector3(hold.hand[0], hold.hand[1] + Math.abs(sway) * 0.018 * k + sway * 0.004, hold.hand[2] + sway * 0.022 * k));
+    const pole = new THREE.Vector3(0.7, -0.75, 0.35).applyQuaternion(root.getWorldQuaternion(_qa));
+    reachBones(arm, fore, mesh.parent!, at, pole, this.carryW);
+  }
+
+  /** Gira el objeto hacia `q` (espacio del gatito), mezclado `w` con el giro que tenga. */
+  private turnHeld(mesh: THREE.Object3D, q: THREE.Quaternion, w: number): void {
     this.rig.root.updateWorldMatrix(true, true);
     // Giro del padre (la mano) en el espacio del gatito.
-    mesh.parent.getWorldQuaternion(_qa);
-    this.rig.root.getWorldQuaternion(_qb);
-    _qa.premultiply(_qb.invert());
-    // Al hombro: hacia arriba y atrás (sobre el hombro derecho), algo abierta hacia fuera.
-    _qb.setFromEuler(_eul.set(ROD_REST_PITCH, 0, ROD_REST_ROLL, 'ZYX'));
-    const want = _qa.invert().multiply(_qb);
-    mesh.quaternion.slerp(want, this.rodRest);
+    mesh.parent!.getWorldQuaternion(_qa);
+    this.rig.root.getWorldQuaternion(_qd);
+    _qa.premultiply(_qd.invert());
+    mesh.quaternion.slerp(_qa.invert().multiply(q), w);
     mesh.updateMatrixWorld(true);
+  }
+
+  private syncInk(mesh: THREE.Mesh): void {
+    const ink = this.toolInk;
+    if (!ink) return;
+    if (ink.geometry !== mesh.geometry) ink.geometry = mesh.geometry;
+    if (!mesh.geometry.getAttribute('outlineNormal')) ink.visible = false;
   }
 
   /** Caña al hombro (0..1; pruebas). */
@@ -1051,8 +1148,10 @@ export class PlayerAvatar {
     const dur = g ? GESTURE_S[g.kind]! : 0;
     if (g && g.t > dur) this.gest = null;
     const on = !!this.gest && visible;
-    for (const d of this.sweat) d.visible = on && g!.kind === 'pant';
-    if (this.tongue) this.tongue.visible = on && g!.kind === 'lick' && g!.t > 0.15 && g!.t < dur - 0.2;
+    // (con el gatito desvaneciéndose delante de la cámara, ni gotas ni lengua sueltas en el aire)
+    const solid = this.fade < 0.35;
+    for (const d of this.sweat) d.visible = on && solid && g!.kind === 'pant';
+    if (this.tongue) this.tongue.visible = on && solid && g!.kind === 'lick' && g!.t > 0.15 && g!.t < dur - 0.2;
     if (!on || !g) return;
     const model = this.rig.model;
     if (!model) return;
@@ -1153,21 +1252,18 @@ export class PlayerAvatar {
 
   /** Lengüita rosa delante de la boca (relamerse). */
   private placeTongue(t: number): void {
-    const head = this.rig.model?.object.getObjectByName('cabeza');
-    if (!head) return;
+    const model = this.rig.model;
+    if (!model) return;
     if (!this.tongue) {
       const geo = new THREE.SphereGeometry(0.05, 10, 8);
       geo.scale(1, 0.45, 0.8);
       this.tongue = new THREE.Mesh(geo, new THREE.MeshBasicMaterial({ color: 0xff7f9c }));
       this.tongue.name = 'lengua';
-      this.root.add(this.tongue);
+      // enganchada a la boca: sigue a la cabezota cuando la levanta
+      model.socket('mouth').add(this.tongue);
     }
-    head.getWorldPosition(_a);
-    this.root.worldToLocal(_a);
     const peek = 0.5 + 0.5 * Math.sin(t * Math.PI * 2 * 3);
-    const ax = this.localAxes();
-    const ahead = 0.33 + 0.03 * peek;
-    this.tongue.position.set(_a.x + ax.fx * ahead, _a.y + 0.08, _a.z + ax.fz * ahead);
+    this.tongue.position.set(0, 0.012 - 0.014 * peek, -0.012 * peek);
     this.tongue.scale.setScalar(0.6 + 0.5 * peek);
   }
 

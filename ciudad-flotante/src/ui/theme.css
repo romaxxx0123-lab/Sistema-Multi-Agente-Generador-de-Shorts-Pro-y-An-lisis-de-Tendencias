@@ -835,6 +835,8 @@
 /* El día nuevo, sin la mancha oscura de antes: letras contorneadas y la región en un banderín
  * de papel (como los avisos). */
 .hud .hud-banner.day {
+  /* Alto: que no tape la flecha ni al gatito que hay que buscar, que quedan en el centro. */
+  top: 13%;
   background: none;
 }
 

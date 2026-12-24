@@ -892,7 +892,8 @@ describe('reconstrucción por niveles (QA P4)', () => {
     expect(view.stats.lastRebuildLevels).toBe(1);
     expect(view.stats.solidBakes).toBe(solid0);
     expect(view.stats.furnitureBakes - furn0).toBe(1);
-    expect(view.stats.lastBakedVertices).toBeLessThan(levelVerts(sala.level) * 0.3);
+    // (los muebles redondeados pesan más que la estructura: el grupo rehecho es algo mayor que antes)
+    expect(view.stats.lastBakedVertices).toBeLessThan(levelVerts(sala.level) * 0.45);
     // obra terminada: los grupos de estructura de sus columnas (y las vecinas), no el nivel entero
     const obra = place('camarote', 'construction')!;
     expect(obra).not.toBeNull();
@@ -929,7 +930,7 @@ describe('reconstrucción por niveles (QA P4)', () => {
       for (let i = 0; i < pos.count; i++) expect(v.fromBufferAttribute(pos, i).distanceTo(sph.center), o.name).toBeLessThanOrEqual(sph.radius + 1e-3);
     });
     expect(meshes).toBeGreaterThan(8);
-  });
+  }, 30_000);
 
   it('la firma de cada nivel solo cambia con lo que dibuja', () => {
     const { view, state } = newView();

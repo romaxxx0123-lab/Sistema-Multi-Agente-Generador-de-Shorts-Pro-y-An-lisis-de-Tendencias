@@ -342,6 +342,11 @@ export function decideNpcPose(n: NpcState, state: GameState, speed: number, seat
 
 /** Segundos que saluda al empezar una conversación antes del gesto de hablar. */
 export const TALK_WAVE = 1.2;
+/** Portada: ¿le toca saludar ahora? Unos 2 s de cada 5, cada gatito con su desfase. Pura (pruebas). */
+export function greetsNow(t: number, seed: number): boolean {
+  return (t + (seed % 5) * 1.3) % 5 < 2.1;
+}
+
 /**
  * Poses (de pie) en las que el habitante se vuelve de cuerpo entero hacia el jugador al hablar: deja
  * un momento lo que hace (cocinar, trabajar en el banco, martillear…). Sentado, tumbado o pescando
@@ -402,6 +407,13 @@ export class NpcView {
     this.quiet = !!on;
   }
 
+  /**
+   * Portada: los gatitos que están de pie saludan con la pata por turnos (la pone la interfaz mientras
+   * los tiene reunidos bajo el logotipo).
+   */
+  greeting = false;
+  private greetT = 0;
+
   setAttention(id: string | null, at: { x: number; y: number; z: number } | null): void {
     this.attention = id && at && Number.isFinite(at.x) && Number.isFinite(at.y) && Number.isFinite(at.z) ? { id, x: at.x, y: at.y, z: at.z } : null;
   }
@@ -448,6 +460,7 @@ export class NpcView {
    */
   sync(state: GameState, dtReal: number, hideAboveLevel: number | null, camera?: THREE.Camera): void {
     const dt = Math.min(0.1, Math.max(0, dtReal));
+    this.greetT = this.greeting ? this.greetT + dt : 0;
     if (this.seatsRev !== state.ship.revision) {
       this.seats = seatsOf(state);
       this.stools = gameStools(state);
@@ -499,6 +512,7 @@ export class NpcView {
       let info = decideNpcPose(n, state, e.speed, this.seats, this.stools, occupied);
       const talking = this.talk !== null && this.talk.id === n.id;
       if (talking) info = talkPose(info, this.talk!, e.speed);
+      else if (this.greeting && info.pose === 'stand' && greetsNow(this.greetT, hashId(n.id))) info = { ...info, pose: 'wave', tool: null, carry: false };
       // Con la cámara metida en el gatito (pasa rozando, el brazo de tercera persona…) se oculta.
       const near = cameraInsideNpc(_cam, info.x, info.y, info.z, n.appearance.height);
       const visible = n.activity !== 'away' && (hideAboveLevel === null || level <= hideAboveLevel) && !near;
@@ -524,7 +538,8 @@ export class NpcView {
       e.rig.root.rotation.y = e.yaw;
       // La capa de la caña toca huesos que algunos clips no mueven: vuelven a su reposo antes del clip.
       if (visible) e.rod?.restore();
-      if (visible) e.rig.animate({ pose: info.pose, speed: e.speed, limp: info.limp, tool: info.tool, carry: info.carry, blanket: info.blanket }, dt);
+      // (saludar del todo quieto es el gesto de los náufragos, sentados en su balsa: aquí, siempre de pie)
+      if (visible) e.rig.animate({ pose: info.pose, speed: info.pose === 'wave' ? Math.max(e.speed, 0.05) : e.speed, limp: info.limp, tool: info.tool, carry: info.carry, blanket: info.blanket }, dt);
       // Te mira: al mirarle de cerca o durante la charla, la cabeza se gira hacia la cámara.
       const looks = (talking || this.attention?.id === n.id) && info.pose !== 'lie';
       // Al notar que le miras (no en la charla ni sentado), un saltito de «¡oh!».

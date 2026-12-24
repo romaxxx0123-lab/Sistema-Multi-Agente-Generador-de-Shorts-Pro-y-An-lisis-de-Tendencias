@@ -9,7 +9,7 @@ Documento de referencia para desarrollar y ampliar el juego. El diseño de juego
 |---|---|---|
 | Plataforma | Navegador de escritorio (WebGL2) | Se juega sin instalar nada; adaptable a escritorio con Electron/Tauri más adelante. |
 | Motor | Three.js 0.186 + TypeScript estricto + Vite 7 | Control total, build rápido, sin dependencias pesadas. |
-| Estilo | Cartoon low-poly (referencia Super Mario Odyssey): sombreado cartoon global de todos los Lambert (`src/render/toon.ts`: rampa de 3 tonos, luz de borde y brillo tenue), sombras de color desde la luz ambiente (`src/render/world/atmosphere.ts`), colores vivos de `src/render/palette.ts`, gatitos con MeshToonMaterial e interfaz con tema náutico cartoon (`src/ui/theme.css`) | Aspecto de juego pulido y alegre sin coste: ni pasadas extra ni llamadas de dibujo. |
+| Estilo | «Juguete pulido» (referencia Super Mario Odyssey; la misma dirección que los iconos 3D): formas gordas y redondas, normales lisas por ángulo de arista (`src/render/smooth.ts`), cantos biselados y sombreado cartoon global de todos los Lambert (`src/render/toon.ts`: rampa de 3 tonos, luz de borde y brillo de barniz solo en lo curvo; las telas, mates), sombras de color desde la luz ambiente (`src/render/world/atmosphere.ts`), colores vivos de `src/render/palette.ts`, gatitos con MeshToonMaterial e interfaz con tema náutico cartoon (`src/ui/theme.css`) | Aspecto de juego pulido y alegre sin coste: ni pasadas extra ni llamadas de dibujo. |
 | Simulación | Pura (sin three.js ni DOM), determinista (RNG con estado guardado) | Testeable con Vitest, guardado fiable, ampliable. |
 | Mundo | Cuadrícula de celdas de 4 m × 3 niveles, módulos rectangulares | Construcción clara, validación robusta, geometría generada. |
 | Física | Propia y simple: superficies por celda + AABBs | Suficiente para un barco; sin motor físico externo. |
@@ -151,7 +151,12 @@ guardan en el repositorio, así que el juego no necesita Blender para compilar.
   `tube`, `torus`, `prism`, `sphere`), color por vértice con la paleta del juego (`paint`,
   `paint_faces`, `jitter_colors`), `bevel`, `join`, `model(partes, nombre)` y exportación.
   Explica las convenciones: Blender (x, y, z) → juego (x, z, −y); frente de un mueble = +Y en
-  Blender (−z en el juego); origen en la base; color lineal; sombreado plano.
+  Blender (−z en el juego); origen en la base; color lineal; sin normales (las calcula el juego).
+  También `sweep` y `rope` (barridos y cabos), `rounded` (perfiles redondeados) y `mate(...)` (telas).
+- `scripts/blender/gj.py` — el mismo kit en coordenadas del juego, con los lados según el radio
+  (`sides`, `lod(k)`) y el canto redondeado solo (`gbox`, `gcyl`, `glathe`…): muebles, taller y máquinas.
+- `scripts/blender/juguete.py` — reutiliza los constructores de los iconos (`icons/items/`) para los
+  objetos de la mano y los restos, con menos detalle y un tope de triángulos por pieza.
 - `scripts/blender/models/<archivo>.py` — cada uno define `build()` y crea objetos raíz cuyo
   nombre es el del modelo en el juego (único entre todos los archivos).
 - `npm run models [-- archivo …]` (`scripts/blender/build.mjs`) — exporta la paleta
@@ -164,14 +169,35 @@ guardan en el repositorio, así que el juego no necesita Blender para compilar.
   color) para `GeoBuilder.appendGeometry`; `modelObject(nombre)` da una copia (con esqueleto y
   material mate si no trae materiales); `modelAnimations(nombre)` da sus clips. Si un modelo
   falta, devuelven `null` y la vista usa su versión procedimental.
-- Presupuesto: ≤ 2500 triángulos por modelo estático (`MAX_TRIS` en el script para subirlo). Tras
-  la optimización, unos 10 KB por cada 1000 triángulos.
+- Presupuesto (el juego es solo para PC): ≤ 3000 triángulos por objeto (el valor por defecto de
+  `build.py`), ≤ 6000 por mueble, máquina o zarpa protagonista (`MAX_TRIS` en su script) y ≤ 14 000 el
+  gatito; todos los `.glb` juntos, ≤ 3,5 MB (hoy 1,4 MB). Barco inicial: 81 000 triángulos fusionados (203 000 contando contornos, casco y aparejos) en las mismas 86 mallas.
+- Aspecto «juguete pulido»:
+  - Normales lisas por ángulo de arista (`src/render/smooth.ts`): `smoothByCrease` promedia, con peso por
+    ángulo y área, las caras que se tocan con menos de `CREASE_DEG` = 48°; `modelCrease()` (assets.ts) lo
+    sube en rocas (60°) y lomas de la isla (70°), que quedan redondas, y lo baja en los icebergs (24°). `GeoBuilder` da a lo redondo su normal exacta y los lados que
+    pide su radio (`roundSides`: la cuerda se separa del arco menos de 3 mm, tope 28). `faceted` en un
+    cilindro conserva las caras (tuercas, postes); `ring(..., half)` hace solo la media caña visible.
+  - Bisel: en Blender, `bevel` (con un corte y 48° ya se ve redondo; dos, en cantos de más de 18 mm).
+    En código, `GeoBuilder.bevel` (metros; 44 triángulos por caja en vez de 12): solo muebles y objetos.
+  - Brillo de barniz solo en lo curvo (`src/render/toon.ts`): se activa con la curvatura medida en
+    pantalla, así que cubierta, paredes y casco no hacen manchas. Mate: `defines: { TOON_MATE: '' }` para
+    un material entero, y `cf.mate(...)` para una pieza (viaja en el alfa del color por vértice y el juego
+    la marca con una normal corta, `MATTE_NORMAL`).
+  - Pelaje y ojos del gatito: los dibuja el sombreador (`src/render/ship/catPaint.ts`), con borde nítido a
+    cualquier distancia. Un cambio de dibujo se hace en dos sitios del archivo: `furMarks` (TypeScript,
+    para las pruebas) y `pelMarcas` (GLSL).
+  - Lo que el gatito lleva en la pata (tercera persona) sale de `src/render/heldItem.ts`: los mismos
+    modelos que en primera persona, a escala de juguete.
+- Comparar el aspecto antes y después: `scripts/escenas/escaparate.mjs` saca siempre las mismas vistas
+  (`VISTAS=banco,fogon OUT=carpeta node scripts/shot.mjs --query "autostart&seed=1&quality=alta" --script
+  scripts/escenas/escaparate.mjs`). Hay que mirarlas en calidad alta: la baja no dibuja contornos.
 - Modelos que van medio hundidos: se modelan con la superficie del agua a una altura fija sobre su base (que se apoya en z = 0, como en todos) y la vista los baja esa altura.
   - Restos flotantes `resto_<tipo>_<v>` (restos.py): `DEBRIS_LIFT` = 1 m en src/render/ship/debrisModels.ts.
   - Piezas del mundo `mundo_*` (mundo.py): `WORLD_LIFT` = 3 m en src/render/world/models.ts, que las funde con el Kit mediante `Pieces`.
   - La fauna lleva el eje del cuerpo a `DOLPHIN_AXIS` y `FISH_AXIS` (marine.ts).
   - Para comparar con el procedimental en el navegador: `restosBlender(false|true)`, `mundoBlender(false|true)` y `faunaBlender()`.
-- La variación de color por cara (`jitter_colors`) impide soldar vértices: los modelos muy variados pesan unos 14 B por triángulo en vez de 10.
+- La variación de color (`jitter_colors`) es por pieza entera (tabla, duela), no por cara: sobre superficies lisas los parches por cara quedan mal, e impedían soldar vértices.
 - Modelo en mano (primera persona):
   - Archivos: scripts/blender/models/mano.py (`vm_brazo`) y herramientas.py (`vm_<pieza>`; los materiales, `vm_<itemId>`).
   - Se modelan en el marco del puño de src/game/tools/models.ts (mango = eje Z en el origen, +Y hacia delante) y se exportan subidos `VM_LIFT` = 1 m para respetar la base apoyada.
@@ -180,7 +206,7 @@ guardan en el repositorio, así que el juego no necesita Blender para compilar.
   - Tinte: `appendHandModel(b, nombre, color)` MULTIPLICA el color de cada vértice por el del objeto (`tintedGeometry`, cacheado). Lo que debe tomar el color (cinta de los planos, saquito de semillas) se modela en blanco, y se conservan las sombras y `jitter_colors`.
   - Planos: el rollo (`vm_plano_rollo`) es papel azul de plano, igual para todos, como el icono; solo la cinta (`vm_plano_cinta`) lleva el color de cada plano.
   - Brazo (`vm_brazo`): zarpa de gatito atigrado naranja (rayas, almohadillas rosas, uñitas y mechones de pelo bajo el puño de la camisa de la tripulación), con el mismo marco, pivote y anclajes que la mano anterior. El puño de la manga va en la muñeca (con FOV 72 el antebrazo sale de pantalla a 1–4 cm) y la manga mide 1,1 m para que su extremo no se vea con ningún FOV del menú. Con FOV menor de 72°, viewmodel.ts acerca y encoge el modelo en mano (`VM_FOV`) para que el puño siga en cuadro.
-- Personajes con esqueleto: gatitos cartoon CHIBI (`models/personas.py` → modelo `persona`, `ANIMATIONS = True`, `MAX_TRIS = 5000`):
+- Personajes con esqueleto: gatitos cartoon CHIBI (`models/personas.py` → modelo `persona`, `ANIMATIONS = True`, `MAX_TRIS = 14000`):
   - Proporciones de enanito (estilo Mario Odyssey / Animal Crossing): ~1,27 m con orejas, cabezota de ~0,57 m (≈ 45 % de la altura) más ancha que el cuerpo, tronco de pera, patitas cortas y gorditas, bracitos con manoplas grandes y cola mullida. Las piezas se modelan con las medidas «de diseño» de antes y `chibi_warp` las transforma: cada hueso tiene una escala (`CHIBI`) alrededor de su articulación y cada vértice se mueve con la mezcla de las de sus huesos (sin costuras); los huesos se transforman igual, así que los giros de los clips siguen valiendo. `CHIBI_DIMS` da las medidas resultantes que usan las poses.
   - Una malla con piel, sombreado liso (MeshToonMaterial con rampa de 4 bandas y normales del modelo). Materiales: skin (pelaje), shirt, pants, shoes (sin uso), hair (mechones), hat, coat, eyes (iris), parpado, detalle y botones; el color por vértice multiplica el del material.
   - Pelaje: `furFor(look)` elige uno de los 7 tipos de `FURS` (`CharacterLook.fur`, que sale de la apariencia), y `furColor` pinta rayas, manchas, hocico, calcetines y puntas a partir de la posición de reposo llevada a coordenadas de diseño (`designPoint`, la inversa de `CHIBI` por zona). Se calcula una vez por tipo.

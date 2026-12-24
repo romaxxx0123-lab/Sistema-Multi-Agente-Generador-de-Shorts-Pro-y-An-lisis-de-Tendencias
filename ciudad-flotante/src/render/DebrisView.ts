@@ -36,8 +36,13 @@ interface DebrisEntry {
  */
 export const FOAM_LIFT = 0.07;
 
-/** Hundimiento del origen del modelo respecto a la superficie (m). */
-const SINK: Record<DebrisKind, number> = { tablones: 0.0, barril: 0.06, caja: 0.0, restos: 0.03, red: 0.02, bidon: 0.0, cofre: 0.05, balsa: 0.05 };
+/**
+ * Hundimiento del origen del modelo respecto a la superficie (m; negativo = asoma más). Los pequeños
+ * flotan como corchos: desde la cubierta, medio hundidos, se perdían entre las olas.
+ */
+const SINK: Record<DebrisKind, number> = { tablones: -0.05, barril: -0.12, caja: -0.04, restos: 0.0, red: 0.0, bidon: -0.13, cofre: 0.0, balsa: 0.05 };
+/** Tamaño a la vista: lo pequeño se agranda (escala de juguete, como lo que lleva tu gatito en la pata). */
+export const DEBRIS_SIZE: Record<DebrisKind, number> = { tablones: 1.1, barril: 1.35, caja: 1.2, restos: 1.15, red: 1.1, bidon: 1.6, cofre: 1.15, balsa: 1 };
 
 export class DebrisView {
   private meshes = new Map<number, DebrisEntry>();
@@ -143,7 +148,7 @@ export class DebrisView {
       const rise = Math.min(1, e.age / 0.6);
       e.group.position.set(x, h - SINK[d.kind] + bob - (1 - rise) * 0.6, z);
       // faldón de espuma: crece al emerger y respira con el cabeceo
-      this.foam.add(x, h + FOAM_LIFT, z, DEBRIS_RADIUS[d.kind] * rise * (1 + 0.05 * Math.sin(this.t * 1.7 + d.id)), hash01(d.id, 5), e.tiltX, e.tiltZ);
+      this.foam.add(x, h + FOAM_LIFT, z, DEBRIS_RADIUS[d.kind] * DEBRIS_SIZE[d.kind] * rise * (1 + 0.05 * Math.sin(this.t * 1.7 + d.id)), hash01(d.id, 5), e.tiltX, e.tiltZ);
       e.group.rotation.set(e.tiltX + Math.sin(this.t * 1.3 + d.id) * 0.04, d.spin + this.t * 0.05, e.tiltZ + Math.cos(this.t * 1.1 + d.id) * 0.04, 'YXZ');
       for (const s of e.survivors) s.animate({ pose: 'wave', speed: 0 }, dt);
     }
@@ -157,7 +162,7 @@ export class DebrisView {
     // aro pulsante del objetivo
     const target = this.highlightId !== null ? this.meshes.get(this.highlightId) : undefined;
     if (target) {
-      const r = DEBRIS_RADIUS[target.kind] + 0.35;
+      const r = DEBRIS_RADIUS[target.kind] * DEBRIS_SIZE[target.kind] + 0.35;
       const k = 1 + 0.08 * Math.sin(this.t * 5);
       const gp = target.group.position;
       const seen = this.occlusion ? this.occlusion(gp.x, gp.y, gp.z, r * k) : 1;
@@ -167,7 +172,7 @@ export class DebrisView {
       this.ring.scale.set(r * k, 1, r * k);
       (this.ring.material as THREE.MeshBasicMaterial).opacity = 0.6 + 0.3 * Math.sin(this.t * 5);
       this.marker.visible = !this.aimed;
-      this.marker.position.set(target.group.position.x, target.group.position.y + 1.3 + DEBRIS_RADIUS[target.kind] * 0.4 + Math.abs(Math.sin(this.t * 3)) * 0.25, target.group.position.z);
+      this.marker.position.set(target.group.position.x, target.group.position.y + 1.3 + DEBRIS_RADIUS[target.kind] * DEBRIS_SIZE[target.kind] * 0.4 + Math.abs(Math.sin(this.t * 3)) * 0.25, target.group.position.z);
       this.marker.rotation.y = this.t * 2;
     } else {
       this.ring.visible = false;
@@ -183,6 +188,7 @@ export class DebrisView {
     const model = new THREE.Mesh(debrisGeometry(kind, id), mat);
     model.castShadow = true;
     model.receiveShadow = true;
+    model.scale.setScalar(DEBRIS_SIZE[kind]);
     group.add(model);
     ensureOutlineNormals(model.geometry);
     const outline = new THREE.Mesh(model.geometry, outlineMaterial({ smooth: true }));

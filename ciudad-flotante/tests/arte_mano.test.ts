@@ -66,17 +66,39 @@ function geoOf(fn: (b: GeoBuilder) => void): THREE.BufferGeometry {
   return b.build();
 }
 
-/** Recorre los vértices visibles del modelo en mano en espacio de cámara (cámara en el origen). */
+/** Puntos distintos de una malla sin índice y a cuál corresponde cada vértice (se calcula una vez). */
+const puntos = new WeakMap<THREE.BufferGeometry, { at: THREE.Vector3[]; of: Uint32Array }>();
+function puntosDe(g: THREE.BufferGeometry): { at: THREE.Vector3[]; of: Uint32Array } {
+  let e = puntos.get(g);
+  if (e) return e;
+  const p = g.getAttribute('position');
+  const seen = new Map<string, number>();
+  e = { at: [], of: new Uint32Array(p.count) };
+  for (let i = 0; i < p.count; i++) {
+    const k = `${p.getX(i)},${p.getY(i)},${p.getZ(i)}`;
+    let j = seen.get(k);
+    if (j === undefined) {
+      j = e.at.length;
+      seen.set(k, j);
+      e.at.push(new THREE.Vector3().fromBufferAttribute(p, i));
+    }
+    e.of[i] = j;
+  }
+  puntos.set(g, e);
+  return e;
+}
+
+/** ¿Malla que se mide? (el contorno de tinta usa la misma geometría que su pieza: medirla dos veces sobra). */
+const seMide = (m: THREE.Mesh): boolean => m.isMesh && m.name !== 'limpia-profundidad' && m.name !== 'contorno-mano';
+
+/** Recorre los puntos visibles del modelo en mano en espacio de cámara (cámara en el origen). */
 function forVisibleVertices(vm: ViewModel, fn: (v: THREE.Vector3) => void): void {
   vm.camera.updateMatrixWorld(true);
   const v = new THREE.Vector3();
   const visit = (o: THREE.Object3D): void => {
     if (!o.visible) return;
     const m = o as THREE.Mesh;
-    if (m.isMesh && m.name !== 'limpia-profundidad') {
-      const p = m.geometry.getAttribute('position');
-      for (let i = 0; i < p.count; i++) fn(v.fromBufferAttribute(p, i).applyMatrix4(m.matrixWorld));
-    }
+    if (seMide(m)) for (const q of puntosDe(m.geometry).at) fn(v.copy(q).applyMatrix4(m.matrixWorld));
     for (const c of o.children) visit(c);
   };
   visit(vm.root);
@@ -159,18 +181,20 @@ function nearPlaneCuts(vm: ViewModel, fov: number): number {
   let n = 0;
   const a = new THREE.Vector3();
   const b = new THREE.Vector3();
-  const pts: THREE.Vector3[] = [new THREE.Vector3(), new THREE.Vector3(), new THREE.Vector3()];
   const visit = (o: THREE.Object3D): void => {
     if (!o.visible) return;
     const m = o as THREE.Mesh;
-    if (m.isMesh && m.name !== 'limpia-profundidad') {
-      const p = m.geometry.getAttribute('position');
-      for (let i = 0; i + 2 < p.count; i += 3) {
-        for (let k = 0; k < 3; k++) pts[k]!.fromBufferAttribute(p, i + k).applyMatrix4(m.matrixWorld);
+    if (seMide(m)) {
+      const { at, of } = puntosDe(m.geometry);
+      const e = m.matrixWorld.elements;
+      const z = at.map((q) => e[2]! * q.x + e[6]! * q.y + e[10]! * q.z + e[14]!);
+      for (let i = 0; i + 2 < of.length; i += 3) {
         for (let k = 0; k < 3; k++) {
-          a.copy(pts[k]!);
-          b.copy(pts[(k + 1) % 3]!);
-          if ((a.z - zc) * (b.z - zc) >= 0) continue;
+          const ia = of[i + k]!;
+          const ib = of[i + ((k + 1) % 3)]!;
+          if ((z[ia]! - zc) * (z[ib]! - zc) >= 0) continue;
+          a.copy(at[ia]!).applyMatrix4(m.matrixWorld);
+          b.copy(at[ib]!).applyMatrix4(m.matrixWorld);
           const t = (zc - a.z) / (b.z - a.z);
           const x = a.x + (b.x - a.x) * t;
           const y = a.y + (b.y - a.y) * t;
@@ -280,7 +304,8 @@ describe('[arte-mano] modelos de Blender del modelo en mano', () => {
       expect(geo, name).not.toBeNull();
       expect(manifest.mano?.models[name] ?? manifest.herramientas?.models[name], name).toBeTruthy();
       const m = (manifest.mano?.models[name] ?? manifest.herramientas!.models[name])!;
-      expect(m.tris, name).toBeLessThanOrEqual(2500);
+      // «Juguete pulido»: 3000 por objeto; la zarpa, que llena la esquina de la pantalla, 6000.
+      expect(m.tris, name).toBeLessThanOrEqual(name === 'vm_brazo' ? 6000 : 3000);
       expect(m.min[1], `${name} apoyado`).toBeGreaterThanOrEqual(-0.001);
     }
     // El puño queda a VM_LIFT del suelo: el brazo rodea ese punto.
@@ -335,7 +360,7 @@ describe('[arte-mano] modelos de Blender del modelo en mano', () => {
       if ((o as THREE.Mesh).isMesh) armTris += (o as THREE.Mesh).geometry.getAttribute('position').count / 3;
     });
     expect(armTris).toBeGreaterThan(400);
-    expect(armTris).toBeLessThan(1500);
+    expect(armTris).toBeLessThan(6000);
   });
 
   it('los objetos siguen en la mano: tocan los dedos o la palma (nada flota)', () => {
@@ -353,7 +378,8 @@ describe('[arte-mano] modelos de Blender del modelo en mano', () => {
         const p = m.geometry.getAttribute('position');
         for (let i = 0; i < p.count; i++) {
           const v = new THREE.Vector3().fromBufferAttribute(p, i).applyMatrix4(m.matrixWorld);
-          if (v.length() < 0.09) hand.push(v);
+          // Un vértice de cada tres (la malla no va indexada: cada punto sale repetido).
+          if (i % 3 === 0 && v.length() < 0.09) hand.push(v);
         }
       });
       let best = Infinity;
@@ -362,12 +388,15 @@ describe('[arte-mano] modelos de Blender del modelo en mano', () => {
       model.group.traverse((o) => {
         const m = o as THREE.Mesh;
         if (!m.isMesh || m.name === 'agua') return;
+        if (best < 0.003) return;
         const p = m.geometry.getAttribute('position');
         for (let i = 0; i + 2 < p.count; i += 3) {
           tri.a.fromBufferAttribute(p, i).applyMatrix4(m.matrixWorld);
           tri.b.fromBufferAttribute(p, i + 1).applyMatrix4(m.matrixWorld);
           tri.c.fromBufferAttribute(p, i + 2).applyMatrix4(m.matrixWorld);
           for (const v of hand) best = Math.min(best, tri.closestPointToPoint(v, q).distanceTo(v));
+          // Ya toca: no hace falta mirar el resto (los modelos de juguete tienen miles de triángulos).
+          if (best < 0.003) return;
         }
       });
       return best;
@@ -406,7 +435,9 @@ describe('[arte-mano] modelos de Blender del modelo en mano', () => {
       setBlenderHandModels(true);
       const blend = framing(equipped(id));
       expect(blend.depth, `${id}: delante de la cámara`).toBeGreaterThan(NEAR + 0.01);
-      expect(blend.top, `${id}: no sube`).toBeLessThan(proc.top + 0.05);
+      // Objetos de juguete, más altos que los bloques: pueden subir más, pero nunca llegan al centro
+      // de la pantalla (NDC 0), donde está la mira.
+      expect(blend.top, `${id}: no sube`).toBeLessThan(Math.max(proc.top + 0.05, -0.04));
       expect(blend.left, `${id}: no tapa la mira`).toBeGreaterThan(Math.min(proc.left - 0.05, 0.05));
     }
   });
@@ -441,7 +472,7 @@ describe('[arte-mano] modelos de Blender del modelo en mano', () => {
   /** Barrido de los dos (procedimental y Blender) con los tres FOV; se calcula una vez. */
   type Sweep = { fov: number; id: string; proc: ReturnType<typeof sweep>; blend: ReturnType<typeof sweep> };
   let sweeps: Sweep[] | null = null;
-  const allSweeps = (): Sweep[] => {
+  const allSweeps = async (): Promise<Sweep[]> => {
     if (sweeps) return sweeps;
     sweeps = [];
     for (const fov of FOVS) {
@@ -450,14 +481,15 @@ describe('[arte-mano] modelos de Blender del modelo en mano', () => {
         const proc = sweep(id, fov);
         setBlenderHandModels(true);
         sweeps.push({ fov, id, proc, blend: sweep(id, fov) });
+        await new Promise((ok) => setTimeout(ok)); // deja respirar a vitest (es un cálculo largo)
       }
     }
     return sweeps;
   };
 
-  it('con FOV 55, 72 y 100, ninguna animación corta el modelo con el plano cercano ni lo acerca de más', () => {
+  it('con FOV 55, 72 y 100, ninguna animación corta el modelo con el plano cercano ni lo acerca de más', async () => {
     const rows: string[] = [];
-    for (const { fov, id, proc, blend } of allSweeps()) {
+    for (const { fov, id, proc, blend } of await allSweeps()) {
       {
         blend.forEach((b, i) => {
           const pr = proc[i]!;
@@ -465,9 +497,9 @@ describe('[arte-mano] modelos de Blender del modelo en mano', () => {
           // Nunca cortado por el plano cercano: ni un vértice cerca ni una cara que lo cruce en pantalla.
           expect(b.depth, `FOV ${fov} ${id} · ${b.action}`).toBeGreaterThan(NEAR + 0.02);
           expect(b.cuts, `FOV ${fov} ${id} · ${b.action}: caras cortadas en pantalla`).toBe(0);
-          // Nunca más cerca que el procedimental, salvo que siga a más de 18 cm de la cámara
-          // (más de tres veces el plano cercano: algo más grande en pantalla, sin recorte).
-          expect(b.depth, `FOV ${fov} ${id} · ${b.action} (procedimental ${pr.depth.toFixed(3)})`).toBeGreaterThan(Math.min(pr.depth - 0.01, 0.18));
+          // Nunca más cerca que el procedimental, salvo que siga a más de 15 cm de la cámara
+          // (tres veces el plano cercano: algo más grande en pantalla, sin recorte).
+          expect(b.depth, `FOV ${fov} ${id} · ${b.action} (procedimental ${pr.depth.toFixed(3)})`).toBeGreaterThan(Math.min(pr.depth - 0.01, 0.15));
         });
       }
     }
@@ -495,10 +527,10 @@ describe('[arte-mano] modelos de Blender del modelo en mano', () => {
     }
   }, 120_000);
 
-  it('el extremo cortado de la manga no se ve nunca (FOV 55–100, reposo y todas las acciones)', () => {
+  it('el extremo cortado de la manga no se ve nunca (FOV 55–100, reposo y todas las acciones)', async () => {
     const seen: string[] = [];
     const procSeen: string[] = [];
-    for (const { fov, id, proc, blend } of allSweeps()) {
+    for (const { fov, id, proc, blend } of await allSweeps()) {
       for (const r of proc) if (r.sleeveEnd > 0) procSeen.push(`FOV ${fov} ${id} · ${r.action}`);
       for (const r of blend) if (r.sleeveEnd > 0) seen.push(`FOV ${fov} ${id} · ${r.action} (${r.sleeveEnd})`);
     }
@@ -538,10 +570,12 @@ describe('[arte-mano] modelos de Blender del modelo en mano', () => {
     }
   });
 
-  it('presupuestos de la corrección: caña ≤ 650 triángulos y botella ≤ 200', () => {
+  it('presupuestos de juguete: la caña y la botella, con lados de sobra (sin facetas) y ≤ 3000 triángulos', () => {
     const tris = (name: string): number => (manifest.mano?.models[name] ?? manifest.herramientas!.models[name])!.tris;
-    expect(tris('vm_cana')).toBeLessThanOrEqual(650);
-    expect(tris('vm_botella')).toBeLessThanOrEqual(200);
+    for (const n of ['vm_cana', 'vm_cana_3p', 'vm_botella']) {
+      expect(tris(n), n).toBeGreaterThan(900);
+      expect(tris(n), n).toBeLessThanOrEqual(3000);
+    }
   });
 
   it('el tinte multiplica (no sustituye) el color de los vértices', () => {

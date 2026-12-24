@@ -21,8 +21,9 @@ sys.path.insert(0, HERE)
 
 import cf  # noqa: E402
 
-# Límite de triángulos por modelo: el barco fusiona cientos de piezas en pocas mallas.
-MAX_TRIS = {'default': 2500}
+# Límite de triángulos por modelo (el juego es solo para PC). Un archivo puede fijar el suyo con
+# `MAX_TRIS` (6000 en muebles y máquinas protagonistas; 14 000 el gatito).
+MAX_TRIS = {'default': 3000}
 
 
 def load(name):
@@ -41,6 +42,9 @@ def game_bounds(ob):
 def main():
     args = sys.argv[sys.argv.index('--') + 1:] if '--' in sys.argv else sys.argv[1:]
     names = args or sorted(f[:-3] for f in os.listdir(MODELS) if f.endswith('.py') and not f.startswith('_'))
+    unknown = [n for n in names if not os.path.exists(os.path.join(MODELS, n + '.py'))]
+    if unknown:  # antes de tocar nada: el manifiesto es compartido
+        sys.exit(f'No existe el modelo: {", ".join(unknown)}')
     os.makedirs(OUT, exist_ok=True)
     manifest_path = os.path.join(OUT, 'manifest.json')
     manifest = {}

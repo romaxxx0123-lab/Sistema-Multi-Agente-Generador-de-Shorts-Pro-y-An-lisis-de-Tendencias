@@ -35,6 +35,9 @@ export const OUTLINE = {
   farPx: 1.1,
   near: 2.5,
   far: 24,
+  /** Grosor (px CSS) de la línea dorada, de cerca y de lejos: asoma por fuera de la de tinta. */
+  goldNearPx: 5.2,
+  goldFarPx: 3,
   /** La línea se desvanece entre estas distancias (m): sigue en la vista de construcción (~40 m). */
   fadeStart: 52,
   fadeEnd: 78,
@@ -45,6 +48,7 @@ export const outlineUniforms = {
   /** Alto del lienzo en píxeles CSS (el grosor se da en píxeles de interfaz en cualquier calidad). */
   uViewH: { value: 720 },
   uPx: { value: new THREE.Vector4(OUTLINE.nearPx, OUTLINE.farPx, OUTLINE.near, OUTLINE.far) },
+  uPxGold: { value: new THREE.Vector4(OUTLINE.goldNearPx, OUTLINE.goldFarPx, OUTLINE.near, OUTLINE.far) },
   uFade: { value: new THREE.Vector2(OUTLINE.fadeStart, OUTLINE.fadeEnd) },
 };
 
@@ -101,6 +105,10 @@ void main() {
 	// un poco hacia atrás: la línea no asoma por delante en los pliegues (cuello, axilas)
 	mvPosition.z -= w * 0.7;
 	gl_Position = projectionMatrix * mvPosition;
+#ifdef OUTLINE_WEIGHT
+	// sin línea (ojos, bigotes, nariz): fuera de la vista; sin grosor dejaría motas en su borde
+	if ( outlineWeight <= 0.0 ) gl_Position = vec4( 2.0, 2.0, 2.0, 1.0 );
+#endif
 	#include <fog_vertex>
 }
 `;
@@ -117,7 +125,7 @@ void main() {
 `;
 
 /** Clave de caché de cada variante (con piel / normales lisas / peso por vértice). */
-function makeMaterial(color: string, opts: { smooth?: boolean; weight?: boolean }): THREE.ShaderMaterial {
+function makeMaterial(color: string, opts: { smooth?: boolean; weight?: boolean; highlight?: boolean }): THREE.ShaderMaterial {
   const defines: Record<string, string> = {};
   if (opts.smooth) defines['OUTLINE_SMOOTH'] = '';
   if (opts.weight) defines['OUTLINE_WEIGHT'] = '';
@@ -127,7 +135,7 @@ function makeMaterial(color: string, opts: { smooth?: boolean; weight?: boolean 
     uniforms: {
       ...THREE.UniformsUtils.clone(THREE.UniformsLib.fog),
       uViewH: outlineUniforms.uViewH,
-      uPx: outlineUniforms.uPx,
+      uPx: opts.highlight ? outlineUniforms.uPxGold : outlineUniforms.uPx,
       uFade: outlineUniforms.uFade,
       uColor: { value: new THREE.Color(color) },
     },

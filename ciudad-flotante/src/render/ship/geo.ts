@@ -1,15 +1,21 @@
 /**
- * Constructor de geometría low-poly con colores por vértice.
+ * Constructor de geometría "de juguete" con colores por vértice.
  *
  * Toda la geometría estática del barco (casco, estructura y props) se genera con este
- * constructor: triángulos no indexados con normal plana por cara y color por vértice, de modo
- * que un único material (`vertexColors`) sirve para casi todo y las mallas se fusionan por
- * material y nivel con muy pocas llamadas de dibujo.
+ * constructor: triángulos no indexados con normal y color por vértice, de modo que un único
+ * material (`vertexColors`) sirve para casi todo y las mallas se fusionan por material y nivel con
+ * muy pocas llamadas de dibujo.
+ *
+ * NORMALES: lo plano (cajas, prismas, triángulos sueltos) lleva la normal de su cara; lo redondo
+ * (cilindros, conos, anillos, esferas, tornos) lleva la normal exacta de la superficie, así que se
+ * ve liso, y tantos lados como pida su radio (`roundSides`). Con `bevel` > 0 las cajas y los
+ * cilindros llevan además las aristas redondeadas, que cogen la luz.
  *
  * Convenciones: coordenadas locales del barco (x proa, y arriba, z manga). Las caras se emiten
  * en sentido antihorario vistas desde fuera (normal = (b-a)×(c-a)).
  */
 import * as THREE from 'three';
+import { MATTE_NORMAL, roundSides, tubeSides } from '../smooth';
 
 export type ColorLike = THREE.ColorRepresentation;
 
@@ -94,6 +100,82 @@ export interface CylinderOpts {
   capColor?: ColorLike;
   /** Giro inicial de los segmentos (radianes). */
   phase?: number;
+  /** Lados exactamente los pedidos y caras planas (tuercas hexagonales, postes tallados). */
+  faceted?: boolean;
+  /** Bisel de los cantos (m) en vez del `bevel` del constructor (0 = canto vivo). */
+  bevel?: number;
+}
+
+export interface LatheOpts {
+  /** Giro inicial de los segmentos (radianes). */
+  phase?: number;
+  /** Ángulo (grados) entre tramos del perfil a partir del cual queda canto vivo (por defecto 40). */
+  crease?: number;
+  /** Lados exactamente los pedidos (sin subirlos según el radio). */
+  exact?: boolean;
+}
+
+/** Caras de una caja que no se emiten. */
+export interface FaceSkip {
+  py?: boolean;
+  ny?: boolean;
+  px?: boolean;
+  nx?: boolean;
+  pz?: boolean;
+  nz?: boolean;
+}
+
+type FaceKey = keyof Omit<FaceColors, 'all'>;
+
+/* ---- Topología de una caja biselada (esquina = bits x | y·2 | z·4) ---- */
+
+/** Las seis caras con sus esquinas en orden antihorario vistas desde fuera. */
+const BOX_FACES: readonly { key: FaceKey; c: readonly [number, number, number, number] }[] = [
+  { key: 'px', c: [5, 1, 3, 7] },
+  { key: 'nx', c: [0, 4, 6, 2] },
+  { key: 'py', c: [6, 7, 3, 2] },
+  { key: 'ny', c: [0, 1, 5, 4] },
+  { key: 'pz', c: [4, 5, 7, 6] },
+  { key: 'nz', c: [1, 0, 2, 3] },
+];
+/** Aristas: [cara f, posición i en f, cara g, posición de la misma esquina en g, y la de la siguiente]. */
+const BOX_EDGES: readonly (readonly [number, number, number, number, number])[] = (() => {
+  const out: [number, number, number, number, number][] = [];
+  for (let f = 0; f < 6; f++)
+    for (let i = 0; i < 4; i++) {
+      const a = BOX_FACES[f]!.c[i]!;
+      const b = BOX_FACES[f]!.c[(i + 1) % 4]!;
+      for (let g = f + 1; g < 6; g++) {
+        const ga = BOX_FACES[g]!.c.indexOf(a);
+        const gb = BOX_FACES[g]!.c.indexOf(b);
+        if (ga >= 0 && gb >= 0) out.push([f, i, g, ga, gb]);
+      }
+    }
+  return out;
+})();
+/** Esquinas: las tres caras (y la posición de la esquina en cada una) en orden antihorario. */
+const BOX_CORNERS: readonly (readonly [number, number, number, number, number, number])[] = (() => {
+  const N = { px: [1, 0, 0], nx: [-1, 0, 0], py: [0, 1, 0], ny: [0, -1, 0], pz: [0, 0, 1], nz: [0, 0, -1] } as const;
+  const out: [number, number, number, number, number, number][] = [];
+  for (let c = 0; c < 8; c++) {
+    const fs = [0, 1, 2, 3, 4, 5].filter((f) => BOX_FACES[f]!.c.includes(c));
+    const [a, b, d] = fs.map((f) => N[BOX_FACES[f]!.key]);
+    // producto mixto de las tres normales: positivo = antihorario visto desde fuera
+    const det = a![0] * (b![1] * d![2] - b![2] * d![1]) - a![1] * (b![0] * d![2] - b![2] * d![0]) + a![2] * (b![0] * d![1] - b![1] * d![0]);
+    const [f, g, h] = det > 0 ? [fs[0]!, fs[1]!, fs[2]!] : [fs[0]!, fs[2]!, fs[1]!];
+    out.push([f, BOX_FACES[f]!.c.indexOf(c), g, BOX_FACES[g]!.c.indexOf(c), h, BOX_FACES[h]!.c.indexOf(c)]);
+  }
+  return out;
+})();
+/** Esquinas (8 × xyz), vértices metidos hacia dentro (6 caras × 4 × xyz) y normales de cara (6 × xyz). */
+const _hex = new Float64Array(24);
+const _inset = new Float64Array(72);
+const _fnrm = new Float64Array(18);
+/** Bisel más pequeño que merece la pena (m): por debajo, canto vivo. */
+const MIN_BEVEL = 0.0025;
+
+function faceColors(color: ColorLike | FaceColors): FaceColors {
+  return typeof color === 'object' && color !== null && 'all' in color ? color : { all: color as ColorLike };
 }
 
 /** Floats iniciales de cada búfer (crecen al doble cuando hace falta). */
@@ -102,12 +184,10 @@ const INITIAL_FLOATS = 576;
 const _m = new THREE.Matrix4();
 const _a = new THREE.Vector3();
 const _b = new THREE.Vector3();
-const _c = new THREE.Vector3();
 const _ab = new THREE.Vector3();
-const _ac = new THREE.Vector3();
-const _n = new THREE.Vector3();
 const _up = new THREE.Vector3(0, 1, 0);
 const _q = new THREE.Quaternion();
+const WHITE = new THREE.Color(1, 1, 1);
 
 export class GeoBuilder {
   /**
@@ -123,8 +203,16 @@ export class GeoBuilder {
   private mat = new THREE.Matrix4();
   private stack: THREE.Matrix4[] = [];
   private flip = false;
+  /** Matriz de las normales de la pieza redonda en curso (ver `beginSmooth`). */
+  private cof = new Float64Array(9);
   /** Multiplicador de brillo aplicado a todos los colores (módulos dañados más oscuros). */
   tint = 1;
+  /**
+   * Bisel (m) de las cajas (`box`, `boxC`, `boxB`, `frustum`) y de los cantos de los cilindros con
+   * tapas. 0 = canto vivo. En piezas pequeñas se reduce solo; las cajas con `skip` no lo llevan.
+   * Cuesta 44 triángulos por caja en vez de 12: para muebles y objetos, no para la estructura.
+   */
+  bevel = 0;
   /**
    * Etiqueta por vértice (id del módulo dueño, -1 = ninguno) si se activó con `trackTags()`:
    * ShipView la usa para oscurecer los módulos dañados cambiando solo los colores, sin rehacer
@@ -304,6 +392,61 @@ export class GeoBuilder {
     this.n = i + 9;
   }
 
+  /**
+   * Prepara la matriz de las normales (inversa traspuesta de la actual, por cofactores: vale con
+   * escalas distintas por eje y con espejo). Se llama una vez al empezar cada pieza redonda.
+   */
+  private beginSmooth(): void {
+    const e = this.mat.elements;
+    const c = this.cof;
+    c[0] = e[5]! * e[10]! - e[6]! * e[9]!;
+    c[1] = e[6]! * e[8]! - e[4]! * e[10]!;
+    c[2] = e[4]! * e[9]! - e[5]! * e[8]!;
+    c[3] = e[2]! * e[9]! - e[1]! * e[10]!;
+    c[4] = e[0]! * e[10]! - e[2]! * e[8]!;
+    c[5] = e[1]! * e[8]! - e[0]! * e[9]!;
+    c[6] = e[1]! * e[6]! - e[2]! * e[5]!;
+    c[7] = e[2]! * e[4]! - e[0]! * e[6]!;
+    c[8] = e[0]! * e[5]! - e[1]! * e[4]!;
+    if (this.flip) for (let i = 0; i < 9; i++) c[i] = -c[i]!;
+  }
+
+  /** Escribe en el vértice `o` (índice de float) la normal local dada, ya transformada. */
+  private putNormal(o: number, nx: number, ny: number, nz: number, k = 1): void {
+    const c = this.cof;
+    const x = c[0]! * nx + c[3]! * ny + c[6]! * nz;
+    const y = c[1]! * nx + c[4]! * ny + c[7]! * nz;
+    const z = c[2]! * nx + c[5]! * ny + c[8]! * nz;
+    const l = Math.sqrt(x * x + y * y + z * z) / k;
+    if (l < 1e-20) return; // se queda la de la cara
+    this.nrm[o] = x / l;
+    this.nrm[o + 1] = y / l;
+    this.nrm[o + 2] = z / l;
+  }
+
+  /** Triángulo con una normal local por vértice; hay que llamar antes a `beginSmooth()`. */
+  private triN(
+    ax: number, ay: number, az: number, bx: number, by: number, bz: number, cx: number, cy: number, cz: number,
+    anx: number, any: number, anz: number, bnx: number, bny: number, bnz: number, cnx: number, cny: number, cnz: number,
+    color: ColorLike,
+  ): void {
+    const o = this.n;
+    this.tri(ax, ay, az, bx, by, bz, cx, cy, cz, color);
+    if (this.n === o) return; // degenerado
+    this.putNormal(o, anx, any, anz);
+    this.putNormal(this.flip ? o + 6 : o + 3, bnx, bny, bnz);
+    this.putNormal(this.flip ? o + 3 : o + 6, cnx, cny, cnz);
+  }
+
+  /**
+   * Triángulo liso: una normal (local, no hace falta que mida 1) por vértice. Para superficies
+   * curvas hechas a mano (velas, telas, casco): misma posición y misma normal = sin arista.
+   */
+  triSmooth(a: THREE.Vector3, b: THREE.Vector3, c: THREE.Vector3, na: THREE.Vector3, nb: THREE.Vector3, nc: THREE.Vector3, color: ColorLike): void {
+    this.beginSmooth();
+    this.triN(a.x, a.y, a.z, b.x, b.y, b.z, c.x, c.y, c.z, na.x, na.y, na.z, nb.x, nb.y, nb.z, nc.x, nc.y, nc.z, color);
+  }
+
   triV(a: THREE.Vector3, b: THREE.Vector3, c: THREE.Vector3, color: ColorLike): void {
     this.tri(a.x, a.y, a.z, b.x, b.y, b.z, c.x, c.y, c.z, color);
   }
@@ -327,15 +470,102 @@ export class GeoBuilder {
   }
 
   /** Caja por esquinas mínima y máxima. `color` puede ser un color o colores por cara. */
-  box(x0: number, y0: number, z0: number, x1: number, y1: number, z1: number, color: ColorLike | FaceColors, skip?: { py?: boolean; ny?: boolean; px?: boolean; nx?: boolean; pz?: boolean; nz?: boolean }): void {
-    const fc: FaceColors = typeof color === 'object' && color !== null && 'all' in color ? color : { all: color as ColorLike };
-    const c = (k: keyof Omit<FaceColors, 'all'>): ColorLike => fc[k] ?? fc.all;
+  box(x0: number, y0: number, z0: number, x1: number, y1: number, z1: number, color: ColorLike | FaceColors, skip?: FaceSkip): void {
+    const fc = faceColors(color);
+    if (this.bevel > 0 && !skip) {
+      const b = this.bevelFor(Math.min(Math.abs(x1 - x0), Math.abs(y1 - y0), Math.abs(z1 - z0)));
+      if (b > 0) {
+        for (let k = 0; k < 8; k++) {
+          _hex[k * 3] = k & 1 ? x1 : x0;
+          _hex[k * 3 + 1] = k & 2 ? y1 : y0;
+          _hex[k * 3 + 2] = k & 4 ? z1 : z0;
+        }
+        this.beveledHex(b, fc);
+        return;
+      }
+    }
+    const c = (k: FaceKey): ColorLike => fc[k] ?? fc.all;
     if (!skip?.px) this.quadN(x1, y0, z1, x1, y0, z0, x1, y1, z0, x1, y1, z1, c('px'));
     if (!skip?.nx) this.quadN(x0, y0, z0, x0, y0, z1, x0, y1, z1, x0, y1, z0, c('nx'));
     if (!skip?.py) this.quadN(x0, y1, z1, x1, y1, z1, x1, y1, z0, x0, y1, z0, c('py'));
     if (!skip?.ny) this.quadN(x0, y0, z0, x1, y0, z0, x1, y0, z1, x0, y0, z1, c('ny'));
     if (!skip?.pz) this.quadN(x0, y0, z1, x1, y0, z1, x1, y1, z1, x0, y1, z1, c('pz'));
     if (!skip?.nz) this.quadN(x1, y0, z0, x0, y0, z0, x0, y1, z0, x1, y1, z0, c('nz'));
+  }
+
+  /** Bisel que admite una pieza cuya medida menor es `size` (0 = canto vivo). */
+  private bevelFor(size: number, wanted = this.bevel): number {
+    const b = Math.min(wanted, size * 0.32);
+    return b < MIN_BEVEL ? 0 : b;
+  }
+
+  /**
+   * Hexaedro (esquinas en `_hex`) con aristas y esquinas redondeadas: cada cara se encoge `b` dentro
+   * de su plano y conserva su normal; los biseles unen caras vecinas con la normal (y el color) de
+   * cada una en su lado, de modo que la luz pasa de una a otra sin escalón.
+   */
+  private beveledHex(b: number, fc: FaceColors): void {
+    this.beginSmooth();
+    for (let f = 0; f < 6; f++) {
+      const q = BOX_FACES[f]!.c;
+      // normal: producto de las diagonales
+      const d = (i: number, j: number, k: number): number => _hex[q[j]! * 3 + k]! - _hex[q[i]! * 3 + k]!;
+      const nx = d(0, 2, 1) * d(1, 3, 2) - d(0, 2, 2) * d(1, 3, 1);
+      const ny = d(0, 2, 2) * d(1, 3, 0) - d(0, 2, 0) * d(1, 3, 2);
+      const nz = d(0, 2, 0) * d(1, 3, 1) - d(0, 2, 1) * d(1, 3, 0);
+      const nl = Math.sqrt(nx * nx + ny * ny + nz * nz) || 1;
+      _fnrm[f * 3] = nx / nl;
+      _fnrm[f * 3 + 1] = ny / nl;
+      _fnrm[f * 3 + 2] = nz / nl;
+      for (let i = 0; i < 4; i++) {
+        const p = q[i]! * 3;
+        const u = q[(i + 1) % 4]! * 3;
+        const v = q[(i + 3) % 4]! * 3;
+        const ul = Math.hypot(_hex[u]! - _hex[p]!, _hex[u + 1]! - _hex[p + 1]!, _hex[u + 2]! - _hex[p + 2]!) || 1;
+        const vl = Math.hypot(_hex[v]! - _hex[p]!, _hex[v + 1]! - _hex[p + 1]!, _hex[v + 2]! - _hex[p + 2]!) || 1;
+        for (let k = 0; k < 3; k++) _inset[(f * 4 + i) * 3 + k] = _hex[p + k]! + ((_hex[u + k]! - _hex[p + k]!) * b) / ul + ((_hex[v + k]! - _hex[p + k]!) * b) / vl;
+      }
+    }
+    for (let f = 0; f < 6; f++) {
+      const c = fc[BOX_FACES[f]!.key] ?? fc.all;
+      const o = f * 4;
+      this.hexTri(o, o + 1, o + 2, c, c, c);
+      this.hexTri(o, o + 2, o + 3, c, c, c);
+    }
+    for (const [f, i, g, ga, gb] of BOX_EDGES) {
+      const cf = fc[BOX_FACES[f]!.key] ?? fc.all;
+      const cg = fc[BOX_FACES[g]!.key] ?? fc.all;
+      const a = f * 4 + i;
+      const bb = f * 4 + ((i + 1) % 4);
+      this.hexTri(bb, a, g * 4 + ga, cf, cf, cg);
+      this.hexTri(bb, g * 4 + ga, g * 4 + gb, cf, cg, cg);
+    }
+    for (const [f, i, g, j, h, k] of BOX_CORNERS) this.hexTri(f * 4 + i, g * 4 + j, h * 4 + k, fc[BOX_FACES[f]!.key] ?? fc.all, fc[BOX_FACES[g]!.key] ?? fc.all, fc[BOX_FACES[h]!.key] ?? fc.all);
+  }
+
+  /** Triángulo entre vértices de `_inset` (cara·4 + posición), con la normal y el color de su cara. */
+  private hexTri(a: number, b: number, c: number, ca: ColorLike, cb: ColorLike, cc: ColorLike): void {
+    const P = _inset;
+    const N = _fnrm;
+    const fa = (a >> 2) * 3;
+    const fb = (b >> 2) * 3;
+    const fcc = (c >> 2) * 3;
+    const o = this.n;
+    this.triN(
+      P[a * 3]!, P[a * 3 + 1]!, P[a * 3 + 2]!, P[b * 3]!, P[b * 3 + 1]!, P[b * 3 + 2]!, P[c * 3]!, P[c * 3 + 1]!, P[c * 3 + 2]!,
+      N[fa]!, N[fa + 1]!, N[fa + 2]!, N[fb]!, N[fb + 1]!, N[fb + 2]!, N[fcc]!, N[fcc + 1]!, N[fcc + 2]!,
+      ca,
+    );
+    if (this.n === o || (ca === cb && ca === cc)) return;
+    this.putColor(this.flip ? o + 6 : o + 3, cb);
+    this.putColor(this.flip ? o + 3 : o + 6, cc);
+  }
+
+  private putColor(o: number, color: ColorLike): void {
+    const k = col(color);
+    this.clr[o] = k.r * this.tint;
+    this.clr[o + 1] = k.g * this.tint;
+    this.clr[o + 2] = k.b * this.tint;
   }
 
   /** Caja centrada en (cx, cy, cz) con tamaños (sx, sy, sz). */
@@ -353,9 +583,22 @@ export class GeoBuilder {
    * (la tapa puede desplazarse con `dz`/`dx`).
    */
   frustum(cx: number, y0: number, cz: number, bw: number, bd: number, tw: number, td: number, h: number, color: ColorLike | FaceColors, dx = 0, dz = 0): void {
-    const fc: FaceColors = typeof color === 'object' && color !== null && 'all' in color ? color : { all: color as ColorLike };
-    const c = (k: keyof Omit<FaceColors, 'all'>): ColorLike => fc[k] ?? fc.all;
+    const fc = faceColors(color);
+    const c = (k: FaceKey): ColorLike => fc[k] ?? fc.all;
     const y1 = y0 + h;
+    if (this.bevel > 0 && h > 0) {
+      const bv = this.bevelFor(Math.min(bw, bd, tw, td, h));
+      if (bv > 0) {
+        for (let k = 0; k < 8; k++) {
+          const top = (k & 2) !== 0;
+          _hex[k * 3] = cx + (top ? dx : 0) + (k & 1 ? 0.5 : -0.5) * (top ? tw : bw);
+          _hex[k * 3 + 1] = top ? y1 : y0;
+          _hex[k * 3 + 2] = cz + (top ? dz : 0) + (k & 4 ? 0.5 : -0.5) * (top ? td : bd);
+        }
+        this.beveledHex(bv, fc);
+        return;
+      }
+    }
     const b = [
       [cx - bw / 2, cz - bd / 2],
       [cx + bw / 2, cz - bd / 2],
@@ -382,30 +625,139 @@ export class GeoBuilder {
     this.quadN(b[0]![0]!, y0, b[0]![1]!, b[1]![0]!, y0, b[1]![1]!, b[2]![0]!, y0, b[2]![1]!, b[3]![0]!, y0, b[3]![1]!, c('ny'));
   }
 
-  /** Cilindro vertical de `seg` lados: base en y0, radios inferior/superior, altura h. */
+  /**
+   * Cilindro vertical: base en y0, radios inferior/superior, altura h. `seg` es el mínimo de lados:
+   * se suben según el radio para que la silueta sea redonda (`roundSides`) y el lateral es liso; con
+   * 5 lados o menos (o `faceted`) quedan exactamente los pedidos y caras planas (postes cuadrados).
+   */
   cylinder(cx: number, y0: number, cz: number, rBottom: number, rTop: number, h: number, seg: number, color: ColorLike, opts: CylinderOpts = {}): void {
     const capTop = opts.capTop ?? true;
     const capBottom = opts.capBottom ?? true;
     const capColor = opts.capColor ?? color;
     const ph = opts.phase ?? 0;
     const y1 = y0 + h;
-    for (let i = 0; i < seg; i++) {
-      const a0 = ph + (i / seg) * Math.PI * 2;
-      const a1 = ph + ((i + 1) / seg) * Math.PI * 2;
-      const c0 = Math.cos(a0);
-      const s0 = Math.sin(a0);
+    const round = seg > 5 && !opts.faceted;
+    const n = round ? roundSides(Math.max(rBottom, rTop), seg) : seg;
+    const want = opts.bevel ?? this.bevel;
+    if (round) this.beginSmooth();
+    // cantos redondeados: el lateral se acorta y cada tapa se une a él con un anillo
+    const bv = round && want > 0 && h > 0 ? this.bevelFor(Math.min(h, rBottom * 1.6, rTop * 1.6), want) : 0;
+    const bT = capTop ? bv : 0;
+    const bB = capBottom ? bv : 0;
+    const slope = h !== 0 ? (rBottom - rTop) / h : 0;
+    const rB = rBottom - slope * bB;
+    const rT = rTop + slope * bT;
+    const yB = y0 + bB;
+    const yT = y1 - bT;
+    let c0 = Math.cos(ph);
+    let s0 = Math.sin(ph);
+    for (let i = 0; i < n; i++) {
+      const a1 = ph + ((i + 1) / n) * Math.PI * 2;
       const c1 = Math.cos(a1);
       const s1 = Math.sin(a1);
       // lateral (orden que da normal hacia fuera)
-      this.quadN(
-        cx + c1 * rBottom, y0, cz + s1 * rBottom,
-        cx + c0 * rBottom, y0, cz + s0 * rBottom,
-        cx + c0 * rTop, y1, cz + s0 * rTop,
-        cx + c1 * rTop, y1, cz + s1 * rTop,
-        color,
-      );
-      if (capTop && rTop > 1e-4) this.tri(cx, y1, cz, cx + c1 * rTop, y1, cz + s1 * rTop, cx + c0 * rTop, y1, cz + s0 * rTop, capColor);
-      if (capBottom && rBottom > 1e-4) this.tri(cx, y0, cz, cx + c0 * rBottom, y0, cz + s0 * rBottom, cx + c1 * rBottom, y0, cz + s1 * rBottom, capColor);
+      if (round) {
+        const x0b = cx + c0 * rB;
+        const z0b = cz + s0 * rB;
+        const x1b = cx + c1 * rB;
+        const z1b = cz + s1 * rB;
+        const x0t = cx + c0 * rT;
+        const z0t = cz + s0 * rT;
+        const x1t = cx + c1 * rT;
+        const z1t = cz + s1 * rT;
+        this.triN(x1b, yB, z1b, x0b, yB, z0b, x0t, yT, z0t, c1, slope, s1, c0, slope, s0, c0, slope, s0, color);
+        this.triN(x1b, yB, z1b, x0t, yT, z0t, x1t, yT, z1t, c1, slope, s1, c0, slope, s0, c1, slope, s1, color);
+        if (bT > 0) {
+          const r = rTop - bT;
+          const xa = cx + c0 * r;
+          const za = cz + s0 * r;
+          const xb = cx + c1 * r;
+          const zb = cz + s1 * r;
+          this.triN(x1t, yT, z1t, x0t, yT, z0t, xa, y1, za, c1, slope, s1, c0, slope, s0, 0, 1, 0, color);
+          this.triN(x1t, yT, z1t, xa, y1, za, xb, y1, zb, c1, slope, s1, 0, 1, 0, 0, 1, 0, color);
+        }
+        if (bB > 0) {
+          const r = rBottom - bB;
+          const xa = cx + c0 * r;
+          const za = cz + s0 * r;
+          const xb = cx + c1 * r;
+          const zb = cz + s1 * r;
+          this.triN(xb, y0, zb, xa, y0, za, x0b, yB, z0b, 0, -1, 0, 0, -1, 0, c0, slope, s0, color);
+          this.triN(xb, y0, zb, x0b, yB, z0b, x1b, yB, z1b, 0, -1, 0, c0, slope, s0, c1, slope, s1, color);
+        }
+      } else
+        this.quadN(
+          cx + c1 * rBottom, y0, cz + s1 * rBottom,
+          cx + c0 * rBottom, y0, cz + s0 * rBottom,
+          cx + c0 * rTop, y1, cz + s0 * rTop,
+          cx + c1 * rTop, y1, cz + s1 * rTop,
+          color,
+        );
+      const rt = rTop - bT;
+      const rb = rBottom - bB;
+      if (capTop && rTop > 1e-4) this.tri(cx, y1, cz, cx + c1 * rt, y1, cz + s1 * rt, cx + c0 * rt, y1, cz + s0 * rt, capColor);
+      if (capBottom && rBottom > 1e-4) this.tri(cx, y0, cz, cx + c0 * rb, y0, cz + s0 * rb, cx + c1 * rb, y0, cz + s1 * rb, capColor);
+      c0 = c1;
+      s0 = s1;
+    }
+  }
+
+  /**
+   * Pieza torneada: gira el perfil `pts` ([radio, altura] de ABAJO a ARRIBA) alrededor del eje y que
+   * pasa por (cx, cz). Liso alrededor y también a lo largo del perfil, salvo donde el perfil dobla
+   * más de `crease` grados (canto vivo). Un radio 0 al principio o al final cierra la pieza (tapa o
+   * punta); un punto repetido fuerza un canto. Para ollas, patas torneadas, pomos, botellas, faroles…
+   */
+  lathe(cx: number, y0: number, cz: number, pts: readonly (readonly [number, number])[], seg: number, color: ColorLike | readonly ColorLike[], opts: LatheOpts = {}): void {
+    const m = pts.length;
+    if (m < 2) return;
+    let rMax = 0;
+    for (const p of pts) rMax = Math.max(rMax, p[0]);
+    const n = opts.exact ? seg : roundSides(rMax, seg);
+    const ph = opts.phase ?? 0;
+    const cos = Math.cos(((opts.crease ?? 40) * Math.PI) / 180);
+    // normal de cada tramo (hacia fuera: a la derecha según se sube)
+    const tr: number[] = [];
+    const ty: number[] = [];
+    for (let i = 0; i + 1 < m; i++) {
+      const dr = pts[i + 1]![0] - pts[i]![0];
+      const dy = pts[i + 1]![1] - pts[i]![1];
+      const l = Math.hypot(dr, dy) || 1;
+      tr.push(dy / l);
+      ty.push(-dr / l);
+    }
+    const join = (i: number, j: number): [number, number] => {
+      // normal del extremo del tramo i que toca al tramo vecino j
+      if (j < 0 || j >= m - 1 || tr[i]! * tr[j]! + ty[i]! * ty[j]! < cos) return [tr[i]!, ty[i]!];
+      const a = tr[i]! + tr[j]!;
+      const b = ty[i]! + ty[j]!;
+      const l = Math.hypot(a, b) || 1;
+      return [a / l, b / l];
+    };
+    const list = Array.isArray(color) ? (color as readonly ColorLike[]) : null;
+    this.beginSmooth();
+    for (let i = 0; i + 1 < m; i++) {
+      const [r0, ya] = pts[i]!;
+      const [r1, yb] = pts[i + 1]!;
+      if (Math.abs(r0 - r1) < 1e-7 && Math.abs(ya - yb) < 1e-7) continue;
+      const [n0r, n0y] = join(i, i - 1);
+      const [n1r, n1y] = join(i, i + 1);
+      const k = list ? (list[Math.min(i, list.length - 1)] ?? '#ffffff') : (color as ColorLike);
+      const h0 = y0 + ya;
+      const h1 = y0 + yb;
+      let c0 = Math.cos(ph);
+      let s0 = Math.sin(ph);
+      for (let j = 0; j < n; j++) {
+        const a1 = ph + ((j + 1) / n) * Math.PI * 2;
+        const c1 = Math.cos(a1);
+        const s1 = Math.sin(a1);
+        if (r0 > 1e-6)
+          this.triN(cx + c1 * r0, h0, cz + s1 * r0, cx + c0 * r0, h0, cz + s0 * r0, cx + c0 * r1, h1, cz + s0 * r1, c1 * n0r, n0y, s1 * n0r, c0 * n0r, n0y, s0 * n0r, c0 * n1r, n1y, s0 * n1r, k);
+        if (r1 > 1e-6)
+          this.triN(cx + c1 * r0, h0, cz + s1 * r0, cx + c0 * r1, h1, cz + s0 * r1, cx + c1 * r1, h1, cz + s1 * r1, c1 * n0r, n0y, s1 * n0r, c0 * n1r, n1y, s0 * n1r, c1 * n1r, n1y, s1 * n1r, k);
+        c0 = c1;
+        s0 = s1;
+      }
     }
   }
 
@@ -434,9 +786,13 @@ export class GeoBuilder {
     this.cylinderBetween(cx, cy, cz - len / 2, cx, cy, cz + len / 2, r, seg, color, opts);
   }
 
-  /** Esfera low-poly (icosaedro). */
+  /**
+   * Esfera (o elipsoide con `sy`) lisa: icosaedro dividido según su tamaño (`detail` = mínimo) con
+   * la normal exacta en cada vértice.
+   */
   sphere(cx: number, cy: number, cz: number, r: number, color: ColorLike, detail = 0, sy = 1): void {
-    const g = icoCache(detail);
+    const R = Math.abs(r);
+    const g = icoCache(Math.max(detail, R < 0.02 ? 0 : R < 0.09 ? 1 : R < 0.22 ? 2 : 3));
     this.push();
     this.translate(cx, cy, cz);
     this.scale(r, r * sy, r);
@@ -444,29 +800,57 @@ export class GeoBuilder {
     this.pop();
   }
 
-  /** Anillo (toro low-poly) en el plano XY local, eje Z. */
-  ring(cx: number, cy: number, cz: number, R: number, r: number, seg: number, color: ColorLike, tubeSeg = 4): void {
-    for (let i = 0; i < seg; i++) {
-      const a0 = (i / seg) * Math.PI * 2;
-      const a1 = ((i + 1) / seg) * Math.PI * 2;
-      for (let j = 0; j < tubeSeg; j++) {
-        const b0 = (j / tubeSeg) * Math.PI * 2;
-        const b1 = ((j + 1) / tubeSeg) * Math.PI * 2;
-        const p = (a: number, b: number): [number, number, number] => {
-          const rr = R + r * Math.cos(b);
-          return [cx + rr * Math.cos(a), cy + rr * Math.sin(a), cz + r * Math.sin(b)];
-        };
-        const p00 = p(a0, b0);
-        const p10 = p(a1, b0);
-        const p11 = p(a1, b1);
-        const p01 = p(a0, b1);
-        this.quadN(...p00, ...p10, ...p11, ...p01, color);
+  /**
+   * Anillo (toro) en el plano XY local, eje Z, liso. `seg` y `tubeSeg` son mínimos: suben con el
+   * radio; hasta 5 segmentos quedan los pedidos y caras planas. Con `half` solo se hace la media caña
+   * de delante (z ≥ cz): la otra mitad está metida en la pared o en el suelo y no se ve.
+   */
+  ring(cx: number, cy: number, cz: number, R: number, r: number, seg: number, color: ColorLike, tubeSeg = 4, half = false): void {
+    const round = seg > 5;
+    const n = round ? roundSides(R + r, seg, R < 0.5 ? 20 : 28) : seg;
+    const tube = round ? tubeSides(r, tubeSeg) : tubeSeg;
+    const m = half ? Math.ceil(tube / 2) : tube;
+    const arc = half ? Math.PI : Math.PI * 2;
+    this.beginSmooth();
+    let ca0 = 1;
+    let sa0 = 0;
+    for (let i = 0; i < n; i++) {
+      const a1 = ((i + 1) / n) * Math.PI * 2;
+      const ca1 = Math.cos(a1);
+      const sa1 = Math.sin(a1);
+      let cb0 = 1;
+      let sb0 = 0;
+      for (let j = 0; j < m; j++) {
+        const b1 = ((j + 1) / m) * arc;
+        const cb1 = Math.cos(b1);
+        const sb1 = Math.sin(b1);
+        const r0 = R + r * cb0;
+        const r1 = R + r * cb1;
+        const z0 = cz + r * sb0;
+        const z1 = cz + r * sb1;
+        const x00 = cx + r0 * ca0;
+        const y00 = cy + r0 * sa0;
+        const x10 = cx + r0 * ca1;
+        const y10 = cy + r0 * sa1;
+        const x11 = cx + r1 * ca1;
+        const y11 = cy + r1 * sa1;
+        const x01 = cx + r1 * ca0;
+        const y01 = cy + r1 * sa0;
+        if (round) {
+          this.triN(x00, y00, z0, x10, y10, z0, x11, y11, z1, cb0 * ca0, cb0 * sa0, sb0, cb0 * ca1, cb0 * sa1, sb0, cb1 * ca1, cb1 * sa1, sb1, color);
+          this.triN(x00, y00, z0, x11, y11, z1, x01, y01, z1, cb0 * ca0, cb0 * sa0, sb0, cb1 * ca1, cb1 * sa1, sb1, cb1 * ca0, cb1 * sa0, sb1, color);
+        } else this.quadN(x00, y00, z0, x10, y10, z0, x11, y11, z1, x01, y01, z1, color);
+        cb0 = cb1;
+        sb0 = sb1;
       }
+      ca0 = ca1;
+      sa0 = sa1;
     }
   }
 
   /** Disco (polígono regular) en el plano XY local mirando a +z (o -z si `back`). */
-  disc(cx: number, cy: number, cz: number, r: number, seg: number, color: ColorLike, back = false): void {
+  disc(cx: number, cy: number, cz: number, r: number, sides: number, color: ColorLike, back = false): void {
+    const seg = roundSides(r, sides);
     for (let i = 0; i < seg; i++) {
       const a0 = (i / seg) * Math.PI * 2;
       const a1 = ((i + 1) / seg) * Math.PI * 2;
@@ -512,49 +896,67 @@ export class GeoBuilder {
 
   /**
    * Añade una geometría (indexada o no) transformada por la matriz actual (y opcionalmente
-   * `matrix`). Si `color` es null se usan los colores de la geometría (atributo color) o blanco.
+   * `matrix`). Conserva sus normales si las trae (con la inversa traspuesta: bien con espejos y con
+   * escalas distintas por eje); si no, la de cada cara. Si `color` es null se usan los colores de la
+   * geometría (atributo color) o blanco.
    */
   appendGeometry(geo: THREE.BufferGeometry, matrix: THREE.Matrix4 | null = null, color: ColorLike | null = null, tint = 1): void {
     const posAttr = geo.getAttribute('position');
     if (!posAttr) return;
+    const nrmAttr = geo.getAttribute('normal');
     const colAttr = geo.getAttribute('color');
     const index = geo.getIndex();
     const count = index ? index.count : posAttr.count;
-    const m = matrix ? new THREE.Matrix4().multiplyMatrices(this.mat, matrix) : this.mat;
-    const flip = m.determinant() < 0;
+    const base = this.mat;
+    const baseFlip = this.flip;
+    if (matrix) {
+      this.mat = new THREE.Matrix4().multiplyMatrices(base, matrix);
+      this.updateFlip();
+    }
+    this.beginSmooth();
     const fixed = color !== null ? col(color) : null;
-    const tmpCol = new THREE.Color();
-    const t = this.tint * tint;
+    const t0 = this.tint;
+    this.tint = t0 * tint;
+    this.reserve(count * 3);
+    const second = this.flip ? 6 : 3;
+    const third = this.flip ? 3 : 6;
     for (let i = 0; i + 2 < count; i += 3) {
       const ia = index ? index.getX(i) : i;
       const ib = index ? index.getX(i + 1) : i + 1;
       const ic = index ? index.getX(i + 2) : i + 2;
-      _a.fromBufferAttribute(posAttr, ia).applyMatrix4(m);
-      _b.fromBufferAttribute(posAttr, flip ? ic : ib).applyMatrix4(m);
-      _c.fromBufferAttribute(posAttr, flip ? ib : ic).applyMatrix4(m);
-      _ab.subVectors(_b, _a);
-      _ac.subVectors(_c, _a);
-      _n.crossVectors(_ab, _ac);
-      const len = _n.length();
-      if (len < 1e-12) continue;
-      _n.multiplyScalar(1 / len);
-      this.reserve(9);
       const o = this.n;
-      this.pos.set([_a.x, _a.y, _a.z, _b.x, _b.y, _b.z, _c.x, _c.y, _c.z], o);
-      this.nrm.set([_n.x, _n.y, _n.z, _n.x, _n.y, _n.z, _n.x, _n.y, _n.z], o);
-      let j = o;
-      for (const vi of [ia, flip ? ic : ib, flip ? ib : ic]) {
-        if (fixed) tmpCol.copy(fixed);
-        else if (colAttr) tmpCol.setRGB(colAttr.getX(vi), colAttr.getY(vi), colAttr.getZ(vi));
-        else tmpCol.setRGB(1, 1, 1);
-        this.clr[j] = tmpCol.r * t;
-        this.clr[j + 1] = tmpCol.g * t;
-        this.clr[j + 2] = tmpCol.b * t;
-        j += 3;
+      this.tri(
+        posAttr.getX(ia), posAttr.getY(ia), posAttr.getZ(ia),
+        posAttr.getX(ib), posAttr.getY(ib), posAttr.getZ(ib),
+        posAttr.getX(ic), posAttr.getY(ic), posAttr.getZ(ic),
+        fixed ?? WHITE,
+      );
+      if (this.n === o) continue;
+      if (nrmAttr) {
+        // pieza mate (tela): su normal corta se conserva (ver MATTE_NORMAL en render/smooth.ts)
+        const l2 = nrmAttr.getX(ia) ** 2 + nrmAttr.getY(ia) ** 2 + nrmAttr.getZ(ia) ** 2;
+        const k = l2 > 1e-3 && l2 < 0.5 ? MATTE_NORMAL : 1;
+        this.putNormal(o, nrmAttr.getX(ia), nrmAttr.getY(ia), nrmAttr.getZ(ia), k);
+        this.putNormal(o + second, nrmAttr.getX(ib), nrmAttr.getY(ib), nrmAttr.getZ(ib), k);
+        this.putNormal(o + third, nrmAttr.getX(ic), nrmAttr.getY(ic), nrmAttr.getZ(ic), k);
       }
-      if (this.tagBuf) this.tagBuf.fill(this.tag, o / 3, o / 3 + 3);
-      this.n = o + 9;
+      if (!fixed && colAttr) {
+        const k = this.tint;
+        const C = this.clr;
+        C[o] = colAttr.getX(ia) * k;
+        C[o + 1] = colAttr.getY(ia) * k;
+        C[o + 2] = colAttr.getZ(ia) * k;
+        C[o + second] = colAttr.getX(ib) * k;
+        C[o + second + 1] = colAttr.getY(ib) * k;
+        C[o + second + 2] = colAttr.getZ(ib) * k;
+        C[o + third] = colAttr.getX(ic) * k;
+        C[o + third + 1] = colAttr.getY(ic) * k;
+        C[o + third + 2] = colAttr.getZ(ic) * k;
+      }
     }
+    this.tint = t0;
+    this.mat = base;
+    this.flip = baseFlip;
   }
 
   /**
@@ -581,6 +983,7 @@ export class GeoBuilder {
     this.flip = false;
     this.tint = 1;
     this.tag = -1;
+    this.bevel = 0;
   }
 }
 
@@ -589,6 +992,8 @@ function icoCache(detail: number): THREE.BufferGeometry {
   let g = icoGeos.get(detail);
   if (!g) {
     g = new THREE.IcosahedronGeometry(1, detail);
+    // esfera unidad: la normal de cada vértice es su posición (el icosaedro sin dividir viene facetado)
+    g.setAttribute('normal', g.getAttribute('position').clone());
     icoGeos.set(detail, g);
   }
   return g;

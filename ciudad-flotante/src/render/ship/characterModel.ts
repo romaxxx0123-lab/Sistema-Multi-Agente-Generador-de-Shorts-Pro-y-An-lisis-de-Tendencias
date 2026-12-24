@@ -11,12 +11,13 @@
  *   tiene su color por vértice (el color de su CharacterLook × el multiplicador pintado en Blender)
  *   y su índice (las piezas que lleva: peinado, gorro, abrigo). Todos comparten un único material
  *   (y otro para el resaltado), así que no se multiplican los programas de sombreado. Es un
- *   MeshToonMaterial (sombreado liso por bandas suaves, con las normales del modelo).
+ *   MeshToonMaterial (sombreado liso de rampa suave, con las normales del modelo).
  * - Pelaje: el material `skin` es el pelo. Cada habitante es un tipo de gato según su aspecto
  *   (`furFor`: atigrado naranja, gris atigrado, negro con pechera, blanco, carey, siamés, pardo) y
- *   las rayas, manchas, hocico y calcetines blancos o las puntas oscuras se pintan por vértice a
- *   partir de la posición de reposo y del hueso de cada vértice (`furColor`). Los mechones (`hair`) y
- *   los párpados siguen el mismo pelaje; el iris (`eyes`) tiene el color de ojos de su tipo.
+ *   las rayas, manchas, hocico y calcetines blancos o las puntas oscuras se pintan en el SOMBREADOR
+ *   (catPaint.ts) a partir de la posición de diseño y de la zona de cada vértice (atributo `pelo`):
+ *   bordes nítidos también en un primer plano. Los mechones (`hair`) y los párpados siguen el mismo
+ *   pelaje; los ojos (`eyes`: iris, pupila y brillos) se dibujan igual, con el color de su tipo.
  * - Párpados: pieza aparte (material `parpado`) que se añade al índice al parpadear (cada pocos
  *   segundos, distinto en cada gato) y al dormir.
  * - Las piezas se reconocen por su hueso (los peinados y gorros van pesados al 100 % a un hueso
@@ -31,7 +32,23 @@
 import * as THREE from 'three';
 import { hasModel, modelAnimations, modelObject } from '../assets';
 import { outlineMaterial, outlinesOn } from '../outline';
+import {
+  EYE_ZONE,
+  FURS,
+  GLOSS_ZONE,
+  NO_PAINT,
+  PAINT_COLOR,
+  PAINT_VERTEX_PARS,
+  Zone,
+  furColor,
+  paintFragmentPars,
+  paintLights,
+  tailLength,
+  type Fur,
+} from './catPaint';
 import { SICK_MIX, SICK_TINT, type CharacterLook, type RigPose, type RigState } from './character';
+
+export { FURS, furColor, type Fur } from './catPaint';
 
 /** Nombre del modelo en el .glb. */
 export const CHARACTER_MODEL = 'persona';
@@ -52,34 +69,14 @@ const SHOES = '#3b2a1e';
 /** Pelo pintado con el pelaje (cuerpo, mechones y párpados). */
 const FURRY = new Set(['skin', 'hair', LID]);
 /** Grosor del contorno de tinta por material (1 si no está). */
-const OUTLINE_WEIGHT: Record<string, number> = { detalle: 0, botones: 0, eyes: 0.55, [LID]: 0.55 };
+const OUTLINE_WEIGHT: Record<string, number> = { detalle: 0, botones: 0, eyes: 0, [LID]: 0 };
 
-/** Tipos de pelaje: color base, rayas o manchas, blanco del hocico y de los calcetines, puntas. */
-export interface Fur {
-  name: string;
-  base: string;
-  /** Rayas de atigrado (frente, mofletes, brazos y anillos de la cola). */
-  stripes?: string;
-  /** Hocico, barbilla y bigoteras blancos. */
-  muzzle?: string;
-  /** Zarpas blancas. */
-  socks?: string;
-  /** Manchas de carey (dos colores). */
-  patches?: [string, string];
-  /** Puntas oscuras del siamés (cara, orejas, zarpas y cola). */
-  points?: string;
-  eyes: string;
-}
-
-export const FURS: readonly Fur[] = [
-  { name: 'atigrado naranja', base: '#f39a45', stripes: '#c45a22', muzzle: '#fff3df', eyes: '#7cc142' },
-  { name: 'gris atigrado', base: '#a7aeb9', stripes: '#5d6573', muzzle: '#f3f1ec', eyes: '#f2b632' },
-  { name: 'negro con pechera', base: '#2f2d35', muzzle: '#f7f4ee', socks: '#f7f4ee', eyes: '#c8d93a' },
-  { name: 'blanco', base: '#f8f4ec', eyes: '#58b4f2' },
-  { name: 'carey', base: '#f7f0e4', patches: ['#e5893a', '#3d3532'], eyes: '#e8a33a' },
-  { name: 'siamés', base: '#f0e4cf', points: '#5a4033', eyes: '#3f9ff0' },
-  { name: 'pardo', base: '#a06d42', stripes: '#5b3a22', muzzle: '#f4e6d0', eyes: '#8fcf4a' },
-];
+/** Línea del ojo cerrado (y su versión clara para los gatos negros). */
+const LASH = '#4a2228';
+const LASH_LIGHT = '#8f8a9a';
+/** Colores de `detalle` que llevan brillo de barniz: latón y, en la cara, la nariz. */
+const GLOSSY = ['#c9a35a'];
+const NOSE = '#f78fa3';
 
 /** Tipo de gato de un aspecto: el suyo (`fur`) o, sin él, uno estable según su «piel» y su pelo. */
 export function furFor(look: CharacterLook): Fur {
@@ -89,75 +86,7 @@ export function furFor(look: CharacterLook): Fur {
   return FURS[h % FURS.length]!;
 }
 
-/** Zona del cuerpo de cada vértice (según su hueso dominante), para pintar el pelaje. */
-const enum Zone {
-  Body = 0,
-  Head = 1,
-  Ear = 2,
-  Tail = 3,
-  Hand = 4,
-  Foot = 5,
-  Arm = 6,
-}
-
-const _fa = new THREE.Color();
 const _fb = new THREE.Color();
-
-/**
- * Color del pelo en un punto de reposo (coordenadas del modelo: x a la derecha, y arriba, frente
- * hacia −z) de una zona. Rayas y manchas son funciones suaves de la posición: quedan iguales en
- * todos los gatos del mismo tipo y siguen la forma del cuerpo.
- */
-export function furColor(fur: Fur, zone: Zone, x: number, y: number, z: number, out: THREE.Color): THREE.Color {
-  const f = -z; // hacia delante
-  out.set(fur.base);
-  const smooth = (a: number, b: number, v: number): number => {
-    const t = THREE.MathUtils.clamp((v - a) / (b - a), 0, 1);
-    return t * t * (3 - 2 * t);
-  };
-  if (fur.stripes) {
-    let k = 0;
-    if (zone === Zone.Head || zone === Zone.Ear) {
-      // frente y coronilla: rayas que van de delante atrás; mofletes: dos bigoteras horizontales
-      if (y > 1.54) k = smooth(0.2, 0.6, Math.cos((x / 0.1) * Math.PI * 2)) * smooth(1.54, 1.6, y) * (zone === Zone.Ear ? 0.4 : 1);
-      const ax = Math.abs(x);
-      if (ax > 0.2 && y > 1.36 && y < 1.54) k = Math.max(k, smooth(0.3, 0.7, Math.cos(((y - 1.38) / 0.065) * Math.PI * 2)) * smooth(0.2, 0.26, ax));
-      // nuca y espalda de la cabeza: rayas horizontales
-      if (f < -0.1 && y > 1.25) k = Math.max(k, smooth(0.3, 0.7, Math.cos(((y - 1.3) / 0.09) * Math.PI * 2)) * smooth(-0.1, -0.18, f));
-    } else if (zone === Zone.Arm || zone === Zone.Hand) {
-      k = smooth(0.4, 0.75, Math.cos((y / 0.075) * Math.PI * 2)) * smooth(0.7, 0.86, y);
-    } else if (zone === Zone.Tail) {
-      const s = Math.hypot(y - 0.86, z - 0.13);
-      k = Math.max(smooth(0.25, 0.65, Math.cos((s / 0.11) * Math.PI * 2)), smooth(0.4, 0.48, s));
-    } else if (zone === Zone.Body) {
-      k = smooth(0.4, 0.8, Math.cos((y / 0.09) * Math.PI * 2)) * 0.8;
-    }
-    if (k > 0) out.lerp(_fa.set(fur.stripes), k);
-  }
-  if (fur.patches) {
-    const n = Math.sin(x * 9.1 + 1.3) * Math.sin(f * 7.7 + 0.6) * Math.sin(y * 6.3 + 2.1) + 0.45 * Math.sin(x * 15.0 + y * 11.0 + f * 5.0);
-    if (n > 0.18) out.lerp(_fa.set(fur.patches[0]), smooth(0.18, 0.32, n));
-    else if (n < -0.22) out.lerp(_fa.set(fur.patches[1]), smooth(-0.22, -0.36, n));
-  }
-  if (fur.points) {
-    let k = 0;
-    if (zone === Zone.Ear) k = 0.95;
-    else if (zone === Zone.Hand || zone === Zone.Foot) k = 0.9;
-    else if (zone === Zone.Tail) k = smooth(0.12, 0.38, Math.hypot(y - 0.86, z - 0.13));
-    else if (zone === Zone.Head) k = 0.9 * (1 - smooth(0.07, 0.17, Math.hypot(x * 0.9, (y - 1.39) * 1.1, Math.max(0, 0.26 - f) * 1.4)));
-    if (k > 0) out.lerp(_fa.set(fur.points), k);
-  }
-  if (fur.muzzle && zone === Zone.Head) {
-    // hocico y barbilla (delante y abajo), un poco de blanco en la frente del negro con pechera
-    const d = Math.hypot(x * 1.05, (y - 1.35) * 1.25, Math.max(0, 0.27 - f) * 1.6);
-    const k = 1 - smooth(0.085, 0.13, d);
-    const chin = smooth(1.26, 1.2, y) * smooth(0.05, 0.15, f);
-    const w = Math.max(k, chin);
-    if (w > 0) out.lerp(_fb.set(fur.muzzle), w);
-  }
-  if (fur.socks && (zone === Zone.Hand || zone === Zone.Foot)) out.lerp(_fb.set(fur.socks), zone === Zone.Foot ? 1 : smooth(0.8, 0.76, y));
-  return out;
-}
 
 /** Clip de cada pose quieta (las de andar se deciden aparte, según velocidad, carga y cojera). */
 export const POSE_CLIP: Record<Exclude<RigPose, 'walk' | 'stand' | 'wave'>, string> = {
@@ -226,6 +155,8 @@ const SOCKETS = {
   carry: { bone: 'pecho', at: new THREE.Vector3(0, 0.44, -0.33) },
   /** Manta: se tumba con el cuerpo (el `body` del procedimental). */
   blanket: { bone: 'raiz', at: new THREE.Vector3(0, 0, 0) },
+  /** Boca, justo bajo la «w» (la lengüita al relamerse). */
+  mouth: { bone: 'cabeza', at: new THREE.Vector3(0, 0.694, -0.262) },
 } as const;
 export type SocketName = keyof typeof SOCKETS;
 
@@ -240,8 +171,12 @@ interface Template {
    * −z). La de `position` va cuantizada (la escala está en las matrices de enlace).
    */
   rest: Float32Array;
-  /** Color del pelaje de cada vértice por tipo de gato (se calcula una vez por tipo). */
-  furCache: Map<string, Float32Array>;
+  /** Punto de diseño y zona de cada vértice para el sombreador (ver catPaint.ts). */
+  pelo: THREE.BufferAttribute;
+  /** Tipo de gato por vértice (atributo constante `gato`): uno por tipo y salud, compartido. */
+  kinds: Map<number, THREE.BufferAttribute>;
+  /** ¿Es la línea del ojo cerrado? (material de los párpados, color propio). */
+  lash: Uint8Array;
   skinIndex: THREE.BufferAttribute;
   skinWeight: THREE.BufferAttribute;
   /** Multiplicador (o color absoluto) RGB por vértice. */
@@ -262,55 +197,86 @@ interface Template {
 let template: Template | null | undefined;
 let sharedMaterial: THREE.MeshToonMaterial | null = null;
 let highlightMaterial: THREE.MeshToonMaterial | null = null;
+let depthMaterial: THREE.MeshDepthMaterial | null = null;
 let toonRamp: THREE.DataTexture | null = null;
 
-/** Rampa del sombreado toon: cuatro bandas suaves (sombra cálida, media luz, luz y brillo). */
+/**
+ * Rampa del sombreado: sombra, media luz y luz con pasos SUAVES (sin escalones duros, que en una
+ * cabeza redonda se verían como parches). El lado de sombra queda bajo: si le llegara mucho sol, el
+ * borde de su propia sombra arrojada se vería como una mancha rayada.
+ */
 function toonGradient(): THREE.DataTexture {
   if (!toonRamp) {
-    const tones = [118, 168, 222, 255];
-    const data = new Uint8Array(tones.length * 4);
-    tones.forEach((v, i) => data.set([v, v, v, 255], i * 4));
-    toonRamp = new THREE.DataTexture(data, tones.length, 1, THREE.RGBAFormat);
-    toonRamp.minFilter = THREE.NearestFilter;
-    toonRamp.magFilter = THREE.NearestFilter;
+    const n = 128;
+    const data = new Uint8Array(n * 4);
+    const step = (a: number, b: number, v: number): number => THREE.MathUtils.smoothstep(v, a, b);
+    for (let i = 0; i < n; i++) {
+      const nl = (i / (n - 1)) * 2 - 1;
+      const v = Math.round(255 * (0.2 + 0.56 * step(-0.22, 0.24, nl) + 0.24 * step(0.25, 0.8, nl)));
+      data.set([v, v, v, 255], i * 4);
+    }
+    toonRamp = new THREE.DataTexture(data, n, 1, THREE.RGBAFormat);
+    toonRamp.minFilter = THREE.LinearFilter;
+    toonRamp.magFilter = THREE.LinearFilter;
     toonRamp.generateMipmaps = false;
     toonRamp.needsUpdate = true;
   }
   return toonRamp;
 }
 
+/** Cuánto se multiplica el margen de sombra propia del gatito (0,05 m en la luz del sol). */
+const SELF_SHADOW_PUSH = '2.4';
+
 /** Fuerza del brillo de borde del pelaje (aclara el contorno por dentro de la línea de tinta). */
-export const FUR_RIM = 0.55;
+export const FUR_RIM = 0.6;
 
 /**
- * Brillo de borde del pelaje: las caras que se ven de canto reciben un poco más de la luz que ya
+ * Pintura del gatito en el sombreador (catPaint.ts) y brillo de borde del pelaje: las caras que se ven de canto reciben un poco más de la luz que ya
  * tienen (pelo esponjoso a contraluz, como en los juegos de Nintendo; de noche no brilla solo). Va
  * dentro de la línea de tinta del contorno: juntos dan el aspecto de dibujo. Unas operaciones por píxel.
  */
 function withFurRim(m: THREE.MeshToonMaterial): THREE.MeshToonMaterial {
   m.onBeforeCompile = (shader) => {
-    shader.fragmentShader = shader.fragmentShader.replace(
-      '#include <lights_fragment_end>',
-      `#include <lights_fragment_end>
-	{
-		// proporcional a la luz que ya recibe: de noche no brilla solo
-		float furRim = 1.0 + pow( 1.0 - saturate( dot( geometryNormal, geometryViewDir ) ), 2.5 ) * ${FUR_RIM.toFixed(3)};
-		reflectedLight.directDiffuse *= furRim;
-		reflectedLight.indirectDiffuse *= furRim;
-	}`,
-    );
+    shader.vertexShader = shader.vertexShader
+      .replace('#include <common>', `#include <common>\n${PAINT_VERTEX_PARS}`)
+      .replace('#include <color_vertex>', '#include <color_vertex>\n\tvPelo = pelo;\n\tvGato = gato;')
+      // La cabeza es una bola grande y el mapa de sombras, basto: con el margen normal, su propia
+      // sombra le pinta rayas en el borde de la luz. Se mide algo más lejos de la superficie.
+      .replace('#include <shadowmap_vertex>', THREE.ShaderChunk.shadowmap_vertex.replaceAll('shadowWorldNormal * directionalLightShadows', `${SELF_SHADOW_PUSH} * shadowWorldNormal * directionalLightShadows`));
+    shader.fragmentShader = shader.fragmentShader
+      .replace('#include <common>', `#include <common>\n${paintFragmentPars(SICK_TINT, SICK_MIX)}`)
+      .replace('#include <color_fragment>', `#include <color_fragment>\n${PAINT_COLOR}`)
+      .replace('#include <lights_fragment_end>', `#include <lights_fragment_end>\n${paintLights(FUR_RIM)}`);
   };
-  m.customProgramCacheKey = () => 'ciudad-flotante-pelaje-v1';
+  m.customProgramCacheKey = () => 'ciudad-flotante-pelaje-v3';
   return m;
 }
 
 /** Materiales compartidos por todos los personajes (normal y resaltado). */
 function materials(): [THREE.MeshToonMaterial, THREE.MeshToonMaterial] {
   sharedMaterial ??= withFurRim(new THREE.MeshToonMaterial({ vertexColors: true, gradientMap: toonGradient() }));
-  highlightMaterial ??= withFurRim(new THREE.MeshToonMaterial({ vertexColors: true, gradientMap: toonGradient(), emissive: new THREE.Color('#5a4520') }));
+  highlightMaterial ??= withFurRim(new THREE.MeshToonMaterial({ vertexColors: true, gradientMap: toonGradient(), emissive: new THREE.Color('#2a1f0c') }));
   sharedMaterial.name = 'personaje';
   highlightMaterial.name = 'personaje-resaltado';
   return [sharedMaterial, highlightMaterial];
+}
+
+/**
+ * Sombra del gatito sin los detalles que no llevan línea (`outlineWeight` 0: bigotes, nariz, ojos,
+ * botones): los bigotes dejaban arañazos de sombra en la camisa.
+ */
+function shadowMaterial(): THREE.MeshDepthMaterial {
+  if (!depthMaterial) {
+    depthMaterial = new THREE.MeshDepthMaterial();
+    depthMaterial.name = 'personaje-sombra';
+    depthMaterial.onBeforeCompile = (shader) => {
+      shader.vertexShader = shader.vertexShader
+        .replace('#include <common>', '#include <common>\nattribute float outlineWeight;')
+        .replace('#include <clipping_planes_vertex>', '#include <clipping_planes_vertex>\n\tif ( outlineWeight <= 0.0 ) gl_Position = vec4( 2.0, 2.0, 2.0, 1.0 );');
+    };
+    depthMaterial.customProgramCacheKey = () => 'ciudad-flotante-sombra-gatito';
+  }
+  return depthMaterial;
 }
 
 function skinnedMeshes(root: THREE.Object3D): THREE.SkinnedMesh[] {
@@ -421,10 +387,12 @@ function buildTemplate(): Template | null {
       }
     }
     const b = bones[best]?.name ?? '';
-    zone[v] = b.startsWith('oreja')
-      ? Zone.Ear
-      : b.startsWith('cola')
-        ? Zone.Tail
+    // la base de la cola pesa sobre todo en la cadera, pero es cola
+    const tail = [0, 1, 2, 3].some((k) => sw[v * 4 + k]! > 0 && (bones[si[v * 4 + k]!]?.name ?? '').startsWith('cola'));
+    zone[v] = tail
+      ? Zone.Tail
+      : b.startsWith('oreja')
+        ? Zone.Ear
         : b.startsWith('mano')
           ? Zone.Hand
           : b.startsWith('pie') || b.startsWith('pierna')
@@ -457,14 +425,21 @@ function buildTemplate(): Template | null {
   // pequeños (bigotes, nariz, boca, botones), que con línea serían manchas oscuras.
   const ow = new Float32Array(vertexCount);
   const slotW = slots.map((s) => OUTLINE_WEIGHT[s] ?? 1);
-  for (let v = 0; v < vertexCount; v++) ow[v] = slotW[slotOf[v]!]!;
+  // y a media línea los mechoncitos de las orejas
+  for (let v = 0; v < vertexCount; v++) ow[v] = slotW[slotOf[v]!]! * (zone[v] === Zone.Ear && slots[slotOf[v]!] === 'hair' ? 0.4 : 1);
+  // mechones de la coronilla: de un solo color (el de las rayas en los atigrados)
+  const tuft = new Uint8Array(vertexCount);
+  for (const [name, list] of pieces) if (name.startsWith('pelo_') && name !== 'pelo_melena') for (const v of list) tuft[v] = 1;
+  const { pelo, lash } = paintCoords(vertexCount, rest, base, zone, slotOf, slots, tuft);
   return {
     position: new THREE.Float32BufferAttribute(pos, 3),
     normal: new THREE.Float32BufferAttribute(nor, 3),
     outlineWeight: new THREE.Float32BufferAttribute(ow, 1),
     zone,
     rest,
-    furCache: new Map(),
+    pelo: new THREE.Float32BufferAttribute(pelo, 4),
+    kinds: new Map(),
+    lash,
     skinIndex: new THREE.Uint16BufferAttribute(si, 4),
     skinWeight: new THREE.Float32BufferAttribute(sw, 4),
     base,
@@ -526,25 +501,52 @@ export function designPoint(zone: Zone, x: number, y: number, z: number, out: TH
   );
 }
 
-/** Pelaje (RGB por vértice, sin el multiplicador pintado) de un tipo de gato: uno por tipo, compartido. */
-function furColors(t: Template, fur: Fur, furry: boolean[]): Float32Array {
-  let out = t.furCache.get(fur.name);
-  if (!out) {
-    out = new Float32Array(t.vertexCount * 3);
-    const pos = t.rest;
-    for (let v = 0; v < t.vertexCount; v++) {
-      if (!furry[t.slotOf[v]!]) continue;
-      const k = v * 3;
-      const z = t.zone[v]! as Zone;
-      designPoint(z, pos[k]!, pos[k + 1]!, pos[k + 2]!, _dp);
-      furColor(fur, z, _dp.x, _dp.y, _dp.z, _c);
-      out[k] = _c.r;
-      out[k + 1] = _c.g;
-      out[k + 2] = _c.b;
-    }
-    t.furCache.set(fur.name, out);
+/**
+ * Atributo `pelo` (catPaint.ts): punto de diseño y zona de los vértices de pelo, posición dentro del
+ * óvalo en los ojos y marca de barniz en la nariz y los metales.
+ */
+function paintCoords(count: number, rest: Float32Array, base: Float32Array, zone: Uint8Array, slotOf: Uint8Array, slots: string[], tuft: Uint8Array): { pelo: Float32Array; lash: Uint8Array } {
+  const pelo = new Float32Array(count * 4);
+  const lash = new Uint8Array(count);
+  const glossy = GLOSSY.map((c) => new THREE.Color(c));
+  const nose = new THREE.Color(NOSE);
+  const near = (k: number, c: THREE.Color): boolean => Math.abs(base[k]! - c.r) + Math.abs(base[k + 1]! - c.g) + Math.abs(base[k + 2]! - c.b) < 0.03;
+  // caja de cada ojo (izquierdo y derecho): su óvalo va de −1 a 1
+  const eye = [new THREE.Box2(), new THREE.Box2()];
+  const p2 = new THREE.Vector2();
+  for (let v = 0; v < count; v++) if (slots[slotOf[v]!] === 'eyes') eye[rest[v * 3]! > 0 ? 1 : 0]!.expandByPoint(p2.set(rest[v * 3]!, rest[v * 3 + 1]!));
+  for (let v = 0; v < count; v++) {
+    const k = v * 3;
+    const o = v * 4;
+    const slot = slots[slotOf[v]!]!;
+    const z = zone[v]! as Zone;
+    pelo[o + 3] = NO_PAINT;
+    if (slot === LID && base[k]! < 0.3) lash[v] = 1;
+    else if (FURRY.has(slot)) {
+      designPoint(z, rest[k]!, rest[k + 1]!, rest[k + 2]!, _dp);
+      pelo[o] = z === Zone.Tail ? tailLength(_dp.y, _dp.z) : _dp.x;
+      pelo[o + 1] = _dp.y;
+      pelo[o + 2] = -_dp.z;
+      if (tuft[v]) pelo.set([0, 1.76, 0.05], o);
+      pelo[o + 3] = z;
+    } else if (slot === 'eyes') {
+      const side = rest[k]! > 0 ? 1 : 0;
+      const b = eye[side]!;
+      pelo[o] = ((rest[k]! - b.min.x) / (b.max.x - b.min.x)) * 2 - 1;
+      pelo[o + 1] = ((rest[k + 1]! - b.min.y) / (b.max.y - b.min.y)) * 2 - 1;
+      pelo[o + 2] = side * 2 - 1;
+      pelo[o + 3] = EYE_ZONE;
+    } else if (slot === 'botones' || (slot === 'detalle' && (glossy.some((c) => near(k, c)) || (z === Zone.Head && near(k, nose))))) pelo[o + 3] = GLOSS_ZONE;
   }
-  return out;
+  return { pelo, lash };
+}
+
+/** Atributo `gato` de un tipo de pelaje (y salud): uno por tipo, compartido por todos sus gatos. */
+function kindAttribute(t: Template, fur: Fur, sick: boolean): THREE.BufferAttribute {
+  const kind = Math.max(0, FURS.indexOf(fur)) + (sick ? 100 : 0);
+  let a = t.kinds.get(kind);
+  if (!a) t.kinds.set(kind, (a = new THREE.Float32BufferAttribute(new Float32Array(t.vertexCount).fill(kind), 1)));
+  return a;
 }
 
 /** Olvida la plantilla (pruebas: tras cambiar los modelos cargados). */
@@ -568,6 +570,7 @@ export function piecesFor(look: CharacterLook): string[] {
 }
 
 const _c = new THREE.Color();
+const _fl = new THREE.Color();
 const _q = new THREE.Quaternion();
 const _qr = new THREE.Quaternion();
 const _v = new THREE.Vector3();
@@ -642,10 +645,12 @@ export class CharacterModel {
     this.geometry.setAttribute('skinWeight', tpl.skinWeight);
     this.geometry.setAttribute('color', this.color);
     this.geometry.setAttribute('outlineWeight', tpl.outlineWeight);
+    this.geometry.setAttribute('pelo', tpl.pelo);
     this.mesh.geometry = this.geometry;
     this.mesh.material = materials()[0];
     this.mesh.name = 'personaje';
     this.mesh.castShadow = true;
+    this.mesh.customDepthMaterial = shadowMaterial();
     this.mesh.receiveShadow = true;
     // Esfera que abarca cualquier pose (de pie, sentado, tumbado hacia +z, brazos arriba): la de
     // three.js se calcularía una sola vez con la primera pose.
@@ -682,17 +687,24 @@ export class CharacterModel {
     const slotColor = t.slots.map((s) => (ABSOLUTE.has(s) || FURRY.has(s) ? null : _c.set(colors[s] ?? '#ffffff').clone()));
     const furry = t.slots.map((s) => FURRY.has(s));
     const arr = this.color.array as Float32Array;
-    const furRGB = furColors(t, fur, furry);
+    // el sombreador pinta encima las rayas, manchas y blancos de su tipo (atributo `gato`)
+    this.geometry.setAttribute('gato', kindAttribute(t, fur, !!look.sick));
     // enfermo: el pelo tira a verdoso
-    const sick = look.sick ? SICK_MIX : 0;
-    const tint = _fb.set(SICK_TINT);
+    const coat = _fb.set(fur.base);
+    if (look.sick) coat.lerp(_c.set(SICK_TINT), SICK_MIX);
+    // línea del ojo cerrado: oscura, o clara en los gatos negros
+    const lash = _fl.set(coat.r + coat.g + coat.b < 0.25 ? LASH_LIGHT : LASH);
     for (let v = 0; v < t.vertexCount; v++) {
       const slot = t.slotOf[v]!;
       const k = v * 3;
+      if (t.lash[v]) {
+        lash.toArray(arr, k);
+        continue;
+      }
       if (furry[slot]) {
-        arr[k] = (furRGB[k]! + (tint.r - furRGB[k]!) * sick) * t.base[k]!;
-        arr[k + 1] = (furRGB[k + 1]! + (tint.g - furRGB[k + 1]!) * sick) * t.base[k + 1]!;
-        arr[k + 2] = (furRGB[k + 2]! + (tint.b - furRGB[k + 2]!) * sick) * t.base[k + 2]!;
+        arr[k] = coat.r * t.base[k]!;
+        arr[k + 1] = coat.g * t.base[k + 1]!;
+        arr[k + 2] = coat.b * t.base[k + 2]!;
         continue;
       }
       const c = slotColor[slot];
@@ -702,6 +714,20 @@ export class CharacterModel {
     }
     this.color.needsUpdate = true;
     this.rebuildIndex();
+  }
+
+  /** Color final (lineal) de un vértice, con el pelaje que pinta el sombreador (pruebas). */
+  paintedColor(v: number, out = new THREE.Color()): THREE.Color {
+    const t = this.tpl;
+    out.fromBufferAttribute(this.color, v);
+    const zone = t.pelo.getW(v);
+    if (zone < 0 || zone >= EYE_ZONE) return out;
+    furColor(this.fur, zone as Zone, t.pelo.getX(v), t.pelo.getY(v), t.pelo.getZ(v), out);
+    if (this.look.sick) out.lerp(_c.set(SICK_TINT), SICK_MIX);
+    out.r *= t.base[v * 3]!;
+    out.g *= t.base[v * 3 + 1]!;
+    out.b *= t.base[v * 3 + 2]!;
+    return out;
   }
 
   /** Índice con las piezas del aspecto (y los párpados si tiene los ojos cerrados). */
@@ -894,6 +920,8 @@ export class CharacterModel {
     this.geometry.deleteAttribute('skinIndex');
     this.geometry.deleteAttribute('skinWeight');
     this.geometry.deleteAttribute('outlineWeight');
+    this.geometry.deleteAttribute('pelo');
+    this.geometry.deleteAttribute('gato');
     this.geometry.dispose();
     // la textura de huesos del esqueleto (se crea al dibujarlo la primera vez)
     this.mesh.skeleton.dispose();

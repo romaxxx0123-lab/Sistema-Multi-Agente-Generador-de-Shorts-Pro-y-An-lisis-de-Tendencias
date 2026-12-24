@@ -60,7 +60,7 @@ def pagina(n):
 
 
 def catalogo(items):
-    h = studio.load_models('herramientas')
+    import respaldo_modelos as h
 
     def color(i):
         return items.get(i, {}).get('color', '#ffffff')
@@ -129,7 +129,7 @@ def catalogo(items):
     return cat
 
 
-FUENTE = 'respaldo: scripts/blender/models/herramientas.py'
+FUENTE = 'respaldo: scripts/blender/icons/respaldo_modelos.py'
 FUENTE_PAGINA = 'respaldo: icons/respaldo.py (hoja del cuaderno)'
 
 

@@ -41,7 +41,7 @@ import { cellMin, getCell, levelOfY, levelY, moduleCells, pointToCell, type Cell
 import { daylight } from '../sim/time';
 import type { GameState, ModuleInstance } from '../sim/types';
 import { onProgressEvent, type ProgressEvent } from '../sim/progress';
-import { OUTLINE, outlineMaterial, outlinesOn } from './outline';
+import { OUTLINE, ensureOutlineNormals, outlineMaterial, outlinesOn } from './outline';
 import { ShipHalos } from './ship/halos';
 import { sceneGlow } from './world/glow';
 import { bakeParts, groundShade, type BakePart, type Baked } from './ship/bake';
@@ -276,6 +276,8 @@ export class ShipView {
   private hull: HullGeometry | null = null;
   private hlOverlay: THREE.Mesh;
   private hlOutline: THREE.Mesh;
+  /** Línea dorada de la parte que gira del mueble (cuelga de ella). */
+  private hlMoving: THREE.Mesh;
   private hlBox: THREE.Mesh;
   private hlFill: THREE.Mesh;
   private hlKey = '';
@@ -351,7 +353,11 @@ export class ShipView {
     cg.box(-0.12, 0.5, -0.12, 0.12, 0.53, 0.04, '#f3ead6');
     this.crateGeo = cg.build();
     this.hlOverlay = new THREE.Mesh(new THREE.BufferGeometry(), this.mats.highlight);
-    this.hlOutline = new THREE.Mesh(new THREE.BufferGeometry(), this.mats.outline);
+    this.hlOutline = new THREE.Mesh(new THREE.BufferGeometry(), outlineMaterial({ smooth: true, highlight: true }));
+    this.hlMoving = new THREE.Mesh(new THREE.BufferGeometry(), outlineMaterial({ smooth: true, highlight: true }));
+    this.hlMoving.name = 'resaltado-movil';
+    this.hlMoving.visible = false;
+    this.hlMoving.renderOrder = 10;
     for (const m of [this.hlOverlay, this.hlOutline]) {
       m.matrixAutoUpdate = false;
       m.visible = false;
@@ -1520,9 +1526,8 @@ export class ShipView {
   private highlightGeometry(model: PropModel): THREE.BufferGeometry {
     let g = this.hlGeoCache.get(model);
     if (!g) {
-      const parts = [model.solid, model.moving].filter((x): x is THREE.BufferGeometry => !!x && x.getAttribute('position').count > 0);
-      const moving = model.moving && model.movingPivot ? model.moving.clone().translate(model.movingPivot.x, model.movingPivot.y, model.movingPivot.z) : null;
-      const list = moving ? [model.solid, moving] : parts;
+      // la parte que gira (rueda del timón) lleva su propia línea, que gira con ella
+      const list = [model.solid, model.movingPivot ? null : model.moving].filter((x): x is THREE.BufferGeometry => !!x && x.getAttribute('position').count > 0);
       g = list.length > 1 ? (mergeGeometries(list, false) ?? model.solid) : model.solid;
       g.computeBoundingBox();
       this.hlGeoCache.set(model, g);
@@ -1531,7 +1536,7 @@ export class ShipView {
   }
 
   private updateHighlight(state: GameState, layout: ShipLayout, hl: HighlightTarget | null, maxLevel: number): void {
-    const pulse = 0.17 + 0.07 * Math.sin(this.t * 4.5);
+    const pulse = 0.05 + 0.035 * Math.sin(this.t * 4.5);
     this.mats.highlight.opacity = pulse;
     (this.hlBox.material as THREE.MeshBasicMaterial).opacity = 0.65 + 0.3 * Math.sin(this.t * 4.5);
     const key = hl ? JSON.stringify(hl) : '';
@@ -1539,6 +1544,7 @@ export class ShipView {
     this.hlKey = key;
     this.hlOverlay.visible = false;
     this.hlOutline.visible = false;
+    this.hlMoving.visible = false;
     this.hlBox.visible = false;
     this.hlFill.visible = false;
     if (!hl) return;
@@ -1546,6 +1552,13 @@ export class ShipView {
       const e = this.props.get(hl.key);
       if (!e || e.level > maxLevel) return;
       this.showMeshHighlight(this.highlightGeometry(e.model), e.proxy);
+      const body = e.model.movingPivot ? (e.proxy.getObjectByName('parte-movil') as THREE.Mesh | undefined) : undefined;
+      if (body) {
+        ensureOutlineNormals(body.geometry);
+        this.hlMoving.geometry = body.geometry;
+        if (this.hlMoving.parent !== body) body.add(this.hlMoving);
+        this.hlMoving.visible = true;
+      }
     } else if (hl.kind === 'crate') {
       const mesh = this.crates.get(hl.id);
       if (!mesh || !mesh.parent?.visible) return;
@@ -1593,15 +1606,11 @@ export class ShipView {
     this.hlOverlay.matrix.copy(obj.matrix);
     this.hlOverlay.matrixWorldNeedsUpdate = true;
     if (!geo.boundingBox) geo.computeBoundingBox();
-    const c = geo.boundingBox!.getCenter(new THREE.Vector3());
-    const s = geo.boundingBox!.getSize(new THREE.Vector3());
-    const grow = 1 + 0.05 / Math.max(0.3, Math.min(s.x, s.y, s.z));
+    // línea dorada de grosor fijo en pantalla, pegada a la silueta (antes, una copia agrandada del
+    // mueble: en lo alto y lo largo se despegaba y parecía un doble fantasma)
+    ensureOutlineNormals(geo);
     this.hlOutline.geometry = geo;
-    this.hlOutline.matrix
-      .copy(obj.matrix)
-      .multiply(new THREE.Matrix4().makeTranslation(c.x, c.y, c.z))
-      .multiply(new THREE.Matrix4().makeScale(grow, 1 + 0.04, grow))
-      .multiply(new THREE.Matrix4().makeTranslation(-c.x, -c.y, -c.z));
+    this.hlOutline.matrix.copy(obj.matrix);
     this.hlOutline.matrixWorldNeedsUpdate = true;
     this.hlOverlay.visible = true;
     this.hlOutline.visible = true;

@@ -27,7 +27,7 @@ import type { PlayerAvatar } from '../render/PlayerAvatar';
 import { bedPose } from '../render/ship/furniture';
 import { EYE_HEIGHT, forwardOf, type Body } from '../sim/physics';
 import { cellAtPoint, type AABB } from '../sim/ship';
-import type { Vec3 } from '../sim/types';
+import type { ItemId, Vec3 } from '../sim/types';
 import type { GameContext } from './context';
 import { boxAt, damp, lookDir, wrapAngle, type V3 } from './tools/aim';
 import { approachVelocity, NPC_RADIUS, NpcCollider, steerAround, stepAssist, type Obstacle } from './tools/locomotion';
@@ -1114,6 +1114,12 @@ export class PlayerController {
     return s ? (ITEMS[s.id]?.tool ?? null) : null;
   }
 
+  /** Objeto seleccionado en la barra rápida (lo que tu gatito lleva en la pata). */
+  private heldItem(): ItemId | null {
+    const st = this.ctx.sim.state.player;
+    return st.inventory.slots[st.hotbar]?.id ?? null;
+  }
+
   private updateAvatar(dt: number, moving: boolean): void {
     const ctx = this.ctx;
     const st = ctx.sim.state.player;
@@ -1154,6 +1160,8 @@ export class PlayerController {
         onGround: this.onGround,
         sleeping: false,
         tool: override !== undefined ? override : this.heldTool(),
+        // Lo seleccionado en la barra rápida, sea o no una herramienta, se ve en la pata.
+        item: override === undefined || (override === null && (action === 'drink' || action === 'eat')) ? this.heldItem() : null,
         // De frente en el foco del inventario: saluda al abrirlo.
         action: focusAvatar && action === 'idle' && this.focus.age < 1.3 ? 'wave' : action,
         clothing: st.clothing,

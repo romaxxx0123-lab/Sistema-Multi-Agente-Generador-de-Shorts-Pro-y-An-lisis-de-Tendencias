@@ -24,7 +24,7 @@ import { WIND_LINE_LEN, WIND_LINE_LIFE, WIND_LINES_MAX, WindLines, windLineGeome
 import { WaveField } from '../src/render/world/waves';
 import { WATERLINE_Y } from '../src/sim/constants';
 import { DEBRIS_RADIUS } from '../src/render/ship/debrisModels';
-import { DebrisView, FOAM_LIFT } from '../src/render/DebrisView';
+import { DEBRIS_SIZE, DebrisView, FOAM_LIFT } from '../src/render/DebrisView';
 import { spawnDebris } from '../src/sim/debris';
 import { Simulation } from '../src/sim/Simulation';
 import { computeLayout, getCell, pointToCell } from '../src/sim/ship';
@@ -323,7 +323,7 @@ describe('espuma de los restos flotantes', () => {
     expect(p.y).toBeCloseTo(0.7 + FOAM_LIFT, 5);
     expect(p.x).toBeCloseTo(d.pos.x, 5);
     expect(p.z).toBeCloseTo(d.pos.z, 5);
-    const r = DEBRIS_RADIUS[d.kind] * FOAM_SCALE;
+    const r = DEBRIS_RADIUS[d.kind] * DEBRIS_SIZE[d.kind] * FOAM_SCALE;
     expect(sc.x).toBeGreaterThan(r * 0.94);
     expect(sc.x).toBeLessThan(r * 1.06);
     expect(small).toBeLessThan(sc.x * 0.2);

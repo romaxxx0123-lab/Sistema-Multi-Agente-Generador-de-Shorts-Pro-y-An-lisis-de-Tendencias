@@ -15,6 +15,7 @@
 import * as THREE from 'three';
 import { ITEMS } from '../../data/items';
 import { PALETTE } from '../../render/palette';
+import { ensureOutlineNormals, outlineMaterial, outlineUniforms, outlinesOn } from '../../render/outline';
 import type { ItemId } from '../../sim/types';
 import { easeInOutSine, wrapAngle } from './aim';
 import { buildArm, buildItemModel, type ItemModel } from './models';
@@ -29,6 +30,9 @@ export const VIEWMODEL_ORDER = 1_000_000;
  * agrandarlo lo acercaría al plano cercano).
  */
 export const VM_FOV = 72;
+
+/** Luz del modelo en mano respecto a la de la cubierta (1 = la misma). */
+const VM_EXPOSURE = 0.8;
 
 export interface VmPose {
   x: number;
@@ -263,6 +267,11 @@ export class ViewModel {
   readonly root = new THREE.Group();
   private readonly holder = new THREE.Object3D();
   private readonly mat: THREE.MeshLambertMaterial;
+  /** Pelo y manga: el mismo color sin el brillo satinado (a un palmo de la cámara todo es curvo). */
+  private readonly armMat: THREE.MeshLambertMaterial;
+  /** Línea de tinta del modelo en mano: como la del resto del juego, pero dentro de su grupo de orden. */
+  private readonly inkMat: THREE.ShaderMaterial;
+  private readonly inks: THREE.Mesh[] = [];
   private readonly lineMat: THREE.LineBasicMaterial;
   private readonly depthClear: THREE.Mesh;
   private readonly models = new Map<ItemId, { model: ItemModel; arm: THREE.Group }>();
@@ -296,6 +305,12 @@ export class ViewModel {
     this.root.name = 'modelo-en-mano';
     this.root.renderOrder = VIEWMODEL_ORDER;
     this.mat = new THREE.MeshLambertMaterial({ vertexColors: true, transparent: true, opacity: 1, depthWrite: true, depthTest: true });
+    this.armMat = this.mat.clone();
+    this.armMat.defines = { ...this.armMat.defines, TOON_MATE: '' };
+    this.inkMat = outlineMaterial({ smooth: true }).clone();
+    this.inkMat.transparent = true;
+    // Los uniformes que rellena el Renderer se comparten (clone() los copia).
+    Object.assign(this.inkMat.uniforms, outlineUniforms);
     this.lineMat = new THREE.LineBasicMaterial({ color: PALETTE.rope, transparent: true, depthWrite: true });
     // Limpia la profundidad justo antes de dibujar el modelo en mano (va primero dentro del grupo).
     const g = new THREE.BufferGeometry();
@@ -386,15 +401,16 @@ export class ViewModel {
     let m = this.models.get(key);
     if (!m) {
       const model = buildItemModel(key, this.mat, this.lineMat);
-      const arm = buildArm(this.mat);
+      const arm = buildArm(this.armMat);
       arm.rotation.set(model.armRot.x, model.armRot.y, model.armRot.z);
       const g = new THREE.Group();
       g.add(arm, model.group);
       m = { model, arm: g };
+      this.addInk(g);
       // Todo el modelo en el grupo de orden alto; las mallas, después del limpiador de profundidad.
       g.traverse((o) => {
         if ((o as THREE.Group).isGroup) o.renderOrder = VIEWMODEL_ORDER;
-        else o.renderOrder = 1;
+        else o.renderOrder = o.name === 'contorno-mano' ? 0.5 : 1;
         o.frustumCulled = false;
         o.castShadow = false;
         o.receiveShadow = false;
@@ -402,6 +418,23 @@ export class ViewModel {
       this.models.set(key, m);
     }
     return { id, ...m };
+  }
+
+  /** Contorno de tinta de cada malla opaca (cuelga de ella: sigue sus giros y se oculta con ella). */
+  private addInk(g: THREE.Group): void {
+    const solid: THREE.Mesh[] = [];
+    g.traverse((o) => {
+      const m = o as THREE.Mesh;
+      if (m.isMesh && (m.material === this.mat || m.material === this.armMat)) solid.push(m);
+    });
+    for (const m of solid) {
+      ensureOutlineNormals(m.geometry);
+      const ink = new THREE.Mesh(m.geometry, this.inkMat);
+      ink.name = 'contorno-mano';
+      ink.visible = outlinesOn();
+      m.add(ink);
+      this.inks.push(ink);
+    }
   }
 
   private attach(id: ItemId | null): void {
@@ -437,7 +470,11 @@ export class ViewModel {
       this.equip = Math.min(1, this.equip + dt / 0.22);
     }
     if (!this.current) return;
-    this.mat.color.setScalar(mo.light);
+    // A un palmo de la cámara la luz de cubierta lava los colores: un punto menos y quedan vivos.
+    this.mat.color.setScalar(mo.light * VM_EXPOSURE);
+    this.armMat.color.copy(this.mat.color);
+    const ink = outlinesOn();
+    for (const m of this.inks) m.visible = ink;
     if (receiveShadow !== this.shadowOn || this.shadowFor !== this.current.arm) {
       // Recibir sombras oscurece el objeto dentro de las habitaciones igual que el resto del barco.
       this.shadowOn = receiveShadow;
@@ -587,6 +624,8 @@ export class ViewModel {
       void model;
     }
     this.mat.dispose();
+    this.armMat.dispose();
+    this.inkMat.dispose();
     this.lineMat.dispose();
   }
 }

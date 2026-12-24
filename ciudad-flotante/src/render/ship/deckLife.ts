@@ -20,6 +20,7 @@ import * as THREE from 'three';
 import { CELL, WALL_T } from '../../sim/constants';
 import { cellMin, getCell, halfWidthM, levelY, pointToCell, type ShipLayout, type WallSeg } from '../../sim/ship';
 import { ensureOutlineNormals, outlineMaterial, outlinesOn } from '../outline';
+import { modelGeometry } from '../assets';
 import { birdGeometry } from '../world/birds';
 import { GeoBuilder, hash01 } from './geo';
 import { BULWARK_H, hullHalfWidth } from './hull';
@@ -261,11 +262,11 @@ function ropeCoil(b: GeoBuilder, d: DeckDetail): void {
   const r = 0.019;
   const rot = hash01(c.x, c.z) * Math.PI * 2;
   b.push().translate(c.x, d.floorY + r, c.z).rotateY(rot).rotateX(-Math.PI / 2);
-  for (const [i, R] of [0.08, 0.135, 0.19, 0.245, 0.3].entries()) b.ring(0, 0, 0, R, r, 12 + i * 2, i % 2 ? ROPE : ROPE_D, 3);
+  for (const [i, R] of [0.08, 0.135, 0.19, 0.245, 0.3].entries()) b.ring(0, 0, 0, R, r, 20 + i * 2, i % 2 ? ROPE : ROPE_D, 6, true);
   b.pop();
   b.push().translate(c.x, d.floorY + r, c.z).rotateY(rot);
-  b.cylinderBetween(0.3, 0, 0, 0.52, 0, 0.16, r, 4, ROPE);
-  b.cylinderBetween(0.52, 0, 0.16, 0.66, 0, 0.1, r, 4, ROPE);
+  b.cylinderBetween(0.3, 0, 0, 0.52, 0, 0.16, r, 7, ROPE);
+  b.cylinderBetween(0.52, 0, 0.16, 0.66, 0, 0.1, r, 7, ROPE);
   b.pop();
 }
 
@@ -326,15 +327,15 @@ function fishingNet(net: GeoBuilder, vol: GeoBuilder, d: DeckDetail): void {
 function flowerPot(b: GeoBuilder, d: DeckDetail): void {
   const c = d.box.getCenter(new THREE.Vector3());
   const y = d.floorY;
-  b.cylinder(c.x, y, c.z, 0.17, 0.22, 0.26, 10, POT);
-  b.cylinder(c.x, y + 0.24, c.z, 0.235, 0.235, 0.05, 10, '#b45d3b');
+  // maceta torneada: pie, panza, cuello y borde gordo con la tierra dentro
+  b.lathe(c.x, y, c.z, [[0, 0], [0.15, 0], [0.165, 0.02], [0.205, 0.2], [0.208, 0.225], [0.235, 0.23], [0.245, 0.245], [0.245, 0.285], [0.232, 0.3], [0.21, 0.295], [0.2, 0.26], [0, 0.265]], 18, [POT, POT, POT, POT, '#b45d3b', '#b45d3b', '#b45d3b', '#b45d3b', '#b45d3b', '#b45d3b', '#6b4a33']);
   const h = hash01(c.x, c.z, 5);
-  b.sphere(c.x, y + 0.38, c.z, 0.2, LEAF[0]!, 1, 0.85);
-  b.sphere(c.x + 0.1, y + 0.45, c.z - 0.05, 0.12, LEAF[2]!, 1);
-  b.sphere(c.x - 0.08, y + 0.46, c.z + 0.07, 0.11, LEAF[1]!, 1);
+  b.sphere(c.x, y + 0.38, c.z, 0.2, LEAF[0]!, 2, 0.85);
+  b.sphere(c.x + 0.1, y + 0.45, c.z - 0.05, 0.12, LEAF[2]!, 2);
+  b.sphere(c.x - 0.08, y + 0.46, c.z + 0.07, 0.11, LEAF[1]!, 2);
   for (let i = 0; i < 5; i++) {
     const a = i * 2.4 + h * 6;
-    b.sphere(c.x + Math.cos(a) * 0.15, y + 0.45 + (i % 2) * 0.07, c.z + Math.sin(a) * 0.15, 0.045, FLOWER[(i + Math.floor(h * 4)) % FLOWER.length]!, 0);
+    b.sphere(c.x + Math.cos(a) * 0.15, y + 0.45 + (i % 2) * 0.07, c.z + Math.sin(a) * 0.15, 0.045, FLOWER[(i + Math.floor(h * 4)) % FLOWER.length]!, 1);
   }
 }
 
@@ -344,14 +345,17 @@ function flowerBox(b: GeoBuilder, d: DeckDetail): void {
   const y = d.floorY;
   const rot = hash01(c.x, c.z, 2) < 0.5 ? 0 : Math.PI / 2;
   b.push().translate(c.x, y, c.z).rotateY(rot);
+  const bevel = b.bevel;
+  b.bevel = 0.014;
   b.boxB(0, 0, 0, 0.6, 0.22, 0.3, WOOD);
   b.boxB(0, 0.2, 0, 0.64, 0.04, 0.34, '#a06e42');
   b.boxB(0, 0.18, 0, 0.54, 0.03, 0.24, '#6b4a33');
   for (let i = 0; i < 4; i++) {
     const x = -0.21 + i * 0.14;
-    b.sphere(x, 0.3, 0, 0.08, LEAF[i % 3]!, 1);
-    b.sphere(x + 0.02, 0.39, (i % 2 ? 1 : -1) * 0.04, 0.05, FLOWER[i % FLOWER.length]!, 0);
+    b.sphere(x, 0.3, 0, 0.08, LEAF[i % 3]!, 2);
+    b.sphere(x + 0.02, 0.39, (i % 2 ? 1 : -1) * 0.04, 0.05, FLOWER[i % FLOWER.length]!, 1);
   }
+  b.bevel = bevel;
   b.pop();
 }
 
@@ -362,6 +366,19 @@ function lifebuoy(b: GeoBuilder, d: DeckDetail, w: { ux: number; uz: number; nx:
   const yaw = Math.atan2(w.ux, w.uz) - Math.PI / 2;
   const R = 0.24;
   const r = 0.07;
+  // el mismo salvavidas de Blender que el resto del barco, con el cabo hacia fuera (su frente es −z)
+  const model = modelGeometry('salvavidas');
+  if (model) {
+    const k = (R + r) / 0.375;
+    const flip = Math.sin(yaw) * w.nx + Math.cos(yaw) * w.nz > 0 ? Math.PI : 0;
+    b.push().translate(c.x, c.y - 0.03 - (R + r), c.z).rotateY(yaw + flip).scale(k, k, k);
+    b.appendGeometry(model);
+    b.pop();
+    b.push().translate(c.x, c.y - 0.03, c.z).rotateY(yaw);
+    b.cylinderZ(0, R + 0.07, -0.05, 0.025, 0.12, 8, METAL);
+    b.pop();
+    return;
+  }
   b.push().translate(c.x, c.y - 0.03, c.z).rotateY(yaw);
   const seg = 16;
   const ts = 6;
@@ -393,42 +410,58 @@ function bucket(b: GeoBuilder, d: DeckDetail, w: { nx: number; nz: number }): vo
   const bx = c.x + ox * 0;
   const bz = c.z + oz * 0;
   const y0 = d.box.min.y;
-  b.cylinder(bx, y0, bz, 0.12, 0.16, 0.28, 10, BUCKET);
-  b.cylinder(bx, y0 + 0.26, bz, 0.168, 0.168, 0.035, 10, '#3d6fa8');
-  b.cylinder(bx, y0 + 0.02, bz, 0.13, 0.13, 0.03, 10, '#3d6fa8');
+  b.lathe(bx, y0, bz, [[0, 0], [0.11, 0], [0.122, 0.012], [0.134, 0.09], [0.141, 0.1], [0.139, 0.112], [0.156, 0.25], [0.168, 0.258], [0.172, 0.275], [0.165, 0.292], [0.152, 0.285], [0.12, 0.03], [0, 0.03]], 18, [BUCKET, BUCKET, BUCKET, '#3d6fa8', '#3d6fa8', BUCKET, '#3d6fa8', '#3d6fa8', '#3d6fa8', '#3d6fa8', '#5d86ab', '#5d86ab']);
   // asa en arco hasta el gancho
   const hx = bx + w.nx * 0.13;
   const hz = bz + w.nz * 0.13;
   const top = d.box.max.y - 0.02;
-  b.cylinderBetween(bx - w.nz * 0.15, y0 + 0.28, bz + w.nx * 0.15, hx, top, hz, 0.012, 4, METAL);
-  b.cylinderBetween(bx + w.nz * 0.15, y0 + 0.28, bz - w.nx * 0.15, hx, top, hz, 0.012, 4, METAL);
-  b.cylinderBetween(hx, top, hz, hx + w.nx * 0.06, top + 0.02, hz + w.nz * 0.06, 0.02, 4, METAL);
+  b.cylinderBetween(bx - w.nz * 0.15, y0 + 0.28, bz + w.nx * 0.15, hx, top, hz, 0.012, 6, METAL);
+  b.cylinderBetween(bx + w.nz * 0.15, y0 + 0.28, bz - w.nx * 0.15, hx, top, hz, 0.012, 6, METAL);
+  b.cylinderBetween(hx, top, hz, hx + w.nx * 0.06, top + 0.02, hz + w.nz * 0.06, 0.02, 8, METAL);
 }
 
 /* ------------------------------------------------------------------ */
 /* Gaviotas                                                             */
 /* ------------------------------------------------------------------ */
 
-/** Gaviota posada (x adelante, patas en y = 0), cartoon y regordeta: unos 45 cm de largo. */
+/** Ala plegada de la gaviota: gota tumbada, de la punta (oscura, atrás) al hombro. */
+const GULL_WING: readonly (readonly [number, number])[] = [[0, 0], [0.014, 0.03], [0.026, 0.075], [0.044, 0.14], [0.056, 0.2], [0.054, 0.25], [0.036, 0.288], [0, 0.302]];
+const GULL_WING_C = ['#46505f', '#46505f', '#9aa7b8', '#a9b5c4', '#b4bfcc', '#bcc6d2', '#bcc6d2'] as const;
+
+/**
+ * Gaviota posada (x adelante, patas en y = 0), cartoon y regordeta: unos 45 cm de largo. Las alas
+ * plegadas se afilan hacia la cola y solo la puntita es oscura (dos bolas negras parecían gafas de sol).
+ */
 export function perchedGullGeometry(): THREE.BufferGeometry {
   const b = new GeoBuilder();
-  for (const s of [1, -1]) b.cylinderBetween(0, 0, 0.045 * s, 0.01, 0.12, 0.045 * s, 0.014, 4, '#e9a13b');
-  for (const s of [1, -1]) b.boxB(0.03, 0, 0.045 * s, 0.07, 0.012, 0.05, '#e9a13b');
-  b.push().translate(-0.02, 0.2, 0).scale(1.65, 1, 1);
-  b.sphere(0, 0, 0, 0.12, '#f6f3ec', 1);
-  b.pop();
+  const white = '#fbf8f1';
+  const orange = '#f0a230';
   for (const s of [1, -1]) {
-    b.push().translate(-0.07, 0.225, 0.085 * s).rotateZ(0.12).scale(1.9, 0.85, 0.55);
-    b.sphere(0, 0, 0, 0.09, '#b9c0c8', 1);
-    b.pop();
-    b.push().translate(-0.235, 0.24, 0.06 * s).scale(1.7, 0.6, 0.6);
-    b.sphere(0, 0, 0, 0.06, '#3e434a', 0);
+    b.cylinderBetween(0, 0.01, 0.045 * s, 0.005, 0.13, 0.042 * s, 0.012, 6, orange);
+    b.push().translate(0.028, 0.011, 0.047 * s).scale(1.7, 0.42, 1.15);
+    b.sphere(0, 0, 0, 0.026, orange, 1);
     b.pop();
   }
-  b.sphere(0.15, 0.34, 0, 0.1, '#f6f3ec', 1);
-  b.cylinderBetween(0.23, 0.33, 0, 0.34, 0.315, 0, 0.024, 5, '#f2c230');
-  b.sphere(0.325, 0.312, 0, 0.012, '#e2564a', 0);
-  for (const s of [1, -1]) b.sphere(0.2, 0.37, 0.065 * s, 0.017, '#1c2230', 0);
+  // cuerpo de pera, cuello y cola en cuña
+  b.push().translate(-0.02, 0.2, 0).rotateZ(0.14).scale(1.6, 1, 1.02);
+  b.sphere(0, 0, 0, 0.12, white, 2);
+  b.pop();
+  b.sphere(0.09, 0.27, 0, 0.092, white, 2);
+  b.push().translate(-0.225, 0.185, 0).rotateZ(0.12).scale(1.7, 0.3, 0.85);
+  b.sphere(0, 0, 0, 0.062, '#e6ebf2', 2);
+  b.pop();
+  for (const s of [1, -1]) {
+    b.push().translate(-0.262, 0.212, 0.04 * s).rotateY(-0.24 * s).rotateZ(-Math.PI / 2 + 0.1).scale(1.35, 1, 0.62);
+    b.lathe(0, 0, 0, GULL_WING, 14, GULL_WING_C);
+    b.pop();
+  }
+  // cabeza, ojos vivos y pico con su mancha roja
+  b.sphere(0.15, 0.35, 0, 0.102, white, 2);
+  b.push().translate(0.232, 0.345, 0).rotateZ(-Math.PI / 2 - 0.12);
+  b.cylinder(0, 0, 0, 0.032, 0.01, 0.115, 10, '#f7bd3a');
+  b.pop();
+  b.sphere(0.322, 0.326, 0, 0.013, '#e2564a', 1);
+  for (const s of [1, -1]) b.sphere(0.214, 0.38, 0.062 * s, 0.021, '#161c2a', 1);
   return b.build();
 }
 

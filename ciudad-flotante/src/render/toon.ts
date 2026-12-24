@@ -11,14 +11,24 @@
  *    poco a poco (aspecto "plástico gris") y quedan como zonas de color limpias.
  *  - Luz de borde (rim): aclara el contorno de las formas por el lado iluminado, sobre todo en
  *    paredes y volúmenes; se apaga en suelos y techos para no lavar la cubierta vista de lejos.
- *  - Brillo especular estilizado: una mancha suave y débil solo donde la cara refleja de lleno la
- *    luz (barnices, chapa pintada). Con facetas planas se mantiene tenue para que no "parpadee".
+ *  - BRILLO SATINADO SOLO EN LO CURVO ("juguete pulido", como el barniz de los iconos): una mancha
+ *    clara de bordes suaves donde la superficie refleja la luz, otra tenue del cielo (para que
+ *    también brille a la sombra y bajo cubierta) y una luz de borde algo mayor. Se activan con la
+ *    CURVATURA de la superficie, medida en pantalla: cuánto cambia la normal por metro. Dentro de una
+ *    cara plana la normal no cambia y no hay brillo (cubierta, paredes, casco: sin manchas); en un
+ *    cilindro liso o en un bisel redondeado, sí. Al dividir por metros no depende de la distancia.
+ *    Lo que ocupa muy pocos píxeles (biseles lejanos) se apaga para que no centellee, y el color de
+ *    la luz se limita para que de noche un farol cercano no queme los objetos.
+ *    Lo mate de verdad (nubes, humo) lleva `defines: { TOON_MATE: '' }`; las telas de los muebles,
+ *    que comparten malla con lo barnizado, se marcan por vértice con una normal corta (MATTE_NORMAL
+ *    en smooth.ts; en Blender, `cf.mate`).
  *  - La sombra no es negra: es la luz ambiente del cielo, que `atmosphere.ts` tiñe de azul/lila.
  *
  * Lo comparten los personajes y cualquier material Lambert nuevo sin hacer nada; quien quiera el
  * mismo aspecto con otro material puede usar `toonMaterial()`.
  */
 import * as THREE from 'three';
+import { MATTE_NORMAL } from './smooth';
 
 /**
  * Cuerpo original de `RE_Direct_Lambert` en three.js r186 (los espacios varían entre el código
@@ -33,9 +43,33 @@ export const TOON = {
   mid: 0.5,
   /** Fuerza de la luz de borde. */
   rim: 0.3,
-  /** Fuerza del brillo especular. */
-  spec: 0.04,
+  /** Luz de borde añadida en lo curvo. */
+  rimCurve: 0.3,
+  /** Fuerza del brillo especular de la luz directa en lo curvo (0 en lo plano). */
+  spec: 0.34,
+  /** Fuerza del brillo del cielo (luz ambiente) en lo curvo. */
+  sky: 0.5,
+  /** Curvatura (1/m) entre las que el brillo pasa de nada a todo: radios de ~4 m a ~1 m. */
+  curve: [0.25, 0.9],
+  /** Cambio de la normal en un píxel entre los que el brillo se apaga (detalle demasiado fino). */
+  fine: [0.45, 1.1],
 } as const;
+
+/** Global del fragmento: 0 en caras planas, 1 en superficies curvas. */
+const TOON_PARS = /* glsl */ `varying vec3 vViewPosition;
+varying float vToonMate;
+float toonCurve = 0.0;
+`;
+/** Curvatura en pantalla: derivada de la normal entre derivada de la posición. */
+const TOON_CURVE = /* glsl */ `
+#if ! defined( FLAT_SHADED ) && ! defined( TOON_MATE )
+	{
+		float toonDn = length( fwidth( normal ) );
+		float toonDp = length( fwidth( vViewPosition ) );
+		toonCurve = smoothstep( ${TOON.curve[0].toFixed(3)}, ${TOON.curve[1].toFixed(3)}, toonDn / max( toonDp, 1e-5 ) ) * ( 1.0 - smoothstep( ${TOON.fine[0].toFixed(3)}, ${TOON.fine[1].toFixed(3)}, toonDn ) ) * ( 1.0 - vToonMate );
+	}
+#endif
+`;
 
 const TOON_DIRECT = /* glsl */ `	float dotNL = dot( geometryNormal, directLight.direction );
 	// Rampa cartoon de tres tonos (sombra · medio tono · luz) con bordes suaves.
@@ -46,10 +80,21 @@ const TOON_DIRECT = /* glsl */ `	float dotNL = dot( geometryNormal, directLight.
 	vec3 toonUp = normalize( ( viewMatrix * vec4( 0.0, 1.0, 0.0, 0.0 ) ).xyz );
 	float toonSide = 1.0 - smoothstep( 0.55, 0.85, abs( dot( geometryNormal, toonUp ) ) );
 	float toonRim = pow( 1.0 - saturate( dot( geometryNormal, geometryViewDir ) ), 3.0 ) * toonSide * smoothstep( -0.25, 0.3, dotNL );
-	reflectedLight.directDiffuse += directLight.color * BRDF_Lambert( mix( material.diffuseColor, vec3( 1.0 ), 0.45 ) ) * toonRim * ${TOON.rim.toFixed(3)};
-	// Brillo especular estilizado (suave y tenue: las facetas son planas).
-	float toonSpec = smoothstep( 0.93, 0.995, dot( geometryNormal, normalize( directLight.direction + geometryViewDir ) ) ) * step( 0.0, dotNL );
-	reflectedLight.directDiffuse += directLight.color * toonSpec * ${TOON.spec.toFixed(3)};`;
+	reflectedLight.directDiffuse += directLight.color * BRDF_Lambert( mix( material.diffuseColor, vec3( 1.0 ), 0.45 ) ) * toonRim * ( ${TOON.rim.toFixed(3)} + ${TOON.rimCurve.toFixed(3)} * toonCurve );
+	// Brillo satinado: mancha clara de bordes suaves con un halo, solo en lo curvo.
+	float toonNH = dot( geometryNormal, normalize( directLight.direction + geometryViewDir ) );
+	float toonSpec = ( smoothstep( 0.925, 0.985, toonNH ) + 0.22 * smoothstep( 0.7, 0.97, toonNH ) ) * smoothstep( 0.0, 0.25, dotNL ) * toonCurve;
+	vec3 toonLight = directLight.color / max( 1.0, max( directLight.color.r, max( directLight.color.g, directLight.color.b ) ) );
+	reflectedLight.directDiffuse += toonLight * toonSpec * ${TOON.spec.toFixed(3)};`;
+
+/** Luz ambiente: la de Lambert más el reflejo suave del cielo (arriba a la izquierda) en lo curvo. */
+const LAMBERT_INDIRECT = /reflectedLight\.indirectDiffuse \+= irradiance \* BRDF_Lambert\( material\.diffuseColor \);/;
+const TOON_INDIRECT = /* glsl */ `reflectedLight.indirectDiffuse += irradiance * BRDF_Lambert( material.diffuseColor );
+	float toonSky = dot( geometryNormal, normalize( geometryViewDir + vec3( -0.45, 0.75, 0.4 ) ) );
+	reflectedLight.indirectDiffuse += irradiance * RECIPROCAL_PI * toonCurve * ( smoothstep( 0.93, 0.98, toonSky ) + 0.2 * smoothstep( 0.75, 0.96, toonSky ) ) * ${TOON.sky.toFixed(3)};`;
+/** Declaración que abre el trozo de Lambert y final del trozo que prepara el material. */
+const LAMBERT_VARYING = 'varying vec3 vViewPosition;';
+const VERTEX_NORMAL = '#include <beginnormal_vertex>';
 
 let installed = false;
 
@@ -67,11 +112,25 @@ export function installToonShading(): boolean {
   if (installed) return toonShadingActive();
   installed = true;
   const src = THREE.ShaderChunk.lights_lambert_pars_fragment;
-  if (!LAMBERT_DIRECT.test(src)) {
+  const setup = THREE.ShaderChunk.lights_lambert_fragment;
+  if (!LAMBERT_DIRECT.test(src) || !LAMBERT_INDIRECT.test(src) || !src.includes(LAMBERT_VARYING) || !setup.includes('LambertMaterial material')) {
     console.warn('[render] sombreado cartoon desactivado: el shader Lambert de three.js no es el esperado');
     return false;
   }
-  (THREE.ShaderChunk as Record<string, string>)['lights_lambert_pars_fragment'] = src.replace(LAMBERT_DIRECT, () => TOON_DIRECT);
+  const vert = THREE.ShaderLib.lambert.vertexShader;
+  if (!vert.includes(LAMBERT_VARYING) || !vert.includes(VERTEX_NORMAL)) {
+    console.warn('[render] sombreado cartoon desactivado: el vértice Lambert de three.js no es el esperado');
+    return false;
+  }
+  THREE.ShaderLib.lambert.vertexShader = vert
+    .replace(LAMBERT_VARYING, () => `${LAMBERT_VARYING}\nvarying float vToonMate;`)
+    .replace(VERTEX_NORMAL, () => `vToonMate = 1.0 - step( ${((1 + MATTE_NORMAL) / 2).toFixed(2)}, length( normal ) );\n\t${VERTEX_NORMAL}`);
+  const chunks = THREE.ShaderChunk as Record<string, string>;
+  chunks['lights_lambert_pars_fragment'] = src
+    .replace(LAMBERT_VARYING, () => TOON_PARS)
+    .replace(LAMBERT_DIRECT, () => TOON_DIRECT)
+    .replace(LAMBERT_INDIRECT, () => TOON_INDIRECT);
+  chunks['lights_lambert_fragment'] = setup + TOON_CURVE;
   return true;
 }
 

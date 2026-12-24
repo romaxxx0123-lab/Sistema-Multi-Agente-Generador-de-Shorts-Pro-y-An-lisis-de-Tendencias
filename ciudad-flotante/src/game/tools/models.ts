@@ -1,10 +1,10 @@
 /**
- * [AGENTE game-player] MODELOS LOW-POLY de los objetos en mano (vista en primera persona) y de
+ * [AGENTE game-player] MODELOS de los objetos en mano (vista en primera persona) y de
  * las piezas que vuelan por el mundo (garfio del gancho, corcho de la caña, pez capturado).
  *
  * Marco de un objeto en mano: el puño está en el origen, +y hacia arriba a lo largo del mango,
- * −z hacia delante (lejos de la cámara), +x a la derecha. Todo con colores por vértice y caras
- * planas (`GeoBuilder` compartido con el resto del barco) para que encaje con el estilo visual.
+ * −z hacia delante (lejos de la cámara), +x a la derecha. Todo con colores por vértice
+ * (`GeoBuilder` compartido con el resto del barco) y normales lisas en lo curvo (render/smooth.ts).
  *
  * MODELOS DE BLENDER (scripts/blender/models/mano.py y herramientas.py): el brazo es `vm_brazo` y
  * cada pieza tiene su `vm_<pieza>`, modelados en este mismo marco (subidos VM_LIFT metros para
@@ -28,7 +28,7 @@ const ROPE = PALETTE.rope;
 /** Pelaje naranja atigrado de la zarpa del jugador (el mismo que FUR en mano.py). */
 export const HAND_SKIN = '#f29a45';
 /** Manga de la camisa de la tripulación. */
-export const SLEEVE = '#457b9d';
+export const SLEEVE = '#3f87bd';
 const SLEEVE_DARK = '#335f7a';
 
 export interface ItemModel {
@@ -89,6 +89,9 @@ export function tintedGeometry(geo: THREE.BufferGeometry, color: ColorLike): THR
   out.setAttribute('position', pos);
   const index = geo.getIndex();
   if (index) out.setIndex(index);
+  // Las normales lisas del modelo (render/smooth.ts) valen igual para la copia teñida.
+  const nrm = geo.getAttribute('normal');
+  if (nrm) out.setAttribute('normal', nrm);
   const clr = new Float32Array(pos.count * 3);
   for (let i = 0; i < pos.count; i++) {
     clr[i * 3] = (src ? src.getX(i) : 1) * c.r;
@@ -420,8 +423,12 @@ export function buildItemModel(id: ItemId, mat: THREE.Material, lineMat: THREE.L
       const look = id === 'pescado_crudo' ? FISH_RAW : id === 'pescado_asado' ? FISH_GRILLED : FISH_SMOKED;
       add('pez', (b) => {
         b.push();
-        b.translate(0, 0.06, -0.02);
-        b.rotateZ(0.5);
+        // El asado va en su platito, que se lleva derecho sobre la zarpa; los otros, cogidos en diagonal.
+        if (id === 'pescado_asado' && hasHandModels('vm_pez_asado')) b.translate(0, 0.118, -0.02);
+        else {
+          b.translate(0, 0.06, -0.02);
+          b.rotateZ(0.5);
+        }
         buildFish(b, look.color, look.belly, 1.1, id !== 'pescado_crudo');
         b.pop();
       });

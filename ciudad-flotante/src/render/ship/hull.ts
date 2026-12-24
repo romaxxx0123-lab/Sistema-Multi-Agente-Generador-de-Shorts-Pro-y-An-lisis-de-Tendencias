@@ -551,7 +551,7 @@ export function buildHull(ctx: HullContext): HullGeometry {
       pf.push();
       pf.translate(x, PORTHOLE_Y, s * (hw + 0.005));
       if (s < 0) pf.rotateY(Math.PI);
-      pf.ring(0, 0, 0, 0.27, 0.055, 10, brass, 4);
+      pf.ring(0, 0, 0, 0.27, 0.055, 10, brass, 4, true);
       pf.pop();
       pg.push();
       pg.translate(x, PORTHOLE_Y, s * (hw + 0.012));
@@ -573,7 +573,7 @@ export function buildHull(ctx: HullContext): HullGeometry {
       pf.push();
       pf.translate(x, PORTHOLE_Y, s * (holdInner - 0.02));
       if (s > 0) pf.rotateY(Math.PI);
-      pf.ring(0, 0, 0, 0.27, 0.06, 10, shade(brass, 0.85), 4);
+      pf.ring(0, 0, 0, 0.27, 0.06, 10, shade(brass, 0.85), 4, true);
       pf.pop();
       pin.push();
       pin.translate(x, PORTHOLE_Y, s * (holdInner - 0.03));
@@ -617,37 +617,97 @@ export function buildHull(ctx: HullContext): HullGeometry {
   };
 }
 
-/** Bote salvavidas (casco naranja con toldo blanco) centrado en (x, y, z), eslora en X. */
+/** Franjas del costado del bote, de la quilla (0) a la borda (1): [hasta, color]. */
+const LIFEBOAT_BANDS: readonly (readonly [number, string])[] = [
+  [0.2, '#b8472b'],
+  [0.42, '#e8722c'],
+  [0.62, '#ee8038'],
+  [0.8, '#f08a40'],
+  [1, '#fbf0d9'],
+];
+
+/**
+ * Bote salvavidas de juguete (dos proas, pantoque redondo, borda de madera y toldo abombado) centrado
+ * en (x, y, z), eslora en X. Todo liso: las normales salen de la propia superficie.
+ */
 export function lifeboat(g: GeoBuilder, x: number, y: number, z: number, len: number, beam: number): void {
-  const hullC = '#e8722c';
-  const topC = PALETTE.wallOuter;
-  const h = 0.75;
-  const st = 8;
-  const sec = (t: number): { hw: number; kb: number; k: number } => {
-    const k = Math.sin(t * Math.PI) ** 0.6;
-    return { hw: (beam / 2) * k, kb: 0.2 * (1 - k), k };
+  const N = 16;
+  const h = 0.72;
+  // forma en t (0 popa .. 1 proa): media manga, quilla y borda (arrufo: sube hacia las puntas)
+  const shape = (t: number): { hw: number; kb: number; gy: number; k: number } => {
+    const c = Math.abs(2 * t - 1);
+    const k = Math.max(0, 1 - c ** 2.4) ** 0.7;
+    return { hw: (beam / 2) * k, kb: 0.3 * c ** 5, gy: h + 0.17 * c * c, k };
+  };
+  // costado: f de la quilla (0) a la borda (1); la roda se lanza un poco hacia fuera
+  const side = (t: number, f: number, s: number): THREE.Vector3 => {
+    const q = shape(t);
+    const a = (f * Math.PI) / 2;
+    return new THREE.Vector3((t - 0.5) * len * (0.88 + 0.12 * f), q.kb + (q.gy - q.kb) * (1 - Math.cos(a)), s * q.hw * Math.sin(a) ** 0.85);
+  };
+  // toldo: v de borda a borda (−1..1), abombado
+  const cover = (t: number, v: number): THREE.Vector3 => {
+    const q = shape(t);
+    return new THREE.Vector3((t - 0.5) * len, q.gy + 0.02 + 0.36 * q.k * (1 - Math.abs(v) ** 2.2), q.hw * 0.97 * v);
+  };
+  const E = 0.004;
+  const normal = (p: (u: number, v: number) => THREE.Vector3, u: number, v: number, v0: number, out: THREE.Vector3): THREE.Vector3 => {
+    const uu = Math.min(1 - 2 * E, Math.max(2 * E, u));
+    const vv = Math.min(1 - E, Math.max(v0 + E, v));
+    const du = p(uu + E, vv).sub(p(uu - E, vv));
+    const n = du.cross(p(uu, vv + E).sub(p(uu, vv - E))).normalize();
+    return n.dot(out) < 0 ? n.negate() : n;
+  };
+  const patch = (p: (u: number, v: number) => THREE.Vector3, u0: number, u1: number, va: number, vb: number, v0: number, out: THREE.Vector3, color: ColorLike): void => {
+    const c = [p(u0, va), p(u1, va), p(u1, vb), p(u0, vb)] as const;
+    const n = [normal(p, u0, va, v0, out), normal(p, u1, va, v0, out), normal(p, u1, vb, v0, out), normal(p, u0, vb, v0, out)] as const;
+    // orden antihorario visto desde fuera
+    const e = c[1].clone().sub(c[0]).add(c[2].clone().sub(c[3]));
+    const flip = e.cross(c[3].clone().sub(c[0]).add(c[2].clone().sub(c[1]))).dot(n[0].clone().add(n[2])) < 0;
+    const tri = (i: 0 | 1 | 2 | 3, j: 0 | 1 | 2 | 3, k: 0 | 1 | 2 | 3): void => {
+      if (c[i].distanceToSquared(c[j]) < 1e-10 || c[j].distanceToSquared(c[k]) < 1e-10 || c[k].distanceToSquared(c[i]) < 1e-10) return;
+      if (flip) g.triSmooth(c[i], c[k], c[j], n[i], n[k], n[j], color);
+      else g.triSmooth(c[i], c[j], c[k], n[i], n[j], n[k], color);
+    };
+    tri(0, 1, 2);
+    tri(0, 2, 3);
   };
   g.push();
   g.translate(x, y, z);
-  for (let i = 0; i < st; i++) {
-    const t0 = i / st;
-    const t1 = (i + 1) / st;
-    const a = sec(t0);
-    const b = sec(t1);
-    const xa = -len / 2 + t0 * len;
-    const xb = -len / 2 + t1 * len;
-    // costados: de la quilla (z = 0) a la borda
-    g.quadN(xa, a.kb, 0, xb, b.kb, 0, xb, h, b.hw, xa, h, a.hw, hullC);
-    g.quadN(xa, a.kb, 0, xa, h, -a.hw, xb, h, -b.hw, xb, b.kb, 0, hullC);
-    // toldo a dos aguas
-    const ra = h + 0.38 * a.k;
-    const rb = h + 0.38 * b.k;
-    g.quadN(xa, h, a.hw, xb, h, b.hw, xb, rb, 0, xa, ra, 0, topC);
-    g.quadN(xa, h, -a.hw, xa, ra, 0, xb, rb, 0, xb, h, -b.hw, topC);
+  const up = new THREE.Vector3(0, 1, 0);
+  for (let i = 0; i < N; i++) {
+    const t0 = i / N;
+    const t1 = (i + 1) / N;
+    for (const s of [1, -1]) {
+      const out = new THREE.Vector3(0, -0.4, s);
+      let f0 = 0;
+      for (const [f1, color] of LIFEBOAT_BANDS) {
+        patch((u, v) => side(u, v, s), t0, t1, f0, f1, 0, out, color);
+        f0 = f1;
+      }
+      // borda de madera, redonda
+      const a = side(t0, 1, s);
+      const b = side(t1, 1, s);
+      g.cylinderBetween(a.x, a.y, a.z, b.x, b.y, b.z, 0.045, 8, '#b9814a');
+    }
+    // toldo en paños, con la costura algo más oscura
+    const cloth = i % 4 === 0 ? '#efdcb6' : PALETTE.wallOuter;
+    const V = [-1, -0.66, -0.3, 0, 0.3, 0.66, 1];
+    for (let j = 0; j + 1 < V.length; j++) patch(cover, t0, t1, V[j]!, V[j + 1]!, -1, up, cloth);
   }
-  // cintón blanco y número
-  g.box(-len * 0.32, h - 0.12, beam / 2 - 0.02, len * 0.32, h - 0.04, beam / 2 + 0.01, topC);
-  g.box(-len * 0.32, h - 0.12, -beam / 2 - 0.01, len * 0.32, h - 0.04, -beam / 2 + 0.02, topC);
+  // rodas, y cabos que sujetan el toldo a la borda
+  for (const t of [0, 1]) {
+    const q = side(t, 1, 1);
+    const w = side(t, 0, 1);
+    g.cylinderBetween(w.x, w.y, 0, q.x, q.y + 0.05, 0, 0.05, 8, '#b9814a');
+    g.sphere(q.x, q.y + 0.07, 0, 0.06, '#d9a441', 1);
+  }
+  for (const s of [1, -1]) {
+    for (let k = 1; k <= 5; k++) {
+      const p = side(0.12 + (k - 0.5) * 0.152, 0.86, s);
+      g.sphere(p.x, p.y, p.z + s * 0.02, 0.035, '#6e4a2e', 1);
+    }
+  }
   g.pop();
 }
 

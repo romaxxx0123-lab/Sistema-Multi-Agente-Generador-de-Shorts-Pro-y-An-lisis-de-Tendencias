@@ -28,10 +28,10 @@ const MAX = 12;
 /** Geometría de una gaviota con las alas abiertas (x adelante); también la usa ship/deckLife.ts. */
 export function birdGeometry(): THREE.BufferGeometry {
   const k = new Kit(77, 0.04);
-  // Cuerpo: octaedro alargado (x = adelante).
-  k.add(new THREE.OctahedronGeometry(0.22, 0), '#f4f1ea', { s: [2.2, 0.85, 0.85] });
+  // Cuerpo: bola alargada (x = adelante).
+  k.ball(0.22, '#f4f1ea', { s: [2.2, 0.85, 0.85] });
   // Cabeza y pico
-  k.add(new THREE.OctahedronGeometry(0.12, 0), '#f4f1ea', { p: [0.48, 0.08, 0] });
+  k.ball(0.12, '#f4f1ea', { p: [0.48, 0.08, 0] });
   k.cone(0.04, 0.16, 4, '#e9b44c', { p: [0.62, 0.07, 0], r: [0, 0, -Math.PI / 2] });
   // Cola
   k.poly(

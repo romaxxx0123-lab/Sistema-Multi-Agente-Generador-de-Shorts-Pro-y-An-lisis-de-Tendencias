@@ -2,7 +2,7 @@
  * npm run models [-- archivo ...]
  * Exporta la paleta del juego (src/render/palette.ts → scripts/blender/palette.json), genera los
  * modelos con Blender (scripts/blender/build.py) y los optimiza para la página de un solo archivo:
- * sin normales en las mallas estáticas (el juego las recalcula planas), vértices soldados,
+ * sin normales en las mallas estáticas (el juego las recalcula, lisas por ángulo de arista), vértices soldados,
  * cuantización (KHR_mesh_quantization) y compresión meshopt (EXT_meshopt_compression).
  * Busca el Python con bpy en $BLENDER_PY o en el entorno de scripts/blender/setup.sh (lo instala si falta).
  */
